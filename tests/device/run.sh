@@ -9,10 +9,10 @@ sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
 platform="$sdk/platforms/android-35/android.jar"
-key="$HOME/.android/luma-dev.keystore"
+key="$HOME/.android/kirakira-dev.keystore"
 test -f "$key" || { echo 'Run ./build.sh first' >&2; exit 1; }
 adb get-state >/dev/null
-package=town.aly.luma.check
+package=town.aly.kirakira.check
 if adb shell pm path "$package" | grep -q '^package:'; then
   echo "Test package $package already exists" >&2
   exit 1
@@ -32,4 +32,4 @@ apksigner sign --ks "$key" --ks-pass pass:android --out "$work/test.apk" "$work/
 adb install -t --no-incremental "$work/test.apk"
 trap 'adb uninstall "$package"; rm -rf "$work"' EXIT
 adb shell am instrument -w -e screen "${1:-home}" "$package/.Reader" | tee "$work/result"
-grep -q '^Luma accessibility passed' "$work/result"
+grep -q '^KiraKira accessibility passed' "$work/result"

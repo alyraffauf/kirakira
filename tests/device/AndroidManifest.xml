@@ -1,5 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="town.aly.luma.check">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="town.aly.kirakira.check">
   <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
-  <application android:label="Luma test" android:testOnly="true" android:allowBackup="false"/>
-  <instrumentation android:name=".Reader" android:targetPackage="town.aly.luma.check"/>
+  <application android:label="KiraKira test" android:testOnly="true" android:allowBackup="false"/>
+  <instrumentation android:name=".Reader" android:targetPackage="town.aly.kirakira.check"/>
 </manifest>

@@ -1,0 +1,176 @@
+package town.aly.kirakira
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Xml
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.zip.ZipFile
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
+
+/** Read-only ES-DE Android configuration. Later layers replace individual systems and rules. */
+class SystemCatalog(standalone: String, artwork: String, aliases: String) {
+    val systems = linkedMapOf<String, Platform>()
+    val packages = mutableMapOf<String, List<String>>()
+    internal val portraits = mutableMapOf<String, Pair<String, String>>()
+    internal val profiles = mutableMapOf<String, JSONObject>()
+    val warnings = mutableListOf<String>()
+
+    init {
+        val icons = JSONArray(artwork)
+        for (i in 0 until icons.length()) {
+            val row = icons.getJSONObject(i)
+            val id = row.getString("id")
+            portraits[id] = id to row.getString("label")
+        }
+        val names = JSONObject(aliases)
+        for (alias in names.keys()) portraits[names.getString(alias)]?.let { portraits[alias] = it }
+
+        // Offline profiles preserve launches on handhelds without the frontend installed.
+        // They do not determine which directories we scan.
+        val defaults = JSONObject(standalone)
+        val players = defaults.getJSONObject("emulators")
+        for (key in players.keys()) {
+            val array = players.getJSONArray(key)
+            packages[key] = List(array.length()) { array.getString(it) }
+        }
+        val entries = defaults.getJSONArray("systems")
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            val id = entry.getString("id")
+            profiles[id] = entry
+            val command =
+                if (entry.has("core")) {
+                    "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg " +
+                        "%EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/" +
+                        entry.getString("core") +
+                        "_libretro_android.so %EXTRA_ROM%=%ROM%"
+                } else entry.getString("command")
+            systems[id] =
+                Platform(
+                    id,
+                    entry.getString("name"),
+                    id,
+                    entry.getString("extensions"),
+                    mapOf(entry.getString("label") to command),
+                    this,
+                )
+        }
+    }
+
+    fun read(input: InputStream, parser: XmlPullParser) {
+        val found = linkedMapOf<String, Platform>()
+        val rules = mutableMapOf<String, List<String>>()
+        parser.setInput(input, "UTF-8")
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType != XmlPullParser.START_TAG) continue
+            when (parser.name) {
+                "system" -> readSystem(parser)?.let { found[it.folder] = it }
+                "emulator" -> {
+                    val name = parser.getAttributeValue(null, "name") ?: continue
+                    val entries = mutableListOf<String>()
+                    var android = false
+                    parser.children { tag ->
+                        when (tag) {
+                            "rule" ->
+                                android = parser.getAttributeValue(null, "type") == "androidpackage"
+                            "entry" -> if (android) entries.add(parser.nextText().trim())
+                        }
+                    }
+                    if (entries.isNotEmpty()) rules[name] = entries
+                }
+            }
+        }
+        systems.putAll(found)
+        packages.putAll(rules)
+    }
+
+    private inline fun XmlPullParser.children(visit: (String) -> Unit) {
+        val level = depth
+        while (next() != XmlPullParser.END_DOCUMENT) {
+            if (eventType == XmlPullParser.END_TAG && depth == level) return
+            if (eventType == XmlPullParser.START_TAG) visit(name)
+        }
+    }
+
+    private fun readSystem(xml: XmlPullParser): Platform? {
+        var id = ""
+        var title = ""
+        var path = ""
+        var formats = ""
+        val commands = linkedMapOf<String, String>()
+        xml.children { tag ->
+            when (tag) {
+                "name" -> id = xml.nextText().trim()
+                "fullname" -> title = xml.nextText().trim()
+                "extension" -> formats = xml.nextText().trim()
+                "path" -> path = xml.nextText().trim()
+                "command" -> {
+                    val label = xml.getAttributeValue(null, "label") ?: "Default"
+                    commands[label] = xml.nextText().trim()
+                }
+            }
+        }
+        if (!validId(id)) return null
+        val directory = path.removePrefix("%ROMPATH%/").ifEmpty { id }
+        if (directory.split('/').any { !validId(it) }) return null
+        return Platform(id, title.ifEmpty { id }, directory, formats, commands, this)
+    }
+
+    private fun readLayer(source: String, open: () -> InputStream?) {
+        try {
+            open()?.use { read(it, Xml.newPullParser()) }
+        } catch (_: IOException) {
+            warnings.add("Could not read " + source)
+        } catch (_: XmlPullParserException) {
+            warnings.add("Check XML in " + source)
+        }
+    }
+
+    companion object {
+        private val idFormat = Regex("[a-zA-Z0-9_+.-]+")
+
+        fun validId(value: String) = idFormat.matches(value) && !value.startsWith(".")
+
+        fun load(context: Context, roots: List<File>): SystemCatalog {
+            fun asset(name: String) =
+                context.assets.open(name).bufferedReader().use { it.readText() }
+            val catalog =
+                SystemCatalog(
+                    asset("standalone.json"),
+                    asset("systems/catalog.json"),
+                    asset("systems/aliases.json"),
+                )
+            val files = listOf("es_systems.xml", "es_find_rules.xml")
+            try {
+                val app =
+                    context.packageManager.getApplicationInfo(
+                        "org.es_de.frontend",
+                        PackageManager.ApplicationInfoFlags.of(0),
+                    )
+                ZipFile(app.publicSourceDir).use { apk ->
+                    for (file in files) {
+                        catalog.readLayer("ES-DE " + file) {
+                            apk.getEntry("assets/systems/android/" + file)?.let(apk::getInputStream)
+                        }
+                    }
+                }
+            } catch (_: PackageManager.NameNotFoundException) {
+                // Custom systems and existing game lists also work without the ES-DE app.
+            } catch (_: IOException) {
+                catalog.warnings.add("Could not read installed ES-DE defaults")
+            }
+            for (root in roots.asReversed()) {
+                for (name in files) {
+                    val file = File(root, "ES-DE/custom_systems/" + name)
+                    if (file.isFile) catalog.readLayer(name) { file.inputStream() }
+                }
+            }
+            return catalog
+        }
+    }
+}

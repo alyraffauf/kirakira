@@ -1,4 +1,4 @@
-package town.aly.luma
+package town.aly.kirakira
 
 import android.content.SharedPreferences
 import java.lang.reflect.Proxy

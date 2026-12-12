@@ -1,4 +1,4 @@
-package town.aly.luma
+package town.aly.kirakira
 
 object CompanionTest {
     @JvmStatic

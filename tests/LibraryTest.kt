@@ -1,4 +1,4 @@
-package town.aly.luma
+package town.aly.kirakira
 
 import android.content.res.Configuration
 import android.view.KeyEvent.*
@@ -262,8 +262,32 @@ object LibraryTest {
                 "explicit appearance overrides",
             )
         }
+        check(
+            Palette.Theme.lightThemes().size == 5 && Palette.Theme.darkThemes().size == 5,
+            "theme engine light and dark theme counts",
+        )
+        for (theme in Palette.Theme.entries) {
+            val p = Palette(theme)
+            check(p.dark == theme.dark, "theme dark flag for " + theme.name)
+            check(
+                p.toolbar.size == 7 && p.backdropRamp.size == 4 && p.backdropWashes.size == 4,
+                "theme token shapes for " + theme.name,
+            )
+            check(
+                Palette.Theme.byName(theme.name, if (theme.dark) Palette.Theme.KIRAKIRA_DARK else Palette.Theme.KIRAKIRA_LIGHT) == theme,
+                "theme lookup for " + theme.name,
+            )
+        }
+        check(
+            Palette.Theme.byName("MADOROMI_HARU_NIGHT", Palette.Theme.KIRAKIRA_LIGHT) == Palette.Theme.KIRAKIRA_LIGHT,
+            "light lookup rejects dark theme",
+        )
+        check(
+            Palette.Theme.byName("MADOROMI_HARU_DAY", Palette.Theme.KIRAKIRA_DARK) == Palette.Theme.KIRAKIRA_DARK,
+            "dark lookup rejects light theme",
+        )
         // Menu icons are loaded by asset name. The Android linker cannot catch a missing one.
-        val menus = File("src/town/aly/luma/Panels.kt").readText()
+        val menus = File("src/town/aly/kirakira/Panels.kt").readText()
         val icon =
             Pattern.compile("(?:Choice|appearanceChoice)\\s*\\(\\s*\"([a-z-]+)\"").matcher(menus)
         val icons: MutableSet<String> =

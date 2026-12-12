@@ -1,4 +1,4 @@
-package town.aly.luma.check
+package town.aly.kirakira.check
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
@@ -31,7 +31,7 @@ class Reader : Instrumentation() {
                     AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
             ui.serviceInfo = service
             if (checkPlayer) checkCompanion() else checkHome()
-            result.putString("stream", "\nLuma accessibility passed\n")
+            result.putString("stream", "\nKiraKira accessibility passed\n")
             finish(Activity.RESULT_OK, result)
         } catch (error: Throwable) {
             result.putString("stream", "\n" + error.stackTraceToString())
@@ -43,7 +43,7 @@ class Reader : Instrumentation() {
         get() = (contentDescription ?: text)?.toString().orEmpty()
 
     private fun collect(node: AccessibilityNodeInfo?, window: Rect) {
-        if (node == null || node.packageName?.toString() != "town.aly.luma") return
+        if (node == null || node.packageName?.toString() != "town.aly.kirakira") return
         if (node.isVisibleToUser) {
             if (node.isScreenReaderFocusable) {
                 val bounds = Rect().also(node::getBoundsInScreen)
@@ -74,7 +74,7 @@ class Reader : Instrumentation() {
             }
             SystemClock.sleep(75)
         } while (SystemClock.uptimeMillis() < deadline)
-        error("Missing $name among ${nodes.size} visible Luma nodes")
+        error("Missing $name among ${nodes.size} visible KiraKira nodes")
     }
 
     private fun find(name: String) = await(name) { it.label == name }

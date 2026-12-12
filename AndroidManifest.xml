@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="town.aly.luma" android:versionCode="12" android:versionName="0.6.0">
+    package="town.aly.kirakira" android:versionCode="12" android:versionName="0.6.0">
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -12,11 +12,11 @@
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
     </queries>
-    <application android:label="Luma" android:icon="@drawable/luma"
+    <application android:label="KiraKira" android:icon="@drawable/kirakira"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
-        <provider android:name=".RomProvider" android:authorities="town.aly.luma.rom"
+        <provider android:name=".RomProvider" android:authorities="town.aly.kirakira.rom"
             android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".Home" android:exported="true" android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true"
@@ -32,12 +32,12 @@
             </intent-filter>
         </activity>
         <activity android:name=".Companion" android:exported="false"
-            android:taskAffinity="town.aly.luma.companion" android:excludeFromRecents="true"
+            android:taskAffinity="town.aly.kirakira.companion" android:excludeFromRecents="true"
             android:resizeableActivity="true" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"/>
         <activity android:name=".Companion$ReturnFocus" android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
-            android:taskAffinity="town.aly.luma.focus" android:excludeFromRecents="true"
+            android:taskAffinity="town.aly.kirakira.focus" android:excludeFromRecents="true"
             android:noHistory="true" android:screenOrientation="sensorLandscape"/>
     </application>
 </manifest>

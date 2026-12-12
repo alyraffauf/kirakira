@@ -1,4 +1,4 @@
-package town.aly.luma
+package town.aly.kirakira
 
 import android.view.KeyEvent.*
 import org.quicktheories.QuickTheory.qt

@@ -1,6 +1,6 @@
-package town.aly.luma
+package town.aly.kirakira
 
-import town.aly.luma.PlaySession.Destination.*
+import town.aly.kirakira.PlaySession.Destination.*
 
 object PlaySessionTest {
     @JvmStatic
