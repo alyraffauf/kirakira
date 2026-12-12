@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 tools="$sdk/build-tools/35.0.0"
@@ -13,9 +13,10 @@ mkdir "$work/classes" "$work/dex"
 "$tools/aapt2" compile --dir res -o "$work/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -A assets \
   -o "$work/base.apk" "$work/resources.zip"
-javac -encoding UTF-8 -source 17 -target 17 -Xlint:-options -cp "$platform" -d "$work/classes" src/town/aly/luma/*.java
+. ./kotlin.sh
+compile_app "$work/classes"
 jar cf "$work/luma.jar" -C "$work/classes" .
-"$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/luma.jar"
+"$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/luma.jar" "$stdlib"
 (cd "$work/dex" && zip -q ../base.apk classes.dex)
 "$tools/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 # Per-machine development key. Never distribute this key or put it in the repo.

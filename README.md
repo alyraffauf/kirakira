@@ -22,7 +22,7 @@ A native Android launcher for the **Retroid Pocket Duo Lite**. Browse your libra
 
 Luma requires Android 13 or newer. It runs at each panel’s native resolution and falls back to a single grid on devices with one display. Testing used a Duo Lite running Android 15.
 
-Build with JDK 21, Android SDK Platform 35, Build Tools 35.0.0, platform tools, Bash and `zip`. Set `ANDROID_HOME` to your SDK directory. The build uses the SDK directly and targets Java 17.
+Build with JDK 21, Android SDK Platform 35, Build Tools 35.0.0, platform tools, Bash and `zip`. Set `ANDROID_HOME` to your SDK directory. The build targets JVM 17 and runs the Android SDK tools directly. The first run uses `curl` and `shasum` to cache the Kotlin compiler and standard library pinned in [kotlin.lock](kotlin.lock). Later builds can run offline.
 
 ```sh
 ./build.sh
@@ -64,4 +64,4 @@ See [design notes](DESIGN.md) for the rendering approach and [frame pacing](BENC
 
 ## License
 
-Luma is [MIT licensed](LICENSE.md). It draws its system symbols and uses [Phosphor Icons](https://github.com/phosphor-icons/core) under the [MIT license](assets/Phosphor-MIT.txt) and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) under the [SIL Open Font License](assets/Inter-OFL.txt). The screenshots show game artwork from a local library. That artwork belongs to its respective owners.
+Luma is [MIT licensed](LICENSE.md). Its system artwork comes from the [SVG sources](art/systems/). Luma includes the [Kotlin standard library](https://github.com/JetBrains/kotlin) under [Apache 2.0](assets/Kotlin-Apache-2.0.txt) and uses [Phosphor Icons](https://github.com/phosphor-icons/core) under the [MIT license](assets/Phosphor-MIT.txt) and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) under the [SIL Open Font License](assets/Inter-OFL.txt). The screenshots show game artwork from a local library. That artwork belongs to its respective owners.
