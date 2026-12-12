@@ -14,10 +14,17 @@ object RomProviderTest {
         val other =
             Files.createFile(Files.createDirectory(sd.resolve("roms-old")).resolve(game.fileName))
         val link = Files.createSymbolicLink(nested.resolve("external.disc"), other)
-        for (path in listOf(other, link, root, root.resolve("missing.disc"))) {
+        for (path in listOf(
+            other.toString(),
+            link.toString(),
+            root.toString(),
+            root.resolve("missing.disc").toString(),
+            "$nested/Bad\u0000.disc",
+            "$nested/" + "a".repeat(5000),
+        )) {
             try {
-                gameFile(root.toFile(), path.toString())
-                error("Expected an existing game inside the active library")
+                gameFile(root.toFile(), path)
+                error("Expected FileNotFoundException for $path")
             } catch (_: FileNotFoundException) {}
         }
     }

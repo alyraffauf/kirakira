@@ -8,6 +8,8 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.file.InvalidPathException
 
 /** A receiver gets a temporary read grant for the selected game, never for the whole library. */
 class RomProvider : ContentProvider() {
@@ -67,8 +69,20 @@ class RomProvider : ContentProvider() {
 }
 
 internal fun gameFile(root: File, path: String): File {
-    val file = File(path).canonicalFile
-    if (!file.toPath().startsWith(root.canonicalFile.toPath()) || !file.isFile)
-        throw FileNotFoundException("Game unavailable")
+    val file =
+        try {
+            File(path).canonicalFile
+        } catch (_: IOException) {
+            throw FileNotFoundException("Game unavailable")
+        }
+    val inside =
+        try {
+            file.toPath().startsWith(root.canonicalFile.toPath())
+        } catch (_: IOException) {
+            false
+        } catch (_: InvalidPathException) {
+            false
+        }
+    if (!inside || !file.isFile) throw FileNotFoundException("Game unavailable")
     return file
 }
