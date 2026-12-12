@@ -17,7 +17,10 @@ class Glyphs(context: Context) {
         tints.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
 
     fun system(canvas: Canvas, system: Platform) {
-        val portrait = requireNotNull(system.portrait).first
+        portrait(canvas, requireNotNull(system.portrait).first)
+    }
+
+    internal fun portrait(canvas: Canvas, portrait: String) {
         val icon = decodeAsset(context, "systems/" + portrait)
         try {
             // Fit the visible silhouette, not its transparent square, above the label.

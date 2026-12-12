@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
-import android.os.Environment
 import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableString
@@ -123,8 +122,6 @@ class Panels(private val home: Home) {
         val icon: String,
         val name: String,
         val action: () -> Unit,
-        val checked: Boolean = false,
-        val tint: Int? = null,
     )
 
     private fun choices(title: String, options: List<Choice>) {
@@ -140,9 +137,7 @@ class Panels(private val home: Home) {
                     val row = super.getView(i, view, parent) as TextView
                     val option = options[i]
                     row.setText(option.name)
-                    row.setContentDescription(
-                        if (option.checked) option.name + ", selected" else option.name
-                    )
+                    row.contentDescription = option.name
                     row.typeface = type.bold
                     row.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f)
                     row.setSingleLine(true)
@@ -152,7 +147,7 @@ class Panels(private val home: Home) {
                     row.setPadding(36, 0, 33, 0)
                     row.background =
                         if (i == selected) surface(colors.selection, 32) else null
-                    val tint = option.tint ?: iconColor(option.icon)
+                    val tint = iconColor(option.icon)
                     val bubbleTint =
                         (tint and 0x00ffffff) or (if (colors.dark) 0x2c000000 else 0x22000000)
                     val bubble =
@@ -166,19 +161,7 @@ class Panels(private val home: Home) {
                             setLayerInset(1, 12, 12, 12, 12)
                             setBounds(0, 0, 68, 68)
                         }
-                    row.setCompoundDrawables(
-                        icon,
-                        null,
-                        if (option.checked)
-                            type.glyphs.drawable(
-                                home,
-                                "check-fat-duotone",
-                                colors.accentInk,
-                                40,
-                            )
-                        else null,
-                        null,
-                    )
+                    row.setCompoundDrawables(icon, null, null, null)
                     row.compoundDrawablePadding = 24
                     return row
                 }
@@ -252,156 +235,6 @@ class Panels(private val home: Home) {
         }
     }
 
-    fun menu() {
-        if (home.browser.moving()) return
-        choices(
-            "Menu",
-            mutableListOf(
-                Choice("game-controller", "All games", { home.tab(Browser.ALL) }),
-                Choice("heart", "Favorites", { home.tab(Browser.FAVORITES) }),
-                Choice("clock-counter-clockwise", "Recently played", { home.tab(Browser.RECENT) }),
-                Choice("magnifying-glass", "Search games", ::search),
-                Choice("squares-four", "Apps", { home.tab(Browser.APPS) }),
-                Choice("folder-simple-plus", "New folder", { nameFolder(null, null) }),
-                Choice("gear-six", "Settings", ::settings),
-            ),
-        )
-    }
-
-    fun settings() {
-        choices(
-            "Settings",
-            mutableListOf(
-                Choice("circle-half-duotone", "Appearance", ::appearance),
-                Choice("swap", "Swap screens", home::swap),
-                Choice("monitor-play-duotone", "Companion", ::companion),
-                Choice("trophy", "RetroAchievements", ::retro),
-                Choice(
-                    "arrows-clockwise",
-                    "Rescan library",
-                    {
-                        if (Environment.isExternalStorageManager()) {
-                            home.scan()
-                        } else {
-                            permission()
-                        }
-                    },
-                ),
-                Choice(
-                    "sliders-horizontal",
-                    "Android settings",
-                    { home.startActivity(Intent(Settings.ACTION_SETTINGS)) },
-                ),
-                Choice(
-                    "house-simple",
-                    "Choose Home app",
-                    { home.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) },
-                ),
-                Choice("question", "Controls", ::controls),
-            ),
-        )
-    }
-
-    private fun companion() {
-        val enabled = home.prefs.getBoolean("companion", true)
-        val dim = home.prefs.getBoolean(CompanionLight.DIM, true)
-        choices(
-            "Companion",
-            mutableListOf(
-                Choice(
-                    "monitor-play-duotone",
-                    "Show for single-screen games and apps",
-                    { home.prefs.edit().putBoolean("companion", true).apply() },
-                    enabled,
-                ),
-                Choice(
-                    "minus-circle",
-                    "Off",
-                    { home.prefs.edit().putBoolean("companion", false).apply() },
-                    !enabled,
-                ),
-                Choice(
-                    "moon-stars-duotone",
-                    "Dim when idle",
-                    { home.prefs.edit().putBoolean(CompanionLight.DIM, !dim).apply() },
-                    dim,
-                ),
-                Choice(
-                    "link-bold",
-                    "Link screen brightness",
-                    { CompanionLight.toggle(home) },
-                    CompanionLight.linked(home),
-                ),
-            ),
-        )
-    }
-
-    private fun appearance() {
-        choices(
-            "Appearance",
-            mutableListOf(
-                appearanceChoice("circle-half-duotone", "System", Palette.Mode.SYSTEM),
-                appearanceChoice("sun-duotone", "Light", Palette.Mode.LIGHT),
-                appearanceChoice("moon-stars-duotone", "Dark", Palette.Mode.DARK),
-                Choice(
-                    "sparkle-duotone",
-                    "Light theme · " + home.lightTheme.label,
-                    { themes(home.lightTheme) },
-                    tint = home.lightTheme.swatch,
-                ),
-                Choice(
-                    "moon-stars-duotone",
-                    "Dark theme · " + home.darkTheme.label,
-                    { themes(home.darkTheme) },
-                    tint = home.darkTheme.swatch,
-                ),
-            ),
-        )
-    }
-
-    private fun themes(selected: Palette.Theme) {
-        val dark = selected.dark
-        val options = if (dark) Palette.Theme.darkThemes() else Palette.Theme.lightThemes()
-        choices(
-            if (dark) "Dark theme" else "Light theme",
-            options.map { theme ->
-                Choice(
-                    if (dark) "moon-stars-duotone" else "sparkle-duotone",
-                    theme.label,
-                    { home.selectTheme(theme) },
-                    selected == theme,
-                    theme.swatch,
-                )
-            },
-        )
-    }
-
-    private fun appearanceChoice(icon: String, label: String, mode: Palette.Mode): Choice {
-        return Choice(icon, label, { home.appearance(mode) }, home.appearance === mode)
-    }
-
-    fun controls() {
-        show(
-            builder()
-                .setTitle("Controls")
-                .setMessage(
-                    "A    Open a folder, play or place a tile\n" +
-                        "B    Back to Home or cancel a move\n" +
-                        "X    Game details or Android app info\n" +
-                        "Y    Favorites, pins, folders and moves\n" +
-                        "L / R    Turn a page\n" +
-                        "L3    Apps           R3    Search\n" +
-                        "Select    Swap screens\n" +
-                        "Start    Menu\n\n" +
-                        "Up for tools, Down for the tray. Tap a tile to select it," +
-                        " then tap again to open. Tray shortcuts open with one tap." +
-                        " Hold a game or app for Favorites. Drag to move tiles on" +
-                        " Home or in personal folders."
-                )
-                .setPositiveButton("Done", null)
-        )
-    }
-
     // A rescan can replace the selection, close a system folder or clear tray focus.
     private fun shelfChoices(title: String, options: List<Choice>) {
         val opened = home.browser.library
@@ -457,7 +290,7 @@ class Panels(private val home: Home) {
         if (b.moving() || home.tool >= 0) return
         val item = b.highlighted()
         if (item == null) {
-            menu()
+            home.pages.menu()
             return
         }
         val shelf = b.shelf
@@ -843,30 +676,17 @@ class Panels(private val home: Home) {
         )
     }
 
-    private fun retro() {
-        val ra = home.achievements
-        if (ra.account.username().isEmpty()) {
-            signin()
-            return
-        }
+    fun disconnect() {
         show(
             builder()
-                .setTitle("RetroAchievements")
-                .setMessage(
-                    ra.account.username() +
-                        "\n" +
-                        ra.status +
-                        "\n\n" +
-                        "Open game details with X to view a matched achievement" +
-                        " set."
-                )
-                .setPositiveButton("Sync", { d, i -> ra.refresh(true) })
-                .setNegativeButton("Disconnect", { d, i -> ra.disconnect() })
-                .setNeutralButton("Change account", { d, i -> signin() })
-        )
+                .setTitle("Disconnect RetroAchievements?")
+                .setMessage("Remove the account from KiraKira on this device.")
+                .setPositiveButton("Disconnect") { _, _ -> home.achievements.disconnect() }
+                .setNegativeButton("Cancel", null)
+        ).getButton(-2).requestFocus()
     }
 
-    private fun signin() {
+    fun signin() {
         val fields = LinearLayout(home)
         fields.orientation = LinearLayout.VERTICAL
         val user = input("Username")

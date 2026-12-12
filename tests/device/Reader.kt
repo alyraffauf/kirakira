@@ -89,7 +89,7 @@ class Reader : Instrumentation() {
     }
 
     private fun checkHome() {
-        val grid = find("Menu").window.displayId
+        val grid = find("Settings").window.displayId
         val art = find("Home").window.displayId
         check(grid != art) { "Expected separate grid and artwork displays" }
         find("Apps").act()
@@ -114,7 +114,21 @@ class Reader : Instrumentation() {
         }
         checkPaging(app)
         find("Library").act()
-        find("Menu")
+        find("Settings").act()
+        val appearance = find("Appearance")
+        check(appearance.window.displayId == grid)
+        check(nodes.none { it.label == "Apps" }) { "Library controls exposed behind Settings" }
+        await("upper display preview") {
+            it.window?.displayId == art && it.label.startsWith("Appearance, ")
+        }
+        appearance.act()
+        val light = await("light theme") { it.label.startsWith("Light theme, ") }
+        check(light.window.displayId == grid)
+        light.act()
+        find("Back to Appearance").act()
+        find("Back to Settings").act()
+        find("Back to Home").act()
+        find("Settings")
     }
 
     private fun checkPaging(old: AccessibilityNodeInfo? = null) {

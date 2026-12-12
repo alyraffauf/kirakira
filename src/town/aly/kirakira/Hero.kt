@@ -449,10 +449,10 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
 
         private fun describe(out: CanvasAccess) {
             val b = home.browser
-            if (home.panels.open() || !b.loaded() || b.moving()) return
+            if (home.pages.showing || home.panels.open() || !b.loaded() || b.moving()) return
             val top = panel.statusHeight
             out.add("home", "Home", 0f, 0f, w / 2, top, { home.tab(Shelf.HOME) })
-                .extra("Menu", home.panels::menu)
+                .extra("Menu", home.pages::menu)
             val total = if (home.progress.isEmpty()) home.achievements.total() else 0
             out.add(
                 "settings",
@@ -469,7 +469,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 0f,
                 w,
                 top,
-                home.panels::settings,
+                home.pages::settings,
             )
             val item = b.highlighted()
             if (item == null) {
@@ -613,7 +613,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (home.panels.open() || home.browser.moving() || !home.browser.loaded()) {
+            if (home.pages.showing || home.panels.open() || home.browser.moving() || !home.browser.loaded()) {
                 reset()
                 return true
             }
@@ -637,7 +637,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 if (touch.ended) {
                     pull.settle(0f, touch.time)
                     if (!touch.cancelled && pull.position < -115) {
-                        home.panels.menu()
+                        home.pages.menu()
                     }
                 }
                 invalidate()
@@ -646,7 +646,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 // Status controls work even when the collection is empty or its artwork is loading.
                 if (touch.startY < panel.statusHeight) {
                     if (!longPress) {
-                        if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.panels.settings()
+                        if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.pages.settings()
                     }
                 } else if (visible != null && visible === home.browser.highlighted()) {
                     if (longPress) home.toggleLogo() else home.details()

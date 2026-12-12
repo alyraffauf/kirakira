@@ -54,6 +54,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var lightTheme: Palette.Theme = Palette.Theme.KIRAKIRA_LIGHT
     var darkTheme: Palette.Theme = Palette.Theme.KIRAKIRA_DARK
     lateinit var palette: Palette
+    internal val pages = LauncherPages(this)
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
@@ -71,8 +72,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var hero: Hero? = null
     private var swapped = false
     private var visible = false
-    private var reading = false
+    internal var reading = false
+        private set
     private var fileAccess = false
+    private var filePromptPending = false
     private var gridWindowBackgroundCleared = false
     var dense = false
     var tool = -1
@@ -98,6 +101,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             override fun run() {
                 updateStatus()
                 hero?.controlsChanged()
+                pages.invalidate()
                 hero?.bind()
                 main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000)
             }
@@ -221,12 +225,24 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private var rescanPending = false
 
+    internal fun requestFileAccess() {
+        filePromptPending = false
+        panels.permission()
+    }
+
+    private fun offerFileAccess() {
+        if (!filePromptPending || !visible || pages.showing || panels.open() || isFinishing) return
+        filePromptPending = false
+        if (!Environment.isExternalStorageManager()) panels.permission()
+    }
+
     fun scan() {
         if (reading) {
             rescanPending = true
             return
         }
         reading = true
+        pages.statusChanged(Page.LIBRARY)
         rescanPending = false
         fileAccess = Environment.isExternalStorageManager()
         loader.execute {
@@ -239,6 +255,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             main.post {
                 reading = false
                 if (isDestroyed()) return@post
+                pages.statusChanged(Page.LIBRARY)
                 if (library == null) {
                     message("Could not scan library.")
                     if (rescanPending) scan()
@@ -268,8 +285,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 browser.focus(key)
                 changed()
                 companion?.refreshLibrary()
-                if (!fileAccess && visible && !panels.open()) {
-                    panels.permission()
+                if (!fileAccess && visible) {
+                    filePromptPending = true
+                    offerFileAccess()
                 } else if (library.warnings.isNotEmpty()) {
                     message(library.warnings[0])
                 }
@@ -322,8 +340,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 val preview = Hero(if (swapped) other else this, this, !swapped)
                 hero = preview
                 browser.resize(swapped, dense)
-                setContentView(if (swapped) grid else preview.frame)
-                presentation.setContentView(if (swapped) preview.frame else grid)
+                val (controls, artwork) = pages.attach(grid, preview)
+                checkNotNull(artwork)
+                setContentView(if (swapped) controls else artwork)
+                presentation.setContentView(if (swapped) artwork else controls)
                 presentation.show()
                 presentation.window?.let(::immersive)
             } catch (_: WindowManager.InvalidDisplayException) {
@@ -334,7 +354,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             hero = null
             browser.resize(true, dense)
             grid = Grid(this, this, true)
-            setContentView(grid)
+            setContentView(pages.attach(grid, null).first)
         }
         immersive(window)
         art.prepare(grid.panel, hero?.panel)
@@ -454,12 +474,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         companion?.refresh()
         if (!visible) return
         grid.assetsReady()
+        pages.invalidate()
         hero?.bind()
     }
 
     fun updateProgress() {
         progress = achievements.progress(browser.highlighted())
         if (visible) {
+            pages.statusChanged(Page.ACHIEVEMENTS)
             hero?.controlsChanged()
         }
         paint()
@@ -520,11 +542,20 @@ class Home : Activity(), DisplayManager.DisplayListener {
         saveTray()
     }
 
+    internal fun leaveGrid() {
+        grid.cancelGesture()
+        hero?.selectionChanged()
+        if (tool >= 0) toolbar(-1)
+    }
+
     fun controlsChanged() {
         if (!visible) return
         if (panels.open()) grid.cancelGesture()
         grid.getAccessibilityNodeProvider().changed()
+        pages.controlsChanged()
         hero?.controlsChanged()
+        // A menu selection can open a dialog in the same input event.
+        if (filePromptPending && !pages.showing && !panels.open()) main.post(::offerFileAccess)
     }
 
     fun toolbar(index: Int) {
@@ -543,7 +574,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         when (index) {
             0 -> {
                 if (browser.overview()) {
-                    panels.menu()
+                    pages.settings()
                 } else {
                     back()
                 }
@@ -658,6 +689,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun back() {
+        if (pages.showing) {
+            pages.back()
+            return
+        }
         if (browser.inTray()) {
             focusTray(-1)
             return
@@ -722,7 +757,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             return
         }
         if (browser.items.isEmpty() && !browser.inTray()) {
-            panels.menu()
+            pages.menu()
             return
         }
         val item = browser.highlighted()
@@ -821,6 +856,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
         )
             return true
         lastMove = event.eventTime
+        if (pages.showing) {
+            return pages.key(code) || super.dispatchKeyEvent(event)
+        }
         when (code) {
             KEYCODE_DPAD_LEFT -> move(-1)
             KEYCODE_DPAD_RIGHT -> move(1)
@@ -843,7 +881,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
             KEYCODE_BUTTON_Y -> panels.organize()
             KEYCODE_BUTTON_START,
-            KEYCODE_MENU -> panels.menu()
+            KEYCODE_MENU -> pages.menu()
             KEYCODE_BUTTON_SELECT -> swap()
             KEYCODE_BUTTON_THUMBL -> tab(Browser.APPS)
             KEYCODE_BUTTON_THUMBR,

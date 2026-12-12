@@ -337,9 +337,11 @@ object LibraryTest {
             }
         }
         // Menu icons are loaded by asset name. The Android linker cannot catch a missing one.
-        val menus = File("src/town/aly/kirakira/Panels.kt").readText()
+        val menus = listOf("Panels.kt", "LauncherPages.kt").joinToString("\n") {
+            File("src/town/aly/kirakira", it).readText()
+        }
         val icon =
-            Pattern.compile("(?:Choice|appearanceChoice)\\s*\\(\\s*\"([a-z-]+)\"").matcher(menus)
+            Pattern.compile("(?:Choice|PageItem|section|palette)\\s*\\(\\s*\"([a-z-]+)\"").matcher(menus)
         val icons: MutableSet<String> =
             HashSet(listOf("push-pin", "push-pin-slash", "check-fat-duotone"))
         while (icon.find()) {

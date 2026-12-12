@@ -74,8 +74,8 @@ The first build creates a local signing key at `~/.android/kirakira-dev.keystore
 ### First launch
 
 1. Place ROMs in ES-DE folders such as `ROMs/roms/gba/` (removable storage is checked before internal storage) and install your [emulators](docs/guide.md#library-and-launching).
-2. Grant **All files access** when prompted. After adding games or scraping ES-DE media, run **Start → Settings → Rescan library**.
-3. To set KiraKira as your launcher, open **Start → Settings → Choose Home app → KiraKira**.
+2. Grant **All files access** when prompted. After adding games or scraping ES-DE media, run **Start → Settings → Library → Rescan library**.
+3. To set KiraKira as your launcher, open **Start → Settings → System → Choose Home app → KiraKira**.
 4. Optionally [sign in to RetroAchievements](docs/guide.md#retroachievements) on the device.
 
 ## Controls

@@ -29,6 +29,8 @@ class Palette(val theme: Theme) {
         MADOROMI_AKI_NIGHT("Madoromi Aki (Night)", true, 0xffffae1e.toInt()),
         MADOROMI_FUYU_NIGHT("Madoromi Fuyu (Night)", true, 0xffbbb8ff.toInt());
 
+        val shortName = label.removePrefix("Madoromi ").replace("(", "").replace(")", "")
+
         companion object {
             fun byName(name: String?, fallback: Theme): Theme =
                 entries.firstOrNull { it.name == name && it.dark == fallback.dark } ?: fallback

@@ -1,0 +1,374 @@
+package town.aly.kirakira
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Environment
+import android.provider.Settings
+import android.view.KeyEvent.*
+import android.view.View
+import android.widget.FrameLayout
+
+internal class PageItem(
+    val icon: String,
+    val label: String,
+    val toggle: Boolean? = null,
+    val theme: Palette.Theme? = null,
+    val destination: Page? = null,
+    val select: () -> Unit,
+)
+
+/** Full-screen routes live in Home so a display swap or a theme change keeps the same page. */
+internal class LauncherPages(private val home: Home) {
+    private val nav = PageNavigation()
+    val page
+        get() = nav.page
+
+    val index
+        get() = nav.index
+
+    val parent
+        get() = nav.parent?.title ?: "Home"
+
+    val showing
+        get() = page != null
+
+    private lateinit var panel: PanelLayout
+    val layout
+        get() = TileLayout.forPanel(panel.wide, home.dense, overview = true)
+
+    private lateinit var controls: FrameLayout
+    private var artwork: FrameLayout? = null
+    private var heroPanel: PanelLayout? = null
+    private var content: PageView? = null
+    private var preview: PagePreview? = null
+    var items = emptyList<PageItem>()
+        private set
+
+    val companionEnabled
+        get() = home.prefs.getBoolean("companion", true)
+
+    val dim
+        get() = home.prefs.getBoolean(CompanionLight.DIM, true)
+
+    val account
+        get() = home.achievements.account.username()
+
+    val selectedTheme: Palette.Theme
+        get() =
+            when (page) {
+                Page.LIGHT,
+                Page.DARK -> requireNotNull(items[index].theme)
+                Page.APPEARANCE -> items[index].theme ?: home.palette.theme
+                else -> home.palette.theme
+            }
+
+    val previewPage: Page
+        get() =
+            if (page == Page.SETTINGS) checkNotNull(items[index].destination)
+            else checkNotNull(page)
+
+    val action
+        get() =
+            when (page) {
+                Page.CONTROLS -> "Done"
+                Page.COMPANION -> "Toggle"
+                Page.LIBRARY -> "Rescan"
+                Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
+                Page.LIGHT,
+                Page.DARK,
+                Page.APPEARANCE -> "Select"
+                else -> "Open"
+            }
+
+    fun attach(grid: Grid, hero: Hero?): Pair<FrameLayout, FrameLayout?> {
+        panel = grid.panel
+        controls = FrameLayout(grid.context).apply { addView(grid) }
+        heroPanel = hero?.panel
+        artwork = hero?.let { FrameLayout(it.context).apply { addView(it.frame) } }
+        content = null
+        preview = null
+        if (showing) refresh()
+        return controls to artwork
+    }
+
+    fun menu() {
+        if (!showing && !home.browser.moving()) enter(Page.MENU, 2)
+    }
+
+    fun settings() {
+        if (!showing && !home.browser.moving()) enter(Page.SETTINGS)
+    }
+
+    private fun enter(next: Page, start: Int = 0) {
+        home.pad.stop()
+        if (!showing) home.leaveGrid()
+        nav.push(next, start)
+        refresh()
+    }
+
+    fun back() {
+        home.pad.stop()
+        nav.back()
+        refresh()
+    }
+
+    private fun leave(action: () -> Unit = {}) {
+        home.pad.stop()
+        nav.close()
+        refresh()
+        action()
+    }
+
+    private fun options(page: Page): List<PageItem> =
+        when (page) {
+            Page.MENU ->
+                listOf(
+                    PageItem("heart-fill", "Favorites") { leave { home.tab(Browser.FAVORITES) } },
+                    PageItem("clock-counter-clockwise-bold", "Recent") {
+                        leave { home.tab(Browser.RECENT) }
+                    },
+                    PageItem("game-controller-fill", "All games") {
+                        leave { home.tab(Browser.ALL) }
+                    },
+                    PageItem("magnifying-glass-bold", "Search") { leave(home.panels::search) },
+                    PageItem("squares-four-fill", "Apps") { leave { home.tab(Browser.APPS) } },
+                    PageItem("folder-simple-plus", "New folder") {
+                        leave { home.panels.nameFolder(null, null) }
+                    },
+                    section("gear-six-fill", Page.SETTINGS),
+                )
+            Page.SETTINGS ->
+                listOf(
+                    section("sparkle-duotone", Page.APPEARANCE),
+                    section("monitor-play-duotone", Page.COMPANION),
+                    section("folder-open-fill", Page.LIBRARY),
+                    section("trophy-fill", Page.ACHIEVEMENTS),
+                    section("game-controller-fill", Page.CONTROLS),
+                    section("gear-six-fill", Page.SYSTEM),
+                )
+            Page.APPEARANCE ->
+                listOf(
+                    PageItem("circle-half-duotone", "Mode") { cycleMode(1) },
+                    palette("sun-duotone", Page.LIGHT, home.lightTheme),
+                    palette("moon-stars-duotone", Page.DARK, home.darkTheme),
+                )
+            Page.LIGHT,
+            Page.DARK ->
+                themes(page).map { theme ->
+                    PageItem(
+                        if (theme.dark) "moon-stars-duotone" else "sun-duotone",
+                        theme.label,
+                        theme = theme,
+                    ) {
+                        home.selectTheme(theme)
+                        back()
+                    }
+                }
+            Page.COMPANION ->
+                listOf(
+                    PageItem("monitor-play-duotone", "Show companion", companionEnabled) {
+                        toggle("companion", companionEnabled)
+                    },
+                    PageItem("moon-stars-duotone", "Dim when idle", dim) {
+                        toggle(CompanionLight.DIM, dim)
+                    },
+                    PageItem("link-bold", "Link brightness", CompanionLight.linked(home)) {
+                        CompanionLight.toggle(home)
+                        refresh()
+                    },
+                )
+            Page.LIBRARY ->
+                listOf(
+                    PageItem("arrows-clockwise", "Rescan library") {
+                        if (Environment.isExternalStorageManager()) home.scan()
+                        else home.requestFileAccess()
+                    }
+                )
+            Page.ACHIEVEMENTS ->
+                if (account.isEmpty())
+                    listOf(
+                        PageItem("trophy-fill", "RetroAchievements", select = home.panels::signin)
+                    )
+                else
+                    listOf(
+                        PageItem("arrows-clockwise", "Sync achievements") {
+                            home.achievements.refresh(true)
+                            refresh()
+                        },
+                        PageItem("pencil-simple", "Change account", select = home.panels::signin),
+                        PageItem("minus-circle", "Disconnect", select = home.panels::disconnect),
+                    )
+            Page.SYSTEM ->
+                listOf(
+                    PageItem("swap", "Swap screens", select = home::swap),
+                    PageItem("house-simple", "Choose Home app") {
+                        androidSettings(Settings.ACTION_HOME_SETTINGS)
+                    },
+                    PageItem("sliders-horizontal", "Android settings") {
+                        androidSettings(Settings.ACTION_SETTINGS)
+                    },
+                )
+            Page.CONTROLS -> emptyList()
+        }
+
+    private fun section(icon: String, page: Page) =
+        PageItem(icon, page.title, destination = page) {
+            val start =
+                when {
+                    page != Page.APPEARANCE -> 0
+                    home.palette.dark -> 2
+                    else -> 1
+                }
+            enter(page, start)
+        }
+
+    private fun themes(page: Page) =
+        if (page == Page.DARK) Palette.Theme.darkThemes() else Palette.Theme.lightThemes()
+
+    private fun palette(icon: String, page: Page, selected: Palette.Theme) =
+        PageItem(icon, page.title, theme = selected) { enter(page, themes(page).indexOf(selected)) }
+
+    private fun androidSettings(action: String) {
+        try {
+            home.startActivity(Intent(action))
+        } catch (_: ActivityNotFoundException) {
+            home.message("This device doesn’t provide that settings screen.")
+        } catch (_: SecurityException) {
+            home.message("Android blocked access to this setting.")
+        }
+    }
+
+    private fun toggle(key: String, enabled: Boolean) {
+        home.prefs.edit().putBoolean(key, !enabled).apply()
+        refresh()
+    }
+
+    fun mode(mode: Palette.Mode) {
+        nav.focus(0)
+        home.appearance(mode)
+        refresh()
+    }
+
+    private fun cycleMode(delta: Int) {
+        val modes = Palette.Mode.entries
+        mode(modes[Math.floorMod(home.appearance.ordinal + delta, modes.size)])
+    }
+
+    fun key(code: Int): Boolean {
+        when (code) {
+            KEYCODE_BACK,
+            KEYCODE_ESCAPE,
+            KEYCODE_BUTTON_B -> back()
+            KEYCODE_BUTTON_START,
+            KEYCODE_MENU -> leave()
+            KEYCODE_BUTTON_SELECT -> home.swap()
+            KEYCODE_BUTTON_A,
+            KEYCODE_ENTER,
+            KEYCODE_DPAD_CENTER -> activate(index)
+            KEYCODE_DPAD_LEFT,
+            KEYCODE_DPAD_RIGHT,
+            KEYCODE_DPAD_UP,
+            KEYCODE_DPAD_DOWN -> {
+                val dx =
+                    when (code) {
+                        KEYCODE_DPAD_LEFT -> -1
+                        KEYCODE_DPAD_RIGHT -> 1
+                        else -> 0
+                    }
+                val dy =
+                    when (code) {
+                        KEYCODE_DPAD_UP -> -1
+                        KEYCODE_DPAD_DOWN -> 1
+                        else -> 0
+                    }
+                if (page == Page.APPEARANCE && index == 0 && dx != 0) {
+                    cycleMode(dx)
+                } else {
+                    val previous = index
+                    nav.move(dx, if (page?.isPalette == true) dx + dy else dy, items.size, layout)
+                    if (previous != index) updateSelection()
+                }
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    fun focus(position: Int) {
+        if (position in items.indices) {
+            nav.focus(position)
+            updateSelection()
+        }
+    }
+
+    fun activate(position: Int) {
+        if (page == Page.CONTROLS) back()
+        else if (position in items.indices) {
+            nav.focus(position)
+            items[position].select()
+        }
+    }
+
+    private fun updateSelection() {
+        content?.update()
+        preview?.update()
+    }
+
+    fun controlsChanged() {
+        content?.accessibilityNodeProvider?.changed()
+        preview?.importantForAccessibility =
+            if (home.panels.open()) View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            else View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    /** A scan or sync changes the caption, not the controls under a finger. */
+    fun statusChanged(section: Page) {
+        if (page == section) {
+            // Connecting or disconnecting changes the set of account actions.
+            if (section == Page.ACHIEVEMENTS && account.isEmpty() != (items.size == 1)) {
+                refresh()
+                return
+            }
+            content?.accessibilityNodeProvider?.changed()
+            content?.invalidate()
+        }
+        if (preview != null && previewPage == section) preview?.update()
+    }
+
+    fun invalidate() {
+        content?.invalidate()
+        preview?.invalidate()
+    }
+
+    fun refresh() {
+        if (!::controls.isInitialized) return
+        val current = page
+        items = current?.let(::options).orEmpty()
+        if (index > items.lastIndex && items.isNotEmpty()) nav.focus(0)
+        if (current == null) {
+            content?.let(controls::removeView)
+            content = null
+            controls.getChildAt(0).visibility = View.VISIBLE
+        } else if (content == null) {
+            controls.getChildAt(0).visibility = View.GONE
+            content =
+                PageView(controls.context, home, panel, artwork == null).also {
+                    controls.addView(it)
+                }
+        }
+        artwork?.let { root ->
+            if (current == null || current == Page.MENU) {
+                preview?.let(root::removeView)
+                preview = null
+            } else if (preview == null) {
+                // Cover the SurfaceView without destroying it and waiting for a new frame on Back.
+                preview =
+                    PagePreview(root.context, home, checkNotNull(heroPanel)).also {
+                        root.addView(it)
+                    }
+            }
+        }
+        updateSelection()
+        home.controlsChanged()
+    }
+}

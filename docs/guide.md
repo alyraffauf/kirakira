@@ -4,7 +4,7 @@
 
 ## Set up Home
 
-Open **KiraKira** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → KiraKira**. Use the same menu to switch back to Cocoon.
+Open **KiraKira** from the Android app drawer. To make it the default launcher, choose **Start → Settings → System → Choose Home app → KiraKira**. Use the same menu to switch back to Cocoon.
 
 With one display, the grid and tray fill the available screen. Press **X** on a game for details. With two displays, the upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
@@ -22,7 +22,9 @@ Press **Y → Pin to tray** on any app, game or folder. The tray holds eight sho
 
 Tap a shortcut once to open it. With a controller, press **Down** from the bottom row, use **Left / Right** to choose and **A** to open. **Up** or **B** returns to your previous tile. Press **Y** on a shortcut or hold it on the touch screen to move it left or right or unpin it.
 
-Under **Start → Settings → Appearance**, choose **System** to follow Android or set **Light** or **Dark** manually. Glow lifts the selected tile and underlines it in the theme color.
+Tap the gear on Home or press **Start → Settings**. Move between the six sections to preview each one on the artwork screen. Press **A** to open a section and **B** to go back. Press **Start** again to return to the library.
+
+In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color.
 
 ## In-game companion
 
@@ -38,9 +40,9 @@ The companion starts dim. Touching it restores brightness and performs the actio
 
 Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. KiraKira remembers whether you linked the screens.
 
-Use **Start → Settings → Companion** to change **Dim when idle** or **Link screen brightness**. Linking needs Android's **Modify system settings** access. KiraKira only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
+Use **Start → Settings → Companion** to change **Dim when idle** or **Link brightness**. Linking needs Android's **Modify system settings** access. KiraKira only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
 
-DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, choose **Start → Settings → Companion → Off**.
+DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, turn off **Start → Settings → Companion → Show companion**.
 
 ## Controls
 
@@ -56,7 +58,7 @@ DS, 3DS and known dual-screen apps keep both screens. For another app, select it
 
 At the right edge of a row, press **Right** to continue on the same row of the next page. On a system’s last page, **Right** enters the next system in Home order, skipping pins and personal folders. **Left** takes the reverse route. If a page has fewer rows, focus lands on the nearest available row. The shoulder buttons stay within the current collection.
 
-The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The strip at the hinge gives you the menu or Back, Favorites, Recently played, All games, Search, Apps and grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
+The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The toolbar opens Settings from Home and takes you back to the library from a folder. Its other buttons open Favorites, Recently played, All games, Search and Apps or change the grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
 
 Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
 
@@ -64,13 +66,13 @@ Tap a tile to select it and tap again to open it. Drag sideways on the grid to t
 
 On the grid, move accessibility focus to a game, app or folder. Focus alone leaves the current selection in place. Choose **Preview** from the actions menu to change the artwork without launching anything. Activate the tile to open it. Long-press for options, including **Move** on sortable tiles. Choose a destination to place it, or **Cancel move** to keep its original position.
 
-**Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. When a menu is open, the controls underneath it disappear from accessibility navigation.
+**Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. The **Settings** button on Home also has a **Menu** action. When a menu is open, the controls underneath it disappear from accessibility navigation.
 
 On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. KiraKira exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../README.md#screen-reader-checks) for coverage.
 
 ## Library and launching
 
-Grant **All files access** when prompted. KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. The original folder spelling is preserved, including `roms/roms`. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Rescan library** after a sync.
+Grant **All files access** when prompted. KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. The original folder spelling is preserved, including `roms/roms`. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Library → Rescan library** after a sync.
 
 On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.kirakira MANAGE_EXTERNAL_STORAGE allow`.
 
@@ -106,6 +108,6 @@ During development on the Thor, Hades reached its title screen through GameNativ
 
 ## RetroAchievements
 
-Use **Start → Settings → RetroAchievements** to connect, sync, change accounts or disconnect. Supply a username and Web API key in the on-device dialog. The key is encrypted with Android Keystore and application backups are disabled. Anyone who sees a key can reuse it, so replace a disclosed key in [RetroAchievements settings](https://retroachievements.org/controlpanel.php) and enter its replacement using **Change account**.
+Use **Start → Settings → Achievements → RetroAchievements** to connect, sync, change accounts or disconnect. Supply a username and Web API key in the on-device dialog. The key is encrypted with Android Keystore and application backups are disabled. Anyone who sees a key can reuse it, so replace a disclosed key in [RetroAchievements settings](https://retroachievements.org/controlpanel.php) and enter its replacement using **Change account**.
 
 KiraKira downloads platform hash lists over HTTPS and compares them to game content locally. ROMs stay on the device. The per-platform catalog lasts a week. Progress refreshes when the launcher returns to the foreground after five minutes, or on manual sync. X opens details for the selected game. Choose **Achievements** to fetch the list with earned badges first. The trophy at the top shows the account total, or earned achievements and the set size when a matched game is selected. The emulator handles unlocking. A ROM match in KiraKira does not guarantee that its emulator supports that revision. 3DS has no match provider in KiraKira.

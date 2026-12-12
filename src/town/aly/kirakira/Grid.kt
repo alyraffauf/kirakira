@@ -282,7 +282,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         return when (browser.tab) {
             Browser.FAVORITES -> "Hold a game or app, or press Y → Add to favorites"
             Shelf.HOME,
-            Browser.ALL -> "Check file access in Settings → Rescan library"
+            Browser.ALL -> "Open Settings → Library → Rescan library"
             Browser.APPS -> "No apps available"
             Browser.RECENT -> "Games you open will appear here"
             Browser.SEARCH -> "No games found"
@@ -691,8 +691,10 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 val left = if (i == 0) logicalWidth / 2 - toolbarHalf else toolX(i) - toolStep / 2
                 val right = if (i == TOOLS.lastIndex) logicalWidth / 2 + toolbarHalf else toolX(i) + toolStep / 2
                 val name = toolLabel(i)
-                out.add("tool/" + name, name, left, 0f, right, 130f, { home.shortcut(index) })
-                    .selected(home.tool == i)
+                val control =
+                    out.add("tool/" + name, name, left, 0f, right, 132f) { home.shortcut(index) }
+                        .selected(home.tool == i)
+                if (index == 0) control.extra("Menu", home.pages::menu)
             }
         }
         val start = browser.start()
@@ -1015,7 +1017,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 if (dy > 115) {
                     home.back()
                 } else if (dy < -115) {
-                    home.panels.menu()
+                    home.pages.menu()
                 }
             }
         }
@@ -1141,7 +1143,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             )
         private val TOOLS: Array<String> =
             arrayOf(
-                "Menu",
+                "Settings",
                 "Favorites",
                 "Recently played",
                 "All games",
