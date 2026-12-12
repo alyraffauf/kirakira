@@ -39,7 +39,8 @@ class Artwork(
             )
         }
 
-        constructor(item: Entry, wide: Boolean, hideLogo: Boolean, palette: Palette) {
+        internal constructor(item: Entry, panel: PanelLayout, hideLogo: Boolean, palette: Palette) {
+            val wide = panel.wide
             this.item = item
             if (item.folder()) {
                 bounds = null
@@ -48,7 +49,7 @@ class Artwork(
                 backdrop = gallery(item, wide, palette)
                 return
             }
-            val source = decode(item.hero, 1920)
+            val source = decode(item.hero, maxOf(panel.widthPx, panel.heightPx))
             val mark = if (hideLogo) null else decode(item.logo, 900)
             if (source == null) {
                 bounds = null
@@ -58,8 +59,8 @@ class Artwork(
                 return
             }
             // Prepare a native-size texture off the render thread, including the legibility mask.
-            val w = if (wide) 1920 else 1280
-            val h = if (wide) 1080 else 960
+            val w = panel.widthPx
+            val h = panel.heightPx
             val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(image)
             val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -70,11 +71,12 @@ class Artwork(
             source.recycle()
             c.drawBitmap(if (wide) Masks.WIDE else Masks.SMALL, null, Rect(0, 0, w, h), p)
             if (mark != null) {
-                val left = (if (wide) 98 else 65).toFloat()
+                c.scale(panel.scale, panel.scale)
+                val left = panel.inset + if (wide) 98f else 65f
                 val max = (if (wide) 760 else 645).toFloat()
                 scale = minOf(max / mark.width, 420f / mark.height)
                 val x = left + (max - mark.width * scale) * .5f
-                val y = h * .26f + (420 - mark.height * scale) * .5f
+                val y = panel.height * .26f + (420 - mark.height * scale) * .5f
                 val area = RectF(x, y, x + mark.width * scale, y + mark.height * scale)
                 if (dark(mark)) {
                     // Pale halo behind dark lettering, computed once instead of a live blur.
@@ -104,7 +106,8 @@ class Artwork(
             // Reuse one rounded bitmap fill on both canvases. Building a new path clip on
             // each drag frame forces the Duo's GPU to rasterize a full-size mask repeatedly.
             val margin = (if (wide) 32 else 26).toFloat()
-            bounds = RectF(margin, if (wide) 128f else 114f, w - margin, h - margin)
+            bounds =
+                RectF(margin, if (wide) 128f else 114f, panel.width - margin, panel.height - margin)
             val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             val crop = Matrix()
             val zoom = maxOf(bounds.width() / w, bounds.height() / h)
@@ -267,12 +270,13 @@ class Artwork(
     // Only allocate backdrops for the current arrangement. Returning from a game
     // recreates them off the UI thread. A late result cannot refill a stopped Home.
     private var backgroundGeneration = 0
-    private var gridWide: Boolean? = null
+    private var arrangement: Pair<PanelLayout, PanelLayout>? = null
 
-    internal fun prepare(wideGrid: Boolean) {
-        if (closed || gridWide == wideGrid) return
+    internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout) {
+        val screens = gridLayout to heroLayout
+        if (closed || arrangement == screens) return
         icons.resize(HOME_ICONS)
-        gridWide = wideGrid
+        arrangement = screens
         val generation = ++backgroundGeneration
         val needMaterials = glass == null
         scenes.execute {
@@ -280,12 +284,8 @@ class Artwork(
             val tile = if (needMaterials) background.glass(false) else null
             val lit = if (needMaterials) background.glass(true) else null
             val pool = if (needMaterials) background.halo() else null
-            val grid =
-                if (wideGrid) background.backdrop(1920, 1080, false)
-                else background.backdrop(1280, 960, false)
-            val art =
-                if (wideGrid) background.backdrop(1280, 960, true)
-                else background.backdrop(1920, 1080, true)
+            val grid = background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
+            val art = background.backdrop(heroLayout.widthPx, heroLayout.heightPx, true)
             main.post {
                 if (closed || generation != backgroundGeneration) return@post
                 if (needMaterials) {
@@ -301,7 +301,7 @@ class Artwork(
     }
 
     fun closeDrawer() {
-        if (gridWide != null) return
+        if (arrangement != null) return
         ++tileGeneration
         tiles.queue.clear()
         pending.clear()
@@ -311,7 +311,7 @@ class Artwork(
 
     fun stopHome() {
         ++backgroundGeneration
-        gridWide = null
+        arrangement = null
         field = null
         wallpaper = null
         releaseScenes()
@@ -403,7 +403,7 @@ class Artwork(
                     if (wanted != null && item === wanted && current == null) {
                         changed()
                     } else if (
-                        gridWide == null || item === neighbor || visibleTiles.contains(item)
+                        arrangement == null || item === neighbor || visibleTiles.contains(item)
                     ) {
                         pageChanged()
                     }
@@ -412,7 +412,7 @@ class Artwork(
         }
     }
 
-    private var wide = false
+    private var panel: PanelLayout? = null
 
     // All queue bookkeeping belongs to the UI thread. Keep the visible selection and one
     // predicted neighbor. An in-flight neighbor becomes the main request without decoding twice.
@@ -438,10 +438,10 @@ class Artwork(
         }
     }
 
-    fun select(item: Entry?, next: Entry?, wideDisplay: Boolean) {
-        if (wide != wideDisplay) {
+    internal fun select(item: Entry?, next: Entry?, layout: PanelLayout) {
+        if (panel != layout) {
             releaseScenes()
-            wide = wideDisplay
+            panel = layout
         }
         wanted = item
         neighbor = null
@@ -464,11 +464,11 @@ class Artwork(
         )
             return
         val hideLogo = item.hideLogo
-        val wideDisplay = wide
+        val layout = panel ?: return
         val job =
             object : Runnable {
                 override fun run() {
-                    val ready = Scene(item, wideDisplay, hideLogo, palette)
+                    val ready = Scene(item, layout, hideLogo, palette)
                     main.post {
                         if (
                             !loading.remove(item, this) ||

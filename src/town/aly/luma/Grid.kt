@@ -16,7 +16,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val colors: Palette
     private val browser: Browser
     private val draw: Studio
-    private val panel = PanelLayout.forWindow(context, wide)
+    internal val panel = PanelLayout.forWindow(context, wide)
     private val logicalWidth = panel.width
     private val logicalHeight = panel.height
     private val titleY = logicalHeight - if (wide) 218f else 258f

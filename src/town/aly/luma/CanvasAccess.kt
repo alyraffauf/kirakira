@@ -20,6 +20,7 @@ class CanvasAccess(
     private val width: Float,
     private val height: Float,
     private val populate: (CanvasAccess) -> Unit,
+    private val inset: Float = 0f,
 ) : AccessibilityNodeProvider() {
     private val manager = host.context.getSystemService(AccessibilityManager::class.java)
     private val controls = linkedMapOf<Int, Control>()
@@ -100,7 +101,12 @@ class CanvasAccess(
         val sx = host.width / width
         val sy = host.height / height
         val bounds =
-            Rect(Math.round(l * sx), Math.round(t * sy), Math.round(r * sx), Math.round(b * sy))
+            Rect(
+                Math.round((l + inset) * sx),
+                Math.round(t * sy),
+                Math.round((r + inset) * sx),
+                Math.round(b * sy),
+            )
         val child = Control(label, bounds, click)
         if (bounds.intersect(0, 0, host.width, host.height)) {
             val id = ids.computeIfAbsent(key, { ignored -> ++nextId })

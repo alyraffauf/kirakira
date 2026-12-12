@@ -164,6 +164,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     override fun onConfigurationChanged(change: Configuration) {
         super.onConfigurationChanged(change)
         refreshAppearance()
+        resizeIfNeeded()
     }
 
     override fun onStart() {
@@ -277,7 +278,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 setContentView(grid)
             }
         }
-        art.prepare(second == null || swapped)
+        art.prepare(grid.panel, hero.panel)
         changed()
     }
 
@@ -289,7 +290,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
         main.post(::attach)
     }
 
-    override fun onDisplayChanged(id: Int) {}
+    override fun onDisplayChanged(id: Int) {
+        if (id == display.displayId || id == second?.display?.displayId) resizeIfNeeded()
+    }
+
+    private fun resizeIfNeeded() {
+        if (!visible || !::grid.isInitialized || !::hero.isInitialized) return
+        if (
+            grid.panel != PanelLayout.forWindow(grid.context, grid.panel.wide) ||
+                hero.panel != PanelLayout.forWindow(hero.context, hero.panel.wide)
+        ) {
+            attach()
+        }
+    }
 
     override fun onWindowFocusChanged(focused: Boolean) {
         super.onWindowFocusChanged(focused)
@@ -388,7 +401,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 browser.predicted(stride)
             else null
         hero.selectionChanged()
-        art.select(item, next, !large)
+        art.select(item, next, hero.panel)
         if (item != null) {
             if (item.folder()) {
                 subtitle = item.count.toString() + if (item.count == 1) " title" else " titles"

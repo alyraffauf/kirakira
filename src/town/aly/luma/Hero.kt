@@ -13,7 +13,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val colors: Palette
     private val draw: Studio
-    private val panel = PanelLayout.forWindow(context, wide)
+    internal val panel = PanelLayout.forWindow(context, wide)
     private val w = panel.width
     private val h = panel.height
     val frame: FrameLayout
@@ -268,7 +268,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             if (scene != null && scene.backdrop != null) {
                 c.drawBitmap(
                     scene.backdrop,
-                    0f,
+                    (w - scene.backdrop.width) / 2,
                     (if (wide) 178f else 169f) + panel.extraHeight * .4f,
                     null,
                 )
@@ -306,10 +306,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             return
         }
         if (scene != null && scene.backdrop != null) {
-            c.save()
-            c.translate(0f, panel.extraHeight / 2)
             scene.drawPoster(c, draw, colors, wide)
-            c.restore()
         } else if (scene != null && scene.logo != null) {
             draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
         } else {

@@ -67,7 +67,10 @@ class Companion : Activity() {
         if (item.hero != null || item.cover != null || needsField) {
             home.loader.execute {
                 val material = Porcelain(view.colors)
-                val field = if (needsField) material.backdrop(1280, 960, false) else null
+                val field =
+                    if (needsField)
+                        material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
+                    else null
                 val glass = if (needsField) material.glass(false) else null
                 val banner = Artwork.decode(item.hero, 1280)
                 val cover = Artwork.decode(item.cover, 360)
@@ -253,7 +256,7 @@ class Companion : Activity() {
 
     fun askFavorite(entry: Entry) {
         if (entry.folder() || promptOpen() || !visible) return
-        val scale = minOf(view.width / 1280f, view.height / 960f)
+        val scale = view.panel.scale
         fun px(units: Int) = (units * scale).toInt()
         val colors = view.colors
         val type = view.draw

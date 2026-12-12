@@ -27,7 +27,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private var trophyLeft: Float = Float.NaN
     private val drag = TouchDrag()
     private val drawerY: Slide
-    private val panel = PanelLayout.forWindow(activity, wide = false)
+    internal val panel = PanelLayout.forWindow(activity, wide = false)
     private val extra = panel.extraHeight
     private val drawerHeight: Float
     private var pulling = false
@@ -80,7 +80,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 Shader.TileMode.CLAMP,
             )
         )
-        access = CanvasAccess(this, 1280f, panel.height, ::describe)
+        access = CanvasAccess(this, panel.width, panel.height, ::describe, panel.inset)
     }
 
     override fun getAccessibilityNodeProvider(): CanvasAccess = access
@@ -234,14 +234,15 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         c.drawColor(if (activity.sleeping()) Color.BLACK else colors.canvas)
         if (activity.sleeping()) return
         c.save()
-        c.scale(width / 1280f, height / panel.height)
+        c.scale(panel.scale, panel.scale)
+        c.translate(panel.inset, 0f)
         if (drawerY.animate(drawingTime, android.animation.ValueAnimator.areAnimatorsEnabled())) {
             postInvalidateOnAnimation()
         } else if (drawer != null && drawerY.position == drawerHeight && !pulling) {
             closeDrawer()
         }
         if (banner == null || badgesOpen) {
-            draw.bitmap(c, field, 0f, 0f, 1280f, panel.height, true)
+            draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
         }
         if (badgesOpen) {
             draw.hinge(c, 1280f, colors)
@@ -260,8 +261,14 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (drawer != null) {
                 c.save()
                 c.translate(0f, drawerY.position)
-                c.drawRect(0f, 0f, 1280f, panel.height, draw.fill(colors.canvas))
-                draw.bitmap(c, field, 0f, 0f, 1280f, panel.height, true)
+                c.drawRect(
+                    -panel.inset,
+                    0f,
+                    1280f + panel.inset,
+                    panel.height,
+                    draw.fill(colors.canvas),
+                )
+                draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
                 c.clipRect(0f, 0f, 1280f, drawerHeight - drawerY.position)
                 drawer?.render(c)
                 c.restore()
@@ -310,8 +317,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun game(c: Canvas) {
         c.save()
-        c.clipRect(0f, 130f, 1280f, 774f + extra)
-        draw.bitmap(c, banner, 0f, 130f, 1280f, 774f + extra, true)
+        c.clipRect(-panel.inset, 130f, 1280f + panel.inset, 774f + extra)
+        draw.bitmap(c, banner, -panel.inset, 130f, 1280f + panel.inset, 774f + extra, true)
         c.drawPaint(shade)
         c.restore()
         val tile = if (cover == null) home.art.tile(item) else cover
@@ -482,10 +489,12 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val x = e.x * 1280 / width
-        val y = e.y * panel.height / height
+        val x = panel.contentX(e.x)
+        val y = e.y / panel.scale
         val action = e.actionMasked
-        if (!drag.read(this, e, 1280f, panel.height)) return true
+        if (action == MotionEvent.ACTION_DOWN && x !in 0f..1280f && !activity.sleeping())
+            return false
+        if (!drag.read(this, e, panel.width, panel.height)) return true
         if (drag.down) {
             wasOpen = drawer != null && drawerY.position < drawerHeight / 2f
             pulling = drawerY.grab()
