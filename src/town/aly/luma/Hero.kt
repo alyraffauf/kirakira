@@ -23,7 +23,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     private var shown = false
     private var zooming = false
     private var strip = 0
-    @Volatile private var previous: Snapshot? = null
+    @Volatile private var previous: StatusKey? = null
     private var overlay: SurfaceControl? = null
     private var layer: Surface? = null
     private var transaction: SurfaceControl.Transaction? = null
@@ -43,10 +43,20 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         getHolder().addCallback(this)
     }
 
+    private class StatusKey(
+        val paper: Bitmap?,
+        val progress: String,
+        val earned: Int,
+        val battery: Int,
+        val clock: String,
+        val online: Boolean,
+        val collection: String,
+    )
+
     // Keep the artwork and labels in one snapshot, never a new title over the previous game.
     private inner class Snapshot {
         val item: Entry? = home.browser.highlighted()
-        val scene: Artwork.Scene? = home.art.current
+        val scene: Artwork.Scene? = home.art.current?.takeIf { it.retain() }
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
         val paper: Bitmap? = home.art.wallpaper
         val online: Boolean = home.online
@@ -64,6 +74,16 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             else ""
         val battery: Int = home.battery
         val empty: String = if (!home.browser.loaded()) "Opening library…" else home.browser.title()
+        private var released = false
+
+        fun release() {
+            if (!released) {
+                released = true
+                scene?.release()
+            }
+        }
+
+        fun statusKey() = StatusKey(paper, progress, earned, battery, clock, online, collection)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -115,10 +135,10 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         }
         layer?.let { old ->
             layer = null
-            if (home.loader.isShutdown()) {
+            if (home.heroRenderer.isShutdown()) {
                 old.release()
             } else {
-                home.loader.execute(old::release)
+                home.heroRenderer.execute(old::release)
             }
         }
     }
@@ -192,59 +212,91 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 (item.hero != null || item.logo != null) &&
                 (snapshot.scene == null || snapshot.scene.item !== item)
         ) {
+            snapshot.release()
             pending = null
             return
         }
         pending = snapshot
         val target = layer
         val height = strip
-        home.loader.execute {
-            if (!live || snapshot !== pending) return@execute
-            val holder = getHolder()
-            if (statusChanged(snapshot) || target == null) {
-                val c = holder.lockCanvas()
-                if (c == null) return@execute
-                try {
-                    if (target != null) {
-                        c.clipRect(0, 0, c.width, height)
-                    }
-                    c.scale(c.width / w, c.height / h)
-                    c.drawColor(colors.canvas)
-                    draw.bitmap(c, snapshot.paper, 0f, 0f, w, h, true)
-                    status(c, snapshot)
-                    if (target == null) {
-                        content(c, snapshot)
-                    }
-                } finally {
-                    holder.unlockCanvasAndPost(c)
-                }
-                previous = snapshot
-            }
-            if (target != null) {
-                var canvas: Canvas
-                try {
-                    canvas = target.lockCanvas(null)
-                } catch (failure: RuntimeException) {
-                    home.main.post {
-                        if (live && layer === target) {
-                            releaseOverlay()
-                            bind()
-                        }
-                    }
-                    return@execute
-                }
-                try {
-                    canvas.translate(0f, (-height).toFloat())
-                    canvas.scale(canvas.width / w, (canvas.height + height) / h)
-                    canvas.drawColor(colors.canvas)
-                    draw.bitmap(canvas, snapshot.paper, 0f, 0f, w, h, true)
-                    content(canvas, snapshot)
-                } finally {
-                    target.unlockCanvasAndPost(canvas)
-                }
-            }
-            home.main.post { present(snapshot) }
+        if (home.heroRenderer.isShutdown()) {
+            snapshot.release()
+            return
         }
+        home.heroRenderer.execute {
+            try {
+                if (!live || snapshot !== pending) return@execute
+                val holder = getHolder()
+                if (statusChanged(snapshot) || target == null) {
+                    val c = holder.lockCanvas()
+                    if (c == null) return@execute
+                    try {
+                        if (target != null) {
+                            c.clipRect(0, 0, c.width, height)
+                        }
+                        c.scale(c.width / w, c.height / h)
+                        if (snapshot.paper == null) {
+                            c.drawColor(colors.canvas)
+                        } else {
+                            draw.bitmap(c, snapshot.paper, 0f, 0f, w, h, true)
+                        }
+                        status(c, snapshot)
+                        if (target == null) {
+                            content(c, snapshot)
+                        }
+                    } finally {
+                        holder.unlockCanvasAndPost(c)
+                    }
+                    previous = snapshot.statusKey()
+                }
+                if (target != null) {
+                    var canvas: Canvas
+                    try {
+                        canvas = target.lockCanvas(null)
+                    } catch (failure: RuntimeException) {
+                        home.main.post {
+                            if (live && layer === target) {
+                                releaseOverlay()
+                                bind()
+                            }
+                        }
+                        return@execute
+                    }
+                    try {
+                        canvas.translate(0f, (-height).toFloat())
+                        canvas.scale(canvas.width / w, (canvas.height + height) / h)
+                        drawOverlayBackdrop(canvas, snapshot)
+                        content(canvas, snapshot)
+                    } finally {
+                        target.unlockCanvasAndPost(canvas)
+                    }
+                }
+                home.main.post { present(snapshot) }
+            } finally {
+                snapshot.release()
+            }
+        }
+    }
+
+    private fun drawOverlayBackdrop(c: Canvas, data: Snapshot) {
+        val paper = data.paper
+        if (paper == null) {
+            c.drawColor(colors.canvas)
+            return
+        }
+        val bounds =
+            if (data.item != null && !data.item.folder()) data.scene?.posterBounds() else null
+        if (bounds == null) {
+            draw.bitmap(c, paper, 0f, 0f, w, h, true)
+            return
+        }
+        val radius = (if (wide) 59f else 46f) + 2f
+        c.save()
+        // Exclude the opaque interior of the rounded poster to skip ~90% of the software blit.
+        c.clipOutRect(bounds.left + radius, bounds.top, bounds.right - radius, bounds.bottom)
+        c.clipOutRect(bounds.left, bounds.top + radius, bounds.right, bounds.bottom - radius)
+        draw.bitmap(c, paper, 0f, 0f, w, h, true)
+        c.restore()
     }
 
     private fun content(c: Canvas, data: Snapshot) {
@@ -484,6 +536,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             if (paper == null) {
                 c.drawColor(colors.canvas)
             } else {
+                home.art.wallpaperHardwareDrawn = true
                 painter.bitmap(c, paper, 0f, 0f, w, h, true)
             }
             if (pull.position != 0f) {

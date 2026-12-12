@@ -64,6 +64,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val focus: View
     private var oldStart = -1
     private var oldTab = ""
+    private var focusTight = false
+    private val tightenFocus = Runnable {
+        if (focusTight && width > 0 && height > 0) {
+            layoutFocus(true)
+        }
+    }
 
     init {
         colors = home.palette
@@ -76,7 +82,15 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             object : View(context) {
                 override fun onDraw(canvas: Canvas) {
                     canvas.translate((-getLeft()).toFloat(), (-getTop()).toFloat())
-                    canvas.scale(this@Grid.width / logicalWidth, this@Grid.height / logicalHeight)
+                    if (
+                        this@Grid.width.toFloat() != logicalWidth ||
+                            this@Grid.height.toFloat() != logicalHeight
+                    ) {
+                        canvas.scale(
+                            this@Grid.width / logicalWidth,
+                            this@Grid.height / logicalHeight,
+                        )
+                    }
                     cursor(canvas)
                 }
             }
@@ -180,21 +194,32 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         toX = x
         toY = y
         started = if (committing || dragging) now - 600 else now
+        val initial = oldStart < 0
         oldStart = browser.start()
         oldTab = browser.tab
-        setAccessibilityPaneTitle(browser.title())
+        if (folder || initial) {
+            setAccessibilityPaneTitle(browser.title())
+        }
         describeFocus()
-        requestLayout()
+        focusTight = false
+        if (width > 0 && height > 0) {
+            layoutFocus()
+        } else {
+            requestLayout()
+        }
         focus.invalidate()
         invalidate()
     }
 
     override fun onDraw(c: Canvas) {
-        c.scale(width / logicalWidth, height / logicalHeight)
+        if (width.toFloat() != logicalWidth || height.toFloat() != logicalHeight) {
+            c.scale(width / logicalWidth, height / logicalHeight)
+        }
         val field = home.art.field
         if (field == null) {
             c.drawColor(colors.canvas)
         } else {
+            home.clearGridWindowBackground()
             draw.bitmap(c, field, 0f, 0f, logicalWidth, logicalHeight, true)
         }
         if (!browser.loaded()) {
@@ -302,16 +327,24 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     // Keep the animated region local to the cursor. The rest of the page stays in HWUI's display
     // list.
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+    private fun layoutFocus(tight: Boolean = focusTight) {
         val sx = width / logicalWidth
         val sy = height / logicalHeight
         val margin = tile * .86f + if (arriving) 152 else 0
+        val leftX = if (tight) toX else minOf(fromX, toX)
+        val rightX = if (tight) toX else maxOf(fromX, toX)
+        val topY = if (tight) toY else minOf(fromY, toY)
+        val bottomY = if (tight) toY else maxOf(fromY, toY)
         focus.layout(
-            ((minOf(fromX, toX) - margin) * sx).toInt(),
-            ((minOf(fromY, toY) - margin) * sy).toInt(),
-            ((maxOf(fromX, toX) + margin) * sx).toInt(),
-            ((maxOf(fromY, toY) + margin) * sy).toInt(),
+            ((leftX - margin) * sx).toInt(),
+            ((topY - margin) * sy).toInt(),
+            ((rightX + margin) * sx).toInt(),
+            ((bottomY + margin) * sy).toInt(),
         )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        layoutFocus()
     }
 
     // Stagger by distance from the folder that was opened, not by list order.
@@ -402,6 +435,10 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             )
         }
         c.restore()
+        if (!focusTight && time >= 1f && !arriving && (fromX != toX || fromY != toY)) {
+            focusTight = true
+            post(tightenFocus)
+        }
         if (shine < 1 || arriving) {
             focus.postInvalidateOnAnimation()
         }

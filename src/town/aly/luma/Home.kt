@@ -18,6 +18,16 @@ import town.aly.luma.Companion as GameCompanion
 class Home : Activity(), DisplayManager.DisplayListener {
     val browser = Browser()
     val loader: ExecutorService = Executors.newSingleThreadExecutor()
+    val heroRenderer: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(
+                {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+                    runnable.run()
+                },
+                "Luma-Hero",
+            )
+        }
     val main = Handler(Looper.getMainLooper())
     val pad =
         Pad(
@@ -56,6 +66,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var visible = false
     private var reading = false
     private var fileAccess = false
+    private var gridWindowBackgroundCleared = false
     var dense = false
     var tool = -1
     private var lastMove = 0L
@@ -126,6 +137,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         hero?.bind()
+                    }
+                },
+                { paper ->
+                    if (heroRenderer.isShutdown) {
+                        paper.recycle()
+                    } else {
+                        heroRenderer.execute(paper::recycle)
                     }
                 },
             )
@@ -257,6 +275,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
             presentation.window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         }
         val presentation = second
+        gridWindowBackgroundCleared = false
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.canvas))
         if (presentation != null) {
             try {
                 val other = presentation.context
@@ -281,6 +301,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         immersive(window)
         art.prepare(grid.panel, hero?.panel)
         changed()
+    }
+
+    fun clearGridWindowBackground() {
+        if (gridWindowBackgroundCleared) return
+        gridWindowBackgroundCleared = true
+        val wideGrid = swapped || second == null
+        val target = if (wideGrid) window else second?.window
+        target?.setBackgroundDrawable(null)
     }
 
     override fun onDisplayAdded(id: Int) {
@@ -328,12 +356,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
         displays.unregisterDisplayListener(this)
         second?.dismiss()
         second = null
-        art.stopHome()
+        art.stopHome(companion != null)
         companion?.let {
             art.loadTile(it.item)
             browser.tray.forEach(art::loadTile)
         }
         super.onStop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!visible && ::art.isInitialized && level >= TRIM_MEMORY_BACKGROUND) {
+            art.trimMemory(companion != null)
+        }
     }
 
     override fun onDestroy() {
@@ -342,6 +377,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         loader.shutdown()
         achievements.close()
         art.close()
+        heroRenderer.shutdown()
         super.onDestroy()
     }
 
@@ -424,7 +460,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
             main.postDelayed(warmFolder, 165L)
         }
         grid.selected()
-        updateProgress()
+        progress = achievements.progress(browser.highlighted())
+        hero?.controlsChanged()
+        hero?.bind()
     }
 
     fun focusTray(index: Int) {
