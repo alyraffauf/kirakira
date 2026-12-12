@@ -17,7 +17,7 @@ Browse your library on the lower display while the upper display shows folder ca
   <a href="#controls">Controls</a> ·
   <a href="docs/guide.md">User guide</a> ·
   <a href="BENCHMARKS.md">Benchmarks</a> ·
-  <a href="DESIGN.md">Design</a>
+  <a href="#development">Development</a>
 </p>
 
 ## Highlights
@@ -95,7 +95,18 @@ With **touch**, tap a tile to select it, tap again to open it, or hold for optio
 
 ## Development
 
-Run `./test.sh` to execute the unit tests and property suites. See [the testing guide](tests/README.md) for seed replay and dual-display device checks, [DESIGN.md](DESIGN.md) for the UI and rendering notes, and [BENCHMARKS.md](BENCHMARKS.md) for device measurements.
+Run `./test.sh` for host tests. To replay a property failure, run the command printed for that suite on the failing revision, for example `SEED=31415926 CASES=20000 ./test.sh --properties navigation`. The [benchmarks](BENCHMARKS.md) cover frame pacing on hardware.
+
+Use `./art/render.sh` with resvg 0.50 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
+
+### Screen reader checks
+
+Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily and needs at least two pages of apps.
+
+- Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**.
+- Launch a single-screen app such as Clock and run `./tests/device/run.sh companion` with the lower screen awake.
+
+The client checks Android accessibility actions and bounds. Spoken labels, focus order across displays and controller focus in the game still need a person to check them.
 
 ### Publish a release
 
