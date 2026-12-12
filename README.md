@@ -1,5 +1,7 @@
 # Luma
 
+[![Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml/badge.svg)](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
+
 Luma 0.3.1 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
 
 ## Set up Home
@@ -63,7 +65,7 @@ Luma downloads platform hash lists over HTTPS and compares them to game content 
 
 ## Build and install
 
-Use a JDK 21 installation, Android SDK Platform 35, Build Tools 35.0.0, Android platform tools, Bash and zip. Set `ANDROID_HOME` to the SDK directory if it differs from the default macOS location. The source targets Java 17. The build uses the Android SDK tools directly and has no Gradle or network dependency.
+Use a JDK 21 installation, Android SDK Platform 35, Build Tools 35.0.0, Android platform tools, Bash and zip. Set `ANDROID_HOME` to the SDK directory if it differs from the default macOS location. The source targets Java 17. The APK builds offline using the Android SDK tools directly. The first test run needs curl, shasum and network access to fetch checksum-pinned test dependencies. See the [testing guide](tests/README.md) for the property suites, replay commands and CI checks.
 
 ```sh
 export ANDROID_HOME="$HOME/Library/Android/sdk"

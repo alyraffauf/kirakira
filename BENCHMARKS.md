@@ -1,6 +1,6 @@
 # Luma 0.3.1 on the Retroid Pocket Duo Lite
 
-The installed APK and the local build have the same SHA-256 digest, `d2158e5abfdbfe3ff961a9f4f8d0b788da5060a8e2cb3d2faf1bfb02df0ae0e4`. The 1920 × 1080 and 1280 × 960 displays ran at their native 60 Hz modes with animations enabled. These measurements used the final build with the full system names, System appearance in dark mode, Glow focus, the four-app tray, tile highlights, folder and page motion, cover preloading and artwork zoom.
+The installed APK and the local build at the time of the benchmark shared SHA-256 digest `d2158e5abfdbfe3ff961a9f4f8d0b788da5060a8e2cb3d2faf1bfb02df0ae0e4`. The 1920 × 1080 and 1280 × 960 displays ran at their native 60 Hz modes with animations enabled. These measurements used the initial 0.3.1 build before the property-test fixes, with the full system names, System appearance in dark mode, Glow focus, the four-app tray, tile highlights, folder and page motion, cover preloading and artwork zoom.
 
 | Grid | Right presses | Delay (ms) | Frames | Late | 95th percentile (ms) | Grid FPS, last 115 intervals | Capture |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
