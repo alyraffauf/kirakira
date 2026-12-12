@@ -659,10 +659,16 @@ class Palette(val theme: Theme) {
         fun withAlpha(rgb: Int, alpha: Int): Int = ((alpha and 0xff) shl 24) or (rgb and 0x00ffffff)
 
         fun blend(a: Int, b: Int, t: Float): Int {
-            val u = 1f - t
-            val r = (((a ushr 16) and 0xff) * u + ((b ushr 16) and 0xff) * t).toInt().coerceIn(0, 255)
-            val g = (((a ushr 8) and 0xff) * u + ((b ushr 8) and 0xff) * t).toInt().coerceIn(0, 255)
-            val bl = ((a and 0xff) * u + (b and 0xff) * t).toInt().coerceIn(0, 255)
+            val c = if (t.isNaN()) 0f else t.coerceIn(0f, 1f)
+            val ar = (a ushr 16) and 0xff
+            val ag = (a ushr 8) and 0xff
+            val ab = a and 0xff
+            val br = (b ushr 16) and 0xff
+            val bg = (b ushr 8) and 0xff
+            val bb = b and 0xff
+            val r = (ar + (br - ar) * c).toInt().coerceIn(0, 255)
+            val g = (ag + (bg - ag) * c).toInt().coerceIn(0, 255)
+            val bl = (ab + (bb - ab) * c).toInt().coerceIn(0, 255)
             return 0xff000000.toInt() or (r shl 16) or (g shl 8) or bl
         }
     }

@@ -408,6 +408,23 @@ object LibraryTest {
         padTests()
         appearanceTests()
         motionTests()
+        check(Motion.progress(0L, 0) == 1f && Motion.progress(-1L, 0) == 0f, "zero duration progress")
+        check(Motion.progress(-50L, -100) == 0f, "negative duration progress")
+        check(Motion.wobble(Float.NaN) == 0f, "NaN wobble")
+        check(Motion.wave(Float.NaN, 0f, 0f, 0f) == 0f, "NaN wave")
+        check(
+            Palette.blend(0xff000005.toInt(), 0xff000005.toInt(), 0.003f) == 0xff000005.toInt(),
+            "Palette.blend idempotency",
+        )
+        check(
+            Palette.blend(0xff804020.toInt(), 0xff2060a0.toInt(), Float.POSITIVE_INFINITY) ==
+                0xff2060a0.toInt(),
+            "Palette.blend clamps +Inf",
+        )
+        check(
+            Palette.blend(0xff804020.toInt(), 0xff2060a0.toInt(), Float.NaN) == 0xff804020.toInt(),
+            "Palette.blend handles NaN",
+        )
         hashTests()
         println(
             "Library, folders, tray, artwork, D-pad, appearance, motion, navigation and ROM" +
