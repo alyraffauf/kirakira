@@ -22,7 +22,7 @@ Press **Y → Pin to tray** on any app, game or folder. The tray holds eight sho
 
 Tap a shortcut once to open it. With a controller, press **Down** from the bottom row, use **Left / Right** to choose and **A** to open. **Up** or **B** returns to your previous tile. Press **Y** on a shortcut or hold it on the touch screen to move it left or right or unpin it.
 
-Under **Start → Settings → Appearance**, choose **System** to follow Android or set **Light** or **Dark** manually. **Glow focus** lifts the tile and adds mint light and an underline. **Corner focus** uses four sliding corner marks. These choices are saved independently.
+Under **Start → Settings → Appearance**, choose **System** to follow Android or set **Light** or **Dark** manually. Glow lifts the selected tile and underlines it in the theme color.
 
 ## In-game companion
 

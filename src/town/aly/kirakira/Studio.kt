@@ -18,6 +18,7 @@ class Studio(context: Context) {
     private var hingeShader: Shader? = null
     private var hingeTheme: Palette.Theme? = null
     val glyphs = Glyphs(context)
+    internal val systemTile = SystemTile(this)
 
     init {
         val faces = typefaces(context.applicationContext)
@@ -74,27 +75,6 @@ class Studio(context: Context) {
         text.setTextSize(size)
         text.color = color
         c.drawText(value, x, y, text)
-    }
-
-    fun brackets(c: Canvas, colors: Palette, x: Float, y: Float, r: Float, tint: Int) {
-        path.rewind()
-        val rad = r * .32f
-        val arm = r * .49f
-        path.moveTo(-r + arm, -r)
-        path.lineTo(-r + rad, -r)
-        path.quadTo(-r, -r, -r, -r + rad)
-        path.lineTo(-r, -r + arm)
-        c.save()
-        c.translate(x, y)
-        val shadow = colors.color(0x80ffffff.toInt(), 0x4012182c)
-        val alpha = (shadow ushr 24) * (tint ushr 24) / 255
-        val outline = Palette.withAlpha(shadow, alpha)
-        for (i in 0 until 4) {
-            c.drawPath(path, stroke(outline, r * .127f))
-            c.drawPath(path, stroke(tint, r * .088f))
-            c.rotate(90f)
-        }
-        c.restore()
     }
 
     fun heart(c: Canvas, x: Float, y: Float, r: Float, colors: Palette) {
@@ -233,9 +213,11 @@ class Studio(context: Context) {
         align: Paint.Align,
     ) {
         val width = measure(value, size, bold)
-        val fitted = if (width > max) size * maxOf(.70f, max / width) else size
+        // Leave a little room for glyph rounding when Android rasterizes the smaller type.
+        val scale = if (width > max) .97f * max / width else 1f
+        val fitted = size * maxOf(.70f, scale)
         val visible =
-            if (width > max) {
+            if (scale < .70f) {
                 text.textSize = fitted
                 TextUtils.ellipsize(value, text, max, TextUtils.TruncateAt.END).toString()
             } else value
@@ -314,17 +296,8 @@ class Studio(context: Context) {
         y: Float,
         r: Float,
     ) {
-        val s = r * 1.25f
-        if (base != null) {
-            bitmap(c, base, x - s, y - s, x + s, y + s, false)
-        } else {
-            box(c, x - r, y - r, x + r, y + r, r * .43f, colors.tile)
-        }
-        val b = art.tile(item)
         val inset = if (item.folder()) 0f else r * .068f
-        if (b != null) {
-            bitmap(c, b, x - r + inset, y - r + inset, x + r - inset, y + r - inset, false)
-        }
+        systemTile.draw(c, x, y, r * 2, colors, base, art.tile(item), inset)
     }
 
     fun tile(e: Entry, cover: Bitmap?, palette: Palette): Bitmap {
@@ -332,9 +305,7 @@ class Studio(context: Context) {
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.scale(size / 244f, size / 244f)
-        path.rewind()
-        rect.set(0f, 0f, 244f, 244f)
-        path.addRoundRect(rect, 54f, 54f, Path.Direction.CW)
+        path.squircle(122f, 122f, 122f)
         c.save()
         c.clipPath(path)
         if (cover != null) {

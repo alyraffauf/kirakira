@@ -355,13 +355,6 @@ class Panels(private val home: Home) {
                     { themes(home.darkTheme) },
                     tint = home.darkTheme.swatch,
                 ),
-                Choice("sparkle-duotone", "Glow focus", { home.focusStyle(true) }, home.glow),
-                Choice(
-                    "corners-out-duotone",
-                    "Corner focus",
-                    { home.focusStyle(false) },
-                    !home.glow,
-                ),
             ),
         )
     }

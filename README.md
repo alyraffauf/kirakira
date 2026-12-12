@@ -29,7 +29,7 @@ Browse your library on the lower display while the upper display shows folder ca
 
 ## Themes
 
-Pick **System**, **Light**, or **Dark** under **Settings → Appearance**, then assign separate Light and Dark palettes from **KiraKira** and the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes (10 themes total), paired with **Glow** or **Corner** focus. Surfaces, backdrops, top status pills, battery meters, folder accents, focus halos, and menus all follow the active palette.
+Pick **System**, **Light**, or **Dark** under **Settings → Appearance**, then assign separate Light and Dark palettes from **KiraKira** and the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes (10 themes total). The status pills, toolbar and dock share the theme’s tint. Glow highlights the current selection.
 
 <p align="center">
   <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Madoromi Haru (Day) theme on the Retroid Pocket Duo Lite, showing sakura washi surfaces, rose status pills, and the Game Boy gallery."></a>

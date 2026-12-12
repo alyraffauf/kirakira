@@ -135,8 +135,9 @@ class Artwork(
             }
             wash = null
             val margin = (if (wide) 32 else 26).toFloat()
+            // Leave the outer half of the poster rim inside the clipped artwork surface.
             val frame =
-                RectF(margin, if (wide) 128f else 114f, panel.width - margin, panel.height - margin)
+                RectF(margin, panel.statusHeight + 2, panel.width - margin, panel.height - margin)
             val posterW = maxOf(1, Math.round(frame.width() * panel.scale))
             val posterH = maxOf(1, Math.round(frame.height() * panel.scale))
             val source = decodeCover(item.hero, posterW, posterH, false)
@@ -638,7 +639,6 @@ class Artwork(
     private val scratchPool = ArrayDeque<Bitmap>(2)
     private val trimScratch = Runnable { clearScratchPool() }
     private val studio = Studio(this.context)
-    private val material = Porcelain(palette)
     private var wanted: Entry? = null
     private var predicted: Entry? = null
     private var neighbor: Entry? = null
@@ -815,7 +815,7 @@ class Artwork(
             }
             val icon =
                 try {
-                    if (item.folder()) material.system(studio, item, cover, if (wideGrid) 304 else 264)
+                    if (item.folder()) studio.systemTile.system(item, cover, palette, if (wideGrid) 304 else 264)
                     else studio.tile(item, cover, palette)
                 } finally {
                     cover?.recycle()

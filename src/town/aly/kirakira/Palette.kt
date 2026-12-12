@@ -67,8 +67,6 @@ class Palette(val theme: Theme) {
     val haloCoreShadow: Int
     val hingeRamp: IntArray
     val trayRamp: IntArray
-    val statusPillBg: Int
-    val statusPillRim: Int
     val buttonPrimary: Int
     val buttonSecondary: Int
     val buttonFocus: Int
@@ -122,8 +120,6 @@ class Palette(val theme: Theme) {
                 haloCoreShadow = 0xacff5692.toInt()
                 hingeRamp = intArrayOf(0xb8ffffff.toInt(), 0x9ef7faff.toInt(), 0x8aeef4fc.toInt())
                 trayRamp = intArrayOf(0xf2ffffff.toInt(), 0xa4f8fbff.toInt(), 0xd4ebf2fa.toInt())
-                statusPillBg = 0xe8fff5f9.toInt()
-                statusPillRim = 0x48e44a82
                 buttonPrimary = 0xffd8e7f8.toInt()
                 buttonSecondary = 0xffe7ecf3.toInt()
                 buttonFocus = 0xffffadc9.toInt()
@@ -184,8 +180,6 @@ class Palette(val theme: Theme) {
                 haloCoreShadow = 0xd8ff66a0.toInt()
                 hingeRamp = intArrayOf(0xd60e1014.toInt(), 0xc20a0b0e.toInt(), 0xb0060709.toInt())
                 trayRamp = intArrayOf(0xe22a2c34.toInt(), 0xee16181e.toInt(), 0xf41c1e24.toInt())
-                statusPillBg = 0xc8221d23.toInt()
-                statusPillRim = 0x4aff8ab8
                 buttonPrimary = 0xff2b2e36.toInt()
                 buttonSecondary = 0xff22242b.toInt()
                 buttonFocus = 0xff7a2d51.toInt()
@@ -435,8 +429,6 @@ class Palette(val theme: Theme) {
                         withAlpha(tile, 0xac),
                         withAlpha(buttonSecondary, 0xd8),
                     )
-                statusPillBg = withAlpha(blend(white, accent, if (autumn) .09f else .10f), 0xe6)
-                statusPillRim = withAlpha(accent, 0x48)
                 buttonFocus = blend(tile, accent, if (autumn) .34f else .36f)
                 buttonPress = blend(tile, accent, if (autumn) .26f else .28f)
             }
@@ -645,11 +637,15 @@ class Palette(val theme: Theme) {
                         withAlpha(tile, 0xee),
                         withAlpha(cover, 0xf4),
                     )
-                statusPillBg = withAlpha(blend(buttonSecondary, tint, .14f), 0xc8)
-                statusPillRim = withAlpha(accent, 0x4c)
                 buttonFocus = blend(tile, tint, if (autumn) .42f else .44f)
                 buttonPress = blend(tile, tint, if (autumn) .32f else .34f)
             }
+        }
+        val tint =
+            if (dark) floatArrayOf(.16f, .115f, .26f) else floatArrayOf(.045f, .11f, .255f)
+        for (i in trayRamp.indices) {
+            val base = trayRamp[i]
+            trayRamp[i] = withAlpha(blend(base, accent, tint[i]), base ushr 24)
         }
     }
 

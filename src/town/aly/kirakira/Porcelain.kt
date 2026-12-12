@@ -168,9 +168,11 @@ class Porcelain(private val colors: Palette) {
         val b = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         color(colors.haloOuter).setShadowLayer(32f, 0f, 11f, colors.haloOuterShadow)
-        c.drawRoundRect(42f, 42f, 198f, 198f, 39f, 39f, p)
+        path.squircle(120f, 120f, 78f)
+        c.drawPath(path, p)
         color(colors.haloCore).setShadowLayer(16f, 0f, 5f, colors.haloCoreShadow)
-        c.drawRoundRect(44f, 44f, 196f, 196f, 38f, 38f, p)
+        path.squircle(120f, 120f, 76f)
+        c.drawPath(path, p)
         p.clearShadowLayer()
         b.prepareToDraw()
         return b
@@ -180,7 +182,7 @@ class Porcelain(private val colors: Palette) {
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val scale = size / 400f
-        r.set(40f, 40f, 360f, 360f)
+        path.squircle(200f, 200f, 160f)
         // Wide ambient float shadow + crisp contact shadow (shadow radii are in bitmap pixels).
         c.save()
         c.scale(scale, scale)
@@ -191,7 +193,7 @@ class Porcelain(private val colors: Palette) {
                 14f * scale,
                 colors.color(0x4034455d, 0xb8000000.toInt()),
             )
-        c.drawRoundRect(r, 78f, 78f, p)
+        c.drawPath(path, p)
         color(colors.color(0x66ffffff, 0xc00c0d11.toInt()))
             .setShadowLayer(
                 9f * scale,
@@ -199,25 +201,21 @@ class Porcelain(private val colors: Palette) {
                 4f * scale,
                 colors.color(0x2c2d3e56, 0x90000000.toInt()),
             )
-        c.drawRoundRect(r, 78f, 78f, p)
+        c.drawPath(path, p)
         p.clearShadowLayer()
-        if (active) {
-            ramp(96f, 360f, *colors.litRamp)
-        } else {
-            ramp(if (colors.dark) 235f else 330f, 370f, *colors.tileRamp)
-        }
-        c.drawRoundRect(r, 78f, 78f, p)
+        // Keep the lighting level across both edges, even at the small dock size.
+        val face = if (active) colors.litRamp else colors.tileRamp
+        ramp(0f, 360f, *face)
+        c.drawPath(path, p)
 
         // Clipped interior optical effects: pillow crown sheen, glaze, and subsurface accent glow.
-        path.rewind()
-        path.addRoundRect(r, 78f, 78f, Path.Direction.CW)
         c.save()
         c.clipPath(path)
         p.shader =
             LinearGradient(
+                0f,
                 40f,
-                40f,
-                215f,
+                0f,
                 215f,
                 if (active) {
                     if (colors.dark)
@@ -231,121 +229,34 @@ class Porcelain(private val colors: Palette) {
                 CLAMP,
             )
         c.drawRect(40f, 40f, 360f, 225f, p)
-        // Soft organic porcelain crown glaze along the upper-left shoulder.
         wash(
             c,
-            112f,
-            66f,
-            92f,
+            200f,
+            46f,
+            165f,
             if (active) colors.color(0x88ffffff.toInt(), 0x34ffffff)
             else colors.color(0x64ffffff, 0x1cffffff),
         )
         if (active) {
             // Subsurface accent bounce rising from the halo pool beneath the lifted tile.
             wash(c, 200f, 355f, 172f, colors.litBounce)
-            if (!colors.dark) {
-                wash(c, 326f, 74f, 110f, 0x2effecc4)
-            }
         }
         c.restore()
 
-        // Outer directional specular bevel.
-        p.setShader(
-            LinearGradient(
-                44f,
-                39f,
-                194f,
-                375f,
-                if (active) {
-                    if (colors.dark)
-                        intArrayOf(
-                            0xbaffffff.toInt(),
-                            Palette.withAlpha(colors.ink, 0x46),
-                            0x20ffffff,
-                            Palette.withAlpha(colors.accent, 0x56),
-                            Palette.withAlpha(colors.accent, 0x9c),
-                        )
-                    else
-                        intArrayOf(
-                            0xffffffff.toInt(),
-                            0xf8ffffff.toInt(),
-                            Palette.withAlpha(colors.accent, 0x62),
-                            Palette.withAlpha(colors.accent, 0x76),
-                            0xfcffffff.toInt(),
-                        )
-                } else if (colors.dark)
-                    intArrayOf(
-                        0x78ffffff,
-                        Palette.withAlpha(colors.ink, 0x28),
-                        0x10ffffff,
-                        Palette.withAlpha(colors.ink, 0x1e),
-                        Palette.withAlpha(colors.ink, 0x44),
-                    )
-                else
-                    intArrayOf(
-                        0xffffffff.toInt(),
-                        0xf4ffffff.toInt(),
-                        Palette.withAlpha(colors.ink, 0x36),
-                        Palette.withAlpha(colors.ink, 0x2c),
-                        0xfcffffff.toInt(),
-                    ),
-                null,
-                CLAMP,
-            )
+        // A uniform side rim keeps the silhouette legible at dock size.
+        val side =
+            if (active) Palette.withAlpha(colors.accent, if (colors.dark) 0x88 else 0x62)
+            else colors.color(0xe8ffffff.toInt(), 0x38ffffff)
+        val top = colors.color(Color.WHITE, if (active) 0x9affffff.toInt() else 0x76ffffff)
+        val bottom = if (active) colors.color(0xfaffffff.toInt(), side) else side
+        p.shader = LinearGradient(
+            0f, 40f, 0f, 360f, intArrayOf(top, side, side, bottom),
+            floatArrayOf(0f, .25f, .75f, 1f), CLAMP,
         )
         p.style = Paint.Style.STROKE
         p.strokeWidth = 5f
-        c.drawRoundRect(r, 78f, 78f, p)
-
-        // Inner luminous rim catchlight.
-        r.inset(5f, 5f)
-        p.setShader(
-            LinearGradient(
-                40f,
-                52f,
-                310f,
-                350f,
-                if (active) colors.color(0xfaffffff.toInt(), 0x4cffffff)
-                else colors.color(0xf6ffffff.toInt(), 0x2affffff),
-                if (active) Palette.withAlpha(colors.accent, 0x3c) else 0x16ffffff,
-                CLAMP,
-            )
-        )
-        p.strokeWidth = 3f
-        c.drawRoundRect(r, 73f, 73f, p)
+        c.drawPath(path, p)
         c.restore()
-        b.prepareToDraw()
-        return b
-    }
-
-    /** System icons keep their short labels legible on both grid densities. */
-    fun system(studio: Studio, e: Entry, cover: Bitmap?, size: Int = 264): Bitmap {
-        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        if (size != 320) {
-            c.scale(size / 320f, size / 320f)
-        }
-        val label = if (e.system != null && e.title == e.system.title) e.system.label else e.title
-        c.save()
-        // Artwork ends around y=203, leaving room before the label's cap line at y=230.
-        c.translate(160f, 119f)
-        if (cover != null) {
-            path.rewind()
-            path.addRoundRect(-89f, -83f, 89f, 84f, 40f, 40f, Path.Direction.CW)
-            c.clipPath(path)
-            studio.bitmap(c, cover, -89f, -83f, 89f, 84f, true)
-        } else if (e.system?.portrait != null) {
-            // Whisper-soft pastel cushion halo behind each collectible handheld portrait.
-            val accent = studio.systemPillColors(e.system.folder, colors.dark)[0]
-            val aura = (accent and 0x00ffffff) or (if (colors.dark) 0x34000000 else 0x26000000)
-            wash(c, 0f, 2f, 102f, aura)
-            studio.glyphs.system(c, e.system)
-        } else {
-            wash(c, 0f, 4f, 100f, colors.color(0x2246a6ff, 0x3446a6ff))
-            studio.glyphs.draw(c, "folder-open-fill", 0f, 0f, 166f, 0xff3ea4ff.toInt())
-        }
-        c.restore()
-        studio.fit(c, label, 160f, 267f, 51f, 278f, colors.ink, Paint.Align.CENTER)
         b.prepareToDraw()
         return b
     }

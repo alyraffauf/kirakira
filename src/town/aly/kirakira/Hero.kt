@@ -13,6 +13,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val colors: Palette
     private val draw: Studio
+    private val statusBar: StatusBar
     internal val panel = PanelLayout.forWindow(context, wide)
     private val w = panel.width
     private val h = panel.height
@@ -37,6 +38,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     init {
         colors = home.palette
         draw = Studio(context)
+        statusBar = StatusBar(draw, colors, wide)
         frame = FrameLayout(context)
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
         frame.addView(this)
@@ -93,7 +95,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        strip = (height * (if (wide) 116 else 106) / h).toInt()
+        strip = (height * panel.statusHeight / h).toInt()
         if (overlay != null) {
             releaseOverlay()
         }
@@ -392,78 +394,16 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     private fun status(c: Canvas, data: Status) {
-        val y = if (wide) 70f else 60f
-        val pillH = 33f
-        val pillBg = colors.statusPillBg
-        val pillRim = colors.statusPillRim
-        val pillShadow = colors.color(0x14283040, 0x40000000)
-
-        val netLabel = if (data.online) "Internet" else "Offline"
-        val count =
-            if (data.progress.isEmpty()) data.earned.toString()
-            else data.progress.replace(" earned", "")
-        val showTrophy = data.progress.isNotEmpty() || data.earned > 0
-        val leftEnd =
-            if (showTrophy) 380f + draw.measure(count, 40f, draw.bold) + 34f
-            else 123f + draw.measure(netLabel, 40f, draw.bold) + 34f
-        draw.box(c, 40f, y - pillH + 3f, leftEnd, y + pillH + 4f, pillH, pillShadow)
-        draw.box(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillBg)
-        draw.edge(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillRim, 2f)
-
-        val dateW = draw.measure(data.date, 40f, draw.regular)
-        val rightStart = w - 399f - dateW - 34f
-        draw.box(c, rightStart, y - pillH + 3f, w - 30f, y + pillH + 4f, pillH, pillShadow)
-        draw.box(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillBg)
-        draw.edge(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillRim, 2f)
-
-        val wifiTint = if (data.online) colors.accentInk else colors.muted
-        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 52f, wifiTint)
-        draw.label(c, netLabel, 123f, y + 14, 40f, colors.ink, draw.bold, LEFT)
-        if (showTrophy) {
-            draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, colors.starGold)
-            draw.label(c, count, 380f, y + 14, 40f, colors.ink, draw.bold, LEFT)
-        }
-        if (data.collection.isNotEmpty() && wide) {
-            val colW = minOf(630f, draw.measure(data.collection, 38f, draw.bold))
-            val half = colW * .5f + 34f
-            draw.box(c, w / 2 - half, y - 30f + 3f, w / 2 + half, y + 30f + 4f, 30f, pillShadow)
-            draw.box(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillBg)
-            draw.edge(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillRim, 1.8f)
-            draw.fit(c, data.collection, w / 2, y + 13, 38f, 630f, colors.muted, CENTER)
-        }
-        draw.label(c, data.clock, w - 164, y + 14, 40f, colors.ink, draw.bold, RIGHT)
-        draw.label(c, data.date, w - 399, y + 14, 40f, colors.ink, draw.regular, RIGHT)
-        // Plump glossy pill battery harmonized with the active theme.
-        draw.box(
-            c,
-            w - 129,
-            y - 19,
-            w - 63,
-            y + 19,
-            13f,
-            Palette.withAlpha(colors.ink, if (colors.dark) 0x1a else 0x14),
-        )
-        draw.edge(c, w - 129, y - 19, w - 63, y + 19, 13f, colors.muted, 3.2f)
-        draw.box(c, w - 59, y - 7.5f, w - 52, y + 7.5f, 4f, colors.muted)
-        val chargeW = maxOf(6f, data.battery * .53f)
-        val chargeTint =
+        val trophies =
             when {
-                data.battery < 15 -> 0xffff5a72.toInt()
-                data.battery < 30 -> colors.starGold
-                else -> colors.accent
+                data.progress.isNotEmpty() -> data.progress.removeSuffix(" earned")
+                data.earned > 0 -> data.earned.toString()
+                else -> ""
             }
-        draw.box(c, w - 122, y - 12, w - 122 + chargeW, y + 12, 8f, chargeTint)
-        if (chargeW > 14f) {
-            draw.box(
-                c,
-                w - 117,
-                y - 9,
-                w - 122 + chargeW - 5,
-                y - 3,
-                3f,
-                0x80ffffff.toInt(),
-            )
-        }
+        statusBar.draw(
+            c, w, data.online, data.date, data.clock, data.battery, trophies,
+            if (wide) data.collection else "",
+        )
     }
 
     fun controlsChanged() {
@@ -510,7 +450,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         private fun describe(out: CanvasAccess) {
             val b = home.browser
             if (home.panels.open() || !b.loaded() || b.moving()) return
-            val top = if (wide) 128f else 114f
+            val top = panel.statusHeight
             out.add("home", "Home", 0f, 0f, w / 2, top, { home.tab(Shelf.HOME) })
                 .extra("Menu", home.panels::menu)
             val total = if (home.progress.isEmpty()) home.achievements.total() else 0
@@ -592,7 +532,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 postInvalidateOnAnimation()
             }
             c.scale(width / w, height / h)
-            val top = if (wide) 116f else 106f
+            val top = panel.statusHeight
             c.clipRect(0f, top, w, h)
             val paper = home.art.wallpaper
             if (paper == null) {
@@ -701,18 +641,15 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                     }
                 }
                 invalidate()
-            } else if (
-                touch.ended &&
-                    !touch.cancelled &&
-                    visible != null &&
-                    visible === home.browser.highlighted()
-            ) {
-                if (touch.time - event.downTime > 550) {
-                    home.toggleLogo()
-                } else if (touch.startY < (if (wide) 128 else 114)) {
-                    if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.panels.settings()
-                } else {
-                    home.details()
+            } else if (touch.ended && !touch.cancelled) {
+                val longPress = touch.time - event.downTime > 550
+                // Status controls work even when the collection is empty or its artwork is loading.
+                if (touch.startY < panel.statusHeight) {
+                    if (!longPress) {
+                        if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.panels.settings()
+                    }
+                } else if (visible != null && visible === home.browser.highlighted()) {
+                    if (longPress) home.toggleLogo() else home.details()
                 }
             }
             return true

@@ -1,7 +1,5 @@
 package town.aly.kirakira
 
-import kotlin.math.PI
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 object Motion {
@@ -25,13 +23,6 @@ object Motion {
     fun smooth(t: Float) = t * t * (3 - 2 * t)
 
     fun peak(t: Float) = 4 * t * (1 - t)
-
-    /** Damped jelly wobble: starts at 0, swings cleanly once, and settles at exact 0 when t >= 1. */
-    fun wobble(t: Float): Float {
-        if (!(t > 0f && t < 1f)) return 0f
-        val damp = (1f - t) * (1f - t)
-        return (sin(t * PI * 2.5) * damp).toFloat()
-    }
 
     fun wave(x: Float, y: Float, originX: Float, originY: Float): Float {
         val a = x - originX

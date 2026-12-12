@@ -54,7 +54,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var lightTheme: Palette.Theme = Palette.Theme.KIRAKIRA_LIGHT
     var darkTheme: Palette.Theme = Palette.Theme.KIRAKIRA_DARK
     lateinit var palette: Palette
-    var glow = false
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
@@ -122,7 +121,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 prefs.getString("darkTheme", null),
                 Palette.Theme.KIRAKIRA_DARK,
             )
-        glow = prefs.getBoolean("glow", true)
         prepareUi()
         achievements = Achievements(this)
         immersive(window)
@@ -178,12 +176,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val key = if (theme.dark) "darkTheme" else "lightTheme"
         prefs.edit().putString(key, theme.name).apply()
         main.post(::refreshAppearance)
-    }
-
-    fun focusStyle(glow: Boolean) {
-        this.glow = glow
-        prefs.edit().putBoolean("glow", glow).apply()
-        grid.selected()
     }
 
     fun refreshAppearance() {
