@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-windows-sky" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#55b3ff"/><stop offset="1" stop-color="#1a79f3"/></linearGradient>
+<mask id="luma-windows-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M32 28H87A9 9 0 0 1 96 37V81A9 9 0 0 1 87 90H32A9 9 0 0 1 23 81V37A9 9 0 0 1 32 28Z" fill="#000" stroke="#000" stroke-width="4.5" stroke-linejoin="round"/></mask>
+<linearGradient id="luma-windows-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-windows-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+</defs>
+<g mask="url(#luma-windows-m1)">
+<path d="M12 10H62A8 8 0 0 1 70 18V56A8 8 0 0 1 62 64H12A8 8 0 0 1 4 56V18A8 8 0 0 1 12 10Z" fill="url(#luma-windows-sky)" fill-opacity="0.55"/>
+</g>
+<path d="M32 28H87A9 9 0 0 1 96 37V81A9 9 0 0 1 87 90H32A9 9 0 0 1 23 81V37A9 9 0 0 1 32 28Z" fill="url(#luma-windows-sky)"/>
+<path d="M33 44H86A4.5 4.5 0 0 1 90.5 48.5V80A4.5 4.5 0 0 1 86 84.5H33A4.5 4.5 0 0 1 28.5 80V48.5A4.5 4.5 0 0 1 33 44Z" fill="url(#luma-windows-pearl)"/>
+<path d="M72.1 33.5H75.3A1.6 1.6 0 0 1 76.9 35.1V37.3A1.6 1.6 0 0 1 75.3 38.9H72.1A1.6 1.6 0 0 1 70.5 37.3V35.1A1.6 1.6 0 0 1 72.1 33.5Z" fill="url(#luma-windows-pearl)"/>
+<path d="M82.6 33.5H85.8A1.6 1.6 0 0 1 87.4 35.1V37.3A1.6 1.6 0 0 1 85.8 38.9H82.6A1.6 1.6 0 0 1 81 37.3V35.1A1.6 1.6 0 0 1 82.6 33.5Z" fill="url(#luma-windows-pearl)"/>
+<path d="M35 53H62M35 60.5H80M35 68H72" fill="none" stroke="url(#luma-windows-lit)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

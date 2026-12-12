@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-ngage-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-ngage-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-ngage-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+<linearGradient id="luma-ngage-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-ngage-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+</defs>
+<path d="M26 26H74A24 24 0 0 1 98 50V50A24 24 0 0 1 74 74H26A24 24 0 0 1 2 50V50A24 24 0 0 1 26 26Z" fill="url(#luma-ngage-shell)"/>
+<path d="M38.5 28.5H61.5A3 3 0 0 1 64.5 31.5V68.5A3 3 0 0 1 61.5 71.5H38.5A3 3 0 0 1 35.5 68.5V31.5A3 3 0 0 1 38.5 28.5Z" fill="url(#luma-ngage-ink)"/>
+<path d="M40.2 32H59.8A1.2 1.2 0 0 1 61 33.2V60.8A1.2 1.2 0 0 1 59.8 62H40.2A1.2 1.2 0 0 1 39 60.8V33.2A1.2 1.2 0 0 1 40.2 32Z" fill="url(#luma-ngage-lit)"/>
+<path d="M10.5 50A9 9 0 1 1 28.5 50A9 9 0 1 1 10.5 50Z" fill="url(#luma-ngage-slate)"/>
+<path d="M15.3 50A4.2 4.2 0 1 1 23.7 50A4.2 4.2 0 1 1 15.3 50Z" fill="url(#luma-ngage-mid)"/>
+<path d="M71.2 38A2.3 2.3 0 1 1 75.8 38A2.3 2.3 0 1 1 71.2 38Z" fill="url(#luma-ngage-slate)"/>
+<path d="M78.2 38A2.3 2.3 0 1 1 82.8 38A2.3 2.3 0 1 1 78.2 38Z" fill="url(#luma-ngage-slate)"/>
+<path d="M85.2 38A2.3 2.3 0 1 1 89.8 38A2.3 2.3 0 1 1 85.2 38Z" fill="url(#luma-ngage-slate)"/>
+<path d="M71.2 46A2.3 2.3 0 1 1 75.8 46A2.3 2.3 0 1 1 71.2 46Z" fill="url(#luma-ngage-slate)"/>
+<path d="M78.2 46A2.3 2.3 0 1 1 82.8 46A2.3 2.3 0 1 1 78.2 46Z" fill="url(#luma-ngage-slate)"/>
+<path d="M85.2 46A2.3 2.3 0 1 1 89.8 46A2.3 2.3 0 1 1 85.2 46Z" fill="url(#luma-ngage-slate)"/>
+<path d="M71.2 54A2.3 2.3 0 1 1 75.8 54A2.3 2.3 0 1 1 71.2 54Z" fill="url(#luma-ngage-slate)"/>
+<path d="M78.2 54A2.3 2.3 0 1 1 82.8 54A2.3 2.3 0 1 1 78.2 54Z" fill="url(#luma-ngage-slate)"/>
+<path d="M85.2 54A2.3 2.3 0 1 1 89.8 54A2.3 2.3 0 1 1 85.2 54Z" fill="url(#luma-ngage-slate)"/>
+<path d="M71.2 62A2.3 2.3 0 1 1 75.8 62A2.3 2.3 0 1 1 71.2 62Z" fill="url(#luma-ngage-slate)"/>
+<path d="M78.2 62A2.3 2.3 0 1 1 82.8 62A2.3 2.3 0 1 1 78.2 62Z" fill="url(#luma-ngage-slate)"/>
+<path d="M85.2 62A2.3 2.3 0 1 1 89.8 62A2.3 2.3 0 1 1 85.2 62Z" fill="url(#luma-ngage-slate)"/>
+<path d="M44.3 66.5A1.7 1.7 0 1 1 47.7 66.5A1.7 1.7 0 1 1 44.3 66.5Z" fill="#2fc587"/>
+<path d="M52.3 66.5A1.7 1.7 0 1 1 55.7 66.5A1.7 1.7 0 1 1 52.3 66.5Z" fill="#f43b55"/>
+</svg>

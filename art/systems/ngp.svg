@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-ngp-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-ngp-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-ngp-lcd" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e0e8d6"/><stop offset="1" stop-color="#b3c2a6"/></linearGradient>
+<linearGradient id="luma-ngp-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-ngp-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+</defs>
+<path d="M14 24H86A9 9 0 0 1 95 33V61A15 15 0 0 1 80 76H20A15 15 0 0 1 5 61V33A9 9 0 0 1 14 24Z" fill="url(#luma-ngp-shell)"/>
+<path d="M34.5 28.5H65.5A3.5 3.5 0 0 1 69 32V63A3.5 3.5 0 0 1 65.5 66.5H34.5A3.5 3.5 0 0 1 31 63V32A3.5 3.5 0 0 1 34.5 28.5Z" fill="url(#luma-ngp-ink)"/>
+<path d="M36.2 32H63.8A1.2 1.2 0 0 1 65 33.2V58.8A1.2 1.2 0 0 1 63.8 60H36.2A1.2 1.2 0 0 1 35 58.8V33.2A1.2 1.2 0 0 1 36.2 32Z" fill="url(#luma-ngp-lcd)"/>
+<path d="M10.6 48A7.4 7.4 0 1 1 25.4 48A7.4 7.4 0 1 1 10.6 48Z" fill="url(#luma-ngp-ink)"/>
+<path d="M13.8 48A4.2 4.2 0 1 1 22.2 48A4.2 4.2 0 1 1 13.8 48Z" fill="url(#luma-ngp-mid)"/>
+<path d="M75.8 55A3.7 3.7 0 1 1 83.2 55A3.7 3.7 0 1 1 75.8 55Z" fill="url(#luma-ngp-slate)"/>
+<path d="M83.8 47A3.7 3.7 0 1 1 91.2 47A3.7 3.7 0 1 1 83.8 47Z" fill="url(#luma-ngp-slate)"/>
+<path d="M75.9 33H81.1A1.4 1.4 0 0 1 82.5 34.4V34.4A1.4 1.4 0 0 1 81.1 35.8H75.9A1.4 1.4 0 0 1 74.5 34.4V34.4A1.4 1.4 0 0 1 75.9 33Z" fill="url(#luma-ngp-slate)"/>
+<path d="M10.2 31A1.3 1.3 0 1 1 12.8 31A1.3 1.3 0 1 1 10.2 31Z" fill="#f43b55"/>
+</svg>

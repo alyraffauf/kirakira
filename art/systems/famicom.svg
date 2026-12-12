@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-famicom-crimson" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e8475c"/><stop offset="1" stop-color="#b81f40"/></linearGradient>
+<linearGradient id="luma-famicom-gold" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f6cf62"/><stop offset="1" stop-color="#d99a1e"/></linearGradient>
+<linearGradient id="luma-famicom-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-famicom-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
+</defs>
+<path d="M5.5 21H11.5A2.5 2.5 0 0 1 14 23.5V76.5A2.5 2.5 0 0 1 11.5 79H5.5A2.5 2.5 0 0 1 3 76.5V23.5A2.5 2.5 0 0 1 5.5 21Z" fill="url(#luma-famicom-crimson)"/>
+<path d="M6.4 25H10.6A1.6 1.6 0 0 1 12.2 26.6V73.4A1.6 1.6 0 0 1 10.6 75H6.4A1.6 1.6 0 0 1 4.8 73.4V26.6A1.6 1.6 0 0 1 6.4 25Z" fill="url(#luma-famicom-gold)"/>
+<path d="M7.5 32.4Q7.5 32.1 7.8 32.1L9.2 32.1Q9.5 32.1 9.5 32.4L9.5 33.7Q9.5 34 9.8 34L11.1 34Q11.4 34 11.4 34.3L11.4 35.7Q11.4 36 11.1 36L9.8 36Q9.5 36 9.5 36.3L9.5 37.6Q9.5 37.9 9.2 37.9L7.8 37.9Q7.5 37.9 7.5 37.6L7.5 36.3Q7.5 36 7.2 36L5.9 36Q5.6 36 5.6 35.7L5.6 34.3Q5.6 34 5.9 34L7.2 34Q7.5 34 7.5 33.7Z" fill="url(#luma-famicom-ink)"/>
+<path d="M6.8 60A1.7 1.7 0 1 1 10.2 60A1.7 1.7 0 1 1 6.8 60Z" fill="url(#luma-famicom-ink)"/>
+<path d="M6.8 67A1.7 1.7 0 1 1 10.2 67A1.7 1.7 0 1 1 6.8 67Z" fill="url(#luma-famicom-ink)"/>
+<path d="M88.5 21H94.5A2.5 2.5 0 0 1 97 23.5V76.5A2.5 2.5 0 0 1 94.5 79H88.5A2.5 2.5 0 0 1 86 76.5V23.5A2.5 2.5 0 0 1 88.5 21Z" fill="url(#luma-famicom-crimson)"/>
+<path d="M89.4 25H93.6A1.6 1.6 0 0 1 95.2 26.6V73.4A1.6 1.6 0 0 1 93.6 75H89.4A1.6 1.6 0 0 1 87.8 73.4V26.6A1.6 1.6 0 0 1 89.4 25Z" fill="url(#luma-famicom-gold)"/>
+<path d="M90.5 32.4Q90.5 32.1 90.8 32.1L92.2 32.1Q92.5 32.1 92.5 32.4L92.5 33.7Q92.5 34 92.8 34L94.1 34Q94.4 34 94.4 34.3L94.4 35.7Q94.4 36 94.1 36L92.8 36Q92.5 36 92.5 36.3L92.5 37.6Q92.5 37.9 92.2 37.9L90.8 37.9Q90.5 37.9 90.5 37.6L90.5 36.3Q90.5 36 90.2 36L88.9 36Q88.6 36 88.6 35.7L88.6 34.3Q88.6 34 88.9 34L90.2 34Q90.5 34 90.5 33.7Z" fill="url(#luma-famicom-ink)"/>
+<path d="M89.8 60A1.7 1.7 0 1 1 93.2 60A1.7 1.7 0 1 1 89.8 60Z" fill="url(#luma-famicom-ink)"/>
+<path d="M89.8 67A1.7 1.7 0 1 1 93.2 67A1.7 1.7 0 1 1 89.8 67Z" fill="url(#luma-famicom-ink)"/>
+<path d="M19.5 17H80.5A4 4 0 0 1 84.5 21V79A4 4 0 0 1 80.5 83H19.5A4 4 0 0 1 15.5 79V21A4 4 0 0 1 19.5 17Z" fill="url(#luma-famicom-beige)"/>
+<path d="M24.5 23H75.5A2.5 2.5 0 0 1 78 25.5V55.5A2.5 2.5 0 0 1 75.5 58H24.5A2.5 2.5 0 0 1 22 55.5V25.5A2.5 2.5 0 0 1 24.5 23Z" fill="url(#luma-famicom-crimson)"/>
+<path d="M30.6 27H69.4A1.6 1.6 0 0 1 71 28.6V33.4A1.6 1.6 0 0 1 69.4 35H30.6A1.6 1.6 0 0 1 29 33.4V28.6A1.6 1.6 0 0 1 30.6 27Z" fill="url(#luma-famicom-ink)"/>
+<path d="M46.6 40H53.4A1.6 1.6 0 0 1 55 41.6V51.4A1.6 1.6 0 0 1 53.4 53H46.6A1.6 1.6 0 0 1 45 51.4V41.6A1.6 1.6 0 0 1 46.6 40Z" fill="url(#luma-famicom-ink)" fill-opacity="0.55"/>
+<path d="M27.4 45H34.6A1.4 1.4 0 0 1 36 46.4V50.6A1.4 1.4 0 0 1 34.6 52H27.4A1.4 1.4 0 0 1 26 50.6V46.4A1.4 1.4 0 0 1 27.4 45Z" fill="url(#luma-famicom-ink)" fill-opacity="0.55"/>
+<path d="M65.4 45H72.6A1.4 1.4 0 0 1 74 46.4V50.6A1.4 1.4 0 0 1 72.6 52H65.4A1.4 1.4 0 0 1 64 50.6V46.4A1.4 1.4 0 0 1 65.4 45Z" fill="url(#luma-famicom-ink)" fill-opacity="0.55"/>
+<path d="M39.6 66H60.4A1.6 1.6 0 0 1 62 67.6V73.4A1.6 1.6 0 0 1 60.4 75H39.6A1.6 1.6 0 0 1 38 73.4V67.6A1.6 1.6 0 0 1 39.6 66Z" fill="url(#luma-famicom-crimson)"/>
+</svg>

@@ -1,0 +1,506 @@
+[
+  {
+    "id": "n3ds",
+    "name": "Nintendo 3DS",
+    "label": "3DS",
+    "family": "Nintendo"
+  },
+  {
+    "id": "nds",
+    "name": "Nintendo DS",
+    "label": "DS",
+    "family": "Nintendo"
+  },
+  {
+    "id": "gba",
+    "name": "Game Boy Advance",
+    "label": "GBA",
+    "family": "Nintendo"
+  },
+  {
+    "id": "gbc",
+    "name": "Game Boy Color",
+    "label": "GBC",
+    "family": "Nintendo"
+  },
+  {
+    "id": "gb",
+    "name": "Game Boy",
+    "label": "GB",
+    "family": "Nintendo"
+  },
+  {
+    "id": "n64",
+    "name": "Nintendo 64",
+    "label": "N64",
+    "family": "Nintendo"
+  },
+  {
+    "id": "snes",
+    "name": "Super Nintendo Entertainment System",
+    "label": "SNES",
+    "family": "Nintendo"
+  },
+  {
+    "id": "nes",
+    "name": "Nintendo Entertainment System",
+    "label": "NES",
+    "family": "Nintendo"
+  },
+  {
+    "id": "fds",
+    "name": "Famicom Disk System",
+    "label": "FDS",
+    "family": "Nintendo"
+  },
+  {
+    "id": "gc",
+    "name": "Nintendo GameCube",
+    "label": "GC",
+    "family": "Nintendo"
+  },
+  {
+    "id": "wii",
+    "name": "Nintendo Wii",
+    "label": "Wii",
+    "family": "Nintendo"
+  },
+  {
+    "id": "wiiu",
+    "name": "Nintendo Wii U",
+    "label": "Wii U",
+    "family": "Nintendo"
+  },
+  {
+    "id": "switch",
+    "name": "Nintendo Switch",
+    "label": "Switch",
+    "family": "Nintendo"
+  },
+  {
+    "id": "virtualboy",
+    "name": "Virtual Boy",
+    "label": "VB",
+    "family": "Nintendo"
+  },
+  {
+    "id": "pokemini",
+    "name": "Pokémon mini",
+    "label": "mini",
+    "family": "Nintendo"
+  },
+  {
+    "id": "gameandwatch",
+    "name": "Game & Watch",
+    "label": "G&W",
+    "family": "Nintendo"
+  },
+  {
+    "id": "snesna",
+    "name": "Super NES (North America)",
+    "label": "SNES US",
+    "family": "Nintendo"
+  },
+  {
+    "id": "famicom",
+    "name": "Family Computer",
+    "label": "Famicom",
+    "family": "Nintendo"
+  },
+  {
+    "id": "mastersystem",
+    "name": "Sega Master System",
+    "label": "SMS",
+    "family": "Sega"
+  },
+  {
+    "id": "genesis",
+    "name": "Sega Genesis",
+    "label": "Genesis",
+    "family": "Sega"
+  },
+  {
+    "id": "segacd",
+    "name": "Sega CD",
+    "label": "Sega CD",
+    "family": "Sega"
+  },
+  {
+    "id": "sega32x",
+    "name": "Sega 32X",
+    "label": "32X",
+    "family": "Sega"
+  },
+  {
+    "id": "saturn",
+    "name": "Sega Saturn",
+    "label": "Saturn",
+    "family": "Sega"
+  },
+  {
+    "id": "dreamcast",
+    "name": "Sega Dreamcast",
+    "label": "DC",
+    "family": "Sega"
+  },
+  {
+    "id": "gamegear",
+    "name": "Sega Game Gear",
+    "label": "GG",
+    "family": "Sega"
+  },
+  {
+    "id": "psx",
+    "name": "PlayStation",
+    "label": "PS1",
+    "family": "Sony"
+  },
+  {
+    "id": "ps2",
+    "name": "PlayStation 2",
+    "label": "PS2",
+    "family": "Sony"
+  },
+  {
+    "id": "ps3",
+    "name": "PlayStation 3",
+    "label": "PS3",
+    "family": "Sony"
+  },
+  {
+    "id": "ps4",
+    "name": "PlayStation 4",
+    "label": "PS4",
+    "family": "Sony"
+  },
+  {
+    "id": "psp",
+    "name": "PlayStation Portable",
+    "label": "PSP",
+    "family": "Sony"
+  },
+  {
+    "id": "psvita",
+    "name": "PlayStation Vita",
+    "label": "Vita",
+    "family": "Sony"
+  },
+  {
+    "id": "xbox",
+    "name": "Xbox",
+    "label": "Xbox",
+    "family": "Microsoft"
+  },
+  {
+    "id": "xbox360",
+    "name": "Xbox 360",
+    "label": "360",
+    "family": "Microsoft"
+  },
+  {
+    "id": "pcengine",
+    "name": "PC Engine",
+    "label": "PCE",
+    "family": "NEC"
+  },
+  {
+    "id": "pcenginecd",
+    "name": "PC Engine CD",
+    "label": "PCE CD",
+    "family": "NEC"
+  },
+  {
+    "id": "pcfx",
+    "name": "PC-FX",
+    "label": "PC-FX",
+    "family": "NEC"
+  },
+  {
+    "id": "pc98",
+    "name": "NEC PC-9801",
+    "label": "PC-98",
+    "family": "NEC"
+  },
+  {
+    "id": "tg16",
+    "name": "TurboGrafx-16",
+    "label": "TG-16",
+    "family": "NEC"
+  },
+  {
+    "id": "atari2600",
+    "name": "Atari 2600",
+    "label": "2600",
+    "family": "Atari"
+  },
+  {
+    "id": "atari5200",
+    "name": "Atari 5200",
+    "label": "5200",
+    "family": "Atari"
+  },
+  {
+    "id": "atari7800",
+    "name": "Atari 7800",
+    "label": "7800",
+    "family": "Atari"
+  },
+  {
+    "id": "atari800",
+    "name": "Atari 8-bit",
+    "label": "A800",
+    "family": "Atari"
+  },
+  {
+    "id": "atarilynx",
+    "name": "Atari Lynx",
+    "label": "Lynx",
+    "family": "Atari"
+  },
+  {
+    "id": "atarijaguar",
+    "name": "Atari Jaguar",
+    "label": "Jaguar",
+    "family": "Atari"
+  },
+  {
+    "id": "atarist",
+    "name": "Atari ST",
+    "label": "ST",
+    "family": "Atari"
+  },
+  {
+    "id": "neogeo",
+    "name": "Neo Geo",
+    "label": "Neo Geo",
+    "family": "SNK"
+  },
+  {
+    "id": "neogeocd",
+    "name": "Neo Geo CD",
+    "label": "NG CD",
+    "family": "SNK"
+  },
+  {
+    "id": "ngp",
+    "name": "Neo Geo Pocket",
+    "label": "NGP",
+    "family": "SNK"
+  },
+  {
+    "id": "ngpc",
+    "name": "Neo Geo Pocket Color",
+    "label": "NGPC",
+    "family": "SNK"
+  },
+  {
+    "id": "wonderswan",
+    "name": "WonderSwan",
+    "label": "WS",
+    "family": "Bandai"
+  },
+  {
+    "id": "wonderswancolor",
+    "name": "WonderSwan Color",
+    "label": "WSC",
+    "family": "Bandai"
+  },
+  {
+    "id": "colecovision",
+    "name": "ColecoVision",
+    "label": "Coleco",
+    "family": "Consoles"
+  },
+  {
+    "id": "intellivision",
+    "name": "Intellivision",
+    "label": "Intv",
+    "family": "Consoles"
+  },
+  {
+    "id": "vectrex",
+    "name": "Vectrex",
+    "label": "Vectrex",
+    "family": "Consoles"
+  },
+  {
+    "id": "odyssey2",
+    "name": "Magnavox Odyssey²",
+    "label": "Odyssey²",
+    "family": "Consoles"
+  },
+  {
+    "id": "3do",
+    "name": "3DO Interactive Multiplayer",
+    "label": "3DO",
+    "family": "Consoles"
+  },
+  {
+    "id": "cdimono1",
+    "name": "Philips CD-i",
+    "label": "CD-i",
+    "family": "Consoles"
+  },
+  {
+    "id": "supervision",
+    "name": "Watara Supervision",
+    "label": "SV",
+    "family": "Handhelds"
+  },
+  {
+    "id": "gamecom",
+    "name": "Tiger Game.com",
+    "label": "G.com",
+    "family": "Handhelds"
+  },
+  {
+    "id": "ngage",
+    "name": "Nokia N-Gage",
+    "label": "N-Gage",
+    "family": "Handhelds"
+  },
+  {
+    "id": "j2me",
+    "name": "Java ME",
+    "label": "J2ME",
+    "family": "Handhelds"
+  },
+  {
+    "id": "arcade",
+    "name": "Arcade",
+    "label": "Arcade",
+    "family": "Arcade"
+  },
+  {
+    "id": "naomi",
+    "name": "Sega NAOMI",
+    "label": "NAOMI",
+    "family": "Arcade"
+  },
+  {
+    "id": "model3",
+    "name": "Sega Model 3",
+    "label": "Model 3",
+    "family": "Arcade"
+  },
+  {
+    "id": "cps",
+    "name": "Capcom Play System",
+    "label": "CPS",
+    "family": "Arcade"
+  },
+  {
+    "id": "daphne",
+    "name": "LaserDisc",
+    "label": "LD",
+    "family": "Arcade"
+  },
+  {
+    "id": "vpinball",
+    "name": "Visual Pinball",
+    "label": "Pinball",
+    "family": "Arcade"
+  },
+  {
+    "id": "c64",
+    "name": "Commodore 64",
+    "label": "C64",
+    "family": "Computers"
+  },
+  {
+    "id": "amiga",
+    "name": "Commodore Amiga",
+    "label": "Amiga",
+    "family": "Computers"
+  },
+  {
+    "id": "zxspectrum",
+    "name": "ZX Spectrum",
+    "label": "ZX",
+    "family": "Computers"
+  },
+  {
+    "id": "amstradcpc",
+    "name": "Amstrad CPC",
+    "label": "CPC",
+    "family": "Computers"
+  },
+  {
+    "id": "msx",
+    "name": "MSX",
+    "label": "MSX",
+    "family": "Computers"
+  },
+  {
+    "id": "apple2",
+    "name": "Apple II",
+    "label": "Apple II",
+    "family": "Computers"
+  },
+  {
+    "id": "macintosh",
+    "name": "Apple Macintosh",
+    "label": "Mac",
+    "family": "Computers"
+  },
+  {
+    "id": "dos",
+    "name": "DOS",
+    "label": "DOS",
+    "family": "Computers"
+  },
+  {
+    "id": "windows",
+    "name": "Windows",
+    "label": "Win",
+    "family": "Computers"
+  },
+  {
+    "id": "x68000",
+    "name": "Sharp X68000",
+    "label": "X68K",
+    "family": "Computers"
+  },
+  {
+    "id": "fmtowns",
+    "name": "FM Towns",
+    "label": "Towns",
+    "family": "Computers"
+  },
+  {
+    "id": "bbcmicro",
+    "name": "BBC Micro",
+    "label": "BBC",
+    "family": "Computers"
+  },
+  {
+    "id": "scummvm",
+    "name": "ScummVM",
+    "label": "Scumm",
+    "family": "Engines"
+  },
+  {
+    "id": "ports",
+    "name": "Ports",
+    "label": "Ports",
+    "family": "Engines"
+  },
+  {
+    "id": "pico8",
+    "name": "PICO-8",
+    "label": "PICO-8",
+    "family": "Engines"
+  },
+  {
+    "id": "tic80",
+    "name": "TIC-80",
+    "label": "TIC-80",
+    "family": "Engines"
+  },
+  {
+    "id": "default",
+    "name": "Unknown system",
+    "label": "Games",
+    "family": "Luma"
+  }
+]

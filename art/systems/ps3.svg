@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-ps3-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-ps3-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-ps3-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-ps3-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+</defs>
+<path d="M3 62L3 47C3 41 28 34 50 34C72 34 97 41 97 47L97 62Q97 67 92 67L8 67Q3 67 3 62Z" fill="url(#luma-ps3-slate)"/>
+<path d="M3 51H97L97 51V54L97 54H3L3 54V51L3 51Z" fill="url(#luma-ps3-pearl)"/>
+<path d="M14.1 45H59.9A1.1 1.1 0 0 1 61 46.1V46.1A1.1 1.1 0 0 1 59.9 47.2H14.1A1.1 1.1 0 0 1 13 46.1V46.1A1.1 1.1 0 0 1 14.1 45Z" fill="url(#luma-ps3-ink)"/>
+<path d="M9.5 59.5A1.5 1.5 0 1 1 12.5 59.5A1.5 1.5 0 1 1 9.5 59.5Z" fill="#f43b55"/>
+<path d="M15 59.5A1.5 1.5 0 1 1 18 59.5A1.5 1.5 0 1 1 15 59.5Z" fill="url(#luma-ps3-mid)"/>
+<path d="M66.7 58H69.5A0.7 0.7 0 0 1 70.2 58.7V60.1A0.7 0.7 0 0 1 69.5 60.8H66.7A0.7 0.7 0 0 1 66 60.1V58.7A0.7 0.7 0 0 1 66.7 58Z" fill="url(#luma-ps3-ink)"/>
+<path d="M73.2 58H76A0.7 0.7 0 0 1 76.7 58.7V60.1A0.7 0.7 0 0 1 76 60.8H73.2A0.7 0.7 0 0 1 72.5 60.1V58.7A0.7 0.7 0 0 1 73.2 58Z" fill="url(#luma-ps3-ink)"/>
+<path d="M79.7 58H82.5A0.7 0.7 0 0 1 83.2 58.7V60.1A0.7 0.7 0 0 1 82.5 60.8H79.7A0.7 0.7 0 0 1 79 60.1V58.7A0.7 0.7 0 0 1 79.7 58Z" fill="url(#luma-ps3-ink)"/>
+<path d="M86.2 58H89A0.7 0.7 0 0 1 89.7 58.7V60.1A0.7 0.7 0 0 1 89 60.8H86.2A0.7 0.7 0 0 1 85.5 60.1V58.7A0.7 0.7 0 0 1 86.2 58Z" fill="url(#luma-ps3-ink)"/>
+</svg>

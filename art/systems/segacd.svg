@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-segacd-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-segacd-shine" gradientUnits="userSpaceOnUse" x1="30" y1="12" x2="72" y2="60"><stop offset="0" stop-color="#ff7fb5"/><stop offset="0.4" stop-color="#ffbe2e"/><stop offset="0.7" stop-color="#2fc587"/><stop offset="1" stop-color="#3cb4ff"/></linearGradient>
+<linearGradient id="luma-segacd-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<mask id="luma-segacd-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M9 58H91A5 5 0 0 1 96 63V83A5 5 0 0 1 91 88H9A5 5 0 0 1 4 83V63A5 5 0 0 1 9 58Z" fill="#000" stroke="#000" stroke-width="4.5" stroke-linejoin="round"/></mask>
+<linearGradient id="luma-segacd-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-segacd-blue" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#6393ff"/><stop offset="1" stop-color="#3159e8"/></linearGradient>
+<linearGradient id="luma-segacd-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+</defs>
+<g mask="url(#luma-segacd-m1)">
+<path d="M13 45A37 37 0 1 1 87 45A37 37 0 1 1 13 45ZM42.5 45A7.5 7.5 0 1 0 57.5 45A7.5 7.5 0 1 0 42.5 45Z" fill="url(#luma-segacd-shell)"/>
+<path d="M53.86 31.54L59.37 12.32A34 34 0 0 1 79.44 28L62.12 38A14 14 0 0 0 53.86 31.54Z" fill="url(#luma-segacd-shine)" fill-opacity="0.85"/>
+<path d="M36.54 41.14L17.32 35.63A34 34 0 0 1 29.07 18.21L41.38 33.97A14 14 0 0 0 36.54 41.14Z" fill="url(#luma-segacd-shine)" fill-opacity="0.6"/>
+<path d="M38.5 45A11.5 11.5 0 1 1 61.5 45A11.5 11.5 0 1 1 38.5 45Z" fill="none" stroke="url(#luma-segacd-mid)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M9 58H91A5 5 0 0 1 96 63V83A5 5 0 0 1 91 88H9A5 5 0 0 1 4 83V63A5 5 0 0 1 9 58Z" fill="url(#luma-segacd-slate)"/>
+<path d="M12.6 65H43.4A1.6 1.6 0 0 1 45 66.6V66.6A1.6 1.6 0 0 1 43.4 68.2H12.6A1.6 1.6 0 0 1 11 66.6V66.6A1.6 1.6 0 0 1 12.6 65Z" fill="url(#luma-segacd-blue)"/>
+<path d="M82 73A2 2 0 1 1 86 73A2 2 0 1 1 82 73Z" fill="#f43b55"/>
+<path d="M12.5 76H23.5A1.5 1.5 0 0 1 25 77.5V79.5A1.5 1.5 0 0 1 23.5 81H12.5A1.5 1.5 0 0 1 11 79.5V77.5A1.5 1.5 0 0 1 12.5 76Z" fill="url(#luma-segacd-ink)"/>
+</svg>

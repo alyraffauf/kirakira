@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-c64-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
+<linearGradient id="luma-c64-brown" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8d6c57"/><stop offset="1" stop-color="#5f4537"/></linearGradient>
+</defs>
+<path d="M12 23H88A9 9 0 0 1 97 32V72A5 5 0 0 1 92 77H8A5 5 0 0 1 3 72V32A9 9 0 0 1 12 23Z" fill="url(#luma-c64-beige)"/>
+<path d="M9.5 28.4H13.3L13.3 28.4V32.8L13.3 32.8H9.5L9.5 32.8V28.4L9.5 28.4Z" fill="#f43b55"/>
+<path d="M13.3 28.4H17.1L17.1 28.4V32.8L17.1 32.8H13.3L13.3 32.8V28.4L13.3 28.4Z" fill="#ff8a3d"/>
+<path d="M17.1 28.4H20.9L20.9 28.4V32.8L20.9 32.8H17.1L17.1 32.8V28.4L17.1 28.4Z" fill="#ffbe2e"/>
+<path d="M20.9 28.4H24.7L24.7 28.4V32.8L24.7 32.8H20.9L20.9 32.8V28.4L20.9 28.4Z" fill="#2fc587"/>
+<path d="M24.7 28.4H28.5L28.5 28.4V32.8L28.5 32.8H24.7L24.7 32.8V28.4L24.7 28.4Z" fill="#3d8bfa"/>
+<path d="M86.9 30.6A1.6 1.6 0 1 1 90.1 30.6A1.6 1.6 0 1 1 86.9 30.6Z" fill="#f43b55"/>
+<path d="M10.5 37H71.5A2.5 2.5 0 0 1 74 39.5V69A2.5 2.5 0 0 1 71.5 71.5H10.5A2.5 2.5 0 0 1 8 69V39.5A2.5 2.5 0 0 1 10.5 37Z" fill="url(#luma-c64-brown)"/>
+<path d="M12.5 42.6H69.5M12.5 48.8H69.5M12.5 55H69.5" fill="none" stroke="url(#luma-c64-beige)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.5"/>
+<path d="M23.9 60.9H58.1A1.9 1.9 0 0 1 60 62.8V62.8A1.9 1.9 0 0 1 58.1 64.7H23.9A1.9 1.9 0 0 1 22 62.8V62.8A1.9 1.9 0 0 1 23.9 60.9Z" fill="url(#luma-c64-beige)" fill-opacity="0.5"/>
+<path d="M80.4 38.5H90.1A1.4 1.4 0 0 1 91.5 39.9V43.5A1.4 1.4 0 0 1 90.1 44.9H80.4A1.4 1.4 0 0 1 79 43.5V39.9A1.4 1.4 0 0 1 80.4 38.5Z" fill="url(#luma-c64-brown)"/>
+<path d="M80.4 46.7H90.1A1.4 1.4 0 0 1 91.5 48.1V51.7A1.4 1.4 0 0 1 90.1 53.1H80.4A1.4 1.4 0 0 1 79 51.7V48.1A1.4 1.4 0 0 1 80.4 46.7Z" fill="url(#luma-c64-brown)"/>
+<path d="M80.4 54.9H90.1A1.4 1.4 0 0 1 91.5 56.3V59.9A1.4 1.4 0 0 1 90.1 61.3H80.4A1.4 1.4 0 0 1 79 59.9V56.3A1.4 1.4 0 0 1 80.4 54.9Z" fill="url(#luma-c64-brown)"/>
+<path d="M80.4 63.1H90.1A1.4 1.4 0 0 1 91.5 64.5V68.1A1.4 1.4 0 0 1 90.1 69.5H80.4A1.4 1.4 0 0 1 79 68.1V64.5A1.4 1.4 0 0 1 80.4 63.1Z" fill="url(#luma-c64-brown)"/>
+</svg>

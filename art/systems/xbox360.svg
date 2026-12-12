@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-xbox360-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-xbox360-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-xbox360-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-xbox360-green" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#4dd07c"/><stop offset="1" stop-color="#14a05e"/></linearGradient>
+</defs>
+<path d="M32 4L68 4Q75 4 74 10.5C69.5 36 69.5 64 74 89.5Q75 96 68 96L32 96Q25 96 26 89.5C30.5 64 30.5 36 26 10.5Q25 4 32 4Z" fill="url(#luma-xbox360-shell)"/>
+<path d="M32 4L68 4Q75 4 74 10.5L73.6 13L26.4 13L26 10.5Q25 4 32 4Z" fill="url(#luma-xbox360-mid)"/>
+<path d="M26.4 87L73.6 87L74 89.5Q75 96 68 96L32 96Q25 96 26 89.5Z" fill="url(#luma-xbox360-mid)"/>
+<path d="M38 22H62A1.5 1.5 0 0 1 63.5 23.5V24.9A1.5 1.5 0 0 1 62 26.4H38A1.5 1.5 0 0 1 36.5 24.9V23.5A1.5 1.5 0 0 1 38 22Z" fill="url(#luma-xbox360-mid)"/>
+<path d="M40 34H46.5A2 2 0 0 1 48.5 36V46A2 2 0 0 1 46.5 48H40A2 2 0 0 1 38 46V36A2 2 0 0 1 40 34Z" fill="url(#luma-xbox360-pearl)"/>
+<path d="M53.5 34H60A2 2 0 0 1 62 36V46A2 2 0 0 1 60 48H53.5A2 2 0 0 1 51.5 46V36A2 2 0 0 1 53.5 34Z" fill="url(#luma-xbox360-pearl)"/>
+<path d="M42.8 68A7.2 7.2 0 1 1 57.2 68A7.2 7.2 0 1 1 42.8 68Z" fill="none" stroke="url(#luma-xbox360-green)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M46 68A4 4 0 1 1 54 68A4 4 0 1 1 46 68Z" fill="url(#luma-xbox360-mid)"/>
+</svg>

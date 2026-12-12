@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-daphne-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-daphne-shine" gradientUnits="userSpaceOnUse" x1="22" y1="14" x2="78" y2="86"><stop offset="0" stop-color="#ff7fb5"/><stop offset="0.34" stop-color="#ffbe2e"/><stop offset="0.67" stop-color="#2fc587"/><stop offset="1" stop-color="#3cb4ff"/></linearGradient>
+<linearGradient id="luma-daphne-peri" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a3abec"/><stop offset="1" stop-color="#636cc6"/></linearGradient>
+</defs>
+<path d="M6 50A44 44 0 1 1 94 50A44 44 0 1 1 6 50ZM45.4 50A4.6 4.6 0 1 0 54.6 50A4.6 4.6 0 1 0 45.4 50Z" fill="url(#luma-daphne-shell)"/>
+<path d="M54.94 34.78L62.67 11.01A41 41 0 0 1 88.01 34.64L64.83 44.01A16 16 0 0 0 54.94 34.78Z" fill="url(#luma-daphne-shine)" fill-opacity="0.88"/>
+<path d="M45.06 65.22L37.33 88.99A41 41 0 0 1 11.99 65.36L35.17 55.99A16 16 0 0 0 45.06 65.22Z" fill="url(#luma-daphne-shine)" fill-opacity="0.88"/>
+<path d="M39.6 50A10.4 10.4 0 1 1 60.4 50A10.4 10.4 0 1 1 39.6 50Z" fill="none" stroke="url(#luma-daphne-peri)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-bbcmicro-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
+<linearGradient id="luma-bbcmicro-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-bbcmicro-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
+<linearGradient id="luma-bbcmicro-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+</defs>
+<path d="M7 17H93A4 4 0 0 1 97 21V79A4 4 0 0 1 93 83H7A4 4 0 0 1 3 79V21A4 4 0 0 1 7 17Z" fill="url(#luma-bbcmicro-beige)"/>
+<path d="M9.6 21.5H90.4A1.6 1.6 0 0 1 92 23.1V25.3A1.6 1.6 0 0 1 90.4 26.9H9.6A1.6 1.6 0 0 1 8 25.3V23.1A1.6 1.6 0 0 1 9.6 21.5Z" fill="url(#luma-bbcmicro-ink)"/>
+<path d="M10.5 30.5H89.5A2.5 2.5 0 0 1 92 33V74.5A2.5 2.5 0 0 1 89.5 77H10.5A2.5 2.5 0 0 1 8 74.5V33A2.5 2.5 0 0 1 10.5 30.5Z" fill="url(#luma-bbcmicro-ink)"/>
+<path d="M12.7 34H16.5A1.2 1.2 0 0 1 17.7 35.2V37.8A1.2 1.2 0 0 1 16.5 39H12.7A1.2 1.2 0 0 1 11.5 37.8V35.2A1.2 1.2 0 0 1 12.7 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M20.55 34H24.35A1.2 1.2 0 0 1 25.55 35.2V37.8A1.2 1.2 0 0 1 24.35 39H20.55A1.2 1.2 0 0 1 19.35 37.8V35.2A1.2 1.2 0 0 1 20.55 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M28.4 34H32.2A1.2 1.2 0 0 1 33.4 35.2V37.8A1.2 1.2 0 0 1 32.2 39H28.4A1.2 1.2 0 0 1 27.2 37.8V35.2A1.2 1.2 0 0 1 28.4 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M36.25 34H40.05A1.2 1.2 0 0 1 41.25 35.2V37.8A1.2 1.2 0 0 1 40.05 39H36.25A1.2 1.2 0 0 1 35.05 37.8V35.2A1.2 1.2 0 0 1 36.25 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M44.1 34H47.9A1.2 1.2 0 0 1 49.1 35.2V37.8A1.2 1.2 0 0 1 47.9 39H44.1A1.2 1.2 0 0 1 42.9 37.8V35.2A1.2 1.2 0 0 1 44.1 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M51.95 34H55.75A1.2 1.2 0 0 1 56.95 35.2V37.8A1.2 1.2 0 0 1 55.75 39H51.95A1.2 1.2 0 0 1 50.75 37.8V35.2A1.2 1.2 0 0 1 51.95 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M59.8 34H63.6A1.2 1.2 0 0 1 64.8 35.2V37.8A1.2 1.2 0 0 1 63.6 39H59.8A1.2 1.2 0 0 1 58.6 37.8V35.2A1.2 1.2 0 0 1 59.8 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M67.65 34H71.45A1.2 1.2 0 0 1 72.65 35.2V37.8A1.2 1.2 0 0 1 71.45 39H67.65A1.2 1.2 0 0 1 66.45 37.8V35.2A1.2 1.2 0 0 1 67.65 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M75.5 34H79.3A1.2 1.2 0 0 1 80.5 35.2V37.8A1.2 1.2 0 0 1 79.3 39H75.5A1.2 1.2 0 0 1 74.3 37.8V35.2A1.2 1.2 0 0 1 75.5 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M83.35 34H87.15A1.2 1.2 0 0 1 88.35 35.2V37.8A1.2 1.2 0 0 1 87.15 39H83.35A1.2 1.2 0 0 1 82.15 37.8V35.2A1.2 1.2 0 0 1 83.35 34Z" fill="url(#luma-bbcmicro-red)"/>
+<path d="M13 46H87M13 52.8H87M13 59.6H87" fill="none" stroke="url(#luma-bbcmicro-slate)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M30.2 65.4H65.8A2.2 2.2 0 0 1 68 67.6V67.6A2.2 2.2 0 0 1 65.8 69.8H30.2A2.2 2.2 0 0 1 28 67.6V67.6A2.2 2.2 0 0 1 30.2 65.4Z" fill="url(#luma-bbcmicro-slate)"/>
+<path d="M11.1 70.5A1.4 1.4 0 1 1 13.9 70.5A1.4 1.4 0 1 1 11.1 70.5Z" fill="#ffbe2e"/>
+<path d="M16.1 70.5A1.4 1.4 0 1 1 18.9 70.5A1.4 1.4 0 1 1 16.1 70.5Z" fill="#ffbe2e"/>
+<path d="M21.1 70.5A1.4 1.4 0 1 1 23.9 70.5A1.4 1.4 0 1 1 21.1 70.5Z" fill="#ffbe2e"/>
+</svg>

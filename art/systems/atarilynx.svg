@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-atarilynx-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-atarilynx-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-atarilynx-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+</defs>
+<path d="M15.47 32.85Q19 28 25 28L75 28Q81 28 84.53 32.85L92.88 44.34Q97 50 92.88 55.66L84.53 67.15Q81 72 75 72L25 72Q19 72 15.47 67.15L7.12 55.66Q3 50 7.12 44.34Z" fill="url(#luma-atarilynx-slate)"/>
+<path d="M32.52 34.46Q33 31.5 36 31.5L64 31.5Q67 31.5 67.48 34.46L69.52 47.04Q70 50 69.52 52.96L67.48 65.54Q67 68.5 64 68.5L36 68.5Q33 68.5 32.52 65.54L30.48 52.96Q30 50 30.48 47.04Z" fill="url(#luma-atarilynx-ink)"/>
+<path d="M36.2 38.2H63.8A1.2 1.2 0 0 1 65 39.4V59.5A1.2 1.2 0 0 1 63.8 60.7H36.2A1.2 1.2 0 0 1 35 59.5V39.4A1.2 1.2 0 0 1 36.2 38.2Z" fill="url(#luma-atarilynx-lit)"/>
+<path d="M36.5 33.6H43.5A1 1 0 0 1 44.5 34.6V34.6A1 1 0 0 1 43.5 35.6H36.5A1 1 0 0 1 35.5 34.6V34.6A1 1 0 0 1 36.5 33.6Z" fill="#f43b55"/>
+<path d="M14.9 44.8Q14.9 44.2 15.5 44.2L18.5 44.2Q19.1 44.2 19.1 44.8L19.1 47.3Q19.1 47.9 19.7 47.9L22.2 47.9Q22.8 47.9 22.8 48.5L22.8 51.5Q22.8 52.1 22.2 52.1L19.7 52.1Q19.1 52.1 19.1 52.7L19.1 55.2Q19.1 55.8 18.5 55.8L15.5 55.8Q14.9 55.8 14.9 55.2L14.9 52.7Q14.9 52.1 14.3 52.1L11.8 52.1Q11.2 52.1 11.2 51.5L11.2 48.5Q11.2 47.9 11.8 47.9L14.3 47.9Q14.9 47.9 14.9 47.3Z" fill="url(#luma-atarilynx-ink)"/>
+<path d="M74.8 42.5A2.7 2.7 0 1 1 80.2 42.5A2.7 2.7 0 1 1 74.8 42.5Z" fill="url(#luma-atarilynx-ink)"/>
+<path d="M81.8 45.5A2.7 2.7 0 1 1 87.2 45.5A2.7 2.7 0 1 1 81.8 45.5Z" fill="url(#luma-atarilynx-ink)"/>
+<path d="M74.8 57.5A2.7 2.7 0 1 1 80.2 57.5A2.7 2.7 0 1 1 74.8 57.5Z" fill="url(#luma-atarilynx-ink)"/>
+<path d="M81.8 54.5A2.7 2.7 0 1 1 87.2 54.5A2.7 2.7 0 1 1 81.8 54.5Z" fill="url(#luma-atarilynx-ink)"/>
+<path d="M87.2 50A1.3 1.3 0 1 1 89.8 50A1.3 1.3 0 1 1 87.2 50Z" fill="#ffbe2e"/>
+</svg>

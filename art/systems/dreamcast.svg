@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-dreamcast-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-dreamcast-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-dreamcast-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-dreamcast-orange" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffa53f"/><stop offset="1" stop-color="#f8692a"/></linearGradient>
+</defs>
+<path d="M16 8H84A7 7 0 0 1 91 15V79A13 13 0 0 1 78 92H22A13 13 0 0 1 9 79V15A7 7 0 0 1 16 8Z" fill="url(#luma-dreamcast-shell)"/>
+<path d="M22 42A28 28 0 1 1 78 42A28 28 0 1 1 22 42Z" fill="url(#luma-dreamcast-pearl)"/>
+<path d="M22 42A28 28 0 1 1 78 42A28 28 0 1 1 22 42Z" fill="none" stroke="url(#luma-dreamcast-mid)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M41 42A9 9 0 1 1 59 42A9 9 0 1 1 41 42Z" fill="none" stroke="url(#luma-dreamcast-mid)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.7"/>
+<path d="M45.15 79.01Q44.5 78 45.7 78L54.3 78Q55.5 78 54.85 79.01L50.65 85.49Q50 86.5 49.35 85.49Z" fill="url(#luma-dreamcast-orange)"/>
+<path d="M18.5 78H26.5A3.5 3.5 0 0 1 30 81.5V81.5A3.5 3.5 0 0 1 26.5 85H18.5A3.5 3.5 0 0 1 15 81.5V81.5A3.5 3.5 0 0 1 18.5 78Z" fill="url(#luma-dreamcast-mid)"/>
+<path d="M73.5 78H81.5A3.5 3.5 0 0 1 85 81.5V81.5A3.5 3.5 0 0 1 81.5 85H73.5A3.5 3.5 0 0 1 70 81.5V81.5A3.5 3.5 0 0 1 73.5 78Z" fill="url(#luma-dreamcast-mid)"/>
+</svg>

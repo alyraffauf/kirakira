@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-vectrex-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-vectrex-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-vectrex-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+<linearGradient id="luma-vectrex-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
+<linearGradient id="luma-vectrex-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+</defs>
+<path d="M25 3H75A5 5 0 0 1 80 8V92A5 5 0 0 1 75 97H25A5 5 0 0 1 20 92V8A5 5 0 0 1 25 3Z" fill="url(#luma-vectrex-slate)"/>
+<path d="M31 8.5H69A4.5 4.5 0 0 1 73.5 13V60A4.5 4.5 0 0 1 69 64.5H31A4.5 4.5 0 0 1 26.5 60V13A4.5 4.5 0 0 1 31 8.5Z" fill="url(#luma-vectrex-ink)"/>
+<path d="M40.5 21.5L54 17L62.5 26.5L59.5 40.5L47.5 47L37.5 36.5Z" fill="none" stroke="url(#luma-vectrex-lit)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M45.5 58L50 51L54.5 58" fill="none" stroke="url(#luma-vectrex-lit)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M33.2 29A1.3 1.3 0 1 1 35.8 29A1.3 1.3 0 1 1 33.2 29Z" fill="url(#luma-vectrex-lit)"/>
+<path d="M61.7 50A1.3 1.3 0 1 1 64.3 50A1.3 1.3 0 1 1 61.7 50Z" fill="url(#luma-vectrex-lit)"/>
+<path d="M29.5 68.5H70.5A3 3 0 0 1 73.5 71.5V87.5A3 3 0 0 1 70.5 90.5H29.5A3 3 0 0 1 26.5 87.5V71.5A3 3 0 0 1 29.5 68.5Z" fill="url(#luma-vectrex-coal)"/>
+<path d="M31.9 79.5A4.6 4.6 0 1 1 41.1 79.5A4.6 4.6 0 1 1 31.9 79.5Z" fill="url(#luma-vectrex-ink)"/>
+<path d="M34 79.5A2.5 2.5 0 1 1 39 79.5A2.5 2.5 0 1 1 34 79.5Z" fill="url(#luma-vectrex-mid)"/>
+<path d="M46.3 79.5A2.2 2.2 0 1 1 50.7 79.5A2.2 2.2 0 1 1 46.3 79.5Z" fill="url(#luma-vectrex-mid)"/>
+<path d="M52.6 79.5A2.2 2.2 0 1 1 57 79.5A2.2 2.2 0 1 1 52.6 79.5Z" fill="url(#luma-vectrex-mid)"/>
+<path d="M58.9 79.5A2.2 2.2 0 1 1 63.3 79.5A2.2 2.2 0 1 1 58.9 79.5Z" fill="url(#luma-vectrex-mid)"/>
+<path d="M65.2 79.5A2.2 2.2 0 1 1 69.6 79.5A2.2 2.2 0 1 1 65.2 79.5Z" fill="url(#luma-vectrex-mid)"/>
+</svg>

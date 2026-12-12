@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-amstradcpc-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-amstradcpc-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-amstradcpc-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-amstradcpc-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
+</defs>
+<path d="M6 26H94A4 4 0 0 1 98 30V70A4 4 0 0 1 94 74H6A4 4 0 0 1 2 70V30A4 4 0 0 1 6 26Z" fill="url(#luma-amstradcpc-slate)"/>
+<path d="M8.3 30H20.7A1.3 1.3 0 0 1 22 31.3V31.3A1.3 1.3 0 0 1 20.7 32.6H8.3A1.3 1.3 0 0 1 7 31.3V31.3A1.3 1.3 0 0 1 8.3 30Z" fill="url(#luma-amstradcpc-pearl)" fill-opacity="0.8"/>
+<path d="M14.5 38.5H52M8.5 45.3H52M8.5 52.1H52" fill="none" stroke="url(#luma-amstradcpc-ink)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M18.2 57.3H43.8A2.2 2.2 0 0 1 46 59.5V59.5A2.2 2.2 0 0 1 43.8 61.7H18.2A2.2 2.2 0 0 1 16 59.5V59.5A2.2 2.2 0 0 1 18.2 57.3Z" fill="url(#luma-amstradcpc-ink)"/>
+<path d="M7.5 36.3H11.1A1.2 1.2 0 0 1 12.3 37.5V39.5A1.2 1.2 0 0 1 11.1 40.7H7.5A1.2 1.2 0 0 1 6.3 39.5V37.5A1.2 1.2 0 0 1 7.5 36.3Z" fill="#f43b55"/>
+<path d="M56.7 36.3H60.9A1.2 1.2 0 0 1 62.1 37.5V39.5A1.2 1.2 0 0 1 60.9 40.7H56.7A1.2 1.2 0 0 1 55.5 39.5V37.5A1.2 1.2 0 0 1 56.7 36.3Z" fill="#2fc587"/>
+<path d="M56.9 43.1H60.7A1.4 1.4 0 0 1 62.1 44.5V52.9A1.4 1.4 0 0 1 60.7 54.3H56.9A1.4 1.4 0 0 1 55.5 52.9V44.5A1.4 1.4 0 0 1 56.9 43.1Z" fill="#3d8bfa"/>
+<path d="M69.5 30.5H91.5A2.5 2.5 0 0 1 94 33V67A2.5 2.5 0 0 1 91.5 69.5H69.5A2.5 2.5 0 0 1 67 67V33A2.5 2.5 0 0 1 69.5 30.5Z" fill="url(#luma-amstradcpc-ink)"/>
+<path d="M71.6 34H89.4A1.6 1.6 0 0 1 91 35.6V45.9A1.6 1.6 0 0 1 89.4 47.5H71.6A1.6 1.6 0 0 1 70 45.9V35.6A1.6 1.6 0 0 1 71.6 34Z" fill="url(#luma-amstradcpc-coal)"/>
+<path d="M72.9 40.8A2.6 2.6 0 1 1 78.1 40.8A2.6 2.6 0 1 1 72.9 40.8Z" fill="url(#luma-amstradcpc-pearl)"/>
+<path d="M82.9 40.8A2.6 2.6 0 1 1 88.1 40.8A2.6 2.6 0 1 1 82.9 40.8Z" fill="url(#luma-amstradcpc-pearl)"/>
+<path d="M70.8 58.5H72.6A0.8 0.8 0 0 1 73.4 59.3V64.7A0.8 0.8 0 0 1 72.6 65.5H70.8A0.8 0.8 0 0 1 70 64.7V59.3A0.8 0.8 0 0 1 70.8 58.5Z" fill="#f43b55"/>
+<path d="M75.2 58.5H77A0.8 0.8 0 0 1 77.8 59.3V64.7A0.8 0.8 0 0 1 77 65.5H75.2A0.8 0.8 0 0 1 74.4 64.7V59.3A0.8 0.8 0 0 1 75.2 58.5Z" fill="#aab4c4"/>
+<path d="M79.6 58.5H81.4A0.8 0.8 0 0 1 82.2 59.3V64.7A0.8 0.8 0 0 1 81.4 65.5H79.6A0.8 0.8 0 0 1 78.8 64.7V59.3A0.8 0.8 0 0 1 79.6 58.5Z" fill="#aab4c4"/>
+<path d="M84 58.5H85.8A0.8 0.8 0 0 1 86.6 59.3V64.7A0.8 0.8 0 0 1 85.8 65.5H84A0.8 0.8 0 0 1 83.2 64.7V59.3A0.8 0.8 0 0 1 84 58.5Z" fill="#aab4c4"/>
+<path d="M88.4 58.5H90.2A0.8 0.8 0 0 1 91 59.3V64.7A0.8 0.8 0 0 1 90.2 65.5H88.4A0.8 0.8 0 0 1 87.6 64.7V59.3A0.8 0.8 0 0 1 88.4 58.5Z" fill="#aab4c4"/>
+</svg>

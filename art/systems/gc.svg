@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-gc-deep" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#5d52e2"/><stop offset="1" stop-color="#4236c6"/></linearGradient>
+<linearGradient id="luma-gc-lav" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#b9b2ff"/><stop offset="1" stop-color="#8e84f7"/></linearGradient>
+<linearGradient id="luma-gc-indigo" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8a86f6"/><stop offset="1" stop-color="#5449d2"/></linearGradient>
+<linearGradient id="luma-gc-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+</defs>
+<path d="M35 26C36 4 64 4 65 26" fill="none" stroke="url(#luma-gc-deep)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M47.39 15.48Q50 14 52.61 15.48L85.39 34.02Q88 35.5 85.39 36.98L52.61 55.52Q50 57 47.39 55.52L14.61 36.98Q12 35.5 14.61 34.02Z" fill="url(#luma-gc-lav)"/>
+<path d="M12 38.5Q12 35.5 14.61 36.98L47.39 55.52Q50 57 50 60L50 83.5Q50 86.5 47.39 85.02L14.61 66.48Q12 65 12 62Z" fill="url(#luma-gc-indigo)"/>
+<path d="M85.39 36.98Q88 35.5 88 38.5L88 62Q88 65 85.39 66.48L52.61 85.02Q50 86.5 50 83.5L50 60Q50 57 52.61 55.52Z" fill="url(#luma-gc-deep)"/>
+<path d="M30 35.5A20 11.3 0 1 1 70 35.5A20 11.3 0 1 1 30 35.5Z" fill="none" stroke="url(#luma-gc-indigo)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M43.6 35.5A6.4 3.6 0 1 1 56.4 35.5A6.4 3.6 0 1 1 43.6 35.5Z" fill="url(#luma-gc-indigo)"/>
+<path d="M17.3 53A2.7 2.7 0 1 1 22.7 53A2.7 2.7 0 1 1 17.3 53Z" fill="url(#luma-gc-ink)"/>
+<path d="M24.8 57.2A2.7 2.7 0 1 1 30.2 57.2A2.7 2.7 0 1 1 24.8 57.2Z" fill="url(#luma-gc-ink)"/>
+<path d="M32.3 61.4A2.7 2.7 0 1 1 37.7 61.4A2.7 2.7 0 1 1 32.3 61.4Z" fill="url(#luma-gc-ink)"/>
+<path d="M39.8 65.6A2.7 2.7 0 1 1 45.2 65.6A2.7 2.7 0 1 1 39.8 65.6Z" fill="url(#luma-gc-ink)"/>
+<path d="M57 67.5Q57 66.5 57.87 66.01L67.13 60.79Q68 60.3 68 61.3L68 64.3Q68 65.3 67.13 65.79L57.87 71.01Q57 71.5 57 70.5Z" fill="url(#luma-gc-ink)" fill-opacity="0.75"/>
+<path d="M72 59Q72 58 72.87 57.51L82.13 52.29Q83 51.8 83 52.8L83 55.8Q83 56.8 82.13 57.29L72.87 62.51Q72 63 72 62Z" fill="url(#luma-gc-ink)" fill-opacity="0.75"/>
+</svg>

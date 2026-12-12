@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-dos-brown" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8d6c57"/><stop offset="1" stop-color="#5f4537"/></linearGradient>
+<linearGradient id="luma-dos-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
+<linearGradient id="luma-dos-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-dos-pea" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#c8e063"/><stop offset="1" stop-color="#96bf3d"/></linearGradient>
+<linearGradient id="luma-dos-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
+</defs>
+<path d="M40 53H60L60 53V62L60 62H40L40 62V53L40 53Z" fill="url(#luma-dos-brown)" fill-opacity="0.55"/>
+<path d="M22 4H78A5 5 0 0 1 83 9V50A5 5 0 0 1 78 55H22A5 5 0 0 1 17 50V9A5 5 0 0 1 22 4Z" fill="url(#luma-dos-beige)"/>
+<path d="M29.5 9H70.5A6.5 6.5 0 0 1 77 15.5V41.5A6.5 6.5 0 0 1 70.5 48H29.5A6.5 6.5 0 0 1 23 41.5V15.5A6.5 6.5 0 0 1 29.5 9Z" fill="url(#luma-dos-ink)"/>
+<path d="M30.5 21.5L38 28.5L30.5 35.5" fill="none" stroke="url(#luma-dos-pea)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M43.2 32.3H52.8A1.2 1.2 0 0 1 54 33.5V34.5A1.2 1.2 0 0 1 52.8 35.7H43.2A1.2 1.2 0 0 1 42 34.5V33.5A1.2 1.2 0 0 1 43.2 32.3Z" fill="url(#luma-dos-pea)"/>
+<path d="M7 61H93A3 3 0 0 1 96 64V85A3 3 0 0 1 93 88H7A3 3 0 0 1 4 85V64A3 3 0 0 1 7 61Z" fill="url(#luma-dos-beige)"/>
+<path d="M51.3 65.5H88.7A1.3 1.3 0 0 1 90 66.8V71.8A1.3 1.3 0 0 1 88.7 73.1H51.3A1.3 1.3 0 0 1 50 71.8V66.8A1.3 1.3 0 0 1 51.3 65.5Z" fill="url(#luma-dos-brown)"/>
+<path d="M54.1 68.2H74.9A1.1 1.1 0 0 1 76 69.3V69.3A1.1 1.1 0 0 1 74.9 70.4H54.1A1.1 1.1 0 0 1 53 69.3V69.3A1.1 1.1 0 0 1 54.1 68.2Z" fill="url(#luma-dos-ink)"/>
+<path d="M51.3 75.5H88.7A1.3 1.3 0 0 1 90 76.8V81.8A1.3 1.3 0 0 1 88.7 83.1H51.3A1.3 1.3 0 0 1 50 81.8V76.8A1.3 1.3 0 0 1 51.3 75.5Z" fill="url(#luma-dos-brown)"/>
+<path d="M54.1 78.2H74.9A1.1 1.1 0 0 1 76 79.3V79.3A1.1 1.1 0 0 1 74.9 80.4H54.1A1.1 1.1 0 0 1 53 79.3V79.3A1.1 1.1 0 0 1 54.1 78.2Z" fill="url(#luma-dos-ink)"/>
+<path d="M11.2 66H16.8A1.2 1.2 0 0 1 18 67.2V70.2A1.2 1.2 0 0 1 16.8 71.4H11.2A1.2 1.2 0 0 1 10 70.2V67.2A1.2 1.2 0 0 1 11.2 66Z" fill="url(#luma-dos-red)"/>
+<path d="M10 77.5H41M10 82H41" fill="none" stroke="url(#luma-dos-brown)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.5"/>
+</svg>

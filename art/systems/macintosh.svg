@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-macintosh-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
+<linearGradient id="luma-macintosh-brown" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8d6c57"/><stop offset="1" stop-color="#5f4537"/></linearGradient>
+<linearGradient id="luma-macintosh-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-macintosh-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-macintosh-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+</defs>
+<path d="M25 86H75L75 86V92A3 3 0 0 1 72 95H28A3 3 0 0 1 25 92V86L25 86Z" fill="url(#luma-macintosh-beige)"/>
+<path d="M25 86H75L75 86V88L75 88H25L25 88V86L25 86Z" fill="url(#luma-macintosh-brown)" fill-opacity="0.35"/>
+<path d="M27 3H73A6 6 0 0 1 79 9V84.5A2.5 2.5 0 0 1 76.5 87H23.5A2.5 2.5 0 0 1 21 84.5V9A6 6 0 0 1 27 3Z" fill="url(#luma-macintosh-beige)"/>
+<path d="M32.5 10H67.5A4.5 4.5 0 0 1 72 14.5V39.5A4.5 4.5 0 0 1 67.5 44H32.5A4.5 4.5 0 0 1 28 39.5V14.5A4.5 4.5 0 0 1 32.5 10Z" fill="url(#luma-macintosh-ink)"/>
+<path d="M33.4 13H66.6A2.4 2.4 0 0 1 69 15.4V38.6A2.4 2.4 0 0 1 66.6 41H33.4A2.4 2.4 0 0 1 31 38.6V15.4A2.4 2.4 0 0 1 33.4 13Z" fill="url(#luma-macintosh-pearl)"/>
+<path d="M33 13H67A2 2 0 0 1 69 15V17L69 17H31L31 17V15A2 2 0 0 1 33 13Z" fill="url(#luma-macintosh-mid)"/>
+<path d="M50.5 58H69.5A1.5 1.5 0 0 1 71 59.5V59.5A1.5 1.5 0 0 1 69.5 61H50.5A1.5 1.5 0 0 1 49 59.5V59.5A1.5 1.5 0 0 1 50.5 58Z" fill="url(#luma-macintosh-ink)"/>
+<path d="M28.5 56.4H33.1L33.1 56.4V58.3L33.1 58.3H28.5L28.5 58.3V56.4L28.5 56.4Z" fill="#2fc587"/>
+<path d="M28.5 58.3H33.1L33.1 58.3V60.2L33.1 60.2H28.5L28.5 60.2V58.3L28.5 58.3Z" fill="#ffbe2e"/>
+<path d="M28.5 60.2H33.1L33.1 60.2V62.1L33.1 62.1H28.5L28.5 62.1V60.2L28.5 60.2Z" fill="#f43b55"/>
+<path d="M21.8 73.5H78.2" fill="none" stroke="url(#luma-macintosh-brown)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.4"/>
+</svg>

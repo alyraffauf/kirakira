@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-virtualboy-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-virtualboy-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
+<linearGradient id="luma-virtualboy-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-virtualboy-crimson" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e8475c"/><stop offset="1" stop-color="#b81f40"/></linearGradient>
+</defs>
+<path d="M50 54L28.5 88M50 54L71.5 88" fill="none" stroke="url(#luma-virtualboy-slate)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M23.5 85.5H33.5A2.5 2.5 0 0 1 36 88V88A2.5 2.5 0 0 1 33.5 90.5H23.5A2.5 2.5 0 0 1 21 88V88A2.5 2.5 0 0 1 23.5 85.5ZM66.5 85.5H76.5A2.5 2.5 0 0 1 79 88V88A2.5 2.5 0 0 1 76.5 90.5H66.5A2.5 2.5 0 0 1 64 88V88A2.5 2.5 0 0 1 66.5 85.5Z" fill="url(#luma-virtualboy-slate)"/>
+<path d="M46 47H54A3 3 0 0 1 57 50V56A3 3 0 0 1 54 59H46A3 3 0 0 1 43 56V50A3 3 0 0 1 46 47Z" fill="url(#luma-virtualboy-slate)"/>
+<path d="M20 11H80A14 14 0 0 1 94 25V40A11 11 0 0 1 83 51H17A11 11 0 0 1 6 40V25A14 14 0 0 1 20 11Z" fill="url(#luma-virtualboy-red)"/>
+<path d="M23.5 17H76.5A10 10 0 0 1 86.5 27V35A10 10 0 0 1 76.5 45H23.5A10 10 0 0 1 13.5 35V27A10 10 0 0 1 23.5 17Z" fill="url(#luma-virtualboy-ink)"/>
+<path d="M26 31A8 8 0 1 1 42 31A8 8 0 1 1 26 31Z" fill="url(#luma-virtualboy-crimson)"/>
+<path d="M58 31A8 8 0 1 1 74 31A8 8 0 1 1 58 31Z" fill="url(#luma-virtualboy-crimson)"/>
+<path d="M29.8 31A4.2 4.2 0 1 1 38.2 31A4.2 4.2 0 1 1 29.8 31Z" fill="url(#luma-virtualboy-red)"/>
+<path d="M61.8 31A4.2 4.2 0 1 1 70.2 31A4.2 4.2 0 1 1 61.8 31Z" fill="url(#luma-virtualboy-red)"/>
+</svg>

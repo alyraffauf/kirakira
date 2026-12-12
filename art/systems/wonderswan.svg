@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-wonderswan-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-wonderswan-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-wonderswan-lcd" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e0e8d6"/><stop offset="1" stop-color="#b3c2a6"/></linearGradient>
+<linearGradient id="luma-wonderswan-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+</defs>
+<path d="M12 22H88A8 8 0 0 1 96 30V70A8 8 0 0 1 88 78H12A8 8 0 0 1 4 70V30A8 8 0 0 1 12 22Z" fill="url(#luma-wonderswan-shell)"/>
+<path d="M37.5 26.5H74.5A3.5 3.5 0 0 1 78 30V64A3.5 3.5 0 0 1 74.5 67.5H37.5A3.5 3.5 0 0 1 34 64V30A3.5 3.5 0 0 1 37.5 26.5Z" fill="url(#luma-wonderswan-ink)"/>
+<path d="M38.7 30H73.3A1.2 1.2 0 0 1 74.5 31.2V52.8A1.2 1.2 0 0 1 73.3 54H38.7A1.2 1.2 0 0 1 37.5 52.8V31.2A1.2 1.2 0 0 1 38.7 30Z" fill="url(#luma-wonderswan-lcd)"/>
+<path d="M40.9 60.5A1.1 1.1 0 1 1 43.1 60.5A1.1 1.1 0 1 1 40.9 60.5Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M45.9 60.5A1.1 1.1 0 1 1 48.1 60.5A1.1 1.1 0 1 1 45.9 60.5Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M50.9 60.5A1.1 1.1 0 1 1 53.1 60.5A1.1 1.1 0 1 1 50.9 60.5Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M55.9 60.5A1.1 1.1 0 1 1 58.1 60.5A1.1 1.1 0 1 1 55.9 60.5Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M16.7 32.3A2.3 2.3 0 1 1 21.3 32.3A2.3 2.3 0 1 1 16.7 32.3Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M21.4 37A2.3 2.3 0 1 1 26 37A2.3 2.3 0 1 1 21.4 37Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M16.7 41.7A2.3 2.3 0 1 1 21.3 41.7A2.3 2.3 0 1 1 16.7 41.7Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M12 37A2.3 2.3 0 1 1 16.6 37A2.3 2.3 0 1 1 12 37Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M16.7 57.3A2.3 2.3 0 1 1 21.3 57.3A2.3 2.3 0 1 1 16.7 57.3Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M21.4 62A2.3 2.3 0 1 1 26 62A2.3 2.3 0 1 1 21.4 62Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M16.7 66.7A2.3 2.3 0 1 1 21.3 66.7A2.3 2.3 0 1 1 16.7 66.7Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M12 62A2.3 2.3 0 1 1 16.6 62A2.3 2.3 0 1 1 12 62Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M82.2 60A3.3 3.3 0 1 1 88.8 60A3.3 3.3 0 1 1 82.2 60Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M86.2 49.5A3.3 3.3 0 1 1 92.8 49.5A3.3 3.3 0 1 1 86.2 49.5Z" fill="url(#luma-wonderswan-slate)"/>
+<path d="M52.4 71H58.6A1.4 1.4 0 0 1 60 72.4V72.4A1.4 1.4 0 0 1 58.6 73.8H52.4A1.4 1.4 0 0 1 51 72.4V72.4A1.4 1.4 0 0 1 52.4 71Z" fill="url(#luma-wonderswan-slate)"/>
+</svg>

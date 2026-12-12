@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-sega32x-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-sega32x-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-sega32x-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
+<linearGradient id="luma-sega32x-yellow" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffdb55"/><stop offset="1" stop-color="#f6b01c"/></linearGradient>
+<linearGradient id="luma-sega32x-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
+</defs>
+<path d="M46 10H54A23 23 0 0 1 77 33V52A4 4 0 0 1 73 56H27A4 4 0 0 1 23 52V33A23 23 0 0 1 46 10Z" fill="url(#luma-sega32x-slate)"/>
+<path d="M37 22H63A2 2 0 0 1 65 24V26.5A2 2 0 0 1 63 28.5H37A2 2 0 0 1 35 26.5V24A2 2 0 0 1 37 22Z" fill="url(#luma-sega32x-ink)"/>
+<path d="M32.7 40H38.3A1.7 1.7 0 0 1 40 41.7V41.7A1.7 1.7 0 0 1 38.3 43.4H32.7A1.7 1.7 0 0 1 31 41.7V41.7A1.7 1.7 0 0 1 32.7 40Z" fill="url(#luma-sega32x-red)"/>
+<path d="M43.7 40H49.3A1.7 1.7 0 0 1 51 41.7V41.7A1.7 1.7 0 0 1 49.3 43.4H43.7A1.7 1.7 0 0 1 42 41.7V41.7A1.7 1.7 0 0 1 43.7 40Z" fill="url(#luma-sega32x-yellow)"/>
+<path d="M10 59H90A6 6 0 0 1 96 65V84A5 5 0 0 1 91 89H9A5 5 0 0 1 4 84V65A6 6 0 0 1 10 59Z" fill="url(#luma-sega32x-coal)"/>
+<path d="M12.5 67H21.5A1.5 1.5 0 0 1 23 68.5V70.5A1.5 1.5 0 0 1 21.5 72H12.5A1.5 1.5 0 0 1 11 70.5V68.5A1.5 1.5 0 0 1 12.5 67Z" fill="url(#luma-sega32x-ink)"/>
+<path d="M84 69.5A2 2 0 1 1 88 69.5A2 2 0 1 1 84 69.5Z" fill="#f43b55"/>
+<path d="M12.5 78H87.5A1.5 1.5 0 0 1 89 79.5V79.5A1.5 1.5 0 0 1 87.5 81H12.5A1.5 1.5 0 0 1 11 79.5V79.5A1.5 1.5 0 0 1 12.5 78Z" fill="url(#luma-sega32x-ink)" fill-opacity="0.5"/>
+</svg>

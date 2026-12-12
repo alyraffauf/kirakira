@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-atarist-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-atarist-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<linearGradient id="luma-atarist-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+</defs>
+<path d="M11.21 26.94Q12 22 17 22L83 22Q88 22 88.79 26.94L96.21 73.06Q97 78 92 78L8 78Q3 78 3.79 73.06Z" fill="url(#luma-atarist-shell)"/>
+<path d="M16.72 28.85Q17 28 17.9 28L21.7 28Q22.6 28 22.32 28.85L20.88 33.15Q20.6 34 19.7 34L15.9 34Q15 34 15.28 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M23.82 28.85Q24.1 28 25 28L28.8 28Q29.7 28 29.42 28.85L27.98 33.15Q27.7 34 26.8 34L23 34Q22.1 34 22.38 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M30.92 28.85Q31.2 28 32.1 28L35.9 28Q36.8 28 36.52 28.85L35.08 33.15Q34.8 34 33.9 34L30.1 34Q29.2 34 29.48 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M38.02 28.85Q38.3 28 39.2 28L43 28Q43.9 28 43.62 28.85L42.18 33.15Q41.9 34 41 34L37.2 34Q36.3 34 36.58 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M45.12 28.85Q45.4 28 46.3 28L50.1 28Q51 28 50.72 28.85L49.28 33.15Q49 34 48.1 34L44.3 34Q43.4 34 43.68 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M52.22 28.85Q52.5 28 53.4 28L57.2 28Q58.1 28 57.82 28.85L56.38 33.15Q56.1 34 55.2 34L51.4 34Q50.5 34 50.78 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M59.32 28.85Q59.6 28 60.5 28L64.3 28Q65.2 28 64.92 28.85L63.48 33.15Q63.2 34 62.3 34L58.5 34Q57.6 34 57.88 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M66.42 28.85Q66.7 28 67.6 28L71.4 28Q72.3 28 72.02 28.85L70.58 33.15Q70.3 34 69.4 34L65.6 34Q64.7 34 64.98 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M73.52 28.85Q73.8 28 74.7 28L78.5 28Q79.4 28 79.12 28.85L77.68 33.15Q77.4 34 76.5 34L72.7 34Q71.8 34 72.08 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M80.62 28.85Q80.9 28 81.8 28L85.6 28Q86.5 28 86.22 28.85L84.78 33.15Q84.5 34 83.6 34L79.8 34Q78.9 34 79.18 33.15Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M12.5 39H68.5A2 2 0 0 1 70.5 41V68A2 2 0 0 1 68.5 70H12.5A2 2 0 0 1 10.5 68V41A2 2 0 0 1 12.5 39Z" fill="url(#luma-atarist-mid)" fill-opacity="0.55"/>
+<path d="M14.5 44H66.5M14.5 50.3H66.5M14.5 56.6H66.5" fill="none" stroke="url(#luma-atarist-pearl)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M25 62.2H55A2 2 0 0 1 57 64.2V64.2A2 2 0 0 1 55 66.2H25A2 2 0 0 1 23 64.2V64.2A2 2 0 0 1 25 62.2Z" fill="url(#luma-atarist-pearl)"/>
+<path d="M76 39H88.5A2 2 0 0 1 90.5 41V68A2 2 0 0 1 88.5 70H76A2 2 0 0 1 74 68V41A2 2 0 0 1 76 39Z" fill="url(#luma-atarist-mid)" fill-opacity="0.55"/>
+<path d="M77.5 44H87M77.5 50.3H87M77.5 56.6H87M77.5 62.9H87" fill="none" stroke="url(#luma-atarist-pearl)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M7.2 73.5A1.4 1.4 0 1 1 10 73.5A1.4 1.4 0 1 1 7.2 73.5Z" fill="#2fc587"/>
+</svg>

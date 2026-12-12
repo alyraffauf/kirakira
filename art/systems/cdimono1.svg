@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-cdimono1-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-cdimono1-shine" gradientUnits="userSpaceOnUse" x1="24" y1="8" x2="64" y2="58"><stop offset="0" stop-color="#ff7fb5"/><stop offset="0.4" stop-color="#ffbe2e"/><stop offset="0.7" stop-color="#2fc587"/><stop offset="1" stop-color="#3cb4ff"/></linearGradient>
+<linearGradient id="luma-cdimono1-magenta" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f083e0"/><stop offset="1" stop-color="#cb45b8"/></linearGradient>
+<mask id="luma-cdimono1-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M52.09 49.79Q51 47 53.79 48.09L88.74 61.73Q92 63 88.78 64.38L76.8 69.52Q74.5 70.5 73.52 72.8L68.38 84.78Q67 88 65.73 84.74Z" fill="#000" stroke="#000" stroke-width="5" stroke-linejoin="round"/></mask>
+<linearGradient id="luma-cdimono1-amber" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffc23a"/><stop offset="1" stop-color="#ff9614"/></linearGradient>
+</defs>
+<g mask="url(#luma-cdimono1-m1)">
+<path d="M5 43A38 38 0 1 1 81 43A38 38 0 1 1 5 43ZM35.5 43A7.5 7.5 0 1 0 50.5 43A7.5 7.5 0 1 0 35.5 43Z" fill="url(#luma-cdimono1-shell)"/>
+<path d="M28.71 34.75L12.69 25.5A35 35 0 0 1 33.35 9.36L38.45 27.14A16.5 16.5 0 0 0 28.71 34.75Z" fill="url(#luma-cdimono1-shine)" fill-opacity="0.85"/>
+<path d="M30.5 43A12.5 12.5 0 1 1 55.5 43A12.5 12.5 0 1 1 30.5 43Z" fill="none" stroke="url(#luma-cdimono1-magenta)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M52.09 49.79Q51 47 53.79 48.09L88.74 61.73Q92 63 88.78 64.38L76.8 69.52Q74.5 70.5 73.52 72.8L68.38 84.78Q67 88 65.73 84.74Z" fill="url(#luma-cdimono1-amber)"/>
+</svg>

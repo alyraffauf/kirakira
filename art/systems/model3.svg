@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-model3-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-model3-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-model3-sky" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#55b3ff"/><stop offset="1" stop-color="#1a79f3"/></linearGradient>
+</defs>
+<path d="M13.5 50A36.5 36.5 0 1 1 86.5 50A36.5 36.5 0 1 1 13.5 50Z" fill="none" stroke="url(#luma-model3-slate)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M16 50L84 50M50 50L50 85" fill="none" stroke="url(#luma-model3-slate)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M37 50A13 13 0 1 1 63 50A13 13 0 1 1 37 50Z" fill="url(#luma-model3-ink)"/>
+<path d="M43.6 50A6.4 6.4 0 1 1 56.4 50A6.4 6.4 0 1 1 43.6 50Z" fill="url(#luma-model3-sky)"/>
+<path d="M48 8H52A2 2 0 0 1 54 10V17A2 2 0 0 1 52 19H48A2 2 0 0 1 46 17V10A2 2 0 0 1 48 8Z" fill="#f43b55"/>
+</svg>

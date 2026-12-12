@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-default-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-default-sky" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#55b3ff"/><stop offset="1" stop-color="#1a79f3"/></linearGradient>
+<linearGradient id="luma-default-blue" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#6393ff"/><stop offset="1" stop-color="#3159e8"/></linearGradient>
+<linearGradient id="luma-default-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-default-gold" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f6cf62"/><stop offset="1" stop-color="#d99a1e"/></linearGradient>
+</defs>
+<path d="M13 13Q13 7 19 7L81 7Q87 7 87 13L87 66Q87 70 83 70L80 70Q77 70 77 73L77 89Q77 93 73 93L27 93Q23 93 23 89L23 73Q23 70 20 70L17 70Q13 70 13 66Z" fill="url(#luma-default-shell)"/>
+<path d="M26.5 16H73.5A3.5 3.5 0 0 1 77 19.5V48.5A3.5 3.5 0 0 1 73.5 52H26.5A3.5 3.5 0 0 1 23 48.5V19.5A3.5 3.5 0 0 1 26.5 16Z" fill="url(#luma-default-sky)"/>
+<path d="M26.5 16H73.5A3.5 3.5 0 0 1 77 19.5V25L77 25H23L23 25V19.5A3.5 3.5 0 0 1 26.5 16Z" fill="url(#luma-default-blue)"/>
+<path d="M19 59.5H81M19 64.5H81" fill="none" stroke="url(#luma-default-mid)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M30 79H32.4A1 1 0 0 1 33.4 80V87A1 1 0 0 1 32.4 88H30A1 1 0 0 1 29 87V80A1 1 0 0 1 30 79Z" fill="url(#luma-default-gold)"/>
+<path d="M37.3 79H39.7A1 1 0 0 1 40.7 80V87A1 1 0 0 1 39.7 88H37.3A1 1 0 0 1 36.3 87V80A1 1 0 0 1 37.3 79Z" fill="url(#luma-default-gold)"/>
+<path d="M44.6 79H47A1 1 0 0 1 48 80V87A1 1 0 0 1 47 88H44.6A1 1 0 0 1 43.6 87V80A1 1 0 0 1 44.6 79Z" fill="url(#luma-default-gold)"/>
+<path d="M51.9 79H54.3A1 1 0 0 1 55.3 80V87A1 1 0 0 1 54.3 88H51.9A1 1 0 0 1 50.9 87V80A1 1 0 0 1 51.9 79Z" fill="url(#luma-default-gold)"/>
+<path d="M59.2 79H61.6A1 1 0 0 1 62.6 80V87A1 1 0 0 1 61.6 88H59.2A1 1 0 0 1 58.2 87V80A1 1 0 0 1 59.2 79Z" fill="url(#luma-default-gold)"/>
+<path d="M66.5 79H68.9A1 1 0 0 1 69.9 80V87A1 1 0 0 1 68.9 88H66.5A1 1 0 0 1 65.5 87V80A1 1 0 0 1 66.5 79Z" fill="url(#luma-default-gold)"/>
+</svg>

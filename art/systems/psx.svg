@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-psx-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-psx-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-psx-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+</defs>
+<path d="M19 15.5H33A4 4 0 0 1 37 19.5V20.5A4 4 0 0 1 33 24.5H19A4 4 0 0 1 15 20.5V19.5A4 4 0 0 1 19 15.5ZM67 15.5H81A4 4 0 0 1 85 19.5V20.5A4 4 0 0 1 81 24.5H67A4 4 0 0 1 63 20.5V19.5A4 4 0 0 1 67 15.5Z" fill="url(#luma-psx-mid)"/>
+<path d="M22 19L78 19C88 19 95 27 95 37L95 46C95 61 92 85 81.5 85C73 85 71 69 64 59L36 59C29 69 27 85 18.5 85C8 85 5 61 5 46L5 37C5 27 12 19 22 19Z" fill="url(#luma-psx-shell)"/>
+<path d="M14.5 39.5A12 12 0 1 1 38.5 39.5A12 12 0 1 1 14.5 39.5Z" fill="url(#luma-psx-mid)" fill-opacity="0.45"/>
+<path d="M61.5 39.5A12 12 0 1 1 85.5 39.5A12 12 0 1 1 61.5 39.5Z" fill="url(#luma-psx-mid)" fill-opacity="0.45"/>
+<path d="M23.5 31.7Q23.5 30.9 24.3 30.9L28.7 30.9Q29.5 30.9 29.5 31.7L29.5 35.7Q29.5 36.5 30.3 36.5L34.3 36.5Q35.1 36.5 35.1 37.3L35.1 41.7Q35.1 42.5 34.3 42.5L30.3 42.5Q29.5 42.5 29.5 43.3L29.5 47.3Q29.5 48.1 28.7 48.1L24.3 48.1Q23.5 48.1 23.5 47.3L23.5 43.3Q23.5 42.5 22.7 42.5L18.7 42.5Q17.9 42.5 17.9 41.7L17.9 37.3Q17.9 36.5 18.7 36.5L22.7 36.5Q23.5 36.5 23.5 35.7Z" fill="url(#luma-psx-ink)"/>
+<path d="M24.3 39.5A2.2 2.2 0 1 1 28.7 39.5A2.2 2.2 0 1 1 24.3 39.5Z" fill="url(#luma-psx-mid)"/>
+<path d="M70.1 32.5A3.4 3.4 0 1 1 76.9 32.5A3.4 3.4 0 1 1 70.1 32.5Z" fill="url(#luma-psx-ink)"/>
+<path d="M77.1 39.5A3.4 3.4 0 1 1 83.9 39.5A3.4 3.4 0 1 1 77.1 39.5Z" fill="url(#luma-psx-ink)"/>
+<path d="M70.1 46.5A3.4 3.4 0 1 1 76.9 46.5A3.4 3.4 0 1 1 70.1 46.5Z" fill="url(#luma-psx-ink)"/>
+<path d="M63.1 39.5A3.4 3.4 0 1 1 69.9 39.5A3.4 3.4 0 1 1 63.1 39.5Z" fill="url(#luma-psx-ink)"/>
+<path d="M71.9 32.5A1.6 1.6 0 1 1 75.1 32.5A1.6 1.6 0 1 1 71.9 32.5Z" fill="#2fc587"/>
+<path d="M78.9 39.5A1.6 1.6 0 1 1 82.1 39.5A1.6 1.6 0 1 1 78.9 39.5Z" fill="#f43b55"/>
+<path d="M71.9 46.5A1.6 1.6 0 1 1 75.1 46.5A1.6 1.6 0 1 1 71.9 46.5Z" fill="#3cb4ff"/>
+<path d="M64.9 39.5A1.6 1.6 0 1 1 68.1 39.5A1.6 1.6 0 1 1 64.9 39.5Z" fill="#ff7fb5"/>
+<path d="M43 40H46.4A1.5 1.5 0 0 1 47.9 41.5V41.5A1.5 1.5 0 0 1 46.4 43H43A1.5 1.5 0 0 1 41.5 41.5V41.5A1.5 1.5 0 0 1 43 40Z" fill="url(#luma-psx-ink)"/>
+<path d="M52.5 40.4Q52.5 39.4 53.45 39.72L57.85 41.18Q58.8 41.5 57.85 41.82L53.45 43.28Q52.5 43.6 52.5 42.6Z" fill="url(#luma-psx-ink)"/>
+</svg>

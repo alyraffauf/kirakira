@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-psvita-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-psvita-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
+<linearGradient id="luma-psvita-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-psvita-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+<linearGradient id="luma-psvita-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+</defs>
+<path d="M25 27.5C40 26.5 60 26.5 75 27.5C91 28.6 97 39 97 50C97 61 91 71.4 75 72.5C60 73.5 40 73.5 25 72.5C9 71.4 3 61 3 50C3 39 9 28.6 25 27.5Z" fill="url(#luma-psvita-mid)"/>
+<path d="M25.2 29.4C40 28.4 60 28.4 74.8 29.4C89.5 30.4 95 40 95 50C95 60 89.5 69.6 74.8 70.6C60 71.6 40 71.6 25.2 70.6C10.5 69.6 5 60 5 50C5 40 10.5 30.4 25.2 29.4Z" fill="url(#luma-psvita-coal)"/>
+<path d="M23 31.5H77A3 3 0 0 1 80 34.5V65.5A3 3 0 0 1 77 68.5H23A3 3 0 0 1 20 65.5V34.5A3 3 0 0 1 23 31.5Z" fill="url(#luma-psvita-ink)"/>
+<path d="M23.7 34.5H76.3A1.2 1.2 0 0 1 77.5 35.7V64.3A1.2 1.2 0 0 1 76.3 65.5H23.7A1.2 1.2 0 0 1 22.5 64.3V35.7A1.2 1.2 0 0 1 23.7 34.5Z" fill="url(#luma-psvita-lit)"/>
+<path d="M10.5 39.9Q10.5 39.4 11 39.4L13 39.4Q13.5 39.4 13.5 39.9L13.5 41.5Q13.5 42 14 42L15.6 42Q16.1 42 16.1 42.5L16.1 44.5Q16.1 45 15.6 45L14 45Q13.5 45 13.5 45.5L13.5 47.1Q13.5 47.6 13 47.6L11 47.6Q10.5 47.6 10.5 47.1L10.5 45.5Q10.5 45 10 45L8.4 45Q7.9 45 7.9 44.5L7.9 42.5Q7.9 42 8.4 42L10 42Q10.5 42 10.5 41.5Z" fill="url(#luma-psvita-ink)"/>
+<path d="M9.2 57.5A3.3 3.3 0 1 1 15.8 57.5A3.3 3.3 0 1 1 9.2 57.5Z" fill="url(#luma-psvita-ink)"/>
+<path d="M10.7 57.5A1.8 1.8 0 1 1 14.3 57.5A1.8 1.8 0 1 1 10.7 57.5Z" fill="url(#luma-psvita-slate)"/>
+<path d="M84.2 57.5A3.3 3.3 0 1 1 90.8 57.5A3.3 3.3 0 1 1 84.2 57.5Z" fill="url(#luma-psvita-ink)"/>
+<path d="M85.7 57.5A1.8 1.8 0 1 1 89.3 57.5A1.8 1.8 0 1 1 85.7 57.5Z" fill="url(#luma-psvita-slate)"/>
+<path d="M86.45 39.8A1.55 1.55 0 1 1 89.55 39.8A1.55 1.55 0 1 1 86.45 39.8Z" fill="#2fc587"/>
+<path d="M90.05 43.4A1.55 1.55 0 1 1 93.15 43.4A1.55 1.55 0 1 1 90.05 43.4Z" fill="#f43b55"/>
+<path d="M86.45 47A1.55 1.55 0 1 1 89.55 47A1.55 1.55 0 1 1 86.45 47Z" fill="#3cb4ff"/>
+<path d="M82.85 43.4A1.55 1.55 0 1 1 85.95 43.4A1.55 1.55 0 1 1 82.85 43.4Z" fill="#ff7fb5"/>
+</svg>

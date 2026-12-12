@@ -4,7 +4,7 @@
 <linearGradient id="luma-n3ds-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
 <linearGradient id="luma-n3ds-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
 <linearGradient id="luma-n3ds-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
-<linearGradient id="luma-n3ds-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#7b879f"/><stop offset="1" stop-color="#535f78"/></linearGradient>
+<linearGradient id="luma-n3ds-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
 </defs>
 <path d="M19 45H81A5 5 0 0 1 86 50V50A5 5 0 0 1 81 55H19A5 5 0 0 1 14 50V50A5 5 0 0 1 19 45Z" fill="url(#luma-n3ds-crimson)"/>
 <path d="M15 4H85A7 7 0 0 1 92 11V40.5A7 7 0 0 1 85 47.5H15A7 7 0 0 1 8 40.5V11A7 7 0 0 1 15 4Z" fill="url(#luma-n3ds-red)"/>

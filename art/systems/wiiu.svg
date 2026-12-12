@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-wiiu-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-wiiu-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-wiiu-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+<linearGradient id="luma-wiiu-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+</defs>
+<path d="M16 25H84A13 13 0 0 1 97 38V60A15 15 0 0 1 82 75H18A15 15 0 0 1 3 60V38A13 13 0 0 1 16 25Z" fill="url(#luma-wiiu-slate)"/>
+<path d="M24.5 30H75.5A3 3 0 0 1 78.5 33V64.5A3 3 0 0 1 75.5 67.5H24.5A3 3 0 0 1 21.5 64.5V33A3 3 0 0 1 24.5 30Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M25.7 33H74.3A1.2 1.2 0 0 1 75.5 34.2V60.5A1.2 1.2 0 0 1 74.3 61.7H25.7A1.2 1.2 0 0 1 24.5 60.5V34.2A1.2 1.2 0 0 1 25.7 33Z" fill="url(#luma-wiiu-lit)"/>
+<path d="M8 39.5A4.5 4.5 0 1 1 17 39.5A4.5 4.5 0 1 1 8 39.5Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M9.8 39.5A2.7 2.7 0 1 1 15.2 39.5A2.7 2.7 0 1 1 9.8 39.5Z" fill="url(#luma-wiiu-mid)"/>
+<path d="M83 39.5A4.5 4.5 0 1 1 92 39.5A4.5 4.5 0 1 1 83 39.5Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M84.8 39.5A2.7 2.7 0 1 1 90.2 39.5A2.7 2.7 0 1 1 84.8 39.5Z" fill="url(#luma-wiiu-mid)"/>
+<path d="M10.7 50.2Q10.7 49.6 11.3 49.6L13.7 49.6Q14.3 49.6 14.3 50.2L14.3 52.1Q14.3 52.7 14.9 52.7L16.8 52.7Q17.4 52.7 17.4 53.3L17.4 55.7Q17.4 56.3 16.8 56.3L14.9 56.3Q14.3 56.3 14.3 56.9L14.3 58.8Q14.3 59.4 13.7 59.4L11.3 59.4Q10.7 59.4 10.7 58.8L10.7 56.9Q10.7 56.3 10.1 56.3L8.2 56.3Q7.6 56.3 7.6 55.7L7.6 53.3Q7.6 52.7 8.2 52.7L10.1 52.7Q10.7 52.7 10.7 52.1Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M85.7 50.5A1.8 1.8 0 1 1 89.3 50.5A1.8 1.8 0 1 1 85.7 50.5Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M89.7 54.5A1.8 1.8 0 1 1 93.3 54.5A1.8 1.8 0 1 1 89.7 54.5Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M85.7 58.5A1.8 1.8 0 1 1 89.3 58.5A1.8 1.8 0 1 1 85.7 58.5Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M81.7 54.5A1.8 1.8 0 1 1 85.3 54.5A1.8 1.8 0 1 1 81.7 54.5Z" fill="url(#luma-wiiu-ink)"/>
+<path d="M48.2 70.8A1.8 1.8 0 1 1 51.8 70.8A1.8 1.8 0 1 1 48.2 70.8Z" fill="#3cb4ff"/>
+</svg>

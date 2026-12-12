@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-gamegear-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-gamegear-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-gamegear-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+<linearGradient id="luma-gamegear-blue" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#6393ff"/><stop offset="1" stop-color="#3159e8"/></linearGradient>
+</defs>
+<path d="M22 24H78A19 19 0 0 1 97 43V52A24 24 0 0 1 73 76H27A24 24 0 0 1 3 52V43A19 19 0 0 1 22 24Z" fill="url(#luma-gamegear-slate)"/>
+<path d="M30.5 29H69.5A4 4 0 0 1 73.5 33V63A4 4 0 0 1 69.5 67H30.5A4 4 0 0 1 26.5 63V33A4 4 0 0 1 30.5 29Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M32.3 33.5H67.7A1.3 1.3 0 0 1 69 34.8V60.7A1.3 1.3 0 0 1 67.7 62H32.3A1.3 1.3 0 0 1 31 60.7V34.8A1.3 1.3 0 0 1 32.3 33.5Z" fill="url(#luma-gamegear-lit)"/>
+<path d="M30.8 63.8H33.2A0.8 0.8 0 0 1 34 64.6V64.6A0.8 0.8 0 0 1 33.2 65.4H30.8A0.8 0.8 0 0 1 30 64.6V64.6A0.8 0.8 0 0 1 30.8 63.8Z" fill="#f43b55"/>
+<path d="M36 63.8H38.4A0.8 0.8 0 0 1 39.2 64.6V64.6A0.8 0.8 0 0 1 38.4 65.4H36A0.8 0.8 0 0 1 35.2 64.6V64.6A0.8 0.8 0 0 1 36 63.8Z" fill="#2fc587"/>
+<path d="M41.2 63.8H43.6A0.8 0.8 0 0 1 44.4 64.6V64.6A0.8 0.8 0 0 1 43.6 65.4H41.2A0.8 0.8 0 0 1 40.4 64.6V64.6A0.8 0.8 0 0 1 41.2 63.8Z" fill="#3d8bfa"/>
+<path d="M7.4 47A7.6 7.6 0 1 1 22.6 47A7.6 7.6 0 1 1 7.4 47Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M13.2 42.6Q13.2 42 13.8 42L16.2 42Q16.8 42 16.8 42.6L16.8 44.6Q16.8 45.2 17.4 45.2L19.4 45.2Q20 45.2 20 45.8L20 48.2Q20 48.8 19.4 48.8L17.4 48.8Q16.8 48.8 16.8 49.4L16.8 51.4Q16.8 52 16.2 52L13.8 52Q13.2 52 13.2 51.4L13.2 49.4Q13.2 48.8 12.6 48.8L10.6 48.8Q10 48.8 10 48.2L10 45.8Q10 45.2 10.6 45.2L12.6 45.2Q13.2 45.2 13.2 44.6Z" fill="url(#luma-gamegear-slate)"/>
+<path d="M77.8 53A3.7 3.7 0 1 1 85.2 53A3.7 3.7 0 1 1 77.8 53Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M85.8 47A3.7 3.7 0 1 1 93.2 47A3.7 3.7 0 1 1 85.8 47Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M80.7 35.5H86.3A1.7 1.7 0 0 1 88 37.2V37.2A1.7 1.7 0 0 1 86.3 38.9H80.7A1.7 1.7 0 0 1 79 37.2V37.2A1.7 1.7 0 0 1 80.7 35.5Z" fill="url(#luma-gamegear-blue)" transform="rotate(-22 83.5 37.2)"/>
+<path d="M10.6 61A0.9 0.9 0 1 1 12.4 61A0.9 0.9 0 1 1 10.6 61Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M14.1 61A0.9 0.9 0 1 1 15.9 61A0.9 0.9 0 1 1 14.1 61Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M17.6 61A0.9 0.9 0 1 1 19.4 61A0.9 0.9 0 1 1 17.6 61Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M10.6 64.6A0.9 0.9 0 1 1 12.4 64.6A0.9 0.9 0 1 1 10.6 64.6Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M14.1 64.6A0.9 0.9 0 1 1 15.9 64.6A0.9 0.9 0 1 1 14.1 64.6Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M17.6 64.6A0.9 0.9 0 1 1 19.4 64.6A0.9 0.9 0 1 1 17.6 64.6Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M10.6 68.2A0.9 0.9 0 1 1 12.4 68.2A0.9 0.9 0 1 1 10.6 68.2Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M14.1 68.2A0.9 0.9 0 1 1 15.9 68.2A0.9 0.9 0 1 1 14.1 68.2Z" fill="url(#luma-gamegear-ink)"/>
+<path d="M17.6 68.2A0.9 0.9 0 1 1 19.4 68.2A0.9 0.9 0 1 1 17.6 68.2Z" fill="url(#luma-gamegear-ink)"/>
+</svg>

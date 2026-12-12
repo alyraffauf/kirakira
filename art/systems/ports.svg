@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-ports-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-ports-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-ports-gold" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f6cf62"/><stop offset="1" stop-color="#d99a1e"/></linearGradient>
+</defs>
+<path d="M8.68 37.7Q6 26 18 26L82 26Q94 26 91.32 37.7L86.13 60.35Q83 74 69 74L31 74Q17 74 13.87 60.35Z" fill="url(#luma-ports-slate)"/>
+<path d="M15.02 40.27Q13 31.5 22 31.5L78 31.5Q87 31.5 84.98 40.27L80.74 58.75Q78.5 68.5 68.5 68.5L31.5 68.5Q21.5 68.5 19.26 58.75Z" fill="url(#luma-ports-ink)"/>
+<path d="M23.4 43.5A3.6 3.6 0 1 1 30.6 43.5A3.6 3.6 0 1 1 23.4 43.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M34.9 43.5A3.6 3.6 0 1 1 42.1 43.5A3.6 3.6 0 1 1 34.9 43.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M46.4 43.5A3.6 3.6 0 1 1 53.6 43.5A3.6 3.6 0 1 1 46.4 43.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M57.9 43.5A3.6 3.6 0 1 1 65.1 43.5A3.6 3.6 0 1 1 57.9 43.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M69.4 43.5A3.6 3.6 0 1 1 76.6 43.5A3.6 3.6 0 1 1 69.4 43.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M29.15 57.5A3.6 3.6 0 1 1 36.35 57.5A3.6 3.6 0 1 1 29.15 57.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M40.65 57.5A3.6 3.6 0 1 1 47.85 57.5A3.6 3.6 0 1 1 40.65 57.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M52.15 57.5A3.6 3.6 0 1 1 59.35 57.5A3.6 3.6 0 1 1 52.15 57.5Z" fill="url(#luma-ports-gold)"/>
+<path d="M63.65 57.5A3.6 3.6 0 1 1 70.85 57.5A3.6 3.6 0 1 1 63.65 57.5Z" fill="url(#luma-ports-gold)"/>
+</svg>

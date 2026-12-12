@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-tic80-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-tic80-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+</defs>
+<path d="M18 10H82A12 12 0 0 1 94 22V78A12 12 0 0 1 82 90H18A12 12 0 0 1 6 78V22A12 12 0 0 1 18 10Z" fill="url(#luma-tic80-slate)"/>
+<path d="M20 18H80A6 6 0 0 1 86 24V76A6 6 0 0 1 80 82H20A6 6 0 0 1 14 76V24A6 6 0 0 1 20 18Z" fill="url(#luma-tic80-ink)"/>
+<path d="M25 57H37A2 2 0 0 1 39 59V71A2 2 0 0 1 37 73H25A2 2 0 0 1 23 71V59A2 2 0 0 1 25 57Z" fill="#3cb4ff"/>
+<path d="M44 57H56A2 2 0 0 1 58 59V71A2 2 0 0 1 56 73H44A2 2 0 0 1 42 71V59A2 2 0 0 1 44 57Z" fill="#3cb4ff" fill-opacity="0.45"/>
+<path d="M63 57H75A2 2 0 0 1 77 59V71A2 2 0 0 1 75 73H63A2 2 0 0 1 61 71V59A2 2 0 0 1 63 57Z" fill="#3cb4ff" fill-opacity="0.45"/>
+<path d="M44 38.5H56A2 2 0 0 1 58 40.5V52.5A2 2 0 0 1 56 54.5H44A2 2 0 0 1 42 52.5V40.5A2 2 0 0 1 44 38.5Z" fill="#ffbe2e"/>
+<path d="M63 38.5H75A2 2 0 0 1 77 40.5V52.5A2 2 0 0 1 75 54.5H63A2 2 0 0 1 61 52.5V40.5A2 2 0 0 1 63 38.5Z" fill="#ffbe2e" fill-opacity="0.45"/>
+<path d="M63 26H75A2 2 0 0 1 77 28V34A2 2 0 0 1 75 36H63A2 2 0 0 1 61 34V28A2 2 0 0 1 63 26Z" fill="#ff7fb5"/>
+</svg>

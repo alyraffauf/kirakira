@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-atari800-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
+<linearGradient id="luma-atari800-brown" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8d6c57"/><stop offset="1" stop-color="#5f4537"/></linearGradient>
+<linearGradient id="luma-atari800-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+</defs>
+<path d="M7 24H93A4 4 0 0 1 97 28V72A4 4 0 0 1 93 76H7A4 4 0 0 1 3 72V28A4 4 0 0 1 7 24Z" fill="url(#luma-atari800-beige)"/>
+<path d="M34.5 27.5H65.5A1.5 1.5 0 0 1 67 29V31.4A1.5 1.5 0 0 1 65.5 32.9H34.5A1.5 1.5 0 0 1 33 31.4V29A1.5 1.5 0 0 1 34.5 27.5Z" fill="url(#luma-atari800-brown)"/>
+<path d="M10.5 37H73.5A2.5 2.5 0 0 1 76 39.5V67.5A2.5 2.5 0 0 1 73.5 70H10.5A2.5 2.5 0 0 1 8 67.5V39.5A2.5 2.5 0 0 1 10.5 37Z" fill="url(#luma-atari800-brown)"/>
+<path d="M12.5 42.5H71.5M12.5 48.6H71.5M12.5 54.7H71.5" fill="none" stroke="url(#luma-atari800-beige)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.5"/>
+<path d="M25.8 61.6H58.2A1.8 1.8 0 0 1 60 63.4V63.4A1.8 1.8 0 0 1 58.2 65.2H25.8A1.8 1.8 0 0 1 24 63.4V63.4A1.8 1.8 0 0 1 25.8 61.6Z" fill="url(#luma-atari800-beige)" fill-opacity="0.5"/>
+<path d="M81.7 37H90.8A1.2 1.2 0 0 1 92 38.2V41.2A1.2 1.2 0 0 1 90.8 42.4H81.7A1.2 1.2 0 0 1 80.5 41.2V38.2A1.2 1.2 0 0 1 81.7 37Z" fill="url(#luma-atari800-pearl)"/>
+<path d="M81.7 43.9H90.8A1.2 1.2 0 0 1 92 45.1V48.1A1.2 1.2 0 0 1 90.8 49.3H81.7A1.2 1.2 0 0 1 80.5 48.1V45.1A1.2 1.2 0 0 1 81.7 43.9Z" fill="url(#luma-atari800-pearl)"/>
+<path d="M81.7 50.8H90.8A1.2 1.2 0 0 1 92 52V55A1.2 1.2 0 0 1 90.8 56.2H81.7A1.2 1.2 0 0 1 80.5 55V52A1.2 1.2 0 0 1 81.7 50.8Z" fill="url(#luma-atari800-pearl)"/>
+<path d="M81.7 57.7H90.8A1.2 1.2 0 0 1 92 58.9V61.9A1.2 1.2 0 0 1 90.8 63.1H81.7A1.2 1.2 0 0 1 80.5 61.9V58.9A1.2 1.2 0 0 1 81.7 57.7Z" fill="url(#luma-atari800-pearl)"/>
+<path d="M81.7 64.6H90.8A1.2 1.2 0 0 1 92 65.8V68.8A1.2 1.2 0 0 1 90.8 70H81.7A1.2 1.2 0 0 1 80.5 68.8V65.8A1.2 1.2 0 0 1 81.7 64.6Z" fill="url(#luma-atari800-pearl)"/>
+<path d="M9.5 30.2A1.5 1.5 0 1 1 12.5 30.2A1.5 1.5 0 1 1 9.5 30.2Z" fill="#f43b55"/>
+</svg>

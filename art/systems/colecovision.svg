@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-colecovision-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-colecovision-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-colecovision-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-colecovision-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+</defs>
+<path d="M25.7 41H26.3A2.2 2.2 0 0 1 28.5 43.2V53.8A2.2 2.2 0 0 1 26.3 56H25.7A2.2 2.2 0 0 1 23.5 53.8V43.2A2.2 2.2 0 0 1 25.7 41ZM73.7 41H74.3A2.2 2.2 0 0 1 76.5 43.2V53.8A2.2 2.2 0 0 1 74.3 56H73.7A2.2 2.2 0 0 1 71.5 53.8V43.2A2.2 2.2 0 0 1 73.7 41Z" fill="url(#luma-colecovision-mid)"/>
+<path d="M32 3H68A6 6 0 0 1 74 9V91A6 6 0 0 1 68 97H32A6 6 0 0 1 26 91V9A6 6 0 0 1 32 3Z" fill="url(#luma-colecovision-slate)"/>
+<path d="M38 22.5A12 12 0 1 1 62 22.5A12 12 0 1 1 38 22.5Z" fill="url(#luma-colecovision-ink)"/>
+<path d="M43.2 22.5A6.8 6.8 0 1 1 56.8 22.5A6.8 6.8 0 1 1 43.2 22.5Z" fill="url(#luma-colecovision-slate)"/>
+<path d="M34.6 42.5H40.6A1.6 1.6 0 0 1 42.2 44.1V47.5A1.6 1.6 0 0 1 40.6 49.1H34.6A1.6 1.6 0 0 1 33 47.5V44.1A1.6 1.6 0 0 1 34.6 42.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M47 42.5H53A1.6 1.6 0 0 1 54.6 44.1V47.5A1.6 1.6 0 0 1 53 49.1H47A1.6 1.6 0 0 1 45.4 47.5V44.1A1.6 1.6 0 0 1 47 42.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M59.4 42.5H65.4A1.6 1.6 0 0 1 67 44.1V47.5A1.6 1.6 0 0 1 65.4 49.1H59.4A1.6 1.6 0 0 1 57.8 47.5V44.1A1.6 1.6 0 0 1 59.4 42.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M34.6 52.5H40.6A1.6 1.6 0 0 1 42.2 54.1V57.5A1.6 1.6 0 0 1 40.6 59.1H34.6A1.6 1.6 0 0 1 33 57.5V54.1A1.6 1.6 0 0 1 34.6 52.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M47 52.5H53A1.6 1.6 0 0 1 54.6 54.1V57.5A1.6 1.6 0 0 1 53 59.1H47A1.6 1.6 0 0 1 45.4 57.5V54.1A1.6 1.6 0 0 1 47 52.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M59.4 52.5H65.4A1.6 1.6 0 0 1 67 54.1V57.5A1.6 1.6 0 0 1 65.4 59.1H59.4A1.6 1.6 0 0 1 57.8 57.5V54.1A1.6 1.6 0 0 1 59.4 52.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M34.6 62.5H40.6A1.6 1.6 0 0 1 42.2 64.1V67.5A1.6 1.6 0 0 1 40.6 69.1H34.6A1.6 1.6 0 0 1 33 67.5V64.1A1.6 1.6 0 0 1 34.6 62.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M47 62.5H53A1.6 1.6 0 0 1 54.6 64.1V67.5A1.6 1.6 0 0 1 53 69.1H47A1.6 1.6 0 0 1 45.4 67.5V64.1A1.6 1.6 0 0 1 47 62.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M59.4 62.5H65.4A1.6 1.6 0 0 1 67 64.1V67.5A1.6 1.6 0 0 1 65.4 69.1H59.4A1.6 1.6 0 0 1 57.8 67.5V64.1A1.6 1.6 0 0 1 59.4 62.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M34.6 72.5H40.6A1.6 1.6 0 0 1 42.2 74.1V77.5A1.6 1.6 0 0 1 40.6 79.1H34.6A1.6 1.6 0 0 1 33 77.5V74.1A1.6 1.6 0 0 1 34.6 72.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M47 72.5H53A1.6 1.6 0 0 1 54.6 74.1V77.5A1.6 1.6 0 0 1 53 79.1H47A1.6 1.6 0 0 1 45.4 77.5V74.1A1.6 1.6 0 0 1 47 72.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M59.4 72.5H65.4A1.6 1.6 0 0 1 67 74.1V77.5A1.6 1.6 0 0 1 65.4 79.1H59.4A1.6 1.6 0 0 1 57.8 77.5V74.1A1.6 1.6 0 0 1 59.4 72.5Z" fill="url(#luma-colecovision-pearl)"/>
+<path d="M35 84.5H65A2 2 0 0 1 67 86.5V86.5A2 2 0 0 1 65 88.5H35A2 2 0 0 1 33 86.5V86.5A2 2 0 0 1 35 84.5Z" fill="url(#luma-colecovision-ink)"/>
+</svg>

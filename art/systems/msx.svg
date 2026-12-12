@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-msx-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-msx-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
+<mask id="luma-msx-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M8 31H92A5 5 0 0 1 97 36V74A5 5 0 0 1 92 79H8A5 5 0 0 1 3 74V36A5 5 0 0 1 8 31Z" fill="#000" stroke="#000" stroke-width="3.6" stroke-linejoin="round"/></mask>
+<linearGradient id="luma-msx-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
+<linearGradient id="luma-msx-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+<linearGradient id="luma-msx-crimson" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e8475c"/><stop offset="1" stop-color="#b81f40"/></linearGradient>
+</defs>
+<g mask="url(#luma-msx-m1)">
+<path d="M60 12H83A3 3 0 0 1 86 15V39A3 3 0 0 1 83 42H60A3 3 0 0 1 57 39V15A3 3 0 0 1 60 12Z" fill="url(#luma-msx-ink)"/>
+<path d="M62.5 16.5H80.5A1.5 1.5 0 0 1 82 18V24A1.5 1.5 0 0 1 80.5 25.5H62.5A1.5 1.5 0 0 1 61 24V18A1.5 1.5 0 0 1 62.5 16.5Z" fill="url(#luma-msx-pearl)"/>
+</g>
+<path d="M8 31H92A5 5 0 0 1 97 36V74A5 5 0 0 1 92 79H8A5 5 0 0 1 3 74V36A5 5 0 0 1 8 31Z" fill="url(#luma-msx-red)"/>
+<path d="M10.5 37H63.5A2.5 2.5 0 0 1 66 39.5V70.5A2.5 2.5 0 0 1 63.5 73H10.5A2.5 2.5 0 0 1 8 70.5V39.5A2.5 2.5 0 0 1 10.5 37Z" fill="url(#luma-msx-ink)"/>
+<path d="M12.5 43H61.5M12.5 49.6H61.5M12.5 56.2H61.5" fill="none" stroke="url(#luma-msx-slate)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M23.1 62.4H50.9A2.1 2.1 0 0 1 53 64.5V64.5A2.1 2.1 0 0 1 50.9 66.6H23.1A2.1 2.1 0 0 1 21 64.5V64.5A2.1 2.1 0 0 1 23.1 62.4Z" fill="url(#luma-msx-slate)"/>
+<path d="M74 50.5H89A3 3 0 0 1 92 53.5V68.5A3 3 0 0 1 89 71.5H74A3 3 0 0 1 71 68.5V53.5A3 3 0 0 1 74 50.5Z" fill="url(#luma-msx-crimson)"/>
+<path d="M78.8 54Q78.8 53.2 79.6 53.2L83.4 53.2Q84.2 53.2 84.2 54L84.2 57.5Q84.2 58.3 85 58.3L88.5 58.3Q89.3 58.3 89.3 59.1L89.3 62.9Q89.3 63.7 88.5 63.7L85 63.7Q84.2 63.7 84.2 64.5L84.2 68Q84.2 68.8 83.4 68.8L79.6 68.8Q78.8 68.8 78.8 68L78.8 64.5Q78.8 63.7 78 63.7L74.5 63.7Q73.7 63.7 73.7 62.9L73.7 59.1Q73.7 58.3 74.5 58.3L78 58.3Q78.8 58.3 78.8 57.5Z" fill="url(#luma-msx-ink)"/>
+<path d="M72.9 40A1.6 1.6 0 1 1 76.1 40A1.6 1.6 0 1 1 72.9 40Z" fill="#2fc587"/>
+</svg>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-saturn-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-saturn-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-saturn-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-saturn-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
+</defs>
+<path d="M18 19.5H32A5 5 0 0 1 37 24.5V26.5A5 5 0 0 1 32 31.5H18A5 5 0 0 1 13 26.5V24.5A5 5 0 0 1 18 19.5ZM68 19.5H82A5 5 0 0 1 87 24.5V26.5A5 5 0 0 1 82 31.5H68A5 5 0 0 1 63 26.5V24.5A5 5 0 0 1 68 19.5Z" fill="url(#luma-saturn-mid)"/>
+<path d="M4 49C4 34 15 26 30 26L70 26C85 26 96 34 96 49C96 66 89 78 77.5 78C68 78 65 69 57 67L43 67C35 69 32 78 22.5 78C11 78 4 66 4 49Z" fill="url(#luma-saturn-shell)"/>
+<path d="M14 49.5A11 11 0 1 1 36 49.5A11 11 0 1 1 14 49.5Z" fill="url(#luma-saturn-ink)"/>
+<path d="M22.4 42.9Q22.4 42.1 23.2 42.1L26.8 42.1Q27.6 42.1 27.6 42.9L27.6 46.1Q27.6 46.9 28.4 46.9L31.6 46.9Q32.4 46.9 32.4 47.7L32.4 51.3Q32.4 52.1 31.6 52.1L28.4 52.1Q27.6 52.1 27.6 52.9L27.6 56.1Q27.6 56.9 26.8 56.9L23.2 56.9Q22.4 56.9 22.4 56.1L22.4 52.9Q22.4 52.1 21.6 52.1L18.4 52.1Q17.6 52.1 17.6 51.3L17.6 47.7Q17.6 46.9 18.4 46.9L21.6 46.9Q22.4 46.9 22.4 46.1Z" fill="url(#luma-saturn-slate)"/>
+<path d="M46.3 35H53.7A1.8 1.8 0 0 1 55.5 36.8V36.8A1.8 1.8 0 0 1 53.7 38.6H46.3A1.8 1.8 0 0 1 44.5 36.8V36.8A1.8 1.8 0 0 1 46.3 35Z" fill="url(#luma-saturn-ink)"/>
+<path d="M56 43.5A3 3 0 1 1 62 43.5A3 3 0 1 1 56 43.5Z" fill="url(#luma-saturn-mid)"/>
+<path d="M66 39.5A3 3 0 1 1 72 39.5A3 3 0 1 1 66 39.5Z" fill="url(#luma-saturn-mid)"/>
+<path d="M76 35.5A3 3 0 1 1 82 35.5A3 3 0 1 1 76 35.5Z" fill="url(#luma-saturn-mid)"/>
+<path d="M57.5 57.5A4.5 4.5 0 1 1 66.5 57.5A4.5 4.5 0 1 1 57.5 57.5Z" fill="#2fc587"/>
+<path d="M69 53A4.5 4.5 0 1 1 78 53A4.5 4.5 0 1 1 69 53Z" fill="#ffbe2e"/>
+<path d="M80.5 48.5A4.5 4.5 0 1 1 89.5 48.5A4.5 4.5 0 1 1 80.5 48.5Z" fill="#3d8bfa"/>
+</svg>
