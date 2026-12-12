@@ -1,0 +1,98 @@
+# Using Luma
+
+[Install Luma](../README.md#install) · [Home](#set-up-home) · [Companion](#in-game-companion) · [Controls](#controls) · [Library](#library-and-launching) · [RetroAchievements](#retroachievements)
+
+## Set up Home
+
+Open **Luma** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → Luma**. Use the same menu to switch back to Cocoon.
+
+The upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
+
+Use **Y → Move** on Home or inside a personal folder. Move the tile with the D-pad, press **A** to place it or **B** to undo. Touch users can hold a tile and drag it. Names, positions and artwork choices survive a restart. If a game temporarily goes missing, its pin becomes visible again at its saved position when the same file returns. Removing a shortcut or a personal folder leaves games, applications and saves alone.
+
+## Favorites
+
+Select a game or Android app on the grid or in the tray. Press **Y → Add to favorites**, or hold the tile and choose **Add to favorites**. On a movable tile, release without dragging. Open the heart in the toolbar for a single alphabetical list. Choose **Remove from favorites** to undo it. Both actions leave your pins, folders and tray order alone.
+
+A small heart marks favorites on the grid and in the tray. During a game, hold a shortcut in the companion tray or an app in its drawer and release to add or remove the heart. The prompt stays on the lower screen.
+
+## Tray and appearance
+
+Press **Y → Pin to tray** on any app, game or folder. The tray holds eight shortcuts across all pages. On the Duo, it starts with installed copies of Chrome, PXPlay, GeForce NOW and PokéDaisy. Removed shortcuts stay removed, even when you empty the tray.
+
+Tap a shortcut once to open it. With a controller, press **Down** from the bottom row, use **Left / Right** to choose and **A** to open. **Up** or **B** returns to your previous tile. Press **Y** on a shortcut or hold it on the touch screen to move it left or right or unpin it.
+
+Under **Start → Settings → Appearance**, choose **System** to follow Android or set **Light** or **Dark** manually. **Glow focus** lifts the tile and adds mint light and an underline. **Corner focus** uses four sliding corner marks. These choices are saved independently.
+
+## In-game companion
+
+Launch a single-screen game or app from Luma to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
+
+- Tap the **trophy** to browse a matched game's RetroAchievements. Luma checks progress about once a minute while the companion is visible. The emulator handles unlocks.
+- Tap **Apps** or swipe up to browse all the apps in Luma's drawer. Drag sideways to peek at the next page. Release past halfway or flick to turn the page. You can also tap the arrows. Swipe down or tap the back arrow to return.
+- Tap an app in the **drawer** or **tray** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
+- Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in Luma. Press **A** when you want to switch. A pinned folder opens in Luma.
+- Tap the **house** to return to Luma.
+
+The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking leave the game and Home brightness alone.
+
+Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. Luma remembers whether you linked the screens.
+
+Use **Start → Settings → Companion** to change **Dim when idle** or **Link screen brightness**. Linking needs Android's **Modify system settings** access. Luma only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
+
+DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, choose **Start → Settings → Companion → Off**.
+
+## Controls
+
+| Control | Action |
+| --- | --- |
+| D-pad or left stick | Move through the grid. Press Up from the first row for tools or Down from the last row for the tray |
+| A / B | Open, play or place / back or cancel |
+| X | Details, full cover and achievements. For an app, open Android app info |
+| Y | Options for the selected game, app or folder |
+| L / R or L2 / R2 | Previous or next page |
+| L3 / R3 | Apps / search across systems |
+| Select / Start | Swap screens / menu |
+
+At the right edge of a row, press **Right** to continue on the same row of the next page. On a system’s last page, **Right** enters the next system in Home order, skipping pins and personal folders. **Left** takes the reverse route. If a page has fewer rows, focus lands on the nearest available row. The shoulder buttons stay within the current collection.
+
+The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The strip at the hinge gives you the menu or Back, Favorites, Recently played, All games, Search, Apps and grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
+
+Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
+
+### Screen readers
+
+On the grid, move accessibility focus to a game, app or folder. Focus alone leaves the current selection in place. Choose **Preview** from the actions menu to change the artwork without launching anything. Activate the tile to open it. Long-press for options, including **Move** on sortable tiles. Choose a destination to place it, or **Cancel move** to keep its original position.
+
+**Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. When a menu is open, the controls underneath it disappear from accessibility navigation.
+
+On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. Luma exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../tests/README.md#screen-readers-on-the-duo) for coverage.
+
+## Library and launching
+
+Grant **All files access** when prompted. Luma reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. Games must be directly inside their system folders. Hidden ES-DE entries and non-game extensions are excluded. Use **Start → Settings → Rescan library** after a sync.
+
+On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.luma MANAGE_EXTERNAL_STORAGE allow`.
+
+Luma reads ES-DE game lists from internal `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
+
+ES-DE supplies metadata and initial favorites. Luma keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
+
+| Folder | Player | Tested game launch |
+| --- | --- | --- |
+| n3ds | Azahar RF | Bravely Second |
+| nds | SeedlessDS | Chrono Trigger |
+| gba | RetroArch AArch64 with mGBA | Castlevania: Aria of Sorrow |
+| gbc | RetroArch AArch64 with Gambatte | Dragon Warrior I & II |
+| gb | RetroArch AArch64 with Gambatte | Final Fantasy Adventure |
+| n64 | Joey64 | Star Fox 64 |
+| snes | RetroArch AArch64 with Snes9x | Chrono Trigger |
+| nes | RetroArch AArch64 with Nestopia | No titles on the test device |
+
+The launch intents in [Players.java](../src/town/aly/luma/Players.java) target the installed apps directly. Azahar RF and Joey64 need their existing Android folder grants. RetroArch uses its installed cores and configuration. ES-DE emulator overrides are not imported.
+
+## RetroAchievements
+
+Use **Start → Settings → RetroAchievements** to connect, sync, change accounts or disconnect. Supply a username and Web API key in the on-device dialog. The key is encrypted with Android Keystore and application backups are disabled. Anyone who sees a key can reuse it, so replace a disclosed key in [RetroAchievements settings](https://retroachievements.org/controlpanel.php) and enter its replacement using **Change account**.
+
+Luma downloads platform hash lists over HTTPS and compares them to game content locally. ROMs stay on the device. The per-platform catalog lasts a week. Progress refreshes when the launcher returns to the foreground after five minutes, or on manual sync. X opens details for the selected game. Choose **Achievements** to fetch the list with earned badges first. The trophy at the top shows the account total, or earned achievements and the set size when a matched game is selected. The emulator handles unlocking. A ROM match in Luma does not guarantee that its emulator supports that revision. 3DS has no match provider in Luma.
