@@ -48,7 +48,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val item: Entry? = home.browser.highlighted()
         val scene: Artwork.Scene? = home.art.current
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
-        val paper: Bitmap? = if (wide) home.art.wideWallpaper else home.art.wallpaper
+        val paper: Bitmap? = home.art.wallpaper
         val online: Boolean = home.online
         val subtitle: String = home.subtitle
         val clock: String = home.clock
@@ -483,7 +483,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             c.scale(width / w, height / h)
             val top = if (wide) 116f else 106f
             c.clipRect(0f, top, w, h)
-            val paper = if (wide) home.art.wideWallpaper else home.art.wallpaper
+            val paper = home.art.wallpaper
             if (paper == null) {
                 c.drawColor(colors.canvas)
             } else {

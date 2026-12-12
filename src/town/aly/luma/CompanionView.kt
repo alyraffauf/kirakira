@@ -445,6 +445,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     fun closeDrawer() {
+        home.art.closeDrawer()
         drawerY.grab()
         drawerY.position = drawerHeight
         drawer = null

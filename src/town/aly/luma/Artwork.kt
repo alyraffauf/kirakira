@@ -241,13 +241,14 @@ class Artwork(
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val tiles: ExecutorService = Executors.newSingleThreadExecutor()
+    private val tiles = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
+    private var tileGeneration = 0
     private val scenes = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
     private val cache: LruCache<Entry, Scene> =
         object : LruCache<Entry, Scene>(36 * 1024 * 1024) {
             override fun sizeOf(e: Entry, scene: Scene): Int = scene.size()
         }
-    private val icons: LruCache<Entry, Bitmap> = LruCache(84)
+    private val icons: LruCache<Entry, Bitmap> = LruCache(HOME_ICONS)
     private val pending: MutableSet<Entry> = HashSet()
     private val visibleTiles: MutableSet<Entry> = HashSet()
     private val context = context.applicationContext
@@ -256,40 +257,65 @@ class Artwork(
     private var wanted: Entry? = null
     private var closed = false
     var wallpaper: Bitmap? = null
-    var wideWallpaper: Bitmap? = null
     var field: Bitmap? = null
-    var wideField: Bitmap? = null
     var glass: Bitmap? = null
     var litGlass: Bitmap? = null
     var halo: Bitmap? = null
     var current: Scene? = null
         private set
 
-    init {
-        // Do not queue thumbnail decoding behind the background artwork.
+    // Only allocate backdrops for the current arrangement. Returning from a game
+    // recreates them off the UI thread. A late result cannot refill a stopped Home.
+    private var backgroundGeneration = 0
+    private var gridWide: Boolean? = null
+
+    internal fun prepare(wideGrid: Boolean) {
+        if (closed || gridWide == wideGrid) return
+        icons.resize(HOME_ICONS)
+        gridWide = wideGrid
+        val generation = ++backgroundGeneration
+        val needMaterials = glass == null
         scenes.execute {
             val background = Porcelain(palette)
-            val tile = background.glass(false)
-            val lit = background.glass(true)
-            val pool = background.halo()
-            val lower = background.backdrop(1280, 960, false)
-            val upper = background.backdrop(1920, 1080, true)
+            val tile = if (needMaterials) background.glass(false) else null
+            val lit = if (needMaterials) background.glass(true) else null
+            val pool = if (needMaterials) background.halo() else null
+            val grid =
+                if (wideGrid) background.backdrop(1920, 1080, false)
+                else background.backdrop(1280, 960, false)
+            val art =
+                if (wideGrid) background.backdrop(1280, 960, true)
+                else background.backdrop(1920, 1080, true)
             main.post {
-                glass = tile
-                litGlass = lit
-                halo = pool
-                field = lower
-                wideWallpaper = upper
-                changed()
-            }
-            val top = background.backdrop(1280, 960, true)
-            val bottom = background.backdrop(1920, 1080, false)
-            main.post {
-                wallpaper = top
-                wideField = bottom
+                if (closed || generation != backgroundGeneration) return@post
+                if (needMaterials) {
+                    glass = tile
+                    litGlass = lit
+                    halo = pool
+                }
+                field = grid
+                wallpaper = art
                 changed()
             }
         }
+    }
+
+    fun closeDrawer() {
+        if (gridWide != null) return
+        ++tileGeneration
+        tiles.queue.clear()
+        pending.clear()
+        visibleTiles.clear()
+        icons.resize(Shelf.TRAY_SIZE + 2)
+    }
+
+    fun stopHome() {
+        ++backgroundGeneration
+        gridWide = null
+        field = null
+        wallpaper = null
+        releaseScenes()
+        closeDrawer()
     }
 
     private fun changed() {
@@ -338,6 +364,7 @@ class Artwork(
 
     // Decode the current page first, then both neighbors before a finger can expose them.
     fun loadApps(apps: List<Entry>, pages: AppPages) {
+        icons.resize(3 * AppPages.SIZE + Shelf.TRAY_SIZE + 1)
         visibleTiles.clear()
         for (n in 0 until minOf(3, pages.pages)) {
             val start = pages.relative(if (n == 2) -1 else n) * AppPages.SIZE
@@ -352,6 +379,7 @@ class Artwork(
 
     fun loadTile(item: Entry) {
         if (closed || icons.get(item) != null || !pending.add(item)) return
+        val generation = tileGeneration
         tiles.execute {
             var cover: Bitmap? = decode(item.cover, if (item.folder()) 680 else 350)
             if (item.app != null) {
@@ -368,12 +396,15 @@ class Artwork(
                 if (item.folder()) material.system(studio, item, cover)
                 else studio.tile(item, cover, palette)
             main.post {
+                if (closed || generation != tileGeneration) return@post
                 pending.remove(item)
                 icons.put(item, icon)
                 if (!closed) {
                     if (wanted != null && item === wanted && current == null) {
                         changed()
-                    } else if (item === neighbor || visibleTiles.contains(item)) {
+                    } else if (
+                        gridWide == null || item === neighbor || visibleTiles.contains(item)
+                    ) {
                         pageChanged()
                     }
                 }
@@ -459,8 +490,8 @@ class Artwork(
         scenes.execute(job)
     }
 
-    fun releaseScenes() {
-        scenes.getQueue().clear()
+    private fun releaseScenes() {
+        for (job in loading.values) scenes.remove(job)
         loading.clear()
         cache.evictAll()
         current = null
@@ -468,7 +499,6 @@ class Artwork(
         neighbor = null
         predicted = null
         visibleTiles.clear()
-        icons.trimToSize(26)
     }
 
     fun close() {
@@ -479,6 +509,8 @@ class Artwork(
     }
 
     companion object {
+        private const val HOME_ICONS = 84
+
         private fun bytes(b: Bitmap?): Int = if (b == null) 0 else b.allocationByteCount
 
         fun decode(file: File?, max: Int): Bitmap? {

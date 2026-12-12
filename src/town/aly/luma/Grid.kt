@@ -191,7 +191,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     override fun onDraw(c: Canvas) {
         c.scale(width / logicalWidth, height / logicalHeight)
-        val field = if (wide) home.art.wideField else home.art.field
+        val field = home.art.field
         if (field == null) {
             c.drawColor(colors.canvas)
         } else {

@@ -277,6 +277,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 setContentView(grid)
             }
         }
+        art.prepare(second == null || swapped)
         changed()
     }
 
@@ -311,7 +312,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
         displays.unregisterDisplayListener(this)
         second?.dismiss()
         second = null
-        art.releaseScenes()
+        art.stopHome()
+        companion?.let {
+            art.loadTile(it.item)
+            browser.tray.forEach(art::loadTile)
+        }
         super.onStop()
     }
 
