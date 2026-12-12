@@ -15,9 +15,10 @@ while read -r digest path; do
   if [[ "$path" == */kotlin-stdlib/* ]]; then stdlib=$file; fi
 done < kotlin.lock
 
-compile_app() {
-  local output=$1
+compile_kotlin() {
+  local output=$1 classpath=$2
+  shift 2
   java -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    -jvm-target 17 -no-stdlib -no-reflect -classpath "$platform:$stdlib" \
-    -d "$output" src/town/aly/luma/*.kt
+    -jvm-target 17 -no-stdlib -no-reflect -classpath "$classpath" \
+    -d "$output" "$@"
 }

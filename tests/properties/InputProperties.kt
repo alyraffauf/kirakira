@@ -1,0 +1,64 @@
+package town.aly.luma
+
+import android.view.KeyEvent.*
+import org.quicktheories.QuickTheory.qt
+import org.quicktheories.generators.SourceDSL.*
+
+object InputProperties {
+    private data class Sample(val hatX: Int, val hatY: Int, val x: Float, val y: Float)
+
+    fun run(seed: Long, cases: Int) {
+        // Hit both sides of the press and release thresholds. Keep the stick active under the hat.
+        val stick =
+            arbitrary()
+                .pick(0f, .43f, .44f, .45f, .65f, .66f, .67f, 1f)
+                .zip(booleans().all(), { magnitude, neg -> (if (neg) -magnitude else magnitude) })
+        val hat = arbitrary().pick(0, 0, 0, 0, 1, -1)
+        val sample = hat.zip(hat, stick, stick, ::Sample)
+        qt()
+            .withFixedSeed(seed)
+            .withExamples(cases)
+            .forAll(lists().of(sample).ofSizeBetween(1, 48))
+            .checkAssert(InputProperties::check)
+    }
+
+    private fun check(samples: List<InputProperties.Sample>) {
+        var held = 0
+        for (s in samples) {
+            val next = Pad.direction(s.hatX.toFloat(), s.hatY.toFloat(), s.x, s.y, held)
+            var expected: Int
+            if (s.hatY != 0) {
+                expected = (if (s.hatY < 0) KEYCODE_DPAD_UP else KEYCODE_DPAD_DOWN)
+            } else if (s.hatX != 0) {
+                expected = (if (s.hatX < 0) KEYCODE_DPAD_LEFT else KEYCODE_DPAD_RIGHT)
+            } else {
+                // Pick the largest projection onto a cardinal direction, with vertical priority.
+                val keys: IntArray =
+                    intArrayOf(
+                        KEYCODE_DPAD_UP,
+                        KEYCODE_DPAD_DOWN,
+                        KEYCODE_DPAD_LEFT,
+                        KEYCODE_DPAD_RIGHT,
+                    )
+                val projections: FloatArray = floatArrayOf(-s.y, s.y, -s.x, s.x)
+                var best = 0
+                for (i in 1 until keys.size) {
+                    if (projections[i] > projections[best]) {
+                        best = i
+                    }
+                }
+                expected =
+                    (if (projections[best] >= ((if (held == 0) .66f else .44f))) keys[best] else 0)
+            }
+            if (next != expected) {
+                throw AssertionError(
+                    "held " + held + " sample " + s + " expected " + expected + " actual " + next
+                )
+            }
+            held = next
+        }
+        if (Pad.direction(0f, 0f, 0f, 0f, held) != 0) {
+            throw AssertionError("stick release")
+        }
+    }
+}

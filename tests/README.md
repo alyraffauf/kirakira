@@ -9,7 +9,7 @@ Run from the repository root with JDK 21 and Android SDK Platform 35. The `./tes
 SEED=31415926 CASES=20000 ./test.sh --properties navigation
 ```
 
-Each run prints a command for each selected property suite. To investigate a failure, first check out the failing revision and run the printed command. QuickTheories shrinks the failure. Look for the shortest reported inputs and the first divergent step in the output. Save the actual failing sequence as a small example in `tests/*Test.java` before changing the implementation. The generator can change even when the seed stays the same.
+Each run prints a command for each selected property suite. To investigate a failure, first check out the failing revision and run the printed command. QuickTheories shrinks the failure. Look for the shortest reported inputs and the first divergent step in the output. Save the actual failing sequence as a small example in `tests/*Test.kt` before changing the implementation. The generator can change even when the seed stays the same.
 
 The default seed is 46133 and the example budget is 1,000. Increasing `CASES` increases the search budget, without guaranteeing that every combination will occur. The runner saves failing reports as `build/failure-*.log`. GitHub Actions runs that default search and a second pass using the workflow run ID as the seed with a budget of 3,000. Failed property reports are available as artifacts for 14 days.
 
@@ -72,4 +72,4 @@ The initial baseline was `3a6cd00`. The standalone regressions cover these small
 
 Seed 1234 exposed the DS ZIP case. Seed 20261211 exercised the stale folder previews. Seed 46133 exposed the directory fallback before the scanner checks became exhaustive. Temporary mutations to cancellation, visible-slot replacement, artwork deduplication and the stick release threshold each triggered a failure. These mutations are absent from the repository.
 
-Host tests cover Java logic. They cannot verify Android input dispatch, storage grants, asynchronous bitmap delivery, real emulator launches, or the remote achievement catalog. See [device measurements](../BENCHMARKS.md) for the separate rendering checks.
+Host tests cover Kotlin logic. They cannot verify Android input dispatch, storage grants, asynchronous bitmap delivery, real emulator launches, or the remote achievement catalog. See [device measurements](../BENCHMARKS.md) for the separate rendering checks.

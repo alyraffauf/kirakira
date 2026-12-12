@@ -14,7 +14,7 @@ mkdir "$work/classes" "$work/dex"
 "$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -A assets \
   -o "$work/base.apk" "$work/resources.zip"
 . ./kotlin.sh
-compile_app "$work/classes"
+compile_kotlin "$work/classes" "$platform:$stdlib" src/town/aly/luma/*.kt
 jar cf "$work/luma.jar" -C "$work/classes" .
 "$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/luma.jar" "$stdlib"
 (cd "$work/dex" && zip -q ../base.apk classes.dex)
