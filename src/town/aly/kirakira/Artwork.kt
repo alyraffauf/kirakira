@@ -21,6 +21,7 @@ class Artwork(
     class Scene {
         val item: Entry
         val backdrop: Bitmap?
+        val wash: Bitmap?
         val logo: Bitmap?
         private var poster: Paint?
         private val edge: Paint?
@@ -45,6 +46,7 @@ class Artwork(
         fun release() {
             if (refs.decrementAndGet() == 0 && !hardwareDrawn) {
                 backdrop?.recycle()
+                wash?.recycle()
                 logo?.recycle()
             }
         }
@@ -52,6 +54,7 @@ class Artwork(
         fun dispose() {
             refs.set(0)
             backdrop?.recycle()
+            wash?.recycle()
             logo?.recycle()
         }
 
@@ -133,9 +136,11 @@ class Artwork(
                 edge = null
                 clipPath = null
                 logo = null
+                wash = ambientWash(item.ambient ?: item.hero, palette)
                 backdrop = gallery(item, wide, palette)
                 return
             }
+            wash = null
             val margin = (if (wide) 32 else 26).toFloat()
             val frame =
                 RectF(margin, if (wide) 128f else 114f, panel.width - margin, panel.height - margin)
@@ -254,10 +259,113 @@ class Artwork(
             val SMALL: Bitmap by lazy { makeShade(1280, 960) }
         }
 
-        fun size(): Int = bytes(backdrop) + bytes(logo) + 1
+        fun size(): Int = bytes(backdrop) + bytes(wash) + bytes(logo) + 1
 
         companion object {
-            // A single transparent strip keeps the four neighbors and the selected banner together.
+            // Fast 32 KB pre-blurred ambient wash that feathers cleanly to transparent at the
+            // top overlay boundary so the status bar surface never needs a redraw.
+            private fun ambientWash(file: File?, palette: Palette): Bitmap? {
+                val w = 120
+                val h = 68
+                val src = decodeCover(file, w, h, false) ?: return null
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                try {
+                    val c = Canvas(out)
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    val scale = maxOf(w.toFloat() / src.width, h.toFloat() / src.height)
+                    val bw = src.width * scale
+                    val bh = src.height * scale
+                    c.drawBitmap(
+                        src,
+                        null,
+                        RectF((w - bw) / 2f, (h - bh) / 2f, (w + bw) / 2f, (h + bh) / 2f),
+                        p,
+                    )
+                } finally {
+                    src.recycle()
+                }
+                val pixels = IntArray(w * h)
+                val tmp = IntArray(w * h)
+                out.getPixels(pixels, 0, w, 0, 0, w, h)
+                boxBlur(pixels, tmp, w, h, 6)
+                boxBlur(pixels, tmp, w, h, 6)
+                val peak = if (palette.dark) 0.44f else 0.28f
+                val cx = (w - 1) * 0.5f
+                val cy = (h - 1) * 0.46f
+                for (y in 0 until h) {
+                    val ny = y.toFloat() / (h - 1)
+                    // Smoothstep from 0 at the status-bar split (~12%) up to full wash by ~24%.
+                    val topFade = smoothstep(0.11f, 0.25f, ny)
+                    val botFade = 1f - smoothstep(0.76f, 0.99f, ny)
+                    val dy = (y - cy) / (h * 0.58f)
+                    val rowOff = y * w
+                    for (x in 0 until w) {
+                        val dx = (x - cx) / (w * 0.62f)
+                        val radial = 1f - smoothstep(0.28f, 1.18f, kotlin.math.sqrt(dx * dx + dy * dy))
+                        val alpha = (255f * peak * topFade * botFade * (0.28f + 0.72f * radial))
+                            .toInt()
+                            .coerceIn(0, 255)
+                        val px = pixels[rowOff + x]
+                        pixels[rowOff + x] = (alpha shl 24) or (px and 0x00ffffff)
+                    }
+                }
+                out.setPixels(pixels, 0, w, 0, 0, w, h)
+                return out
+            }
+
+            private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+                val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+                return t * t * (3f - 2f * t)
+            }
+
+            private fun boxBlur(pixels: IntArray, tmp: IntArray, w: Int, h: Int, r: Int) {
+                val span = r * 2 + 1
+                // Horizontal pass.
+                for (y in 0 until h) {
+                    val row = y * w
+                    var sr = 0
+                    var sg = 0
+                    var sb = 0
+                    for (k in -r..r) {
+                        val c = pixels[row + k.coerceIn(0, w - 1)]
+                        sr += (c ushr 16) and 0xff
+                        sg += (c ushr 8) and 0xff
+                        sb += c and 0xff
+                    }
+                    for (x in 0 until w) {
+                        tmp[row + x] =
+                            (0xff shl 24) or ((sr / span) shl 16) or ((sg / span) shl 8) or (sb / span)
+                        val outC = pixels[row + (x - r).coerceIn(0, w - 1)]
+                        val inC = pixels[row + (x + r + 1).coerceIn(0, w - 1)]
+                        sr += ((inC ushr 16) and 0xff) - ((outC ushr 16) and 0xff)
+                        sg += ((inC ushr 8) and 0xff) - ((outC ushr 8) and 0xff)
+                        sb += (inC and 0xff) - (outC and 0xff)
+                    }
+                }
+                // Vertical pass.
+                for (x in 0 until w) {
+                    var sr = 0
+                    var sg = 0
+                    var sb = 0
+                    for (k in -r..r) {
+                        val c = tmp[k.coerceIn(0, h - 1) * w + x]
+                        sr += (c ushr 16) and 0xff
+                        sg += (c ushr 8) and 0xff
+                        sb += c and 0xff
+                    }
+                    for (y in 0 until h) {
+                        pixels[y * w + x] =
+                            (0xff shl 24) or ((sr / span) shl 16) or ((sg / span) shl 8) or (sb / span)
+                        val outC = tmp[(y - r).coerceIn(0, h - 1) * w + x]
+                        val inC = tmp[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                        sr += ((inC ushr 16) and 0xff) - ((outC ushr 16) and 0xff)
+                        sg += ((inC ushr 8) and 0xff) - ((outC ushr 8) and 0xff)
+                        sb += (inC and 0xff) - (outC and 0xff)
+                    }
+                }
+            }
+
+            // A single transparent strip keeps all 5 uniform square box covers fanned together.
             private fun gallery(folder: Entry, wide: Boolean, palette: Palette): Bitmap {
                 val w = if (wide) 1920 else 1280
                 val h = if (wide) 510 else 430
@@ -268,32 +376,32 @@ class Artwork(
                 val dest = RectF()
                 val rect = RectF()
                 val count = folder.previews.size
-                var centerWidth = (if (wide) 696 else 518).toFloat()
-                val centerHeight = (if (wide) 408 else 345).toFloat()
-                if (count == 0) {
-                    centerWidth *= 1.12f
-                }
+                val centerSize =
+                    (if (count == 0) (if (wide) 444 else 366) else if (wide) 424 else 350)
+                        .toFloat()
+                val r1Size = (if (wide) 324 else 264).toFloat()
+                val r2Size = (if (wide) 238 else 184).toFloat()
+                val r1Off = (if (wide) 348 else 284).toFloat()
+                val r2Off = (if (wide) 602 else 480).toFloat()
                 for (i in count - 1 downTo -1) {
                     val main = i == -1
                     val rank = if (main) 0 else 1 + i / 2
-                    val size =
-                        (if (wide) (if (rank == 1) 298 else 211) else if (rank == 1) 202 else 126)
-                            .toFloat()
-                    val gap = (if (wide) 34 else 22).toFloat()
-                    val off =
-                        if (main) 0f
-                        else
-                            centerWidth / 2 +
-                                gap +
-                                size / 2 +
-                                if (rank == 2) gap + (if (wide) 298 else 202) else 0f
+                    val size = when (rank) {
+                        0 -> centerSize
+                        1 -> r1Size
+                        else -> r2Size
+                    }
+                    val off = when (rank) {
+                        0 -> 0f
+                        1 -> r1Off
+                        else -> r2Off
+                    }
                     val offset =
-                        (if (count == 1) (if (wide) 166 else 112)
-                            else if (count == 3) (if (wide) 122 else 74) else 0)
-                            .toFloat()
+                        (if (count == 1) r1Off * 0.5f
+                            else if (count == 3) (r2Off - r1Off) * 0.5f else 0f)
                     val x = w / 2f + offset + if (i % 2 == 0) -off else off
-                    val width = if (main) centerWidth else size
-                    val height = if (main) centerHeight else size
+                    val width = size
+                    val height = size
                     val file = if (main) folder.hero else folder.previews[i]
                     val b =
                         decodeCover(
@@ -304,26 +412,38 @@ class Artwork(
                         )
                     if (b == null) continue
                     rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
-                    val corner = height * .156f
-                    // Gentle fanned storybook arch on the neighboring preview cards.
+                    val corner = height * .135f
+                    // Gentle fanned storybook arch on the neighboring box-cover cards.
                     val tilt =
                         if (main) 0f
-                        else (if (i % 2 == 0) -1f else 1f) * (if (rank == 1) 2.5f else 4.6f)
+                        else (if (i % 2 == 0) -1f else 1f) * (if (rank == 1) 2.8f else 5.2f)
                     val dropY =
                         if (main) 0f
-                        else if (wide) (if (rank == 1) 9f else 22f)
-                        else (if (rank == 1) 7f else 16f)
+                        else if (wide) (if (rank == 1) 11f else 25f)
+                        else (if (rank == 1) 8f else 18f)
                     c.save()
                     if (tilt != 0f || dropY != 0f) {
                         c.translate(0f, dropY)
                         c.rotate(tilt, x, h / 2f)
                     }
+                    if (main) {
+                        // Soft themed halo behind the lead cover card.
+                        p.color = Palette.withAlpha(palette.accent, if (palette.dark) 0x36 else 0x22)
+                        p.setShadowLayer(
+                            34f,
+                            0f,
+                            10f,
+                            Palette.withAlpha(palette.accent, if (palette.dark) 0x52 else 0x30),
+                        )
+                        c.drawRoundRect(rect, corner, corner, p)
+                        p.clearShadowLayer()
+                    }
                     p.color = Color.WHITE
                     p.setShadowLayer(
-                        if (main) 22f else 16f,
+                        if (main) 24f else 16f,
                         0f,
-                        if (main) 14f else 10f,
-                        palette.color(0x46445874, 0x88000000.toInt()),
+                        if (main) 15f else 10f,
+                        palette.color(0x46445874, 0x8e000000.toInt()),
                     )
                     c.drawRoundRect(rect, corner, corner, p)
                     p.clearShadowLayer()
@@ -333,7 +453,7 @@ class Artwork(
                     dest.set(x - bw / 2, h / 2f - bh / 2, x + bw / 2, h / 2f + bh / 2)
                     cardClip.rewind()
                     cardClip.addRoundRect(rect, corner, corner, Path.Direction.CW)
-                    p.alpha = if (main) 255 else if (rank == 1) 242 else 192
+                    p.alpha = if (main) 255 else if (rank == 1) 244 else 204
                     c.save()
                     c.clipPath(cardClip)
                     c.drawBitmap(b, null, dest, p)
@@ -360,13 +480,20 @@ class Artwork(
                                 rect.top,
                                 rect.left,
                                 rect.bottom,
-                                if (palette.dark) intArrayOf(0x6cffffff, 0x26d8dce4, 0x3effffff)
-                                else
-                                    intArrayOf(
-                                        0xf8ffffff.toInt(),
-                                        0xb8d8e4f4.toInt(),
-                                        0xeaffffff.toInt(),
+                                intArrayOf(
+                                    Palette.withAlpha(
+                                        Palette.blend(0xffffffff.toInt(), palette.accent, .45f),
+                                        if (palette.dark) 0xcc else 0xf2,
                                     ),
+                                    Palette.withAlpha(
+                                        palette.accent,
+                                        if (palette.dark) 0x88 else 0xaa,
+                                    ),
+                                    Palette.withAlpha(
+                                        Palette.blend(0xffffffff.toInt(), palette.accent, .35f),
+                                        if (palette.dark) 0x99 else 0xd8,
+                                    ),
+                                ),
                                 floatArrayOf(0f, .52f, 1f),
                                 Shader.TileMode.CLAMP,
                             )
@@ -374,12 +501,12 @@ class Artwork(
                         p.setColor(palette.color(0xd8ffffff.toInt(), 0x48ffffff))
                     }
                     p.style = Paint.Style.STROKE
-                    p.strokeWidth = if (main) 3.6f else 3.0f
+                    p.strokeWidth = if (main) 4.2f else 3.0f
                     c.drawRoundRect(rect, corner, corner, p)
                     p.shader = null
                     p.style = Paint.Style.FILL
                     if (main) {
-                        // Balanced twin KiraKira starlight accents framing the center banner.
+                        // Balanced twin KiraKira starlight accents framing the center cover.
                         fun drawCornerStar(sx: Float, sy: Float, sr: Float, tint: Int) {
                             val waist = sr * .24f
                             cardClip.rewind()

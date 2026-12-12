@@ -3,57 +3,161 @@ package town.aly.kirakira
 import java.io.File
 
 /**
- * Resolve user choices before profile defaults. Only existing local files participate, with a
- * deterministic fallback.
+ * Resolve folder tile, center cover, ambient wash, and flanking previews.
+ *
+ * Center cover priority: manual banner override, most recently played game, first favorite,
+ * system default banner match, then folder order. All 5 gallery cards prefer uniform box covers
+ * (`cover ?: hero`), while `folder.ambient` prefers the lead game's widescreen `hero ?: cover`.
  */
 object FolderArt {
     fun select(folder: Entry, entries: List<Entry>, tile: Entry?, banner: Entry?) {
-        // System tiles use their own symbol unless the chosen game can still supply art.
+        // System tiles keep their hardware portrait unless the user picked a custom tile game.
         folder.cover =
-            if (folder.system == null) find(entries, tile, "", null) else chosen(entries, tile)
-        folder.hero =
-            find(
-                entries,
-                banner,
-                folder.system?.defaultBanner.orEmpty(),
-                if (entries.size == 1) null else folder.cover,
-            )
-        if (folder.hero == null && entries.isNotEmpty()) {
-            folder.hero = folder.cover
-        }
+            if (folder.system == null) pickTile(entries, tile) else chosenBox(entries, tile)
+
+        val lead = pickLead(folder, entries, banner)
+        folder.hero = boxArt(lead)
+        folder.ambient = washArt(lead)
+
         folder.previews.clear()
-        for (e in entries) {
-            if (folder.hero != null && (folder.hero == e.hero || folder.hero == e.cover)) continue
-            val picture = e.hero ?: e.cover
-            if (picture != null && picture != folder.hero && !folder.previews.contains(picture)) {
-                folder.previews.add(picture)
-            }
-            if (folder.previews.size == 4) break
+        val main = folder.hero
+        val candidates = rankedFlanks(folder, entries, lead, main)
+        val usedSeries = hashSetOf<String>()
+        lead?.let { usedSeries.add(seriesKey(it.title)) }
+
+        // Pass 1: prefer distinct series so twin editions (e.g. Dark/Light) don't crowd the strip.
+        for (e in candidates) {
+            val picture = boxArt(e) ?: continue
+            if (picture == main || folder.previews.contains(picture)) continue
+            val series = seriesKey(e.title)
+            if (series.isNotEmpty() && !usedSeries.add(series)) continue
+            folder.previews.add(picture)
+            if (folder.previews.size == 4) return
+        }
+        // Pass 2: fill any remaining slots if the folder has fewer than 4 distinct series.
+        for (e in candidates) {
+            val picture = boxArt(e) ?: continue
+            if (picture == main || folder.previews.contains(picture)) continue
+            folder.previews.add(picture)
+            if (folder.previews.size == 4) return
         }
     }
 
-    private fun chosen(items: List<Entry>, choice: Entry?): File? {
+    private fun boxArt(e: Entry?): File? = e?.cover ?: e?.hero
+
+    private fun washArt(e: Entry?): File? = e?.hero ?: e?.cover
+
+    private fun chosenBox(items: List<Entry>, choice: Entry?): File? {
         if (choice == null || !items.contains(choice)) return null
-        return choice.hero ?: choice.cover
+        return boxArt(choice)
     }
 
-    private fun find(items: List<Entry>, choice: Entry?, part: String, avoid: File?): File? {
-        val selected = chosen(items, choice)
-        if (selected != null) return selected
-        var fallback: File? = null
+    private fun pickTile(items: List<Entry>, choice: Entry?): File? {
+        chosenBox(items, choice)?.let { return it }
         for (e in items) {
-            if (e.hero == null || e.hero == avoid) continue
-            if (fallback == null) {
-                fallback = e.hero
-            }
-            if (part.isEmpty() || e.rom?.name?.contains(part, ignoreCase = true) == true)
-                return e.hero
+            boxArt(e)?.let { return it }
         }
-        if (fallback == null) {
-            for (e in items) {
-                if (e.cover != null && e.cover != avoid) return e.cover
+        return null
+    }
+
+    private fun pickLead(folder: Entry, entries: List<Entry>, banner: Entry?): Entry? {
+        if (banner != null && entries.contains(banner) && boxArt(banner) != null) return banner
+
+        var recent: Entry? = null
+        for (e in entries) {
+            if (e.lastPlayed > 0 && boxArt(e) != null) {
+                if (recent == null || e.lastPlayed > recent.lastPlayed) recent = e
             }
+        }
+        if (recent != null) return recent
+
+        for (e in entries) {
+            if (e.favorite && boxArt(e) != null) return e
+        }
+
+        val avoid = if (entries.size == 1) null else folder.cover
+        val part = folder.system?.defaultBanner.orEmpty()
+        if (part.isNotEmpty()) {
+            for (e in entries) {
+                val art = boxArt(e) ?: continue
+                if (art == avoid) continue
+                if (e.rom?.name?.contains(part, ignoreCase = true) == true) return e
+            }
+        }
+
+        var fallback: Entry? = null
+        for (e in entries) {
+            val art = boxArt(e) ?: continue
+            if (fallback == null) fallback = e
+            if (art != avoid) return e
         }
         return fallback
+    }
+
+    private fun rankedFlanks(
+        folder: Entry,
+        entries: List<Entry>,
+        lead: Entry?,
+        main: File?,
+    ): List<Entry> {
+        val pool = ArrayList<Entry>(entries.size)
+        for (e in entries) {
+            if (e === lead) continue
+            val art = boxArt(e) ?: continue
+            if (main != null && (art == main || e.hero == main || e.cover == main)) continue
+            pool.add(e)
+        }
+        if (pool.size <= 1) return pool
+
+        val result = ArrayList<Entry>(pool.size)
+        val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Entry, Boolean>())
+
+        // 1. Other recently played games, newest first.
+        pool.filter { it.lastPlayed > 0 }
+            .sortedByDescending { it.lastPlayed }
+            .forEach {
+                if (seen.add(it)) result.add(it)
+            }
+        // 2. Other favorites in folder order.
+        for (e in pool) {
+            if (e.favorite && seen.add(e)) result.add(e)
+        }
+        // 3. Remaining entries: preserve manual order in custom folders, spread evenly across
+        //    system folders so A-D titles do not dominate large libraries.
+        val rest = pool.filter { it !in seen }
+        if (folder.system == null || rest.size <= 4) {
+            result.addAll(rest)
+        } else {
+            val n = rest.size
+            val buckets = 4
+            val used = BooleanArray(n)
+            var offset = 0
+            while (result.size < pool.size) {
+                var added = false
+                for (b in 0 until buckets) {
+                    val idx = (b * n) / buckets + offset
+                    if (idx < n && !used[idx]) {
+                        used[idx] = true
+                        result.add(rest[idx])
+                        added = true
+                    }
+                }
+                if (!added) break
+                offset++
+            }
+            for (i in 0 until n) {
+                if (!used[i]) result.add(rest[i])
+            }
+        }
+        return result
+    }
+
+    private fun seriesKey(title: String): String {
+        var end = title.length
+        for (sep in arrayOf(" - ", ": ", " (")) {
+            val idx = title.indexOf(sep)
+            if (idx in 2 until end) end = idx
+        }
+        return title.substring(0, end).trim().lowercase(java.util.Locale.ROOT)
     }
 }

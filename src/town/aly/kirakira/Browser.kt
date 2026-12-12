@@ -130,6 +130,41 @@ class Browser {
         )
     }
 
+    /**
+     * Rebuild folder Entries containing [item] whose resolved art changed so artwork caches
+     * reflect updated recents/favorites without evicting unchanged folder snapshots.
+     */
+    fun refreshFoldersFor(item: Entry) {
+        if (!loaded()) return
+        var any = false
+        for (existing in folders()) {
+            val entries = contents(existing.key)
+            if (entries.none { it === item || it.key == item.key }) continue
+            val fresh = Entry(existing.key, existing.title, existing.system)
+            updateFolder(fresh, entries)
+            if (
+                fresh.count == existing.count &&
+                    fresh.cover == existing.cover &&
+                    fresh.hero == existing.hero &&
+                    fresh.ambient == existing.ambient &&
+                    fresh.previews == existing.previews
+            ) {
+                continue
+            }
+            index.put(fresh.key, fresh)
+            any = true
+        }
+        if (!any) return
+        refreshTray()
+        if (overview()) {
+            val focused = items.getOrNull(cursor)?.key
+            items.clear()
+            items.addAll(shelf.resolve(Shelf.HOME, index))
+            cursor = cursor.coerceIn(0, maxOf(0, items.size - 1))
+            if (focused != null) focus(focused)
+        }
+    }
+
     fun folders(): MutableList<Entry> {
         val result = shelf.resolve(Shelf.HOME, index)
         result.removeIf { e -> !e.folder() }

@@ -136,13 +136,37 @@ object LibraryTest {
         )
         FolderArt.select(gba, listOf(a, b), a, b)
         check(
-            (gba.cover == a.hero) && (gba.hero == b.hero) && (gba.previews == listOf(a.hero)),
-            "independent banner and tile",
+            (gba.cover == a.cover) &&
+                (gba.hero == b.cover) &&
+                (gba.ambient == b.hero) &&
+                (gba.previews == listOf(a.cover)),
+            "independent banner and tile prefer box covers with hero ambient wash",
         )
         FolderArt.select(gba, listOf(b), null, a)
         check(
-            gba.cover == null && (gba.hero == b.hero) && gba.previews.isEmpty(),
+            gba.cover == null &&
+                (gba.hero == b.cover) &&
+                (gba.ambient == b.hero) &&
+                gba.previews.isEmpty(),
             "missing banner falls back without duplicating art",
+        )
+        // Last-played game wins the center cover and ambient wash over favorites and defaults.
+        val played = example(3).apply { lastPlayed = 200L }
+        val older = example(4).apply { lastPlayed = 100L }
+        val starred = example(5).apply { favorite = true }
+        FolderArt.select(gba, listOf(a, starred, older, played, b), null, null)
+        check(
+            gba.hero == played.cover &&
+                gba.ambient == played.hero &&
+                gba.previews.firstOrNull() == older.cover &&
+                gba.previews.getOrNull(1) == starred.cover,
+            "last-played center with recent and favorite flanks",
+        )
+        // Manual banner override still beats last-played.
+        FolderArt.select(gba, listOf(a, starred, older, played, b), null, a)
+        check(
+            gba.hero == a.cover && gba.ambient == a.hero && gba.previews.firstOrNull() == played.cover,
+            "manual banner overrides last-played",
         )
         val grid = Browser()
         grid.resize(false, false)

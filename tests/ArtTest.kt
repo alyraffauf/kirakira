@@ -48,5 +48,84 @@ object ArtTest {
         if (b.tray[0] !== home || home === original || home.count != 2) {
             throw AssertionError("Home and tray must share a fresh folder for the artwork caches")
         }
+
+        // Distinct series dedup skips twin editions when other games are available.
+        val gba = Entry("gba", "Game Boy Advance", Fixtures.ADVANCE)
+        val entries =
+            listOf(
+                "Castlevania - Aria of Sorrow",
+                "DemiKids - Dark Version",
+                "DemiKids - Light Version",
+                "Donkey Kong Country",
+                "Fire Emblem",
+                "Golden Sun",
+                "Metroid Fusion",
+                "Zelda - Minish Cap",
+            ).map { title ->
+                Entry(Fixtures.ADVANCE, File("$title.gba"), emptyMap()).apply {
+                    cover = File("covers/$title.png")
+                    hero = File("heroes/$title.jpg")
+                }
+            }
+        entries[5].lastPlayed = 500L // Golden Sun played most recently -> center cover + ambient wash
+        FolderArt.select(gba, entries, null, null)
+        if (gba.hero != entries[5].cover || gba.ambient != entries[5].hero) {
+            throw AssertionError("Expected last-played Golden Sun as center cover & ambient wash")
+        }
+        val demiCount = gba.previews.count { it.name.startsWith("DemiKids") }
+        if (gba.previews.size != 4 || demiCount > 1) {
+            throw AssertionError("Expected 4 distinct-series flanks, got ${gba.previews}")
+        }
+
+        // Loaded Browser: refreshFoldersFor updates overlapping system + custom folders + tray,
+        // preserves unchanged snapshots, keeps focus, and survives an out-of-range cursor.
+        val loaded = Browser()
+        val sysFolder = Entry(Fixtures.ADVANCE.folder, "GBA", Fixtures.ADVANCE)
+        val lib =
+            Library().apply {
+                games.addAll(entries)
+                systems.add(sysFolder)
+            }
+        val customId = loaded.shelf.create("Picked")
+        loaded.shelf.add(customId, entries[0].key)
+        loaded.shelf.add(customId, entries[7].key)
+        loaded.shelf.add(Shelf.TRAY, Fixtures.ADVANCE.folder)
+        loaded.shelf.add(Shelf.TRAY, customId)
+        loaded.rebuild(lib)
+        loaded.open(Shelf.HOME)
+        loaded.focus(customId)
+
+        val sysBefore = checkNotNull(loaded.index[Fixtures.ADVANCE.folder])
+        val customBefore = checkNotNull(loaded.index[customId])
+        // Updating a game not in the custom folder updates GBA only and retains custom snapshot.
+        entries[6].lastPlayed = 900L
+        loaded.refreshFoldersFor(entries[6])
+        val sysAfter = checkNotNull(loaded.index[Fixtures.ADVANCE.folder])
+        if (sysAfter === sysBefore || sysAfter.hero != entries[6].cover || sysAfter.ambient != entries[6].hero) {
+            throw AssertionError("Expected GBA folder to refresh to last-played Metroid Fusion")
+        }
+        if (loaded.tray[0] !== sysAfter) {
+            throw AssertionError("Tray must share refreshed system folder Entry")
+        }
+        if (loaded.index[customId] !== customBefore || loaded.selected() !== customBefore) {
+            throw AssertionError("Unrelated folder snapshot and Home focus must stay intact")
+        }
+        // Playing a game present in both folders refreshes both, even if cursor was out of range.
+        loaded.cursor = 99
+        entries[7].lastPlayed = 1000L
+        loaded.refreshFoldersFor(entries[7])
+        val sysBoth = checkNotNull(loaded.index[Fixtures.ADVANCE.folder])
+        val customBoth = checkNotNull(loaded.index[customId])
+        if (sysBoth.hero != entries[7].cover || customBoth.hero != entries[7].cover) {
+            throw AssertionError("Expected both system and custom folders to reflect new last-played game")
+        }
+        if (loaded.cursor !in loaded.items.indices) {
+            throw AssertionError("Cursor must stay clamped after refreshFoldersFor")
+        }
+        // Re-running with no art change must not allocate a fresh Entry or churn caches.
+        loaded.refreshFoldersFor(entries[7])
+        if (loaded.index[Fixtures.ADVANCE.folder] !== sysBoth || loaded.index[customId] !== customBoth) {
+            throw AssertionError("Unchanged folder snapshots must be retained")
+        }
     }
 }

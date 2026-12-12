@@ -14,7 +14,7 @@ object ArtProperties {
             .withFixedSeed(seed)
             .withExamples(cases)
             .forAll(
-                lists().of(integers().between(0, 7)).ofSizeBetween(0, 9),
+                lists().of(integers().between(0, 63)).ofSizeBetween(0, 9),
                 integers().between(-3, 10),
                 integers().between(-3, 10),
                 lists().of(integers().between(0, 39)).ofSizeBetween(1, 10),
@@ -27,7 +27,13 @@ object ArtProperties {
         val games = ArrayList<Entry>()
         for (i in masks.indices) {
             val mask = masks[i]
-            val name = (if (i == 2) "Mother 3" else "Game" + i)
+            val name =
+                when (i) {
+                    2 -> "Mother 3"
+                    4 -> "DemiKids - Dark Version"
+                    5 -> "DemiKids - Light Version"
+                    else -> "Game" + i
+                }
             for (ext in (if (((mask and 4)) == 0) listOf(".gba") else listOf(".gba", ".zip"))) {
                 val e = Entry(Fixtures.ADVANCE, File(name + ext), emptyMap())
                 if (((mask and 1)) != 0) {
@@ -36,73 +42,141 @@ object ArtProperties {
                 if (((mask and 2)) != 0) {
                     e.hero = File("fanart", name + ".jpg")
                 }
+                if (((mask and 8)) != 0) {
+                    e.favorite = true
+                }
+                val playSlot = (mask ushr 4) and 3
+                if (playSlot != 0) {
+                    e.lastPlayed = (playSlot * 100 + i).toLong()
+                }
                 games.add(e)
             }
         }
         return games
     }
 
+    private fun boxArt(e: Entry?): File? = e?.cover ?: e?.hero
+
+    private fun washArt(e: Entry?): File? = e?.hero ?: e?.cover
+
     private fun choice(games: List<Entry>, i: Int): Entry? {
-        if (i < 0 || i >= games.size || picture(games[i]) == null) {
+        if (i < 0 || i >= games.size || boxArt(games[i]) == null) {
             return null
         }
         return games[i]
     }
 
-    private fun picture(e: Entry?): File? {
-        return e?.hero ?: e?.cover
+    private fun seriesKey(title: String): String {
+        var end = title.length
+        for (sep in arrayOf(" - ", ": ", " (")) {
+            val idx = title.indexOf(sep)
+            if (idx in 2 until end) end = idx
+        }
+        return title.substring(0, end).trim().lowercase(Locale.ROOT)
     }
 
-    // Rank the complete candidate set, preserving the first occurrence of each path.
+    // Reference model matching FolderArt's priority: manual override -> lastPlayed -> favorite ->
+    // system defaultBanner -> folder order, with distinct-series box-art flanks.
     private fun check(folder: Entry, order: List<Entry>, tile: Entry?, banner: Entry?) {
-        val ranked = linkedSetOf<File>()
-        for (e in order) {
-            e.hero?.let(ranked::add)
-        }
-        for (e in order) {
-            e.cover?.let(ranked::add)
+        val cover =
+            if (tile != null && order.contains(tile) && boxArt(tile) != null) boxArt(tile)
+            else if (folder.system == null) order.firstNotNullOfOrNull(::boxArt) else null
+
+        val avoid = if (order.size == 1) null else cover
+        val lead: Entry? =
+            when {
+                banner != null && order.contains(banner) && boxArt(banner) != null -> banner
+                order.any { it.lastPlayed > 0 && boxArt(it) != null } ->
+                    order
+                        .filter { it.lastPlayed > 0 && boxArt(it) != null }
+                        .maxWith(compareBy<Entry> { it.lastPlayed }.thenBy { -order.indexOf(it) })
+                order.any { it.favorite && boxArt(it) != null } ->
+                    order.first { it.favorite && boxArt(it) != null }
+                folder.system == Fixtures.ADVANCE &&
+                    order.any {
+                        it.rom?.name?.contains("mother 3", ignoreCase = true) == true &&
+                            boxArt(it) != null &&
+                            boxArt(it) != avoid
+                    } ->
+                    order.first {
+                        it.rom?.name?.contains("mother 3", ignoreCase = true) == true &&
+                            boxArt(it) != null &&
+                            boxArt(it) != avoid
+                    }
+                else ->
+                    order.firstOrNull { boxArt(it) != null && boxArt(it) != avoid }
+                        ?: order.firstOrNull { boxArt(it) != null }
+            }
+        val hero = boxArt(lead)
+        val ambient = washArt(lead)
+
+        val pool =
+            order.filter { e ->
+                e !== lead &&
+                    boxArt(e) != null &&
+                    (hero == null || (boxArt(e) != hero && e.hero != hero && e.cover != hero))
+            }
+        val ranked = ArrayList<Entry>(pool.size)
+        val seen = Collections.newSetFromMap(IdentityHashMap<Entry, Boolean>())
+        pool.filter { it.lastPlayed > 0 }
+            .sortedByDescending { it.lastPlayed }
+            .forEach { if (seen.add(it)) ranked.add(it) }
+        pool.filter { it.favorite }.forEach { if (seen.add(it)) ranked.add(it) }
+        val rest = pool.filter { it !in seen }
+        if (folder.system == null || rest.size <= 4) {
+            ranked.addAll(rest)
+        } else {
+            val n = rest.size
+            val used = BooleanArray(n)
+            var offset = 0
+            while (ranked.size < pool.size) {
+                var added = false
+                for (b in 0 until 4) {
+                    val idx = (b * n) / 4 + offset
+                    if (idx < n && !used[idx]) {
+                        used[idx] = true
+                        ranked.add(rest[idx])
+                        added = true
+                    }
+                }
+                if (!added) break
+                offset++
+            }
+            for (i in 0 until n) if (!used[i]) ranked.add(rest[i])
         }
 
-        val cover =
-            (if (order.contains(tile)) picture(tile)
-            else
-                (if (folder.system == null && ranked.isNotEmpty()) ranked.iterator().next()
-                else null))
-        if (order.size > 1) {
-            ranked.remove(cover)
+        val previews = ArrayList<File>(4)
+        val usedSeries = hashSetOf<String>()
+        lead?.let { usedSeries.add(seriesKey(it.title)) }
+        for (e in ranked) {
+            val pic = boxArt(e) ?: continue
+            if (pic == hero || previews.contains(pic)) continue
+            val s = seriesKey(e.title)
+            if (s.isNotEmpty() && !usedSeries.add(s)) continue
+            previews.add(pic)
+            if (previews.size == 4) break
         }
-        var hero = (if (ranked.isEmpty()) cover else ranked.iterator().next())
-        if (folder.system == Fixtures.ADVANCE) {
-            for (e in order) {
-                if ((e.title == "Mother 3") && e.hero in ranked) {
-                    hero = e.hero
-                }
+        if (previews.size < 4) {
+            for (e in ranked) {
+                val pic = boxArt(e) ?: continue
+                if (pic == hero || previews.contains(pic)) continue
+                previews.add(pic)
+                if (previews.size == 4) break
             }
         }
-        if (order.contains(banner)) {
-            hero = picture(banner)
-        }
-        val main = hero
-        val previews =
-            order
-                .stream()
-                .filter({ e -> main == null || !((main == e.hero) || (main == e.cover)) })
-                .map(ArtProperties::picture)
-                .filter(Objects::nonNull)
-                .distinct()
-                .limit(4L)
-                .toList()
+
         if (
             !Objects.equals(cover, folder.cover) ||
                 !Objects.equals(hero, folder.hero) ||
+                !Objects.equals(ambient, folder.ambient) ||
                 previews != folder.previews
         ) {
             throw AssertionError(
                 order.map { it.key } +
                     " expected " +
-                    Arrays.asList(cover, hero, previews) +
+                    Arrays.asList(cover, hero, ambient, previews) +
                     " got " +
-                    Arrays.asList(folder.cover, folder.hero, folder.previews)
+                    Arrays.asList(folder.cover, folder.hero, folder.ambient, folder.previews)
             )
         }
     }

@@ -308,6 +308,10 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             return
         }
         if (item.folder()) {
+            val wash = scene?.wash
+            if (wash != null) {
+                draw.stretchBitmap(c, wash, 0f, 0f, w, h)
+            }
             if (scene != null && scene.backdrop != null) {
                 c.drawBitmap(
                     scene.backdrop,

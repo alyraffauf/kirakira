@@ -16,6 +16,7 @@ class Entry {
     val metadata: Map<String, String>
     var cover: File? = null
     var hero: File? = null
+    var ambient: File? = null
     var logo: File? = null
     val previews: MutableList<File> = ArrayList(4)
     var favorite = false

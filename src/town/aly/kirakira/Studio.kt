@@ -258,6 +258,12 @@ class Studio(context: Context) {
         c.drawBitmap(b, null, rect, fill(WHITE))
     }
 
+    fun stretchBitmap(c: Canvas, b: Bitmap?, l: Float, t: Float, r: Float, bottom: Float) {
+        if (b == null) return
+        rect.set(l, t, r, bottom)
+        c.drawBitmap(b, null, rect, fill(WHITE))
+    }
+
     fun pullHint(
         c: Canvas,
         colors: Palette,

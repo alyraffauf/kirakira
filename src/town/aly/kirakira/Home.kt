@@ -242,15 +242,17 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     if (!browser.loaded()) prefs.getString("homeFocus", "").orEmpty()
                     else browser.selected()?.key.orEmpty()
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
-                browser.rebuild(library)
-                // Replay only edits made while the worker was scanning.
-                for (id in pendingEdits) {
-                    val entry = browser.index[id]
-                    if (entry != null) {
-                        Library.readPreferences(entry, prefs)
+                // Replay edits made while the worker was scanning before building folder art once.
+                if (pendingEdits.isNotEmpty()) {
+                    for (entry in library.games) {
+                        if (entry.key in pendingEdits) Library.readPreferences(entry, prefs)
                     }
+                    for (entry in library.apps) {
+                        if (entry.key in pendingEdits) Library.readPreferences(entry, prefs)
+                    }
+                    pendingEdits.clear()
                 }
-                pendingEdits.clear()
+                browser.rebuild(library)
                 if (firstTray) {
                     ShelfStore.save(prefs, browser.shelf)
                 }
@@ -688,6 +690,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (item == null || item.folder()) return
         item.favorite = !item.favorite
         prefs.edit().putBoolean("star/" + item.key, item.favorite).apply()
+        browser.refreshFoldersFor(item)
         if (reading) {
             pendingEdits.add(item.key)
         }
@@ -731,8 +734,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
             startActivity(intent, options.toBundle())
             if (item.rom != null) {
                 item.lastPlayed = System.currentTimeMillis()
+                browser.refreshFoldersFor(item)
                 if (browser.tab == Browser.RECENT) {
                     browser.refreshCollection(Browser.RECENT)
+                    changed()
+                } else if (browser.overview()) {
                     changed()
                 }
                 prefs.edit().putLong("play/" + item.key, item.lastPlayed).apply()
