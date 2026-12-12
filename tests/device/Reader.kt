@@ -42,17 +42,19 @@ class Reader : Instrumentation() {
     private val AccessibilityNodeInfo.label: String
         get() = (contentDescription ?: text)?.toString().orEmpty()
 
-    private fun collect(node: AccessibilityNodeInfo?, window: Rect) {
+    private fun collect(node: AccessibilityNodeInfo?, rootBounds: Rect) {
         if (node == null || node.packageName?.toString() != "town.aly.kirakira") return
         if (node.isVisibleToUser) {
             if (node.isScreenReaderFocusable) {
                 val bounds = Rect().also(node::getBoundsInScreen)
-                check(!bounds.isEmpty && window.contains(bounds)) { "Invalid control bounds" }
+                check(!bounds.isEmpty && rootBounds.contains(bounds)) {
+                    "Invalid control bounds $bounds in $rootBounds on display ${node.window?.displayId}"
+                }
                 check(node.label.isNotBlank()) { "Missing control label" }
             }
             nodes.add(node)
         }
-        repeat(node.childCount) { collect(node.getChild(it), window) }
+        repeat(node.childCount) { collect(node.getChild(it), rootBounds) }
     }
 
     private fun await(
@@ -66,7 +68,10 @@ class Reader : Instrumentation() {
             repeat(displays.size()) { index ->
                 // Include the secondary Presentation and companion dialogs.
                 for (window in displays.valueAt(index)) {
-                    collect(window.root, Rect().also(window::getBoundsInScreen))
+                    // On the Thor the accessibility region can omit a pixel at either edge.
+                    // Compare the controls with the actual view hierarchy in screen coordinates.
+                    val root = window.root ?: continue
+                    collect(root, Rect().also(root::getBoundsInScreen))
                 }
             }
             nodes.firstOrNull(condition)?.let {
