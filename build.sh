@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+if (( $# > 1 )) || [[ $# == 1 && ${1:-} != --unsigned ]]; then
+  echo "Usage: ./build.sh [--unsigned]" >&2
+  exit 2
+fi
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 tools="$sdk/build-tools/35.0.0"
 platform="$sdk/platforms/android-35/android.jar"
@@ -19,7 +23,12 @@ jar cf "$work/kirakira.jar" -C "$work/classes" .
 "$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/kirakira.jar" "$stdlib"
 (cd "$work/dex" && zip -q ../base.apk classes.dex)
 "$tools/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
-# Per-machine development key. Never distribute this key or put it in the repo.
+if [[ ${1:-} == --unsigned ]]; then
+  mv "$work/aligned.apk" build/kirakira-unsigned.apk
+  echo "$PWD/build/kirakira-unsigned.apk"
+  exit 0
+fi
+# Keep the local signing key outside the checkout.
 key="$HOME/.android/kirakira-dev.keystore"
 if [ ! -f "$key" ]; then
   (umask 077; mkdir -p "$HOME/.android"
