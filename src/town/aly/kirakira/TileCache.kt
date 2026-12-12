@@ -11,6 +11,8 @@ internal class TileCache<Icon : Any>(
     private val visible = linkedSetOf<Entry>()
     private val requested = linkedSetOf<Entry>()
     private var decoding: Entry? = null
+    private var generation = 0
+    private var decodingGeneration = -1
     private var budget = 0
     private var preview: Preview? = null
     private var anchor = -1
@@ -99,6 +101,7 @@ internal class TileCache<Icon : Any>(
     }
 
     fun clear() {
+        generation++
         visible.clear()
         beginRequests()
         icons.clear()
@@ -114,7 +117,7 @@ internal class TileCache<Icon : Any>(
     fun complete(item: Entry, icon: Icon): Boolean {
         check(decoding === item)
         decoding = null
-        val keep = item in requested
+        val keep = decodingGeneration == generation && item in requested
         if (keep) icons[item] = icon
         schedule()
         return keep
@@ -133,6 +136,7 @@ internal class TileCache<Icon : Any>(
         if (decoding != null) return
         val next = requested.firstOrNull { it !in icons } ?: return
         decoding = next
+        decodingGeneration = generation
         decode(next)
     }
 }

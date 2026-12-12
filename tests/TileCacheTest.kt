@@ -99,6 +99,15 @@ object TileCacheTest {
         tiles.clear()
         check(!decoder.finishNext()) { "A late preview repopulated stopped Home" }
         check(browser.items.none { tiles[it] != null })
+
+        // An in-flight decode started before clear() must be discarded even if the same item is
+        // requested again after clear(), then re-decoded cleanly for the new session.
+        tiles.loadPage(browser, 1)
+        tiles.clear()
+        tiles.loadPage(browser, 1)
+        check(!decoder.finishNext()) { "Accepted stale pre-clear decode after reload" }
+        decoder.drain()
+        decoder.checkLoaded(browser.items.subList(2 * size, 3 * size))
     }
 
     private fun drawerKeepsGameAndTray() {
