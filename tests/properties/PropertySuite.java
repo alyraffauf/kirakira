@@ -18,6 +18,7 @@ public final class PropertySuite {
         suites.put("navigation", NavigationProperties::run);
         suites.put("hash", HashProperties::run);
         suites.put("art", ArtProperties::run);
+        suites.put("scan", (s, n) -> ScanProperties.run());
         if (!selected.equals("all") && !suites.containsKey(selected))
             throw new IllegalArgumentException("Choose a suite from " + suites.keySet());
         for (var entry : suites.entrySet()) {
