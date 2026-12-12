@@ -48,5 +48,63 @@ object ScanTest {
         if (!(fallback.toFile() == library.games[0].cover)) {
             throw AssertionError("A directory named Twin.png must not hide the fallback cover")
         }
+
+        // Cue sheets hide their referenced binary tracks, and m3u playlists with Windows
+        // separators hide both nested cue sheets and raw disc tracks without duplicating entries.
+        val discRoot = Files.createTempDirectory("discs")
+        val catalog = Fixtures.catalog()
+        java.io.ByteArrayInputStream(
+                """
+                <systemList>
+                  <system>
+                    <name>psx</name>
+                    <fullname>PlayStation</fullname>
+                    <path>%ROMPATH%/psx</path>
+                    <extension>.bin .cue .m3u</extension>
+                    <command label="DuckStation">%EMULATOR_PLAYER%</command>
+                  </system>
+                </systemList>
+                """
+                    .toByteArray()
+            )
+            .use { catalog.read(it, KXmlParser()) }
+        val psx = Files.createDirectories(discRoot.resolve("roms/psx"))
+        Files.createFile(psx.resolve("Single (Track 1).bin"))
+        Files.createFile(psx.resolve("Single (Track 2).bin"))
+        psx.resolve("Single.cue")
+            .writeText(
+                "FILE \"Single (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n" +
+                    "FILE \"Single (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n"
+            )
+        val sub = Files.createDirectories(psx.resolve("Saga"))
+        Files.createFile(sub.resolve("Disc1.bin"))
+        sub.resolve("Disc1.cue").writeText("FILE Disc1.bin BINARY\n  TRACK 01 MODE2/2352\n")
+        psx.resolve("Saga.m3u").writeText("Saga\\Disc1.cue\r\n")
+        val psxList = Files.createDirectories(discRoot.resolve("ES-DE/gamelists/psx"))
+        psxList
+            .resolve("gamelist.xml")
+            .writeText(
+                """
+                <gameList>
+                  <game><path>./Single.cue</path><name>Single Disc</name></game>
+                  <game><path>./single.cue</path><name>Single Lower</name></game>
+                  <game><path>./Saga.m3u</path><name>Multi Disc</name></game>
+                  <game><path>./Saga/Disc1.cue</path><name>Multi Disc</name></game>
+                  <game><path>./Saga/Disc1.bin</path><name>Multi Disc</name></game>
+                </gameList>
+                """
+            )
+        val discLibrary =
+            Library(
+                discRoot.resolve("roms").toFile(),
+                discRoot.toFile(),
+                Preferences.create(),
+                ::KXmlParser,
+                catalog,
+            )
+        val keys = discLibrary.games.map { it.key }
+        if (keys != listOf("psx/Saga.m3u", "psx/Single.cue")) {
+            throw AssertionError("Expected cue tracks and m3u discs to collapse, got $keys")
+        }
     }
 }

@@ -8,6 +8,7 @@ import android.util.*
 import java.io.*
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.text.Normalizer
 import java.util.*
 import java.util.concurrent.*
 import org.xmlpull.v1.*
@@ -118,40 +119,111 @@ class Library {
             .map { File(it, "ES-DE/gamelists/$id/gamelist.xml") }
             .firstOrNull { it.isFile }
 
+    private fun foldKey(base: java.nio.file.Path, file: File): String {
+        val rel =
+            try {
+                base.relativize(file.toPath()).toString()
+            } catch (_: IllegalArgumentException) {
+                file.path
+            }
+        return Normalizer.normalize(rel.replace('\\', '/'), Normalizer.Form.NFC)
+            .lowercase(Locale.ROOT)
+    }
+
+    private fun sameFile(a: File, b: File): Boolean =
+        a == b ||
+            try {
+                Files.isSameFile(a.toPath(), b.toPath())
+            } catch (_: IOException) {
+                false
+            }
+
     private fun candidates(
         directory: File,
         system: Platform,
-        metadata: Map<File, Map<String, String>>,
+        metadata: MutableMap<File, Map<String, String>>,
         scanWarnings: MutableList<String>,
     ): List<File> {
         // Include indexed subfolders without walking emulator data directories on every rescan.
+        // On case-insensitive SD cards (exFAT/FUSE), gamelist.xml paths can differ in case or
+        // Unicode normalization from listFiles(); collapse identical files and keep their metadata.
         val files = linkedSetOf<File>()
+        val byKey = hashMapOf<String, MutableList<File>>()
         val base = directory.toPath()
         val listedOnly = system.commands.isEmpty()
+
+        fun register(file: File, fromMetadata: Boolean) {
+            val key = foldKey(base, file)
+            val existing = byKey[key]?.firstOrNull { sameFile(it, file) }
+            if (existing != null) {
+                if (fromMetadata && existing != file) {
+                    val record = metadata[file]
+                    if (record != null && !metadata.containsKey(existing)) {
+                        metadata[existing] = record
+                    }
+                }
+                return
+            }
+            files.add(file)
+            byKey.getOrPut(key) { ArrayList(1) }.add(file)
+        }
+
         if (!listedOnly) {
             for (file in directory.listFiles().orEmpty()) {
-                if (system.playable(file.name) && file.isFile) files.add(file)
+                if (system.playable(file.name) && file.isFile) register(file, false)
             }
         }
-        for (file in metadata.keys) {
+        for (file in metadata.keys.toList()) {
             if (!file.toPath().startsWith(base) || !file.isFile) continue
             if (file.relativeTo(directory).anyHidden()) continue
-            if (listedOnly || system.playable(file.name)) files.add(file)
+            if (listedOnly || system.playable(file.name)) register(file, true)
         }
         val discs = hashSetOf<File>()
-        for (file in files) {
-            if (!file.extension.equals("m3u", true) || file.length() > 1024 * 1024) continue
-            try {
-                file.forEachLine { line ->
-                    val name = line.trim().removePrefix("\uFEFF")
-                    if (name.isNotEmpty() && !name.startsWith('#'))
-                        discs.add(file.resolveSibling(name).normalize())
+        val discKeys = hashMapOf<String, MutableList<File>>()
+
+        fun hideReferenced(owner: File, target: String) {
+            val ref =
+                try {
+                    owner.toPath().resolveSibling(target).normalize().toFile()
+                } catch (_: java.nio.file.InvalidPathException) {
+                    return
                 }
-            } catch (_: IOException) {
-                scanWarnings.add("Could not read " + file.name)
+            if (discs.add(ref)) {
+                discKeys.getOrPut(foldKey(base, ref)) { ArrayList(1) }.add(ref)
             }
         }
-        return files.filterNot { it in discs }
+
+        for (file in files) {
+            if (file.length() > 1024 * 1024) continue
+            if (file.extension.equals("m3u", true)) {
+                try {
+                    file.forEachLine { line ->
+                        val name = line.trim().removePrefix("\uFEFF").replace('\\', '/')
+                        if (name.isNotEmpty() && !name.startsWith('#')) {
+                            hideReferenced(file, name)
+                        }
+                    }
+                } catch (_: IOException) {
+                    scanWarnings.add("Could not read " + file.name)
+                }
+            } else if (file.extension.equals("cue", true)) {
+                try {
+                    file.forEachLine { line ->
+                        val track = cueFileTarget(line)
+                        if (track != null) {
+                            hideReferenced(file, track)
+                        }
+                    }
+                } catch (_: IOException) {
+                    scanWarnings.add("Could not read " + file.name)
+                }
+            }
+        }
+        if (discs.isEmpty()) return files.toList()
+        return files.filterNot { candidate ->
+            candidate in discs ||
+                discKeys[foldKey(base, candidate)]?.any { sameFile(it, candidate) } == true
+        }
     }
 
     private fun File.anyHidden() = path.split(File.separatorChar).any { it.startsWith('.') }
@@ -346,7 +418,7 @@ class Library {
                 }
             } else if (event == XmlPullParser.END_TAG && "game" == tag && game != null) {
                 // A hidden ZIP or a game in a subfolder must not mask a different ROM.
-                val path = romPath
+                val path = romPath?.replace('\\', '/')
                 if (path != null && path.indexOf('\u0000') < 0) {
                     records[basePath.resolve(path).normalize().toFile()] =
                         if (game.isEmpty()) emptyMap() else game
@@ -374,6 +446,24 @@ class Library {
     }
 
     companion object {
+        private fun cueFileTarget(line: String): String? {
+            val trimmed = line.trim().removePrefix("\uFEFF")
+            if (trimmed.length < 6 || !trimmed.regionMatches(0, "FILE", 0, 4, true)) return null
+            if (!trimmed[4].isWhitespace()) return null
+            val rest = trimmed.substring(5).trimStart()
+            if (rest.isEmpty()) return null
+            val raw =
+                if (rest[0] == '"') {
+                    val end = rest.indexOf('"', 1)
+                    if (end <= 1) return null
+                    rest.substring(1, end)
+                } else {
+                    rest.substringBefore(' ').substringBefore('\t')
+                }
+            val cleaned = raw.trim().replace('\\', '/')
+            return cleaned.ifEmpty { null }
+        }
+
         private val KEPT_FIELDS =
             setOf(
                 "name",
