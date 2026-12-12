@@ -1,12 +1,12 @@
-# Luma
+# KiraKira
 
 A fast, lightweight Kotlin launcher for dual-screen Android handhelds like the **Retroid Pocket Duo Lite** and **AYN Thor**.
 
 Browse your library on the lower display while the upper display shows folder carousels, game artwork, and achievement progress. Press **Select** to swap displays.
 
 <p align="center">
-  <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="Luma in Light mode on the Retroid Pocket Duo Lite, showing the Nintendo 3DS gallery above system folders, a pinned game, and the shortcut tray."></a>
-  <a href="docs/screenshots/thor.webp"><img src="docs/screenshots/thor.webp" width="48%" alt="Luma in Dark mode on the AYN Thor, showing the Game Boy Advance gallery above system folders and the shortcut tray."></a>
+  <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="KiraKira in Light mode on the Retroid Pocket Duo Lite, showing the Nintendo Game Boy gallery above system folders and the shortcut tray."></a>
+  <a href="docs/screenshots/thor.webp"><img src="docs/screenshots/thor.webp" width="48%" alt="KiraKira in Dark mode on the AYN Thor, showing the Game Boy Advance gallery above system folders and the shortcut tray."></a>
 </p>
 
 <p align="center"><em>Duo Lite in Light mode and AYN Thor in Dark mode, captured at native proportions. <a href="docs/screenshots/library.webp">View a game folder.</a></em></p>
@@ -21,18 +21,18 @@ Browse your library on the lower display while the upper display shows folder ca
 
 ## Highlights
 
-- **Reads your ES-DE library.** Luma discovers systems, emulators, metadata, favorites, and artwork from ES-DE on removable or internal storage, and supports [PC shortcuts](docs/guide.md#pc-games). Your ROMs and saves stay untouched.
+- **Reads your ES-DE library.** KiraKira discovers systems, emulators, metadata, favorites, and artwork from ES-DE on removable or internal storage, and supports [PC shortcuts](docs/guide.md#pc-games). Your ROMs and saves stay untouched.
 - **Built for two screens.** Single-screen games open an in-game lower companion with a session timer, RetroAchievements progress, pinned shortcuts, an app drawer, and screen dimming or blanking. Dual-screen games keep both displays.
 - **Yours to arrange.** Pin games beside systems, build mixed folders of games and apps, pick custom folder tiles and banners, and keep up to eight shortcuts in the bottom tray.
-- **Fast and quiet.** Luma renders the grid and artwork independently, decodes covers off both UI paths, and stops scheduling frames at rest. Pick **System**, **Light**, or **Dark**, with **Glow** or **Corner** focus.
+- **Fast and quiet.** KiraKira renders the grid and artwork independently, decodes covers off both UI paths, and stops scheduling frames at rest. Pick **System**, **Light**, or **Dark** with separate Light and Dark themes (KiraKira plus the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes) and **Glow** or **Corner** focus.
 
 ## Install
 
-Luma runs on Android 13 or newer. On single-screen devices, Luma shows the grid and tray on the main display and opens game details on **X**.
+KiraKira runs on Android 13 or newer. On single-screen devices, KiraKira shows the grid and tray on the main display and opens game details on **X**.
 
 ### Download from CI
 
-Open a green [Android CI run on main](https://github.com/alyraffauf/luma/actions/workflows/ci.yml?query=branch%3Amain), download the `luma-apk-<commit>` artifact (kept for 14 days), and install `luma.apk`.
+Open a green [Android CI run on main](https://github.com/alyraffauf/luma/actions/workflows/ci.yml?query=branch%3Amain), download the `kirakira-apk-<commit>` artifact (kept for 14 days), and install `kirakira.apk`.
 
 Each CI build uses a fresh signing key, so Android will not install one CI build over another or over a local build. Build locally if you want in-place updates that preserve settings.
 
@@ -42,17 +42,17 @@ You need JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Android platform t
 
 ```sh
 ./build.sh
-adb install -r build/luma.apk
-adb shell am start --display 0 -n town.aly.luma/.Home
+adb install -r build/kirakira.apk
+adb shell am start --display 0 -n town.aly.kirakira/.Home
 ```
 
-The first build creates a local signing key at `~/.android/luma-dev.keystore`. Keep it to update in place. No games, artwork, or emulators are bundled.
+The first build creates a local signing key at `~/.android/kirakira-dev.keystore`. Keep it to update in place. No games, artwork, or emulators are bundled.
 
 ### First launch
 
 1. Place ROMs in ES-DE folders such as `ROMs/roms/gba/` (removable storage is checked before internal storage) and install your [emulators](docs/guide.md#library-and-launching).
 2. Grant **All files access** when prompted. After adding games or scraping ES-DE media, run **Start → Settings → Rescan library**.
-3. To set Luma as your launcher, open **Start → Settings → Choose Home app → Luma**.
+3. To set KiraKira as your launcher, open **Start → Settings → Choose Home app → KiraKira**.
 4. Optionally [sign in to RetroAchievements](docs/guide.md#retroachievements) on the device.
 
 ## Controls
@@ -68,7 +68,7 @@ The first build creates a local signing key at `~/.android/luma-dev.keystore`. K
 
 Moving past a row edge keeps the same row on the next page and flows across systems in Home order.
 
-With **touch**, tap a tile to select it, tap again to open it, or hold for options. Swipe across the grid to turn pages, swipe across the upper artwork to step one title at a time, and tap the artwork for details. Luma also exposes individual tiles, toolbar buttons, tray shortcuts, and companion controls to [screen readers](docs/guide.md#screen-readers).
+With **touch**, tap a tile to select it, tap again to open it, or hold for options. Swipe across the grid to turn pages, swipe across the upper artwork to step one title at a time, and tap the artwork for details. KiraKira also exposes individual tiles, toolbar buttons, tray shortcuts, and companion controls to [screen readers](docs/guide.md#screen-readers).
 
 ## Development
 
@@ -76,4 +76,4 @@ Run `./test.sh` to execute the unit tests and property suites. See [the testing 
 
 ## License
 
-Luma is [MIT licensed](LICENSE.md). System portraits come from [art/systems/](art/systems/). Bundled third-party assets: [Kotlin standard library](https://github.com/JetBrains/kotlin) ([Apache 2.0](assets/Kotlin-Apache-2.0.txt)), [Phosphor Icons](https://github.com/phosphor-icons/core) ([MIT](assets/Phosphor-MIT.txt)), and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ([OFL](assets/Inter-OFL.txt)). Screenshot artwork belongs to its respective owners.
+KiraKira is [MIT licensed](LICENSE.md). System portraits come from [art/systems/](art/systems/). Bundled third-party assets: [Kotlin standard library](https://github.com/JetBrains/kotlin) ([Apache 2.0](assets/Kotlin-Apache-2.0.txt)), [Phosphor Icons](https://github.com/phosphor-icons/core) ([MIT](assets/Phosphor-MIT.txt)), and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ([OFL](assets/Inter-OFL.txt)). Screenshot artwork belongs to its respective owners.

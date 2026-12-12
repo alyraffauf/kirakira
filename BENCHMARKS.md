@@ -15,7 +15,7 @@ Choose the device with `ANDROID_SERIAL`, enable Android animations and open a gr
 ./bench.sh 32 0.035
 ```
 
-The script saves captures under `build/browse.*`. The delay follows each input command, which also takes time. Android reports frame and jank counts for the full run but retains only a rolling window of presentation timestamps. Gaps in that window include any deliberately idle time. Luma updates artwork separately from the grid.
+The script saves captures under `build/browse.*`. The delay follows each input command, which also takes time. Android reports frame and jank counts for the full run but retains only a rolling window of presentation timestamps. Gaps in that window include any deliberately idle time. KiraKira updates artwork separately from the grid.
 
 ## Earlier measurements on Luma 0.3.1
 

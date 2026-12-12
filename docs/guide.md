@@ -1,10 +1,10 @@
-# Using Luma
+# Using KiraKira
 
-[Install Luma](../README.md#install) · [Home](#set-up-home) · [Companion](#in-game-companion) · [Controls](#controls) · [Library](#library-and-launching) · [RetroAchievements](#retroachievements)
+[Install KiraKira](../README.md#install) · [Home](#set-up-home) · [Companion](#in-game-companion) · [Controls](#controls) · [Library](#library-and-launching) · [RetroAchievements](#retroachievements)
 
 ## Set up Home
 
-Open **Luma** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → Luma**. Use the same menu to switch back to Cocoon.
+Open **KiraKira** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → KiraKira**. Use the same menu to switch back to Cocoon.
 
 With one display, the grid and tray fill the available screen. Press **X** on a game for details. With two displays, the upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
@@ -26,19 +26,19 @@ Under **Start → Settings → Appearance**, choose **System** to follow Android
 
 ## In-game companion
 
-Launch a single-screen game or app from Luma to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
+Launch a single-screen game or app from KiraKira to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
 
-- Tap the **trophy** to browse a matched game's RetroAchievements. Luma checks progress about once a minute while the companion is visible. The emulator handles unlocks.
-- Tap **Apps** or swipe up to browse all the apps in Luma's drawer. Drag sideways to peek at the next page. Release past halfway or flick to turn the page. You can also tap the arrows. Swipe down or tap the back arrow to return.
+- Tap the **trophy** to browse a matched game's RetroAchievements. KiraKira checks progress about once a minute while the companion is visible. The emulator handles unlocks.
+- Tap **Apps** or swipe up to browse all the apps in KiraKira's drawer. Drag sideways to peek at the next page. Release past halfway or flick to turn the page. You can also tap the arrows. Swipe down or tap the back arrow to return.
 - Tap an app in the **drawer** or **tray** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
-- Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in Luma. Press **A** when you want to switch. A pinned folder opens in Luma.
-- Tap the **house** to return to Luma.
+- Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in KiraKira. Press **A** when you want to switch. A pinned folder opens in KiraKira.
+- Tap the **house** to return to KiraKira.
 
 The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking leave the game and Home brightness alone.
 
-Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. Luma remembers whether you linked the screens.
+Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. KiraKira remembers whether you linked the screens.
 
-Use **Start → Settings → Companion** to change **Dim when idle** or **Link screen brightness**. Linking needs Android's **Modify system settings** access. Luma only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
+Use **Start → Settings → Companion** to change **Dim when idle** or **Link screen brightness**. Linking needs Android's **Modify system settings** access. KiraKira only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
 
 DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, choose **Start → Settings → Companion → Off**.
 
@@ -66,19 +66,19 @@ On the grid, move accessibility focus to a game, app or folder. Focus alone leav
 
 **Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. When a menu is open, the controls underneath it disappear from accessibility navigation.
 
-On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. Luma exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../tests/README.md#screen-reader-checks) for coverage.
+On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. KiraKira exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../tests/README.md#screen-reader-checks) for coverage.
 
 ## Library and launching
 
-Grant **All files access** when prompted. Luma reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. The original folder spelling is preserved, including `roms/roms`. Luma checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Rescan library** after a sync.
+Grant **All files access** when prompted. KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. The original folder spelling is preserved, including `roms/roms`. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Rescan library** after a sync.
 
-On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.luma MANAGE_EXTERNAL_STORAGE allow`.
+On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.kirakira MANAGE_EXTERNAL_STORAGE allow`.
 
-Luma reads system definitions and Android player rules from the installed ES-DE app, then applies `ES-DE/custom_systems/es_systems.xml` and `es_find_rules.xml` when present. A system appears when the scan finds visible games. The available artwork never limits which systems appear. A system without a matching portrait uses a folder. Without ES-DE, Luma has [offline profiles](../assets/standalone.json) and can still display exported game lists. Launching a game needs a compatible player definition.
+KiraKira reads system definitions and Android player rules from the installed ES-DE app, then applies `ES-DE/custom_systems/es_systems.xml` and `es_find_rules.xml` when present. A system appears when the scan finds visible games. The available artwork never limits which systems appear. A system without a matching portrait uses a folder. Without ES-DE, KiraKira has [offline profiles](../assets/standalone.json) and can still display exported game lists. Launching a game needs a compatible player definition.
 
-Luma checks the ROM volume first, then internal storage. It reads ES-DE game lists from `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
+KiraKira checks the ROM volume first, then internal storage. It reads ES-DE game lists from `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
 
-ES-DE supplies metadata and initial favorites. Luma keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
+ES-DE supplies metadata and initial favorites. KiraKira keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
 
 These are examples from the Duo Lite library. Players depend on the local configuration.
 
@@ -93,19 +93,19 @@ These are examples from the Duo Lite library. Players depend on the local config
 | snes | RetroArch AArch64 with Snes9x | Chrono Trigger |
 | nes | RetroArch AArch64 with Nestopia | No titles on the test device |
 
-[Players.kt](../src/town/aly/luma/Players.kt) translates supported Android commands into explicit app launches. Luma honors per-game emulator choices and system preferences. Some emulators need access to their system folder. A player that requests a ROM provider receives temporary read access to the selected game. RetroArch uses its installed cores and configuration. Luma does not run shell commands from ES-DE files.
+[Players.kt](../src/town/aly/kirakira/Players.kt) translates supported Android commands into explicit app launches. KiraKira honors per-game emulator choices and system preferences. Some emulators need access to their system folder. A player that requests a ROM provider receives temporary read access to the selected game. RetroArch uses its installed cores and configuration. KiraKira does not run shell commands from ES-DE files.
 
 ### PC games
 
-Install and configure the game in its Android player first. Keep the shortcut in the system directory specified by ES-DE, then rescan. Luma reads the shortcut and launches the player. The player manages the game installation, account and saves.
+Install and configure the game in its Android player first. Keep the shortcut in the system directory specified by ES-DE, then rescan. KiraKira reads the shortcut and launches the player. The player manages the game installation, account and saves.
 
-- **GameNative** uses a numeric game ID in a shortcut such as `steam/Hades.steam`. For systems with the corresponding GameNative commands, Luma matches Steam, GOG, Epic, Amazon and custom game IDs to the correct source.
-- **Winlator** uses a `.desktop` shortcut exported by the player. In a mixed Windows folder, Luma passes the shortcut path to a compatible installed player. Choose a specific variant in ES-DE if several are installed.
+- **GameNative** uses a numeric game ID in a shortcut such as `steam/Hades.steam`. For systems with the corresponding GameNative commands, KiraKira matches Steam, GOG, Epic, Amazon and custom game IDs to the correct source.
+- **Winlator** uses a `.desktop` shortcut exported by the player. In a mixed Windows folder, KiraKira passes the shortcut path to a compatible installed player. Choose a specific variant in ES-DE if several are installed.
 
-During development on the Thor, Hades reached its title screen through GameNative. Android then stopped Luma under memory pressure. The updated artwork cache still needs a repeat of that run. Winlator routing has host test coverage only.
+During development on the Thor, Hades reached its title screen through GameNative. Android then stopped KiraKira under memory pressure. The updated artwork cache still needs a repeat of that run. Winlator routing has host test coverage only.
 
 ## RetroAchievements
 
 Use **Start → Settings → RetroAchievements** to connect, sync, change accounts or disconnect. Supply a username and Web API key in the on-device dialog. The key is encrypted with Android Keystore and application backups are disabled. Anyone who sees a key can reuse it, so replace a disclosed key in [RetroAchievements settings](https://retroachievements.org/controlpanel.php) and enter its replacement using **Change account**.
 
-Luma downloads platform hash lists over HTTPS and compares them to game content locally. ROMs stay on the device. The per-platform catalog lasts a week. Progress refreshes when the launcher returns to the foreground after five minutes, or on manual sync. X opens details for the selected game. Choose **Achievements** to fetch the list with earned badges first. The trophy at the top shows the account total, or earned achievements and the set size when a matched game is selected. The emulator handles unlocking. A ROM match in Luma does not guarantee that its emulator supports that revision. 3DS has no match provider in Luma.
+KiraKira downloads platform hash lists over HTTPS and compares them to game content locally. ROMs stay on the device. The per-platform catalog lasts a week. Progress refreshes when the launcher returns to the foreground after five minutes, or on manual sync. X opens details for the selected game. Choose **Achievements** to fetch the list with earned badges first. The trophy at the top shows the account total, or earned achievements and the set size when a matched game is selected. The emulator handles unlocking. A ROM match in KiraKira does not guarantee that its emulator supports that revision. 3DS has no match provider in KiraKira.

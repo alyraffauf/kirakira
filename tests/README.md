@@ -1,4 +1,4 @@
-# Testing Luma
+# Testing KiraKira
 
 Run from the repository root with JDK 21 and Android SDK Platform 35. The `./test.sh` suites use temporary files on the host. They need no device, ROMs, account or API key. On first use, `test.sh` uses curl to download QuickTheories, kXML and Android JSON from Maven Central. It checks their SHA-256 digests with shasum on every run. The cache lives under `build/test-deps`. The APK build uses none of these libraries.
 
@@ -29,10 +29,10 @@ The host regressions also check mixed PC shortcuts, custom system discovery, pla
 
 ## Screen reader checks
 
-The host build compiles the Android test client. Run it separately on a dual-screen handheld with Luma installed, USB debugging authorized and `ANDROID_SERIAL` set. Each run installs a temporary test APK, reads Luma's controls through Android UiAutomation and uninstalls the client on exit. It leaves existing accessibility services enabled. Use an Apps collection with at least two pages and at least two tiles on the current page.
+The host build compiles the Android test client. Run it separately on a dual-screen handheld with KiraKira installed, USB debugging authorized and `ANDROID_SERIAL` set. Each run installs a temporary test APK, reads KiraKira's controls through Android UiAutomation and uninstalls the client on exit. It leaves existing accessibility services enabled. Use an Apps collection with at least two pages and at least two tiles on the current page.
 
-1. Start on the Luma Home grid with no dialog open. Run `./tests/device/run.sh home`. It focuses and previews an app, checks that its artwork changed on the other display, pages away and rejects the old tile's action. It scrolls back and returns Home. Repeat after swapping screens with Select.
-2. Open a single-screen app such as Clock from Luma. With the companion visible and awake, run `./tests/device/run.sh companion`. It pages through the drawer, opens and cancels a favorite prompt, checks that the brightness slider advertises a range and an adjustment action, and blanks and wakes the lower screen. It does not adjust brightness or save a favorite.
+1. Start on the KiraKira Home grid with no dialog open. Run `./tests/device/run.sh home`. It focuses and previews an app, checks that its artwork changed on the other display, pages away and rejects the old tile's action. It scrolls back and returns Home. Repeat after swapping screens with Select.
+2. Open a single-screen app such as Clock from KiraKira. With the companion visible and awake, run `./tests/device/run.sh companion`. It pages through the drawer, opens and cancels a favorite prompt, checks that the brightness slider advertises a range and an adjustment action, and blanks and wakes the lower screen. It does not adjust brightness or save a favorite.
 3. On a device with TalkBack and speech installed, check spoken labels, touch exploration, swipe order, the actions menu, and focus after closing a dialog. Try a game, a folder and a tray shortcut. Confirm the D-pad still controls the upper app during a companion session.
 
 The client checks the controls presented to accessibility services. Listening to TalkBack and checking its behavior across displays are separate manual checks.
@@ -59,7 +59,7 @@ Run `./test.sh --unit` for the launch policy, shortcut routing and timer boundar
 2. Verify that Apps and the trophy list are dark. Swipe up from the artwork to open Apps. Hold a partial horizontal swipe, reverse it and release. The icons should follow the finger in both directions while the toolbar and tray stay fixed. Check a short flick and a slow drag past halfway. Open Settings and press Back. The same game task should stay on the upper display. Check that `adb shell dumpsys input` reports the primary display as focused again.
 3. Check the sun slider in Both and Lower modes. Only Both should move the upper screen. Restore the original brightness and link preference. After twelve idle seconds only the lower screen should dim. Check both values in `adb shell dumpsys display`.
 4. Blank the lower screen. A tap on a shortcut should only wake it. The upper screen should keep its brightness and input focus.
-5. Tap PokéDaisy. Luma should select its tile without launching it. Open it deliberately and confirm that it has both screens.
+5. Tap PokéDaisy. KiraKira should select its tile without launching it. Open it deliberately and confirm that it has both screens.
 6. Return Home and restore the original appearance. The companion's dimming should never affect Home.
 
 ## Investigation notes
