@@ -2,7 +2,7 @@ package town.aly.luma;
 
 import android.content.res.Configuration;
 
-/** One immutable palette per appearance. The two displays always share it. */
+/** Home shares a palette across displays. The in-game companion always uses dark colors. */
 final class Palette {
     enum Mode {
         SYSTEM,

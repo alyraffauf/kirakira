@@ -49,6 +49,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
     boolean dense;
     int tool = -1;
     private long lastMove, scannedAt;
+    private final Set<String> pendingEdits = new HashSet<>();
     private int stride = 1;
 
     // Warm just the page the user is likely to enter. Cancel on another directional press.
@@ -196,6 +197,12 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
                                 browser.library = library;
                                 boolean firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY);
                                 browser.rebuild();
+                                // Replay only edits made while the worker was scanning.
+                                for (String id : pendingEdits) {
+                                    Entry entry = browser.index.get(id);
+                                    if (entry != null) Library.readPreferences(entry, prefs);
+                                }
+                                pendingEdits.clear();
                                 if (firstTray) ShelfStore.save(prefs, browser.shelf);
                                 browser.open(tab);
                                 browser.focus(key);
@@ -396,6 +403,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
 
     void toolbar(int index) {
         tool = index;
+        grid.describeFocus();
         grid.assetsReady();
     }
 
@@ -538,17 +546,19 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
         if (item == null || item.hero == null || item.logo == null) return;
         item.hideLogo = !item.hideLogo;
         prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply();
+        if (reading) pendingEdits.add(item.key);
         art.forget(item);
         changed();
         message(item.hideLogo ? "Logo hidden for this game" : "Logo restored");
     }
 
-    void star() {
-        Entry item = browser.selected();
-        if (item == null || item.rom == null) return;
+    void star(Entry target) {
+        Entry item = browser.index.get(target.key);
+        if (item == null || item.folder()) return;
         item.favorite = !item.favorite;
         prefs.edit().putBoolean("star/" + item.key, item.favorite).apply();
-        if (browser.tab.equals("favorite")) browser.open("favorite");
+        if (reading) pendingEdits.add(item.key);
+        browser.refreshCollection("favorite");
         changed();
     }
 
@@ -585,7 +595,12 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
             startActivity(intent, options.toBundle());
             if (item.rom != null) {
                 item.lastPlayed = System.currentTimeMillis();
+                if (browser.tab.equals("recent")) {
+                    browser.refreshCollection("recent");
+                    changed();
+                }
                 prefs.edit().putLong("play/" + item.key, item.lastPlayed).apply();
+                if (reading) pendingEdits.add(item.key);
             }
         } catch (java.io.IOException e) {
             Companion.close(this);

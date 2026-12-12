@@ -107,6 +107,7 @@ final class QuickTray {
             Bitmap icon = home.art.tile(entry);
             if (icon != null) draw.bitmap(c, icon, x - r, cy - r, x + r, cy + r, false);
             else draw.box(c, x - r, cy - r, x + r, cy + r, 19, colors.tile);
+            if (entry.favorite) draw.heart(c, x + r - 5, cy - r + 6, 14, colors);
         }
     }
 }

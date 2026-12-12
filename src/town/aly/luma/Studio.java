@@ -71,6 +71,11 @@ final class Studio {
         c.drawText(value, x, y, text);
     }
 
+    void heart(Canvas c, float x, float y, float r, Palette colors) {
+        c.drawCircle(x, y, r, fill(colors.color(0xf4ffffff, 0xf4202430)));
+        glyphs.draw(c, "heart-fill", x, y, r * 1.45f, 0xfff63960);
+    }
+
     void center(Canvas c, String value, float x, float y, float size, int color) {
         label(c, value, x, y, size, color, bold, Paint.Align.CENTER);
     }

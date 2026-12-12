@@ -193,6 +193,7 @@ final class Grid extends android.widget.FrameLayout {
         started = committing || dragging ? now - 600 : now;
         oldStart = browser.start();
         oldTab = browser.tab;
+        describeFocus();
         requestLayout();
         focus.invalidate();
         invalidate();
@@ -247,7 +248,7 @@ final class Grid extends android.widget.FrameLayout {
         if (item == null && !browser.inTray()) {
             String hint =
                     switch (browser.tab) {
-                        case "favorite" -> "Press Y on a game to add it here";
+                        case "favorite" -> "Hold a game or app, or press Y → Add to favorites";
                         case "systems", "all" -> "Check file access in Settings → Rescan library";
                         case "apps" -> "No apps available";
                         case "recent" -> "Games you open will appear here";
@@ -457,11 +458,7 @@ final class Grid extends android.widget.FrameLayout {
                         ? home.art.litGlass
                         : home.art.glass;
         draw.icon(c, home.art, item, base, colors, x, y, r);
-        if (item.favorite && !browser.overview()) {
-            c.drawCircle(
-                    x + r - 12, y - r + 14, 19, draw.fill(colors.color(0xf4ffffff, 0xf4202430)));
-            draw.glyphs.draw(c, "heart-fill", x + r - 12, y - r + 14, 27, 0xfff63960);
-        }
+        if (item.favorite) draw.heart(c, x + r - 12, y - r + 14, 19, colors);
     }
 
     private void selectionTitle(Canvas c, Entry item, float baseline) {
@@ -510,7 +507,15 @@ final class Grid extends android.widget.FrameLayout {
         if (item != null && !item.folder())
             selectionTitle(c, item, pin ? height - (pages > 1 ? 182 : 163) : titleY);
         float y = browser.overview() ? height - (pin ? 150 : 164) : titleY + (wide ? 42 : 50);
-        if (pages > 1 && pages <= 20) {
+        if (pages > 20) {
+            int current = browser.cursor / browser.capacity();
+            if (pager != null) {
+                current = pager.page();
+                if (Math.abs(pager.offset()) > width / 2)
+                    current = pager.relative(pager.offset() < 0 ? 1 : -1);
+            }
+            draw.center(c, (current + 1) + " / " + pages, width / 2, y + 10, 29, colors.muted);
+        } else if (pages > 1) {
             int current = browser.cursor / browser.capacity();
             float dotStep = 26;
             float left = width / 2 - (pages - 1) * dotStep / 2;
@@ -550,13 +555,26 @@ final class Grid extends android.widget.FrameLayout {
         }
     }
 
+    private String toolLabel() {
+        if (home.tool == 0 && !browser.overview()) return "Library";
+        if (home.tool == 6 && home.dense) return "Larger tiles";
+        return TOOLS[home.tool];
+    }
+
+    void describeFocus() {
+        Entry entry = browser.highlighted();
+        if (home.tool >= 0) setContentDescription(toolLabel());
+        else if (entry == null) setContentDescription(browser.title());
+        else
+            setContentDescription(
+                    (browser.inTray() ? "Tray, " : "")
+                            + entry.title
+                            + (entry.favorite ? ", favorite" : ""));
+    }
+
     private void footer(Canvas c) {
         if (home.tool >= 0) {
-            String label =
-                    home.tool == 0 && !browser.overview()
-                            ? "Library"
-                            : home.tool == 6 && home.dense ? "Larger tiles" : TOOLS[home.tool];
-            draw.center(c, label, width / 2, height - 58, 44, colors.ink);
+            draw.center(c, toolLabel(), width / 2, height - 58, 44, colors.ink);
             return;
         }
         if (browser.inTray()) {
@@ -703,7 +721,7 @@ final class Grid extends android.widget.FrameLayout {
             heldShortcut = home.tool < 0 && !browser.moving() ? tray.hit(x, y) : -1;
             heldIndex = indexAt(x, y);
             if (!caught && (heldIndex >= 0 || heldShortcut >= 0) && !browser.moving())
-                postDelayed(hold, 420);
+                postDelayed(hold, TouchDrag.HOLD_MS);
             return true;
         }
         if (touch.ended || touch.horizontal || touch.vertical) removeCallbacks(hold);

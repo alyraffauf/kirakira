@@ -53,6 +53,7 @@ final class AppDrawer {
             if (x < -110 || x > AppPages.WIDTH + 110) continue;
             Entry app = apps.get(i);
             draw.icon(c, activity.home.art, app, view.glass, colors, x, y, pressed == i ? 77 : 85);
+            if (app.favorite) draw.heart(c, x + 73, y - 71, 19, colors);
             draw.fit(c, app.title, x, y + 132, 32, 219, colors.ink, Paint.Align.CENTER);
         }
     }
@@ -107,14 +108,9 @@ final class AppDrawer {
     private void tap(float x, float y, QuickTray tray, long now) {
         int pin = tray.hit(x, y);
         if (downY < 130 && y < 130 && downX < 200 && x < 200) view.dismissDrawer();
-        else if (pressed >= 0 && pressed == pages.hit(x, y)) launch(apps.get(pressed));
+        else if (pressed >= 0 && pressed == pages.hit(x, y)) view.pick(apps.get(pressed));
         else if (pin >= 0 && pin == tray.hit(downX, downY))
-            launch(activity.home.browser.tray.get(pin));
+            view.pick(activity.home.browser.tray.get(pin));
         else if (y > 685 && y < 810 && (x < 210 || x > 1070)) pages.settle(x < 640 ? -1 : 1, now);
-    }
-
-    private void launch(Entry entry) {
-        view.closeDrawer();
-        activity.shortcut(entry);
     }
 }

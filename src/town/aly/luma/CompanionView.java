@@ -223,6 +223,18 @@ final class CompanionView extends View {
         return Target.NONE;
     }
 
+    void pick(Entry entry) {
+        if (drag.held()) {
+            if (!entry.folder()) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                activity.askFavorite(entry);
+            }
+            return;
+        }
+        if (drawer != null) closeDrawer();
+        activity.shortcut(entry);
+    }
+
     private void openDrawer() {
         slider = false;
         drawer = new AppDrawer(this, activity);
@@ -316,8 +328,7 @@ final class CompanionView extends View {
                     }
                     case PIN -> {
                         slider = false;
-                        if (pin >= 0 && pin == tray.hit(x, y))
-                            activity.shortcut(home.browser.tray.get(pin));
+                        if (pin >= 0 && pin == tray.hit(x, y)) pick(home.browser.tray.get(pin));
                     }
                     case SUN -> slider = !slider;
                     case NONE -> slider = false;

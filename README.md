@@ -2,7 +2,7 @@
 
 [![Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml/badge.svg)](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
 
-Luma 0.5.2 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
+Luma 0.5.3 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
 
 ## Set up Home
 
@@ -11,6 +11,12 @@ Open **Luma** from the Android app drawer. To make it the default launcher, choo
 The upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
 Use **Y → Move** on Home or inside a personal folder. Move the tile with the D-pad, press **A** to place it or **B** to undo. Touch users can hold a tile and drag it. Names, positions and artwork choices survive a restart. If a game temporarily goes missing, its pin becomes visible again at its saved position when the same file returns. Removing a shortcut or a personal folder leaves games, applications and saves alone.
+
+## Favorites
+
+Select a game or Android app on the grid or in the tray. Press **Y → Add to favorites**, or hold the tile and choose **Add to favorites**. On a movable tile, release without dragging. Open the heart in the toolbar for a single alphabetical list. Choose **Remove from favorites** to undo it. Both actions leave your pins, folders and tray order alone.
+
+A small heart marks favorites on the grid and in the tray. During a game, hold a shortcut in the companion tray or an app in its drawer and release to add or remove the heart. The prompt stays on the lower screen.
 
 ## Tray and appearance
 
@@ -54,7 +60,7 @@ At the right edge of a row, press **Right** to continue on the same row of the n
 
 The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The strip at the hinge gives you the menu or Back, Favorites, Recently played, All games, Search, Apps and grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
 
-Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
+Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
 
 ## Library and launching
 

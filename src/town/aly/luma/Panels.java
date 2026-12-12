@@ -46,14 +46,14 @@ final class Panels {
                         : android.R.style.Theme_Material_Light_Dialog_Alert);
     }
 
-    private GradientDrawable surface(int tint, int radius) {
+    private static GradientDrawable surface(int tint, int radius) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(tint);
         shape.setCornerRadius(radius);
         return shape;
     }
 
-    private void style(Button button, int tint) {
+    private static void style(Button button, int tint, Palette colors, Studio type) {
         if (button == null) return;
         button.setTypeface(type.bold);
         button.setTextColor(colors.ink);
@@ -98,15 +98,21 @@ final class Panels {
                     }
                 });
         dialog.show();
+        decorate(dialog, colors, type);
+        dialog.setOnKeyListener((d, code, event) -> handle(dialog, code, event));
+        return dialog;
+    }
+
+    static void decorate(AlertDialog dialog, Palette colors, Studio type) {
         Window window = dialog.getWindow();
         GradientDrawable panel = surface(colors.panel, 45);
         panel.setStroke(3, colors.color(Color.WHITE, 0x33d3ddf8));
         panel.setPadding(25, 18, 25, 21);
         window.setBackgroundDrawable(panel);
         window.setDimAmount(.31f);
-        style(dialog.getButton(-1), colors.color(0xffd8e7f8, 0xff37485f));
-        style(dialog.getButton(-2), colors.color(0xffe7ecf3, 0xff313949));
-        style(dialog.getButton(-3), colors.color(0xffe7ecf3, 0xff313949));
+        style(dialog.getButton(-1), colors.color(0xffd8e7f8, 0xff37485f), colors, type);
+        style(dialog.getButton(-2), colors.color(0xffe7ecf3, 0xff313949), colors, type);
+        style(dialog.getButton(-3), colors.color(0xffe7ecf3, 0xff313949), colors, type);
         TextView description = dialog.findViewById(android.R.id.message);
         if (description != null) {
             description.setTextColor(colors.ink);
@@ -114,8 +120,6 @@ final class Panels {
             description.setTypeface(type.regular);
             description.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33);
         }
-        dialog.setOnKeyListener((d, code, event) -> handle(dialog, code, event));
-        return dialog;
     }
 
     private boolean handle(AlertDialog dialog, int code, KeyEvent event) {
@@ -163,6 +167,8 @@ final class Panels {
                         TextView row = (TextView) super.getView(i, view, parent);
                         Choice option = options.get(i);
                         row.setText(option.name);
+                        row.setContentDescription(
+                                option.checked ? option.name + ", selected" : option.name);
                         row.setTypeface(type.bold);
                         row.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34);
                         row.setSingleLine(true);
@@ -205,7 +211,7 @@ final class Panels {
 
     private int iconColor(String name) {
         return switch (name) {
-            case "heart", "trash" -> colors.color(0xffe23557, 0xffff7694);
+            case "heart", "heart-fill", "trash" -> colors.color(0xffe23557, 0xffff7694);
             case "trophy", "clock-counter-clockwise" -> colors.color(0xffc6730b, 0xffffbe58);
             case "folder-open", "folder-simple-plus", "push-pin", "magnifying-glass" ->
                     colors.color(0xff147fda, 0xff7ac1ff);
@@ -322,18 +328,35 @@ final class Panels {
                         .setTitle("Controls")
                         .setMessage(
                                 "A    Open a folder, play or place a tile\n"
-                                        + "B    Back to Home or cancel a move\n"
-                                        + "X    Details and achievements\n"
-                                        + "Y    Pin, move, add to a folder or favorite\n"
-                                        + "L / R    Turn a page\n"
-                                        + "L3    Apps           R3    Search\n"
-                                        + "Select    Swap screens\n"
-                                        + "Start    Menu\n\n"
-                                        + "Press up from the top row for shortcuts. The grid icon"
-                                        + " changes tile size. Tap twice to open a tile or hold and"
-                                        + " drag to move it. Hold the artwork to show or hide its"
-                                        + " logo.")
+                                    + "B    Back to Home or cancel a move\n"
+                                    + "X    Game details or Android app info\n"
+                                    + "Y    Favorites, pins, folders and moves\n"
+                                    + "L / R    Turn a page\n"
+                                    + "L3    Apps           R3    Search\n"
+                                    + "Select    Swap screens\n"
+                                    + "Start    Menu\n\n"
+                                    + "Up for tools, Down for the tray. Tap a tile to select it,"
+                                    + " then tap again to open. Tray shortcuts open with one tap."
+                                    + " Hold a game or app for Favorites. Drag to move tiles on"
+                                    + " Home or in personal folders.")
                         .setPositiveButton("Done", null));
+    }
+
+    // A rescan can replace the selection, close a system folder or clear tray focus.
+    private void shelfChoices(String title, List<Choice> options) {
+        Library opened = home.browser.library;
+        List<Choice> guarded = new ArrayList<>();
+        for (Choice option : options)
+            guarded.add(
+                    new Choice(
+                            option.icon,
+                            option.name,
+                            () -> {
+                                if (home.browser.library == opened) option.run.run();
+                                else home.message("Library refreshed. Choose the item again.");
+                            },
+                            option.checked));
+        choices(title, guarded);
     }
 
     private Choice trayChoice(Entry item) {
@@ -359,7 +382,7 @@ final class Panels {
                                                 home.saveTray();
                                             }));
                         }
-                        choices("Replace a tray shortcut", slots);
+                        shelfChoices("Replace a tray shortcut", slots);
                         return;
                     }
                     home.saveTray();
@@ -376,13 +399,19 @@ final class Panels {
         }
         Shelf shelf = b.shelf;
         List<Choice> actions = new ArrayList<>();
+        if (!item.folder())
+            actions.add(
+                    new Choice(
+                            item.favorite ? "heart-fill" : "heart",
+                            item.favorite ? "Remove from favorites" : "Add to favorites",
+                            () -> home.star(item)));
         if (b.inTray()) {
             actions.add(trayChoice(item));
             if (b.tray.size() > 1) {
                 actions.add(new Choice("arrow-left-bold", "Move left", () -> home.shiftTray(-1)));
                 actions.add(new Choice("arrow-right-bold", "Move right", () -> home.shiftTray(1)));
             }
-            choices(item.title, actions);
+            shelfChoices(item.title, actions);
             return;
         }
         if (b.sortable() && b.items.size() > 1)
@@ -432,19 +461,13 @@ final class Panels {
             if (item.rom != null && b.isFolder() && (item.hero != null || item.cover != null)) {
                 actions.add(new Choice("squares-four", "Folder artwork", () -> artwork(item)));
             }
-            if (item.rom != null)
-                actions.add(
-                        new Choice(
-                                "heart",
-                                item.favorite ? "Remove from favorites" : "Add to favorites",
-                                home::star));
         }
-        choices(item.title, actions);
+        shelfChoices(item.title, actions);
     }
 
     private void artwork(Entry game) {
         Browser b = home.browser;
-        choices(
+        shelfChoices(
                 "Folder artwork",
                 List.of(
                         new Choice(
@@ -491,7 +514,7 @@ final class Panels {
                                 home.message("Added to " + f.title);
                             }));
         }
-        choices("Add to folder", options);
+        shelfChoices("Add to folder", options);
     }
 
     void nameFolder(Entry folder, Entry first) {
@@ -672,7 +695,12 @@ final class Panels {
                 builder()
                         .setView(card)
                         .setNegativeButton("Back", null)
-                        .setPositiveButton("Play", (d, b) -> home.launch());
+                        .setPositiveButton(
+                                "Play",
+                                (d, b) -> {
+                                    if (item == home.browser.highlighted()) home.launch();
+                                    else home.message("Library refreshed. Choose the game again.");
+                                });
         if (!progress.isEmpty())
             panel.setNeutralButton("Achievements    " + progress, (d, b) -> badges(item, progress));
         AlertDialog dialog = show(panel);

@@ -17,6 +17,7 @@ public final class PropertySuite {
         suites.put("shelf", ShelfProperties::run);
         suites.put("input", InputProperties::run);
         suites.put("navigation", NavigationProperties::run);
+        suites.put("collections", CollectionProperties::run);
         suites.put("hash", HashProperties::run);
         suites.put("art", ArtProperties::run);
         suites.put("scan", (s, n) -> ScanProperties.run());

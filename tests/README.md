@@ -18,6 +18,7 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 | Suite | Inputs and expected behavior |
 | --- | --- |
 | `navigation` | Home and folder histories of up to 90 actions. Reconstruct each move from the saved order and check cursor, tile keys, page boundaries, layout changes, cancellation and the latest artwork snapshot. |
+| `collections` | Toggle game and app favorites, play games, change focus, rescan and switch views. Compare alphabetical membership, recency order and both grid and tray focus with an independent model. |
 | `shelf` | Pin, unpin, swap, lose media, recover media, delete a folder and restart. Compare the complete slot order and the visible tray. Round-trip the production JSON through an in-memory preferences adapter. |
 | `input` | Press and release histories at the stick thresholds, with simultaneous D-pad signals. Compare the chosen direction to the closest cardinal direction with hat priority. |
 | `art` | Shared image paths, partial coverage, explicit choices, resets, removals and reorders. Independently rank the candidates for the tile, banner and four previews. |
@@ -29,6 +30,14 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 Run `./test.sh --unit` to check system order, short pages, drag distances at both display widths and interrupted animations. On the Duo, try both the D-pad and the left stick at the end of a lower row. Check the same row on the next page, continue across a system boundary and reverse direction. Repeat with a pinned game between systems on Home.
 
 Hold a partial swipe on the grid and then on the artwork. Reverse direction before releasing, then catch a settling page. The content should stay under the finger. Repeat after swapping displays. Hold a tile, drag it over another tile and cancel to check that the original order returns.
+
+## Favorites and focus on the Duo
+
+1. Press Y on a game, an app and a tray shortcut. Check that the first action adds or removes the heart. Hold a tile to reach the same action by touch. Folders have no heart.
+2. Add an app from the tray while Favorites is empty. Verify the heart on the grid and tray after a rescan and a restart. Remove the last favorite with the tray focused. The pin and tray position should survive.
+3. Move focus to the toolbar. Y and X should leave the toolbar focused. Holding the footer where a tray shortcut used to be should only dismiss toolbar focus. Verify a blank search shows All games.
+4. With a single-screen test app running, hold a shortcut in the companion and in its drawer. Verify the prompt leaves controller focus on the top screen. Tap outside, then confirm an edit. Cancelled or scrolling gestures must never launch the target.
+5. Catch a settling horizontal swipe with a short downward pull in the drawer. The icons should settle completely. Repeat a caught swipe across a page boundary, then cancel with a second finger. Verify the original page stays selected.
 
 ## Companion on the Duo
 

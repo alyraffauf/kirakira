@@ -64,7 +64,9 @@ final class Hero extends SurfaceView
                 progress = home.progress;
         final int earned = home.achievements.total();
         final String collection =
-                home.browser.shelf.custom(home.browser.tab) || home.browser.tab.equals("search")
+                item != null
+                                && (home.browser.shelf.custom(home.browser.tab)
+                                        || home.browser.tab.equals("search"))
                         ? home.browser.title()
                         : "";
         final int battery = home.battery;
@@ -250,7 +252,7 @@ final class Hero extends SurfaceView
             String subtitle,
             String empty) {
         if (item == null) {
-            draw.center(c, empty, w / 2, h * .52f, 68, colors.ink);
+            draw.fit(c, empty, w / 2, h * .52f, 68, w - 160, colors.ink, CENTER);
             return;
         }
         if (item.folder()) {
@@ -393,7 +395,8 @@ final class Hero extends SurfaceView
             c.translate(dx, 0);
             c.clipRect(0, 0, w, h);
             if (item == null)
-                painter.center(c, home.browser.title(), w / 2, h * .52f, 68, colors.ink);
+                painter.fit(
+                        c, home.browser.title(), w / 2, h * .52f, 68, w - 160, colors.ink, CENTER);
             else {
                 String subtitle =
                         item.folder() ? item.count + (item.count == 1 ? " title" : " titles") : "";

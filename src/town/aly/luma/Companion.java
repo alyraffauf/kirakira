@@ -134,6 +134,7 @@ public final class Companion extends Activity {
     @Override
     public void onStop() {
         visible = false;
+        if (favoritePrompt != null) favoritePrompt.dismiss();
         if (light != null) light.stop();
         handler.removeCallbacks(tick);
         super.onStop();
@@ -189,12 +190,17 @@ public final class Companion extends Activity {
     }
 
     boolean reading() {
-        return list != null || view.drawer != null;
+        return list != null || view.drawer != null || favoritePrompt != null;
     }
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
+        // Non-focusable prompts let Android send outside touches to the window below.
+        if (favoritePrompt != null) {
+            if (action == MotionEvent.ACTION_UP) favoritePrompt.dismiss();
+            return true;
+        }
         if (light != null && action == MotionEvent.ACTION_DOWN) light.touch(false);
         boolean consumed = super.dispatchTouchEvent(event);
         if (light != null
@@ -243,6 +249,40 @@ public final class Companion extends Activity {
                         .setClass(this, Home.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(intent, options(Display.DEFAULT_DISPLAY));
+    }
+
+    // The controller stays with the running game, including while this prompt is open.
+    private AlertDialog favoritePrompt;
+
+    void askFavorite(Entry entry) {
+        if (entry.folder()) return;
+        AlertDialog prompt =
+                new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle(entry.title)
+                        .setIcon(
+                                view.draw.glyphs.drawable(
+                                        this,
+                                        entry.favorite ? "heart-fill" : "heart",
+                                        0xffff7694,
+                                        51))
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton(
+                                entry.favorite ? "Remove from favorites" : "Add to favorites",
+                                (d, which) -> {
+                                    home.star(entry);
+                                    refresh();
+                                })
+                        .create();
+        favoritePrompt = prompt;
+        prompt.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        prompt.setOnDismissListener(
+                d -> {
+                    favoritePrompt = null;
+                    if (visible) light.touch(true);
+                });
+        prompt.show();
+        Panels.decorate(prompt, view.colors, view.draw);
+        prompt.getWindow().setLayout(Math.min(view.getWidth() - 80, 940), -2);
     }
 
     private boolean openingApp;

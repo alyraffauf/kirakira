@@ -19,7 +19,7 @@ final class Preferences {
                                 switch (method.getName()) {
                                     case "getString", "getBoolean", "getLong" ->
                                             data.getOrDefault(args[0], args[1]);
-                                    case "putString" -> {
+                                    case "putString", "putBoolean", "putLong" -> {
                                         data.put((String) args[0], args[1]);
                                         yield proxy;
                                     }

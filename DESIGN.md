@@ -32,6 +32,8 @@ Keep the representation of each system abstract. Compose the tile from a single 
 
 Precompute reflections and shadows. Animate the focus area and stop at rest. Check the result on both screens with many games, an empty folder, long titles, a pin, a swapped layout and rapid changes of direction.
 
+A heart marks a favorite on both grids and the tray. Keep Add to favorites or Remove from favorites first in a game or app's options. Pinning and favoriting are independent. When toolbar focus replaces the tray with a label, hide its touch targets too.
+
 ## Motion
 
 Follow the thumb. Glow focus lifts the tile into a pool of mint light. With Corner focus, the corners stretch along the direction of travel and settle around the current tile. A quick reversal continues from the interpolated position. The selected icon lifts and light passes across it once. Folder tiles arrive in order of distance from the opening point, with at most 80 ms between the first start and the last. With a controller, use a short sideways motion for each page turn.

@@ -145,6 +145,7 @@ final class Browser {
             case "all" -> items.addAll(library.games);
             case "favorite" -> {
                 for (Entry e : library.games) if (e.favorite) items.add(e);
+                for (Entry e : library.apps) if (e.favorite) items.add(e);
             }
             case "recent" -> {
                 for (Entry e : library.games) if (e.lastPlayed > 0) items.add(e);
@@ -166,6 +167,16 @@ final class Browser {
         if (tab.equals("all") || tab.equals("favorite") || tab.equals("search"))
             items.sort(Comparator.comparing(e -> e.title, String.CASE_INSENSITIVE_ORDER));
         cursor = Math.max(0, Math.min(items.size() - 1, positions.getOrDefault(tab, 0)));
+    }
+
+    // A tray shortcut can change the collection underneath it. Keep both focus positions.
+    void refreshCollection(String name) {
+        if (!tab.equals(name)) return;
+        int shortcut = quick;
+        Entry old = selected();
+        open(name);
+        if (old != null) focus(old.key);
+        quick = shortcut;
     }
 
     void search(String text) {

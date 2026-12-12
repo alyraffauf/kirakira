@@ -9,7 +9,8 @@ import android.view.ViewConfiguration;
 final class TouchDrag {
     private VelocityTracker tracker;
     private float lastX, lastY, slop;
-    private long lastMove;
+    static final int HOLD_MS = 420;
+    private long lastMove, started;
     float startX, startY, dx, dy, stepX, stepY, speedX, speedY;
     boolean horizontal, vertical, cancelled, ended, down;
     long time;
@@ -26,7 +27,7 @@ final class TouchDrag {
             slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop() * sx;
             startX = lastX = x;
             startY = lastY = y;
-            lastMove = time;
+            started = lastMove = time;
             speedX = speedY = 0;
             horizontal = vertical = false;
         }
@@ -59,6 +60,10 @@ final class TouchDrag {
         }
         if (ended) stop();
         return true;
+    }
+
+    boolean held() {
+        return ended && !cancelled && !horizontal && !vertical && time - started >= HOLD_MS;
     }
 
     void stop() {

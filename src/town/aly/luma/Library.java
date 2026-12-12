@@ -36,7 +36,7 @@ final class Library {
                 Environment.getExternalStorageDirectory(),
                 prefs,
                 Xml::newPullParser);
-        readApps(context);
+        readApps(context, prefs);
         Log.i(
                 "Luma",
                 games.size()
@@ -89,19 +89,23 @@ final class Library {
                     new Entry(system, file, metadata.getOrDefault(file, Collections.emptyMap()));
             if ("true".equals(item.field("hidden"))) continue;
             item.cover = covers.get(name);
-            item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false);
             item.hero = heroes.get(name);
             item.logo = logos.get(name);
             if (item.hero == null) item.hero = shots.get(name);
-            item.favorite =
-                    prefs.getBoolean("star/" + item.key, "true".equals(item.field("favorite")));
-            item.lastPlayed = prefs.getLong("play/" + item.key, 0);
+            readPreferences(item, prefs);
             entries.add(item);
         }
         if (entries.isEmpty()) return;
         entries.sort(Comparator.comparing(game -> game.title, String.CASE_INSENSITIVE_ORDER));
         games.addAll(entries);
         systems.add(new Entry(system.folder, system.title, system, null));
+    }
+
+    static void readPreferences(Entry item, SharedPreferences prefs) {
+        item.favorite = prefs.getBoolean("star/" + item.key, "true".equals(item.field("favorite")));
+        if (item.rom == null) return;
+        item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false);
+        item.lastPlayed = prefs.getLong("play/" + item.key, 0);
     }
 
     private Map<String, File> artwork(File media, String... folders) {
@@ -161,7 +165,7 @@ final class Library {
         return records;
     }
 
-    private void readApps(Context context) {
+    private void readApps(Context context, SharedPreferences prefs) {
         PackageManager packages = context.getPackageManager();
         Intent query = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo info :
@@ -170,12 +174,14 @@ final class Library {
             if (!activity.exported || activity.packageName.equals(context.getPackageName()))
                 continue;
             ComponentName name = new ComponentName(activity.packageName, activity.name);
-            apps.add(
+            Entry app =
                     new Entry(
                             name.flattenToString(),
                             info.loadLabel(packages).toString(),
                             null,
-                            name));
+                            name);
+            readPreferences(app, prefs);
+            apps.add(app);
         }
         apps.sort(Comparator.comparing(app -> app.title, String.CASE_INSENSITIVE_ORDER));
     }
