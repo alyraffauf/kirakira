@@ -1,0 +1,150 @@
+package town.aly.luma.check
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Instrumentation
+import android.app.UiAutomation
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.*
+
+/** A separate client of the installed launcher. No debug hooks or coordinates. */
+class Reader : Instrumentation() {
+    private lateinit var ui: UiAutomation
+    private var checkPlayer = false
+    private val nodes = mutableListOf<AccessibilityNodeInfo>()
+
+    override fun onCreate(args: Bundle) {
+        checkPlayer = args.getString("screen") == "companion"
+        start()
+    }
+
+    override fun onStart() {
+        val result = Bundle()
+        try {
+            ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+            val service = ui.serviceInfo
+            service.flags =
+                (service.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) and
+                    AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
+            ui.serviceInfo = service
+            if (checkPlayer) checkCompanion() else checkHome()
+            result.putString("stream", "\nLuma accessibility passed\n")
+            finish(Activity.RESULT_OK, result)
+        } catch (error: Throwable) {
+            result.putString("stream", "\n" + error.stackTraceToString())
+            finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    private val AccessibilityNodeInfo.label: String
+        get() = (contentDescription ?: text)?.toString().orEmpty()
+
+    private fun collect(node: AccessibilityNodeInfo?, window: Rect) {
+        if (node == null || node.packageName?.toString() != "town.aly.luma") return
+        if (node.isVisibleToUser) {
+            if (node.isScreenReaderFocusable) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                check(!bounds.isEmpty && window.contains(bounds)) { "Invalid control bounds" }
+                check(node.label.isNotBlank()) { "Missing control label" }
+            }
+            nodes.add(node)
+        }
+        repeat(node.childCount) { collect(node.getChild(it), window) }
+    }
+
+    private fun await(
+        name: String,
+        condition: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo {
+        val deadline = SystemClock.uptimeMillis() + 4000
+        do {
+            nodes.clear()
+            val displays = ui.windowsOnAllDisplays
+            repeat(displays.size()) { index ->
+                // Include the secondary Presentation and companion dialogs.
+                for (window in displays.valueAt(index)) {
+                    collect(window.root, Rect().also(window::getBoundsInScreen))
+                }
+            }
+            nodes.firstOrNull(condition)?.let {
+                return it
+            }
+            SystemClock.sleep(75)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("Missing $name among ${nodes.size} visible Luma nodes")
+    }
+
+    private fun find(name: String) = await(name) { it.label == name }
+
+    private fun AccessibilityNodeInfo.act(action: Int = ACTION_CLICK) {
+        check(performAction(action)) { "Rejected action $action" }
+    }
+
+    private fun checkHome() {
+        val grid = find("Menu").window.displayId
+        val art = find("Home").window.displayId
+        check(grid != art) { "Expected separate grid and artwork displays" }
+        find("Apps").act()
+        find("Library")
+        val app =
+            await("app tile") {
+                it.isLongClickable &&
+                    !it.isSelected &&
+                    ", app" in it.label &&
+                    !it.label.startsWith("Tray, ")
+            }
+        val tile = Rect().also(app::getBoundsInScreen)
+        check(tile.width() > 0 && kotlin.math.abs(tile.width() - tile.height()) <= 1) {
+            "Distorted app tile on display $grid $tile"
+        }
+        app.act(ACTION_ACCESSIBILITY_FOCUS)
+        await("accessibility focus") { it == app && it.isAccessibilityFocused }
+        app.act(app.actionList.first { it.label == "Preview" }.id)
+        await("selected tile") { it == app && it.isSelected }
+        await("matching artwork") {
+            it.window?.displayId == art && it.label == "App info for ${app.label}"
+        }
+        checkPaging(app)
+        find("Library").act()
+        find("Menu")
+    }
+
+    private fun checkPaging(old: AccessibilityNodeInfo? = null) {
+        val next = await("multiple pages of apps") { it.label.startsWith("Next page,") }
+        val previous = next.label
+        next.act()
+        val turned = await("new page") { it.label.startsWith("Next page,") && it.label != previous }
+        if (old != null)
+            check(!old.performAction(ACTION_SELECT)) { "Stale app survived a page turn" }
+        val pager = turned.parent
+        check(pager.isScrollable) { "Missing app page scroll action" }
+        pager.act(ACTION_SCROLL_BACKWARD)
+        find(previous)
+    }
+
+    private fun checkCompanion() {
+        find("Blank lower screen")
+        find("Apps").act()
+        find("Close apps")
+        checkPaging()
+        await("drawer app") { it.isLongClickable && !it.label.startsWith("Tray, ") }
+            .act(ACTION_LONG_CLICK)
+        val cancel = find("Cancel")
+        check(nodes.none { it.label == "Close apps" }) { "Drawer behind dialog" }
+        cancel.act()
+        find("Close apps").act()
+        find("Brightness").act()
+        val level = await("brightness range") { it.rangeInfo != null }
+        check(AccessibilityAction.ACTION_SET_PROGRESS in level.actionList) {
+            "Missing slider action"
+        }
+        find("Blank lower screen").act()
+        val wake = find("Wake lower screen")
+        check(nodes.count { it.isClickable } == 1) { "Controls behind blank screen" }
+        wake.act()
+        find("Apps")
+    }
+}

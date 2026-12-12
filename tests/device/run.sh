@@ -21,10 +21,11 @@ mkdir -p build
 work=$(mktemp -d build/reader.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/classes" "$work/dex"
-javac --release 17 -encoding UTF-8 -cp "$platform" -d "$work/classes" tests/device/Reader.java
+. ./kotlin.sh
+compile_kotlin "$work/classes" "$platform:$stdlib" tests/device/Reader.kt
 jar cf "$work/test.jar" -C "$work/classes" .
 aapt2 link -I "$platform" --manifest tests/device/AndroidManifest.xml -o "$work/reader.apk"
-d8 --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/test.jar"
+d8 --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/test.jar" "$stdlib"
 (cd "$work/dex" && zip -q ../reader.apk classes.dex)
 zipalign -f 4 "$work/reader.apk" "$work/aligned.apk"
 apksigner sign --ks "$key" --ks-pass pass:android --out "$work/test.apk" "$work/aligned.apk"
