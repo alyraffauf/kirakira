@@ -106,15 +106,16 @@ final class Browser {
             if (shelf.custom(id)) index.put(id, new Entry(id, shelf.names.get(id), null, null));
         shelf.initializeTray(library.apps);
         refreshTray();
-        for (Entry folder : folders()) {
-            List<Entry> contents = contents(folder.key);
-            folder.count = contents.size();
-            FolderArt.select(
-                    folder,
-                    contents,
-                    index.get(shelf.covers.get(folder.key)),
-                    index.get(shelf.banners.get(folder.key)));
-        }
+        for (Entry folder : folders()) updateFolder(folder, contents(folder.key));
+    }
+
+    private void updateFolder(Entry folder, List<Entry> contents) {
+        folder.count = contents.size();
+        FolderArt.select(
+                folder,
+                contents,
+                index.get(shelf.covers.get(folder.key)),
+                index.get(shelf.banners.get(folder.key)));
     }
 
     List<Entry> folders() {
@@ -181,8 +182,16 @@ final class Browser {
 
     void finishMove(boolean save) {
         if (!moving()) return;
-        if (save) shelf.reorder(tab, items);
-        else go(origin);
+        if (save) {
+            shelf.reorder(tab, items);
+            if (shelf.custom(tab)) {
+                // Artwork caches use Entry identity. Leave the previous snapshot intact.
+                Entry folder = new Entry(tab, shelf.names.get(tab), null, null);
+                updateFolder(folder, items);
+                index.put(tab, folder);
+                refreshTray();
+            }
+        } else go(origin);
         origin = -1;
     }
 
