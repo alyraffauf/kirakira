@@ -43,18 +43,16 @@ class Browser {
     var tab: String = Shelf.HOME
     var query = ""
     var cursor = 0
-    var columns = 5
-    var rows = 2
+    internal var layout = TileLayout.forPanel(wide = false, dense = false, overview = false)
+        private set
+    val columns
+        get() = layout.columns
+    val rows
+        get() = layout.rows
     private var origin = -1
 
     fun resize(wide: Boolean, dense: Boolean) {
-        if (dense) {
-            columns = if (wide) 9 else 6
-            rows = if (wide) 4 else 3
-        } else {
-            columns = if (overview()) (if (wide) 5 else 4) else if (wide) 7 else 5
-            rows = if (wide && !overview()) 3 else 2
-        }
+        layout = TileLayout.forPanel(wide, dense, overview())
     }
 
     fun capacity(): Int = columns * rows
@@ -333,14 +331,9 @@ class Browser {
         if (!overview() || abs(delta) != columns)
             return Target(tab, (cursor + delta).coerceIn(items.indices))
 
-        // Home centers short rows. Choose the nearest tile, breaking ties to the right.
-        val start = cursor / columns * columns
-        val next = start + delta
-        if (next !in items.indices) return Target(tab, cursor)
-        val currentSize = minOf(items.size - start, columns)
-        val nextSize = minOf(items.size - next, columns)
-        val column = cursor - start + Math.round((nextSize - currentSize) / 2f)
-        return Target(tab, next + column.coerceIn(0, nextSize - 1))
+        val line = cursor / columns + delta / columns
+        if (line * columns !in items.indices) return Target(tab, cursor)
+        return Target(tab, layout.nearest(cursor, line, items.size))
     }
 
     fun predicted(stride: Int): Entry? {

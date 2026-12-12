@@ -20,10 +20,11 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val logicalHeight = panel.height
     private val titleY = logicalHeight - if (wide) 218f else 258f
     private val dotsY = titleY + if (wide) 42f else 50f
-    private var pitch = 0f
-    private var row = 0f
-    private var tile = 0f
-    private var firstY = 0f
+    private var tiles = home.browser.layout
+    private val pitch
+        get() = tiles.pitch
+    private val tile
+        get() = tiles.tile
     private var pressed: PressedEntry? = null
     private val heldIndex get() = pressed?.indexIn(browser.items) ?: -1
     private val heldShortcut get() = pressed?.indexIn(browser.tray) ?: -1
@@ -119,53 +120,14 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     fun navColumns(): Int = browser.columns
 
-    private fun geometry() {
-        if (home.dense) {
-            pitch = if (wide) 197f else 196f
-            row = if (wide) 173f else 177f
-            tile = if (wide) 130f else 137f
-            firstY = if (wide) 218f else 221f
-            if (browser.overview()) {
-                firstY += 43f
-            }
-        } else if (browser.overview()) {
-            pitch = if (wide) 340f else 287f
-            row = if (wide) 354f else 300f
-            tile = if (wide) 264f else 224f
-            firstY = if (wide) 327f else 304f
-        } else {
-            pitch = if (wide) 247f else 236f
-            row = if (wide) 216f else 239f
-            tile = if (wide) 168f else 181f
-            firstY = if (wide) 233f else 267f
-        }
-        val gap = panel.rowGap(browser.rows)
-        firstY += gap
-        row += gap
-    }
-
-    private fun firstY(start: Int): Float {
-        if (!browser.overview()) return firstY
-        val used = (browser.items.size - start + browser.columns - 1) / browser.columns
-        return firstY + maxOf(0, browser.rows - used) * row / 2
-    }
-
-    private fun lineStart(start: Int, line: Int): Float {
-        val columns = browser.columns
-        val count =
-            if (browser.overview()) minOf(columns, browser.items.size - start - line * columns)
-            else columns
-        return logicalWidth / 2 - (count - 1) * pitch / 2
-    }
-
     private fun x(index: Int): Float {
         val local = index % browser.capacity()
-        return lineStart(index - local, local / browser.columns) + local % browser.columns * pitch
+        return logicalWidth / 2 + tiles.x(local, browser.items.size - (index - local))
     }
 
     private fun y(index: Int): Float {
         val local = index % browser.capacity()
-        return firstY(index - local) + local / browser.columns * row
+        return tiles.y(local, browser.items.size - (index - local), panel)
     }
 
     fun assetsReady() {
@@ -176,7 +138,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     fun selected() {
         if (!committing && !(dragging && browser.moving())) cancelGesture()
         val oldTile = tile
-        geometry()
+        tiles = browser.layout
         val folder = oldTab != browser.tab
         val jump = oldStart != browser.start() || folder || oldTile != tile
         val now = SystemClock.uptimeMillis()
@@ -1107,11 +1069,13 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     private fun indexAt(x: Float, y: Float): Int {
-        if (pitch == 0f) return -1
-        val line = Math.round((y - firstY(browser.start())) / row)
-        val column = Math.round((x - lineStart(browser.start(), line)) / pitch)
+        val start = browser.start()
+        val count = browser.items.size - start
+        val line = Math.round((y - tiles.y(0, count, panel)) / tiles.step(panel))
+        val left = logicalWidth / 2 + tiles.lineStart(line, count)
+        val column = Math.round((x - left) / pitch)
         if (column < 0 || column >= browser.columns || line < 0 || line >= browser.rows) return -1
-        val index = browser.start() + line * browser.columns + column
+        val index = start + line * browser.columns + column
         if (
             index >= browser.items.size ||
                 abs(x - x(index)) > tile * .61f ||

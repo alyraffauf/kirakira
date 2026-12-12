@@ -390,6 +390,8 @@ object LibraryTest {
         }
         check(!Fixtures.THREE_DS.playable("Archive.zip"), "3DS release archive")
         val browser = Browser()
+        browser.tab = Browser.ALL
+        browser.resize(wide = false, dense = false)
         for (i in 0 until 24) {
             browser.items.add(Entry(Fixtures.THREE_DS, File("test" + i + ".zcci"), emptyMap()))
         }
@@ -398,8 +400,7 @@ object LibraryTest {
             browser.cursor == 23 && browser.pages() == 3 && browser.start() == 20,
             "wrap to last page",
         )
-        browser.columns = 7
-        browser.rows = 3
+        browser.resize(wide = true, dense = false)
         check(browser.pages() == 2 && browser.start() == 21, "swap preserves selection")
         browser.move(1)
         check(browser.cursor == 0, "wrap to start")
