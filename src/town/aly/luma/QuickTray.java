@@ -49,6 +49,10 @@ final class QuickTray {
     }
 
     void render(Canvas c, float progress) {
+        render(c, progress, browser.quick);
+    }
+
+    void render(Canvas c, float progress, int focused) {
         int count = browser.tray.size();
         if (count == 0) {
             if (browser.selected() == null) return;
@@ -77,7 +81,7 @@ final class QuickTray {
                 2.25f);
         for (int i = 0; i < count; i++) {
             Entry entry = browser.tray.get(i);
-            boolean picked = i == browser.quick;
+            boolean picked = i == focused;
             float t = picked ? Motion.spring(progress, 1.4f) : 0;
             float x = x(i), cy = y - 13 * t, r = 37 + 10 * t;
             if (picked) {

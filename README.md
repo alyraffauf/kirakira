@@ -2,11 +2,11 @@
 
 [![Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml/badge.svg)](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
 
-Luma 0.3.1 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
+Luma 0.4.0 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
 
 ## Set up Home
 
-Open **Luma** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → Luma**. Use the same menu to switch back to Cocoon. Luma releases the second display when it leaves the foreground so emulators can take over.
+Open **Luma** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → Luma**. Use the same menu to switch back to Cocoon.
 
 The upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
@@ -19,6 +19,18 @@ Press **Y → Pin to tray** on any app, game or folder. The tray holds eight sho
 Tap a shortcut once to open it. With a controller, press **Down** from the bottom row, use **Left / Right** to choose and **A** to open. **Up** or **B** returns to your previous tile. Press **Y** on a shortcut or hold it on the touch screen to move it left or right or unpin it.
 
 Under **Start → Settings → Appearance**, choose **System** to follow Android or set **Light** or **Dark** manually. **Glow focus** lifts the tile and adds mint light and an underline. **Corner focus** uses four sliding corner marks. These choices are saved independently.
+
+## In-game companion
+
+Launch a single-screen game or app from Luma to keep it on the upper screen and use the lower screen by touch. The companion shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
+
+- Tap the **trophy** to browse a matched game's RetroAchievements. Luma checks progress about once a minute while the companion is visible. The emulator handles unlocks.
+- Tap the **sun** and drag to adjust brightness for this session on the lower screen. Tap the **moon** for a dim black screen. The panel stays powered and the first tap only wakes it.
+- Tap a **tray app** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
+- Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in Luma. Press **A** when you want to switch. A pinned folder opens in Luma.
+- Tap the **house** to return to Luma.
+
+DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, choose **Start → Settings → Companion → Off**.
 
 ## Controls
 

@@ -42,6 +42,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
     boolean online;
     private DisplayManager displays;
     private Presentation second;
+    Companion companion;
     private Grid grid;
     private Hero hero;
     private boolean swapped, visible, reading, fileAccess;
@@ -140,7 +141,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
     }
 
     @SuppressWarnings("deprecation")
-    private static void immersive(Window w) {
+    static void immersive(Window w) {
         if (Build.VERSION.SDK_INT < 35) w.setDecorFitsSystemWindows(false);
         WindowInsetsController controller = w.getDecorView().getWindowInsetsController();
         if (controller != null) {
@@ -153,6 +154,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
     @Override
     protected void onStart() {
         super.onStart();
+        Companion.close(this);
         refreshAppearance();
         visible = true;
         displays.registerDisplayListener(this, main);
@@ -290,6 +292,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
 
     @Override
     protected void onDestroy() {
+        Companion.close(this);
         main.removeCallbacksAndMessages(null);
         loader.shutdown();
         achievements.close();
@@ -327,6 +330,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
     }
 
     void paint() {
+        if (companion != null) companion.refresh();
         if (!visible) return;
         grid.assetsReady();
         hero.bind();
@@ -558,6 +562,12 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
         }
         try {
             Intent intent = Players.intent(this, item);
+            String player = intent.getComponent().getPackageName();
+            if (second != null
+                    && prefs.getBoolean("companion", true)
+                    && PlaySession.supported(item.system, player)
+                    && !prefs.getBoolean("dual/" + item.key, false))
+                Companion.start(this, item, player, second.getDisplay());
             remember();
             ActivityOptions options =
                     ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY);
@@ -567,8 +577,10 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
                 prefs.edit().putLong("play/" + item.key, item.lastPlayed).apply();
             }
         } catch (java.io.IOException e) {
+            Companion.close(this);
             message(e.getMessage());
         } catch (ActivityNotFoundException | SecurityException e) {
+            Companion.close(this);
             message(
                     "Could not start "
                             + (item.app == null ? item.system.playerName() : item.title)

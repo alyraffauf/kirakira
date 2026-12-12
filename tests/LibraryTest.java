@@ -257,6 +257,14 @@ public final class LibraryTest {
                 new HashSet<>(List.of("push-pin", "push-pin-slash", "check-fat-duotone"));
         while (icon.find()) icons.add(icon.group(1));
         check(icons.contains("house-simple"), "Home settings icon missing from menu test");
+        icons.addAll(
+                List.of(
+                        "caret-right-bold",
+                        "timer-duotone",
+                        "trophy-fill",
+                        "moon-stars-duotone",
+                        "sun-duotone",
+                        "x-bold"));
         for (String name : icons)
             check(
                     Files.size(Path.of("assets", "glyphs", name + ".png")) > 0,
@@ -299,6 +307,6 @@ public final class LibraryTest {
         hashTests();
         System.out.println(
                 "Library, folders, tray, artwork, D-pad, appearance, motion, navigation and ROM"
-                    + " hash tests passed");
+                        + " hash tests passed");
     }
 }

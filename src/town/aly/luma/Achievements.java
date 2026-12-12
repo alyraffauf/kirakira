@@ -40,11 +40,18 @@ final class Achievements {
         return account.username().isEmpty() ? 0 : earned.getInt("total", 0);
     }
 
-    String progress(Entry e) {
-        if (e == null || e.rom == null || account.username().isEmpty()) return "";
+    record Score(int earned, int total) {}
+
+    Score score(Entry e) {
+        if (e == null || e.rom == null || account.username().isEmpty()) return null;
         int id = ids.getInt(e.key, 0);
-        if (id == 0) return "";
-        return earned.getInt("game/" + id, 0) + " / " + ids.getInt("total/" + id, 0) + " earned";
+        if (id == 0) return null;
+        return new Score(earned.getInt("game/" + id, 0), ids.getInt("total/" + id, 0));
+    }
+
+    String progress(Entry e) {
+        Score score = score(e);
+        return score == null ? "" : score.earned + " / " + score.total + " earned";
     }
 
     void connect(String user, String key) {
@@ -225,22 +232,36 @@ final class Achievements {
                             boolean unlocked =
                                     !badge.isNull("DateEarned")
                                             || !badge.isNull("DateEarnedHardcore");
+                            int points = badge.getInt("Points");
                             rows.add(
                                     (unlocked ? "✓  " : "○  ")
                                             + badge.getString("Title")
                                             + "   ·   "
-                                            + badge.getInt("Points")
-                                            + " pts\n"
+                                            + points
+                                            + (points == 1 ? " pt\n" : " pts\n")
                                             + badge.getString("Description"));
                         }
                         rows.sort(
                                 Comparator.comparing((String row) -> !row.startsWith("✓"))
                                         .thenComparing(Comparator.naturalOrder()));
                         text = String.join("\n\n", rows);
-                        if (ticket == generation)
+                        if (ticket == generation) {
+                            int awarded = response.getInt("NumAwardedToUser");
+                            int before = earned.getInt("game/" + id, 0);
                             earned.edit()
-                                    .putInt("game/" + id, response.getInt("NumAwardedToUser"))
+                                    .putInt("game/" + id, awarded)
+                                    .putInt(
+                                            "total",
+                                            Math.max(
+                                                    0,
+                                                    earned.getInt("total", 0) + awarded - before))
                                     .apply();
+                            ids.edit()
+                                    .putInt(
+                                            "total/" + id,
+                                            response.optInt("NumAchievements", badges.length()))
+                                    .apply();
+                        }
                     } catch (Exception failure) {
                         text = error(failure);
                     }
@@ -274,7 +295,7 @@ final class Achievements {
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "Luma/0.3 (Android handheld frontend)");
+        connection.setRequestProperty("User-Agent", "Luma/0.4 (Android handheld frontend)");
         try {
             int code = connection.getResponseCode();
             if (code == 401 || code == 403 || code == 400 || code == 404) throw new Denied();

@@ -37,3 +37,9 @@ Precompute reflections and shadows. Animate the focus area and stop at rest. Che
 Follow the thumb. Glow focus lifts the tile into a pool of mint light. With Corner focus, the corners stretch along the direction of travel and settle around the current tile. A quick reversal continues from the interpolated position. The selected icon lifts and light passes across it once. Folder tiles arrive in order of distance from the opening point, with at most 80 ms between the first start and the last. Within a collection, a shorter sideways motion follows each page turn.
 
 Keep the top status bar still. Let the image settle from a 3.9 percent enlargement over 374 ms when a user pauses. Rapid movement skips the enlargement. Full-screen crossfades were removed after their impact showed up on the lower display. Keep cover decoding off both UI paths and let the displays rest between actions.
+
+## Companion
+
+Keep the game on the upper screen and use the lower panel like an open game case. One uninterrupted illustration fades into the existing pearl or graphite palette. Place the cover beside the full title and set the system name in smaller Inter. Keep the timer, gold trophy and mint progress line in one row. Avoid competing panels or permanent lists of achievements. For Android apps, center the app icon on the launcher's quiet wallpaper. Keep the glass tray centered where the player's thumbs already expect it.
+
+Touch targets sit at the edges. The house returns to Luma, the sun adjusts the lower panel and the moon blanks it. A tap on the black screen only wakes it. Keep controller input on the game. Stop updating when hidden and give DS and 3DS software the whole display.

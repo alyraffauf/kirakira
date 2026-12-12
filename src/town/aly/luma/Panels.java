@@ -239,6 +239,7 @@ final class Panels {
                 List.of(
                         new Choice("circle-half-duotone", "Appearance", this::appearance),
                         new Choice("swap", "Swap screens", home::swap),
+                        new Choice("monitor-play-duotone", "Companion", this::companion),
                         new Choice("trophy", "RetroAchievements", this::retro),
                         new Choice(
                                 "arrows-clockwise",
@@ -258,6 +259,23 @@ final class Panels {
                                         home.startActivity(
                                                 new Intent(Settings.ACTION_HOME_SETTINGS))),
                         new Choice("question", "Controls", this::controls)));
+    }
+
+    private void companion() {
+        boolean enabled = home.prefs.getBoolean("companion", true);
+        choices(
+                "Companion",
+                List.of(
+                        new Choice(
+                                "monitor-play-duotone",
+                                "Show for single-screen games and apps",
+                                () -> home.prefs.edit().putBoolean("companion", true).apply(),
+                                enabled),
+                        new Choice(
+                                "minus-circle",
+                                "Off",
+                                () -> home.prefs.edit().putBoolean("companion", false).apply(),
+                                !enabled)));
     }
 
     private void appearance() {
@@ -385,6 +403,17 @@ final class Panels {
                                 }));
             }
             actions.add(new Choice("folder-open", "Add to folder", () -> chooseFolder(item)));
+            if (item.app != null && PlaySession.supported(null, item.app.getPackageName())) {
+                String key = "dual/" + item.key;
+                boolean dual = home.prefs.getBoolean(key, false);
+                actions.add(
+                        new Choice(
+                                "monitor-play-duotone",
+                                dual
+                                        ? "Show companion for this app"
+                                        : "Let this app use both screens",
+                                () -> home.prefs.edit().putBoolean(key, !dual).apply()));
+            }
             if (item.rom != null && b.isFolder() && (item.hero != null || item.cover != null)) {
                 actions.add(new Choice("squares-four", "Folder artwork", () -> artwork(item)));
             }
@@ -660,22 +689,23 @@ final class Panels {
                 game,
                 rows -> {
                     if (!list.isShowing()) return;
-                    SpannableString labels = new SpannableString(rows);
-                    for (int start = 0; start < rows.length(); ) {
-                        int end = rows.indexOf('\n', start);
-                        if (end < 0) break;
-                        int ink =
-                                rows.charAt(start) == '✓'
-                                        ? colors.color(0xff00775d, 0xff73f7c7)
-                                        : colors.ink;
-                        labels.setSpan(new ForegroundColorSpan(ink), start, end, 0);
-                        labels.setSpan(new StyleSpan(Typeface.BOLD), start, end, 0);
-                        int next = rows.indexOf("\n\n", end);
-                        if (next < 0) break;
-                        start = next + 2;
-                    }
-                    list.setMessage(labels);
+                    list.setMessage(badgeLabels(rows, colors));
                 });
+    }
+
+    static SpannableString badgeLabels(String rows, Palette colors) {
+        SpannableString labels = new SpannableString(rows);
+        for (int start = 0; start < rows.length(); ) {
+            int end = rows.indexOf('\n', start);
+            if (end < 0) break;
+            int ink = rows.charAt(start) == '✓' ? colors.color(0xff00775d, 0xff73f7c7) : colors.ink;
+            labels.setSpan(new ForegroundColorSpan(ink), start, end, 0);
+            labels.setSpan(new StyleSpan(Typeface.BOLD), start, end, 0);
+            int next = rows.indexOf("\n\n", end);
+            if (next < 0) break;
+            start = next + 2;
+        }
+        return labels;
     }
 
     private void retro() {

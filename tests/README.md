@@ -24,6 +24,16 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 | `hash` | Synthesize cartridges with header, byte order and block boundary variations. Compare raw and ZIP digests with the expected logical bytes. Each of three file-heavy properties gets one tenth of the budget, between 1 and 200 examples. |
 | `scan` | Exhaust all 96 combinations of two ROM metadata states, XML record ordering and cover source types. Include a nested namesake, save files and a hidden file. This suite ignores the random seed and budget. |
 
+## Companion on the Duo
+
+Run `./test.sh --unit` for the launch policy, shortcut routing and timer boundaries. To check Android's display and controller behavior, use a single-screen game with no unsaved session.
+
+1. Pin Settings to the tray temporarily. Launch the game and check that the companion shows its title. Tap the trophy on a matched game and scroll the list.
+2. Open Settings from the tray and press Back. The same game task should stay on the upper display. Check that `adb shell dumpsys input` reports the primary display as focused again.
+3. Adjust brightness and blank the lower screen. A tap on a shortcut should only wake it. The upper screen should keep its brightness and input focus.
+4. Tap PokéDaisy. Luma should select its tile without launching it. Open it deliberately and confirm that it has both screens.
+5. Return Home and restore the original tray.
+
 ## Investigation notes
 
 The initial baseline was `3a6cd00`. The standalone regressions cover these small witnesses.
