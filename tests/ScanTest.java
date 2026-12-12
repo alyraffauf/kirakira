@@ -20,6 +20,11 @@ public final class ScanTest {
                   <game><path>./sub/Twin.gba</path><hidden>true</hidden></game>
                 </gameList>
                 """);
+        Path media = root.resolve("ES-DE/downloaded_media/gba");
+        Files.createDirectories(media.resolve("covers/Twin.png"));
+        Path fallback =
+                Files.createFile(
+                        Files.createDirectories(media.resolve("miximages")).resolve("Twin.jpg"));
         Library library =
                 new Library(
                         root.resolve("roms").toFile(),
@@ -32,5 +37,7 @@ public final class ScanTest {
                 || !library.games.get(0).favorite)
             throw new AssertionError(
                     "A hidden sibling must not hide Twin.gba or change its metadata");
+        if (!fallback.toFile().equals(library.games.get(0).cover))
+            throw new AssertionError("A directory named Twin.png must not hide the fallback cover");
     }
 }

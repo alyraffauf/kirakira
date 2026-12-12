@@ -116,10 +116,12 @@ final class Library {
             if (list == null) continue;
             for (File file : list) {
                 String name = file.getName().toLowerCase(Locale.ROOT);
-                if (name.endsWith(".jpg")
-                        || name.endsWith(".jpeg")
-                        || name.endsWith(".png")
-                        || name.endsWith(".webp")) index.putIfAbsent(Entry.stem(file), file);
+                if (file.isFile()
+                        && (name.endsWith(".jpg")
+                                || name.endsWith(".jpeg")
+                                || name.endsWith(".png")
+                                || name.endsWith(".webp")))
+                    index.putIfAbsent(Entry.stem(file), file);
             }
         }
     }
