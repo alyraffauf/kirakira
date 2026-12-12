@@ -13,7 +13,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private val item: Entry
     val draw: Studio
     val colors: Palette
-    private val tray: QuickTray
+    private var tray: QuickTray
     private val access: CanvasAccess
     private val shade = Paint()
     var banner: Bitmap? = null
@@ -27,9 +27,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private var trophyLeft: Float = Float.NaN
     private val drag = TouchDrag()
     private val drawerY: Slide
-    internal val panel = PanelLayout.forWindow(activity, wide = false)
-    private val extra = panel.extraHeight
-    private val drawerHeight: Float
+    internal var panel = PanelLayout.forWindow(activity, wide = false)
+        private set
+    private var extra = panel.extraHeight
+    private var drawerHeight: Float
     private var pulling = false
     private var wasOpen = false
     private val hideSlider: Runnable = Runnable {
@@ -62,6 +63,11 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         tray = QuickTray(home, draw, 1280f, panel.height, colors)
         drawerHeight = if (home.browser.tray.isEmpty()) panel.height else panel.height - 149f
         drawerY = Slide(drawerHeight)
+        updateShade()
+        access = CanvasAccess(this, panel.width, panel.height, ::describe, panel.inset)
+    }
+
+    private fun updateShade() {
         val base = colors.canvas
         shade.setShader(
             LinearGradient(
@@ -80,7 +86,27 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 Shader.TileMode.CLAMP,
             )
         )
-        access = CanvasAccess(this, panel.width, panel.height, ::describe, panel.inset)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+        val next = PanelLayout(false, w, h)
+        if (next == panel) return
+        val wasClosed = drawer == null || drawerY.position >= drawerHeight
+        panel = next
+        extra = next.extraHeight
+        tray = QuickTray(home, draw, 1280f, panel.height, colors)
+        drawerHeight = if (home.browser.tray.isEmpty()) panel.height else panel.height - 149f
+        if (wasClosed) {
+            drawerY.position = drawerHeight
+        } else {
+            drawerY.position = drawerY.position.coerceIn(0f, drawerHeight)
+        }
+        drawer?.resize(extra)
+        updateShade()
+        access.resize(panel.width, panel.height, panel.inset)
+        invalidate()
     }
 
     override fun getAccessibilityNodeProvider(): CanvasAccess = access

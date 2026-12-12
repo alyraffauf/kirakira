@@ -9,10 +9,10 @@ import kotlin.math.abs
 class AppDrawer(
     private val view: CompanionView,
     private val activity: Companion,
-    private val extra: Float,
+    private var extra: Float,
 ) {
-    private val apps = activity.home.browser.library.apps
-    private val pages = AppPages(apps.size)
+    private var apps = activity.home.browser.library.apps
+    private var pages = AppPages(apps.size)
     private val draw = view.draw
     private val colors = view.colors
     private var backPressed = false
@@ -20,6 +20,20 @@ class AppDrawer(
     private var caught = false
 
     init {
+        activity.home.art.loadApps(apps, pages)
+    }
+
+    fun resize(extraHeight: Float) {
+        extra = extraHeight
+    }
+
+    fun refreshApps() {
+        val currentPage = pages.selectedPage
+        apps = activity.home.browser.library.apps
+        pages = AppPages(apps.size)
+        if (pages.pages > 1 && currentPage > 0) {
+            pages.move(minOf(currentPage, pages.pages - 1))
+        }
         activity.home.art.loadApps(apps, pages)
     }
 

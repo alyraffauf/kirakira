@@ -139,6 +139,13 @@ class Companion : Activity() {
         }
     }
 
+    fun refreshLibrary() {
+        if (!::view.isInitialized || isDestroyed() || isFinishing()) return
+        home.art.loadCompanion(item, home.browser.tray)
+        view.drawer?.refreshApps()
+        controlsChanged()
+    }
+
     private val tick: Runnable =
         object : Runnable {
             override fun run() {

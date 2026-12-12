@@ -259,6 +259,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 browser.open(tab)
                 browser.focus(key)
                 changed()
+                companion?.refreshLibrary()
                 if (!fileAccess && visible) {
                     panels.permission()
                 } else if (library.warnings.isNotEmpty()) {
@@ -698,6 +699,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         browser.refreshCollection(Browser.FAVORITES)
         changed()
+        companion?.refreshLibrary()
     }
 
     fun launch() {

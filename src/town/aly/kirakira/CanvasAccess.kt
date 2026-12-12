@@ -17,10 +17,10 @@ import java.util.*
  */
 class CanvasAccess(
     private val host: View,
-    private val width: Float,
-    private val height: Float,
+    private var width: Float,
+    private var height: Float,
     private val populate: (CanvasAccess) -> Unit,
-    private val inset: Float = 0f,
+    private var inset: Float = 0f,
 ) : AccessibilityNodeProvider() {
     private val manager = host.context.getSystemService(AccessibilityManager::class.java)
     private val controls = linkedMapOf<Int, Control>()
@@ -118,6 +118,14 @@ class CanvasAccess(
 
     fun pages(changePage: (Int) -> Unit) {
         scroll = changePage
+    }
+
+    fun resize(width: Float, height: Float, inset: Float = 0f) {
+        if (this.width == width && this.height == height && this.inset == inset) return
+        this.width = width
+        this.height = height
+        this.inset = inset
+        changed()
     }
 
     fun changed() {
