@@ -12,20 +12,30 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
+import java.util.function.Supplier;
 
 final class Library {
     final List<Entry> games = new ArrayList<>(),
             apps = new ArrayList<>(),
             systems = new ArrayList<>();
     final List<String> warnings = new ArrayList<>();
-    private final File internal = Environment.getExternalStorageDirectory();
-    private final File es = new File(internal, "ES-DE");
+    private final File internal;
+    private final File es;
 
-    Library(Context context, SharedPreferences prefs) {
-        File root = findLibrary(context);
+    Library(File root, File internal, SharedPreferences prefs, Supplier<XmlPullParser> parsers) {
+        this.internal = internal;
+        es = new File(internal, "ES-DE");
         if (root == null)
             warnings.add("No ROMs/roms folder found. Check the SD card and file access.");
-        else for (Platform system : Platform.values()) readGames(root, system, prefs);
+        else for (Platform system : Platform.values()) readGames(root, system, prefs, parsers);
+    }
+
+    Library(Context context, SharedPreferences prefs) {
+        this(
+                findLibrary(context),
+                Environment.getExternalStorageDirectory(),
+                prefs,
+                Xml::newPullParser);
         readApps(context);
         Log.i(
                 "Luma",
@@ -43,7 +53,7 @@ final class Library {
                         + " ES-DE records");
     }
 
-    private File findLibrary(Context context) {
+    private static File findLibrary(Context context) {
         List<StorageVolume> volumes =
                 context.getSystemService(StorageManager.class).getStorageVolumes();
         for (StorageVolume volume : volumes) {
@@ -51,14 +61,15 @@ final class Library {
             File root = new File(volume.getDirectory(), "ROMs/roms");
             if (root.isDirectory()) return root;
         }
-        File root = new File(internal, "ROMs/roms");
+        File root = new File(Environment.getExternalStorageDirectory(), "ROMs/roms");
         return root.isDirectory() ? root : null;
     }
 
-    private void readGames(File root, Platform system, SharedPreferences prefs) {
+    private void readGames(
+            File root, Platform system, SharedPreferences prefs, Supplier<XmlPullParser> parsers) {
         File[] files = new File(root, system.folder).listFiles();
         if (files == null) return;
-        Map<String, Map<String, String>> metadata = parse(system);
+        Map<String, Map<String, String>> metadata = parse(system, parsers);
         File primary = new File(es, "downloaded_media/" + system.folder);
         File fallback = new File(internal, "Cocoon/downloaded_media/" + system.folder);
         Map<String, File> covers = artwork(primary, "covers", "miximages", "3dboxes");
@@ -112,7 +123,8 @@ final class Library {
         }
     }
 
-    private Map<String, Map<String, String>> parse(Platform system) {
+    private Map<String, Map<String, String>> parse(
+            Platform system, Supplier<XmlPullParser> parsers) {
         Map<String, Map<String, String>> records = new HashMap<>();
         File file = new File(es, "gamelists/" + system.folder + "/gamelist.xml");
         if (!file.isFile()) return records;
@@ -121,7 +133,7 @@ final class Library {
             String xml = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
             int start = xml.indexOf("<gameList");
             if (start < 0) throw new IOException("Missing gameList");
-            XmlPullParser parser = Xml.newPullParser();
+            XmlPullParser parser = parsers.get();
             parser.setInput(new StringReader(xml.substring(start)));
             Map<String, String> game = null;
             for (int event = parser.next();
