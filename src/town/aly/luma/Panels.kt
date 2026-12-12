@@ -796,14 +796,14 @@ class Panels(private val home: Home) {
     }
 
     companion object {
-        private fun surface(tint: Int, radius: Int): GradientDrawable {
+        internal fun surface(tint: Int, radius: Int): GradientDrawable {
             val shape = GradientDrawable()
             shape.setColor(tint)
             shape.setCornerRadius(radius.toFloat())
             return shape
         }
 
-        private fun style(button: Button?, tint: Int, colors: Palette, type: Studio) {
+        internal fun style(button: Button?, tint: Int, colors: Palette, type: Studio) {
             if (button == null) return
             button.typeface = type.bold
             button.setTextColor(colors.ink)

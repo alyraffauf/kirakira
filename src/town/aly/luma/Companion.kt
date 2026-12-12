@@ -104,9 +104,7 @@ class Companion : Activity() {
 
     override fun onStop() {
         visible = false
-        if (favoritePrompt != null) {
-            favoritePrompt?.dismiss()
-        }
+        dismissFavorite()
         if (::light.isInitialized) {
             light.stop()
         }
@@ -182,13 +180,6 @@ class Companion : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
-        // Non-focusable prompts let Android send outside touches to the window below.
-        if (favoritePrompt != null) {
-            if (action == MotionEvent.ACTION_UP) {
-                favoritePrompt?.dismiss()
-            }
-            return true
-        }
         if (::light.isInitialized && action == MotionEvent.ACTION_DOWN) {
             light.touch(false)
         }
@@ -245,46 +236,97 @@ class Companion : Activity() {
         startActivity(intent, options(Display.DEFAULT_DISPLAY))
     }
 
-    // The controller stays with the running game, including while this prompt is open.
-    private var favoritePrompt: AlertDialog? = null
+    // Keep the prompt inside the companion window. Some Android 13 builds omit
+    // a second non-focusable dialog from the accessibility tree on this display.
+    private var favoritePrompt: View? = null
 
-    fun promptOpen(): Boolean = favoritePrompt != null
+    fun promptOpen() = favoritePrompt != null
+
+    private fun dismissFavorite() {
+        val prompt = favoritePrompt ?: return
+        root.removeView(prompt)
+        favoritePrompt = null
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
 
     fun askFavorite(entry: Entry) {
-        if (entry.folder()) return
-        val prompt =
-            AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle(entry.title)
-                .setIcon(
-                    view.draw.glyphs.drawable(
-                        this,
+        if (entry.folder() || promptOpen() || !visible) return
+        val scale = minOf(view.width / 1280f, view.height / 960f)
+        fun px(units: Int) = (units * scale).toInt()
+        val colors = view.colors
+        val type = view.draw
+        val overlay =
+            FrameLayout(this).apply {
+                setBackgroundColor(0x50000000)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setOnClickListener { dismissFavorite() }
+            }
+        val card =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                isClickable = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background =
+                    Panels.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
+                setPadding(px(44), px(38), px(44), px(38))
+            }
+        card.addView(
+            TextView(this).apply {
+                text = entry.title
+                typeface = type.bold
+                setTextColor(colors.ink)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * scale)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                isAccessibilityHeading = true
+                setCompoundDrawablesRelative(
+                    type.glyphs.drawable(
+                        this@Companion,
                         if (entry.favorite) "heart-fill" else "heart",
                         0xffff7694.toInt(),
-                        51,
-                    )
+                        px(51),
+                    ),
+                    null,
+                    null,
+                    null,
                 )
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton(
-                    if (entry.favorite) "Remove from favorites" else "Add to favorites",
-                    { d, which ->
-                        home.star(entry)
-                        refresh()
-                    },
-                )
-                .create()
-        favoritePrompt = prompt
-        prompt.window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        prompt.setOnDismissListener { d ->
-            favoritePrompt = null
-            controlsChanged()
-            if (visible) {
-                light.touch(true)
+                compoundDrawablePadding = px(22)
+                setPadding(0, 0, 0, px(26))
+            }
+        )
+        val actions = LinearLayout(this).apply { gravity = Gravity.END }
+        fun button(label: String, tint: Int, action: () -> Unit) {
+            val button = Button(this)
+            actions.addView(button)
+            Panels.style(button, tint, colors, type)
+            button.text = label
+            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 33f * scale)
+            button.setPadding(px(36), px(18), px(36), px(18))
+            button.minimumWidth = px(172)
+            button.setOnClickListener {
+                if (favoritePrompt === overlay) {
+                    dismissFavorite()
+                    action()
+                }
             }
         }
-        prompt.show()
+        button("Cancel", 0xff313949.toInt()) {}
+        button(
+            if (entry.favorite) "Remove from favorites" else "Add to favorites",
+            0xff37485f.toInt(),
+        ) {
+            home.star(entry)
+            refresh()
+        }
+        card.addView(actions)
+        overlay.addView(card, FrameLayout.LayoutParams(px(940), -2, Gravity.CENTER))
+        favoritePrompt = overlay
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        root.addView(overlay)
+        overlay.accessibilityPaneTitle = entry.title
         controlsChanged()
-        Panels.decorate(prompt, view.colors, view.draw)
-        prompt.window?.setLayout(minOf(view.width - 80, 940), -2)
     }
 
     private var openingApp = false
