@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-n3ds-crimson" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e8475c"/><stop offset="1" stop-color="#b81f40"/></linearGradient>
+<linearGradient id="luma-n3ds-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
+<linearGradient id="luma-n3ds-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-n3ds-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+<linearGradient id="luma-n3ds-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#7b879f"/><stop offset="1" stop-color="#535f78"/></linearGradient>
+</defs>
+<path d="M19 45H81A5 5 0 0 1 86 50V50A5 5 0 0 1 81 55H19A5 5 0 0 1 14 50V50A5 5 0 0 1 19 45Z" fill="url(#luma-n3ds-crimson)"/>
+<path d="M15 4H85A7 7 0 0 1 92 11V40.5A7 7 0 0 1 85 47.5H15A7 7 0 0 1 8 40.5V11A7 7 0 0 1 15 4Z" fill="url(#luma-n3ds-red)"/>
+<path d="M15 52.5H85A7 7 0 0 1 92 59.5V89A7 7 0 0 1 85 96H15A7 7 0 0 1 8 89V59.5A7 7 0 0 1 15 52.5Z" fill="url(#luma-n3ds-red)"/>
+<path d="M16.5 7.5H83.5A4.5 4.5 0 0 1 88 12V39.5A4.5 4.5 0 0 1 83.5 44H16.5A4.5 4.5 0 0 1 12 39.5V12A4.5 4.5 0 0 1 16.5 7.5Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M26.7 11H73.3A1.2 1.2 0 0 1 74.5 12.2V39.3A1.2 1.2 0 0 1 73.3 40.5H26.7A1.2 1.2 0 0 1 25.5 39.3V12.2A1.2 1.2 0 0 1 26.7 11Z" fill="url(#luma-n3ds-lit)"/>
+<path d="M17.65 21.5A1.05 1.05 0 1 1 19.75 21.5A1.05 1.05 0 1 1 17.65 21.5Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M17.65 25.7A1.05 1.05 0 1 1 19.75 25.7A1.05 1.05 0 1 1 17.65 25.7Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M17.65 29.9A1.05 1.05 0 1 1 19.75 29.9A1.05 1.05 0 1 1 17.65 29.9Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M80.25 21.5A1.05 1.05 0 1 1 82.35 21.5A1.05 1.05 0 1 1 80.25 21.5Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M80.25 25.7A1.05 1.05 0 1 1 82.35 25.7A1.05 1.05 0 1 1 80.25 25.7Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M80.25 29.9A1.05 1.05 0 1 1 82.35 29.9A1.05 1.05 0 1 1 80.25 29.9Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M31.5 56.5H68.5A3 3 0 0 1 71.5 59.5V89A3 3 0 0 1 68.5 92H31.5A3 3 0 0 1 28.5 89V59.5A3 3 0 0 1 31.5 56.5Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M32.7 59H67.3A1.2 1.2 0 0 1 68.5 60.2V85.6A1.2 1.2 0 0 1 67.3 86.8H32.7A1.2 1.2 0 0 1 31.5 85.6V60.2A1.2 1.2 0 0 1 32.7 59Z" fill="url(#luma-n3ds-lit)"/>
+<path d="M47 88.6H53A1 1 0 0 1 54 89.6V89.6A1 1 0 0 1 53 90.6H47A1 1 0 0 1 46 89.6V89.6A1 1 0 0 1 47 88.6Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M12.6 65A5.4 5.4 0 1 1 23.4 65A5.4 5.4 0 1 1 12.6 65Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M14.7 65A3.3 3.3 0 1 1 21.3 65A3.3 3.3 0 1 1 14.7 65Z" fill="url(#luma-n3ds-slate)"/>
+<path d="M16.2 76.3Q16.2 75.6 16.9 75.6L19.1 75.6Q19.8 75.6 19.8 76.3L19.8 78Q19.8 78.7 20.5 78.7L22.2 78.7Q22.9 78.7 22.9 79.4L22.9 81.6Q22.9 82.3 22.2 82.3L20.5 82.3Q19.8 82.3 19.8 83L19.8 84.7Q19.8 85.4 19.1 85.4L16.9 85.4Q16.2 85.4 16.2 84.7L16.2 83Q16.2 82.3 15.5 82.3L13.8 82.3Q13.1 82.3 13.1 81.6L13.1 79.4Q13.1 78.7 13.8 78.7L15.5 78.7Q16.2 78.7 16.2 78Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M79.85 64.9A2.15 2.15 0 1 1 84.15 64.9A2.15 2.15 0 1 1 79.85 64.9Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M84.45 69.5A2.15 2.15 0 1 1 88.75 69.5A2.15 2.15 0 1 1 84.45 69.5Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M79.85 74.1A2.15 2.15 0 1 1 84.15 74.1A2.15 2.15 0 1 1 79.85 74.1Z" fill="url(#luma-n3ds-ink)"/>
+<path d="M75.25 69.5A2.15 2.15 0 1 1 79.55 69.5A2.15 2.15 0 1 1 75.25 69.5Z" fill="url(#luma-n3ds-ink)"/>
+</svg>

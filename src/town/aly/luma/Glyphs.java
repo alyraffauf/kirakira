@@ -38,6 +38,13 @@ final class Glyphs {
                 color, c -> new PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN));
     }
 
+    void system(Canvas canvas, Platform system) {
+        Bitmap icon = bitmap(context, "systems/" + system.folder);
+        box.set(-100, -105, 100, 95);
+        paint.setColorFilter(null);
+        canvas.drawBitmap(icon, null, box, paint);
+    }
+
     void draw(Canvas c, String name, float x, float y, float size, int color) {
         box.set(x - size / 2, y - size / 2, x + size / 2, y + size / 2);
         paint.setColorFilter(tint(color));

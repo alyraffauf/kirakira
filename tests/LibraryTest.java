@@ -270,6 +270,10 @@ public final class LibraryTest {
                         "moon-stars-duotone",
                         "sun-duotone",
                         "x-bold"));
+        for (Platform system : Platform.values())
+            check(
+                    Files.size(Path.of("assets", "systems", system.folder + ".png")) > 0,
+                    "missing system artwork for " + system.folder);
         for (String name : icons)
             check(
                     Files.size(Path.of("assets", "glyphs", name + ".png")) > 0,

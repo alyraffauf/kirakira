@@ -24,12 +24,6 @@ final class Porcelain {
         return p;
     }
 
-    private Paint stroke(int value, float width) {
-        color(value).setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(width);
-        return p;
-    }
-
     private void wash(Canvas c, float x, float y, float radius, int tint) {
         color(WHITE).setShader(new RadialGradient(x, y, radius, tint, tint & 0xffffff, CLAMP));
         c.drawCircle(x, y, radius, p);
@@ -138,7 +132,7 @@ final class Porcelain {
         return b;
     }
 
-    /** Color marks are drawn at 2x. Their short labels stay legible on a six-column grid. */
+    /** System icons are cached at 2x. Their short labels stay legible on a six-column grid. */
     Bitmap system(Studio studio, Entry e, Bitmap cover) {
         Bitmap b = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
@@ -151,110 +145,11 @@ final class Porcelain {
             path.addRoundRect(-89, -83, 89, 84, 36, 36, Path.Direction.CW);
             c.clipPath(path);
             studio.bitmap(c, cover, -89, -83, 89, 84, true);
-        } else
-            switch (e.key) {
-                case "n3ds" -> {
-                    c.rotate(-10);
-                    c.drawRoundRect(-91, -61, 43, 47, 22, 22, ramp(50, 90, 0xffffa6a4, 0xfffa5b78));
-                    c.rotate(16);
-                    c.drawRoundRect(-48, -47, 92, 66, 23, 23, ramp(6, 74, 0xfffe4863, 0xffeb1345));
-                    c.drawRoundRect(-48, -47, 92, 66, 23, 23, stroke(0xddffffff, 5));
-                    c.drawRoundRect(-23, -21, 67, 40, 10, 10, color(0xfffcf6fa));
-                }
-                case "nds" -> {
-                    for (int y : new int[] {-74, 6}) {
-                        c.drawRoundRect(
-                                -69,
-                                y,
-                                69,
-                                y + 69,
-                                15,
-                                15,
-                                ramp(
-                                        10,
-                                        84,
-                                        colors.color(0xff369bff, 0xff6ad5ff),
-                                        colors.color(0xff176af4, 0xff399fff)));
-                        c.drawRoundRect(
-                                -55,
-                                y + 13,
-                                55,
-                                y + 56,
-                                5,
-                                5,
-                                color(colors.color(0xfff4fbff, 0xff2a374f)));
-                    }
-                }
-                case "gba" -> {
-                    for (int x : new int[] {-88, -12}) {
-                        path.rewind();
-                        path.moveTo(x, -53);
-                        path.quadTo(x, -86, x + 27, -65);
-                        path.lineTo(x + 95, -15);
-                        path.quadTo(x + 115, 0, x + 95, 15);
-                        path.lineTo(x + 27, 65);
-                        path.quadTo(x, 86, x, 53);
-                        path.close();
-                        c.drawPath(
-                                path,
-                                ramp(
-                                        81,
-                                        50,
-                                        colors.color(0xcc9560fd, 0xffcfadff),
-                                        colors.color(0xed5b48db, 0xe89576ff)));
-                    }
-                }
-                case "gbc" -> {
-                    for (int i = 0; i < 6; i++) {
-                        c.drawOval(
-                                -32,
-                                -82,
-                                32,
-                                9,
-                                color(
-                                        new int[] {
-                                                    0xeafb526c,
-                                                    0xeaff952c,
-                                                    0xeaffce15,
-                                                    0xea19cb81,
-                                                    0xea12abf4,
-                                                    0xeaa466fb
-                                                }
-                                                [i]));
-                        c.rotate(60);
-                    }
-                    c.drawCircle(0, 0, 20, color(0xfffdfdff));
-                }
-                case "gb" -> {
-                    Paint green = ramp(25, 82, 0xff78cc33, 0xff35aa4d);
-                    c.drawRoundRect(-74, -26, 74, 26, 12, 12, green);
-                    c.drawRoundRect(-26, -74, 26, 74, 12, 12, green);
-                    c.drawCircle(0, 0, 11, color(0xddffffff));
-                }
-                case "n64" -> {
-                    p.setStrokeCap(Paint.Cap.ROUND);
-                    p.setStrokeWidth(46);
-                    color(0xff1ba976).setStyle(Paint.Style.STROKE);
-                    c.drawLine(-54, 53, -54, -54, p);
-                    color(0xff437bfa).setStyle(Paint.Style.STROKE);
-                    c.drawLine(54, 54, 54, -53, p);
-                    color(0xffffb634).setStyle(Paint.Style.STROKE);
-                    c.drawLine(-54, -54, 54, 54, p);
-                    c.drawCircle(54, 54, 23, color(0xfffa474a));
-                }
-                case "snes" -> {
-                    for (int tint : new int[] {0xff3384fb, 0xfffb4754, 0xffffb40b, 0xff17bc74}) {
-                        c.drawCircle(0, -53, 35, color(tint));
-                        c.rotate(90);
-                    }
-                }
-                case "nes" -> {
-                    c.drawRoundRect(-95, -37, 95, 37, 37, 37, color(0xfffc4346));
-                    c.drawCircle(-51, 0, 23, color(WHITE));
-                    c.drawCircle(51, 0, 23, color(WHITE));
-                }
-                default -> studio.glyphs.draw(c, "folder-open-fill", 0, 0, 166, 0xff329aff);
-            }
+        } else if (e.system != null) {
+            studio.glyphs.system(c, e.system);
+        } else {
+            studio.glyphs.draw(c, "folder-open-fill", 0, 0, 166, 0xff329aff);
+        }
         c.restore();
         studio.fit(c, label, 160, 267, 51, 278, colors.ink, Paint.Align.CENTER);
         b.prepareToDraw();

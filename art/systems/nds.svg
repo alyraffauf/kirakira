@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<linearGradient id="luma-nds-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
+<linearGradient id="luma-nds-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
+<linearGradient id="luma-nds-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
+<linearGradient id="luma-nds-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
+</defs>
+<path d="M19 45H81A5 5 0 0 1 86 50V50A5 5 0 0 1 81 55H19A5 5 0 0 1 14 50V50A5 5 0 0 1 19 45Z" fill="url(#luma-nds-mid)"/>
+<path d="M15 4H85A7 7 0 0 1 92 11V40.5A7 7 0 0 1 85 47.5H15A7 7 0 0 1 8 40.5V11A7 7 0 0 1 15 4Z" fill="url(#luma-nds-shell)"/>
+<path d="M15 52.5H85A7 7 0 0 1 92 59.5V89A7 7 0 0 1 85 96H15A7 7 0 0 1 8 89V59.5A7 7 0 0 1 15 52.5Z" fill="url(#luma-nds-shell)"/>
+<path d="M31.1 9H68.9A2.6 2.6 0 0 1 71.5 11.6V39.9A2.6 2.6 0 0 1 68.9 42.5H31.1A2.6 2.6 0 0 1 28.5 39.9V11.6A2.6 2.6 0 0 1 31.1 9Z" fill="url(#luma-nds-ink)"/>
+<path d="M32 11.3H68A1.2 1.2 0 0 1 69.2 12.5V39A1.2 1.2 0 0 1 68 40.2H32A1.2 1.2 0 0 1 30.8 39V12.5A1.2 1.2 0 0 1 32 11.3Z" fill="url(#luma-nds-lit)"/>
+<path d="M15.15 21.5A1.05 1.05 0 1 1 17.25 21.5A1.05 1.05 0 1 1 15.15 21.5Z" fill="url(#luma-nds-mid)"/>
+<path d="M15.15 25.7A1.05 1.05 0 1 1 17.25 25.7A1.05 1.05 0 1 1 15.15 25.7Z" fill="url(#luma-nds-mid)"/>
+<path d="M15.15 29.9A1.05 1.05 0 1 1 17.25 29.9A1.05 1.05 0 1 1 15.15 29.9Z" fill="url(#luma-nds-mid)"/>
+<path d="M19.35 21.5A1.05 1.05 0 1 1 21.45 21.5A1.05 1.05 0 1 1 19.35 21.5Z" fill="url(#luma-nds-mid)"/>
+<path d="M19.35 25.7A1.05 1.05 0 1 1 21.45 25.7A1.05 1.05 0 1 1 19.35 25.7Z" fill="url(#luma-nds-mid)"/>
+<path d="M19.35 29.9A1.05 1.05 0 1 1 21.45 29.9A1.05 1.05 0 1 1 19.35 29.9Z" fill="url(#luma-nds-mid)"/>
+<path d="M78.55 21.5A1.05 1.05 0 1 1 80.65 21.5A1.05 1.05 0 1 1 78.55 21.5Z" fill="url(#luma-nds-mid)"/>
+<path d="M78.55 25.7A1.05 1.05 0 1 1 80.65 25.7A1.05 1.05 0 1 1 78.55 25.7Z" fill="url(#luma-nds-mid)"/>
+<path d="M78.55 29.9A1.05 1.05 0 1 1 80.65 29.9A1.05 1.05 0 1 1 78.55 29.9Z" fill="url(#luma-nds-mid)"/>
+<path d="M82.75 21.5A1.05 1.05 0 1 1 84.85 21.5A1.05 1.05 0 1 1 82.75 21.5Z" fill="url(#luma-nds-mid)"/>
+<path d="M82.75 25.7A1.05 1.05 0 1 1 84.85 25.7A1.05 1.05 0 1 1 82.75 25.7Z" fill="url(#luma-nds-mid)"/>
+<path d="M82.75 29.9A1.05 1.05 0 1 1 84.85 29.9A1.05 1.05 0 1 1 82.75 29.9Z" fill="url(#luma-nds-mid)"/>
+<path d="M31.1 57.5H68.9A2.6 2.6 0 0 1 71.5 60.1V88.4A2.6 2.6 0 0 1 68.9 91H31.1A2.6 2.6 0 0 1 28.5 88.4V60.1A2.6 2.6 0 0 1 31.1 57.5Z" fill="url(#luma-nds-ink)"/>
+<path d="M32 59.8H68A1.2 1.2 0 0 1 69.2 61V87.5A1.2 1.2 0 0 1 68 88.7H32A1.2 1.2 0 0 1 30.8 87.5V61A1.2 1.2 0 0 1 32 59.8Z" fill="url(#luma-nds-lit)"/>
+<path d="M16.3 65.8Q16.3 65 17.1 65L19.9 65Q20.7 65 20.7 65.8L20.7 68Q20.7 68.8 21.5 68.8L23.7 68.8Q24.5 68.8 24.5 69.6L24.5 72.4Q24.5 73.2 23.7 73.2L21.5 73.2Q20.7 73.2 20.7 74L20.7 76.2Q20.7 77 19.9 77L17.1 77Q16.3 77 16.3 76.2L16.3 74Q16.3 73.2 15.5 73.2L13.3 73.2Q12.5 73.2 12.5 72.4L12.5 69.6Q12.5 68.8 13.3 68.8L15.5 68.8Q16.3 68.8 16.3 68Z" fill="url(#luma-nds-mid)"/>
+<path d="M79.3 66.3A2.2 2.2 0 1 1 83.7 66.3A2.2 2.2 0 1 1 79.3 66.3Z" fill="url(#luma-nds-mid)"/>
+<path d="M84 71A2.2 2.2 0 1 1 88.4 71A2.2 2.2 0 1 1 84 71Z" fill="url(#luma-nds-mid)"/>
+<path d="M79.3 75.7A2.2 2.2 0 1 1 83.7 75.7A2.2 2.2 0 1 1 79.3 75.7Z" fill="url(#luma-nds-mid)"/>
+<path d="M74.6 71A2.2 2.2 0 1 1 79 71A2.2 2.2 0 1 1 74.6 71Z" fill="url(#luma-nds-mid)"/>
+<path d="M77.5 84.5A1.1 1.1 0 1 1 79.7 84.5A1.1 1.1 0 1 1 77.5 84.5Z" fill="url(#luma-nds-mid)"/>
+<path d="M83.3 84.5A1.1 1.1 0 1 1 85.5 84.5A1.1 1.1 0 1 1 83.3 84.5Z" fill="url(#luma-nds-mid)"/>
+</svg>

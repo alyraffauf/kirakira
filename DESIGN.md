@@ -28,7 +28,7 @@ Center the preview, selection and tray on the physical hinge. Keep navigation to
 
 Use milk white `#FCFDFE`, cool silver `#DFE4ED`, graphite `#293341`, slate `#62748B`, mint `#12D9AD` and sky `#149AEB`. Use Inter at optical size 28 with a medium weight for controls and semibold for the selected title. Color the shortcuts individually. Echo the pale offset rounded squares of the original top screen. The dark palette carries the same tints into deep graphite glass. The default System option tracks Android across both displays and dialogs.
 
-Keep the representation of each system abstract. Compose the tile from a single color mark above a short label, or use art the player chooses. Give pinned games their full cover. Keep the arrangement, artwork and labels local to the device.
+Use a flat portrait of each handheld or controller above its short label. Preserve the silhouette, button layout and characteristic colors at tray size. A player's choice of folder artwork takes priority. Edit the vectors under `art/systems/` and refresh the packaged bitmaps with `art/render.sh`. Give pinned games their full cover. Keep the arrangement, artwork and labels local to the device.
 
 Precompute reflections and shadows. Animate the focus area and stop at rest. Check the result on both screens with many games, an empty folder, long titles, a pin, a swapped layout and rapid changes of direction.
 
