@@ -46,12 +46,20 @@ class CompanionLight(private val activity: GameCompanion) {
                     Toast.LENGTH_LONG,
                 )
                 .show()
+            cancelPendingWrite()
             levels.link(false, 0f)
         } else {
             toggle(activity.home)
-            levels.link(linked(activity.home), primary())
+            val nowLinked = linked(activity.home)
+            if (!nowLinked) cancelPendingWrite()
+            levels.link(nowLinked, primary())
         }
         apply()
+    }
+
+    private fun cancelPendingWrite() {
+        pending = -1
+        handler.removeCallbacks(write)
     }
 
     private val observer: ContentObserver =
@@ -126,7 +134,10 @@ class CompanionLight(private val activity: GameCompanion) {
     private val write: Runnable = Runnable(::writePrimary)
 
     private fun writePrimary() {
-        if (pending < 0) return
+        if (pending < 0 || !levels.linked()) {
+            pending = -1
+            return
+        }
         val value = pending
         pending = -1
         try {
@@ -136,6 +147,7 @@ class CompanionLight(private val activity: GameCompanion) {
             )
                 return
         } catch (_: SecurityException) {}
+        activity.home.prefs.edit().putBoolean(LINK, false).apply()
         levels.link(false, 0f)
         Toast.makeText(activity, "Only the lower screen could be adjusted.", Toast.LENGTH_SHORT)
             .show()

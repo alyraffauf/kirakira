@@ -172,5 +172,10 @@ object CompanionTest {
         check(fixed.slide(-1f) == -1 && fixed.level() == .02f)
         check(fixed.slide(2f) == -1 && fixed.level() == 1f)
         check(fixed.bottom(true) == .01f)
+        check(ScreenLevels.primaryLevel(Int.MIN_VALUE) == .01f)
+        check(ScreenLevels.primaryLevel(Int.MAX_VALUE) == 1f)
+        check(fixed.slide(Float.NaN) == -1 && fixed.level() == 1f && !fixed.bottom(false).isNaN())
+        val linked = ScreenLevels(.5f, true, false)
+        check(linked.slide(Float.NaN) == -1 && linked.level() == .5f)
     }
 }

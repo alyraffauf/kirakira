@@ -35,6 +35,7 @@ class ScreenLevels(
 
     /** Only deliberate slider movement can request a change to the primary display. */
     fun slide(value: Float): Int {
+        if (value.isNaN()) return -1
         idle = false
         level = maxOf(MIN_PERCENT / 100f, minOf(1f, value))
         if (!linked) return -1
@@ -47,6 +48,7 @@ class ScreenLevels(
         const val MIN_PERCENT = 2
 
         // Android's primary setting spans 1..255. Window brightness spans 0..1.
-        fun primaryLevel(brightness: Int): Float = minOf(1f, maxOf(.01f, (brightness - 1) / 254f))
+        fun primaryLevel(brightness: Int): Float =
+            minOf(1f, maxOf(.01f, (brightness.coerceIn(1, 255) - 1) / 254f))
     }
 }
