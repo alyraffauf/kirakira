@@ -1,0 +1,392 @@
+package town.aly.luma
+
+import android.graphics.Rect
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
+import android.view.accessibility.*
+import android.view.accessibility.AccessibilityEvent.*
+import android.view.accessibility.AccessibilityNodeInfo.*
+import android.widget.Button
+import android.widget.SeekBar
+import android.widget.TextView
+import java.util.*
+import java.util.function.*
+
+/**
+ * Virtual controls for a canvas. Build only the current page, and only on accessibility queries.
+ */
+class CanvasAccess : AccessibilityNodeProvider {
+    private val host: View
+    private val width: Float
+    private val height: Float
+    private val manager: AccessibilityManager
+    private val populate: Consumer<CanvasAccess>
+    private val controls: MutableMap<Int, CanvasAccess.Control> = LinkedHashMap()
+    private val ids: MutableMap<String, Int> = HashMap()
+    private var nextId = 0
+    private var focused: Int = HOST_VIEW_ID
+    private var hovered: Int = HOST_VIEW_ID
+    private var dirty = true
+    private var measuredWidth = 0
+    private var measuredHeight = 0
+    private var scroll: IntConsumer? = null
+
+    constructor(host: View, width: Float, height: Float, populate: Consumer<CanvasAccess>) {
+        this.host = host
+        this.width = width
+        this.height = height
+        this.populate = populate
+        manager = host.context.getSystemService(AccessibilityManager::class.java)
+        host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES)
+    }
+
+    class Control {
+        private val label: String
+        private var liveLabel: Supplier<String>? = null
+        @JvmField val bounds: Rect
+        @JvmField val click: Runnable?
+        @JvmField var selected = false
+        lateinit var holdLabel: String
+        @JvmField var hold: Runnable? = null
+        @JvmField var preview: Runnable? = null
+        lateinit var extraLabel: String
+        @JvmField var extra: Runnable? = null
+        @JvmField var adjust: IntConsumer? = null
+        @JvmField var minimum = 0
+        @JvmField var progress = 0
+
+        constructor(label: String, bounds: Rect, click: Runnable?) {
+            this.label = label
+            this.bounds = bounds
+            this.click = click
+        }
+
+        fun liveLabel(text: Supplier<String>) {
+            liveLabel = text
+        }
+
+        fun label(): String = liveLabel?.get() ?: label
+
+        fun selected(value: Boolean): CanvasAccess.Control {
+            selected = value
+            return this
+        }
+
+        fun hold(label: String, action: Runnable): CanvasAccess.Control {
+            holdLabel = label
+            hold = action
+            return this
+        }
+
+        fun preview(action: Runnable): CanvasAccess.Control {
+            preview = action
+            return this
+        }
+
+        fun extra(label: String, action: Runnable): CanvasAccess.Control {
+            extraLabel = label
+            extra = action
+            return this
+        }
+
+        fun slider(minimum: Int, percent: Int, action: IntConsumer) {
+            this.minimum = minOf(minimum, percent)
+            progress = percent
+            adjust = action
+        }
+
+        fun role(): String {
+            if (adjust != null) return SeekBar::class.java.name
+            return if (click == null) TextView::class.java.name else Button::class.java.name
+        }
+    }
+
+    fun add(
+        key: String,
+        label: String,
+        l: Float,
+        t: Float,
+        r: Float,
+        b: Float,
+        click: Runnable?,
+    ): CanvasAccess.Control {
+        val sx = host.width / width
+        val sy = host.height / height
+        val bounds =
+            Rect(Math.round(l * sx), Math.round(t * sy), Math.round(r * sx), Math.round(b * sy))
+        val child = Control(label, bounds, click)
+        if (bounds.intersect(0, 0, host.width, host.height)) {
+            val id = ids.computeIfAbsent(key, { ignored -> ++nextId })
+            controls.put(id, child)
+        }
+        return child
+    }
+
+    fun pages(changePage: IntConsumer) {
+        scroll = changePage
+    }
+
+    fun changed() {
+        dirty = true
+        if (host.isAttachedToWindow() && manager.isEnabled()) {
+            if (focused != HOST_VIEW_ID || hovered != HOST_VIEW_ID) {
+                update()
+            }
+            event(HOST_VIEW_ID, TYPE_WINDOW_CONTENT_CHANGED)
+        }
+    }
+
+    fun announceSelection() {
+        if (!exploring() || !host.isShown()) return
+        update()
+        for (row in controls.entries) {
+            if (row.value.selected) {
+                event(row.key, TYPE_VIEW_SELECTED)
+                break
+            }
+        }
+    }
+
+    fun exploring(): Boolean = manager.isTouchExplorationEnabled()
+
+    private fun update() {
+        if (!dirty && measuredWidth == host.width && measuredHeight == host.height) return
+        dirty = false
+        measuredWidth = host.width
+        measuredHeight = host.height
+        val previousFocus = controls[focused]
+        val previousHover = controls[hovered]
+        controls.clear()
+        scroll = null
+        populate.accept(this)
+        // IDs survive a reorder but are never reused for a different game under a stale action.
+        ids.values.retainAll(controls.keys)
+        if (focused != HOST_VIEW_ID && !controls.containsKey(focused)) {
+            val id = focused
+            focused = HOST_VIEW_ID
+            event(id, TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED, previousFocus)
+        }
+        if (hovered != HOST_VIEW_ID && !controls.containsKey(hovered)) {
+            event(hovered, TYPE_VIEW_HOVER_EXIT, previousHover)
+            hovered = HOST_VIEW_ID
+        }
+    }
+
+    override @Suppress("DEPRECATION") fun createAccessibilityNodeInfo(
+        id: Int
+    ): AccessibilityNodeInfo? {
+        if (!host.isShown() || host.width <= 0 || host.height <= 0) return null
+        update()
+        if (id == HOST_VIEW_ID) {
+            val root = AccessibilityNodeInfo(host)
+            host.onInitializeAccessibilityNodeInfo(root)
+            for (child in controls.keys) {
+                root.addChild(host, child)
+            }
+            if (scroll != null) {
+                root.setScrollable(true)
+                root.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
+                root.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD)
+            }
+            return root
+        }
+        val c = controls[id]
+        if (c == null) return null
+        val info = AccessibilityNodeInfo(host, id)
+        info.setParent(host)
+        info.setPackageName(host.context.getPackageName())
+        info.setClassName(c.role())
+        info.setContentDescription(c.label())
+        info.setEnabled(true)
+        info.setImportantForAccessibility(true)
+        info.setScreenReaderFocusable(true)
+        info.setSelected(c.selected)
+        info.setVisibleToUser(true)
+        info.setAccessibilityFocused(id == focused)
+        info.addAction(
+            (if (id == focused) AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+            else AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
+        )
+        val origin: IntArray = IntArray(2)
+        host.getLocationOnScreen(origin)
+        val screen = Rect(c.bounds)
+        screen.offset(origin[0], origin[1])
+        info.setBoundsInParent(c.bounds)
+        info.setBoundsInScreen(screen)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            host.getLocationInWindow(origin)
+            screen.set(c.bounds)
+            screen.offset(origin[0], origin[1])
+            info.setBoundsInWindow(screen)
+        }
+        if (c.click != null) {
+            info.setClickable(true)
+            info.addAction(AccessibilityAction.ACTION_CLICK)
+        }
+        if (c.hold != null) {
+            info.setLongClickable(true)
+            info.addAction(AccessibilityAction(ACTION_LONG_CLICK, c.holdLabel))
+        }
+        if (c.preview != null) {
+            info.addAction(AccessibilityAction.ACTION_SELECT)
+            info.addAction(AccessibilityAction(PREVIEW, "Preview"))
+        }
+        if (c.extra != null) {
+            info.addAction(AccessibilityAction(EXTRA, c.extraLabel))
+        }
+        if (c.adjust != null) {
+            info.setRangeInfo(
+                RangeInfo(RangeInfo.RANGE_TYPE_INT, c.minimum.toFloat(), 100f, c.progress.toFloat())
+            )
+            info.setScrollable(true)
+            info.addAction(AccessibilityAction.ACTION_SET_PROGRESS)
+            if (c.progress < 100) {
+                info.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
+            }
+            if (c.progress > c.minimum) {
+                info.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD)
+            }
+        }
+        return info
+    }
+
+    override fun findFocus(type: Int): AccessibilityNodeInfo? {
+        update()
+        return if (type == FOCUS_ACCESSIBILITY && focused != HOST_VIEW_ID)
+            createAccessibilityNodeInfo(focused)
+        else null
+    }
+
+    override fun findAccessibilityNodeInfosByText(
+        text: String,
+        id: Int,
+    ): MutableList<AccessibilityNodeInfo> {
+        update()
+        val found: MutableList<AccessibilityNodeInfo> = ArrayList()
+        for (row in controls.entries) {
+            if (id != HOST_VIEW_ID && id != row.key) continue
+            if (row.value.label().lowercase(Locale.ROOT).contains(text.lowercase(Locale.ROOT))) {
+                val info = createAccessibilityNodeInfo(row.key)
+                if (info != null) {
+                    found.add(info)
+                }
+            }
+        }
+        return found
+    }
+
+    override fun performAction(id: Int, action: Int, args: Bundle?): Boolean {
+        if (!host.isShown()) return false
+        update()
+        val direction =
+            if (action == ACTION_SCROLL_FORWARD) 1
+            else (if (action == ACTION_SCROLL_BACKWARD) -1 else 0)
+        if (id == HOST_VIEW_ID) {
+            if (direction == 0 || scroll == null) return false
+            scroll?.accept(direction)
+            event(HOST_VIEW_ID, TYPE_VIEW_SCROLLED)
+            return true
+        }
+        val c = controls[id]
+        if (c == null) return false
+        if (action == ACTION_ACCESSIBILITY_FOCUS && id != focused) {
+            if (focused != HOST_VIEW_ID) {
+                event(focused, TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+            }
+            focused = id
+            event(id, TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+            host.invalidate()
+        } else if (action == ACTION_CLEAR_ACCESSIBILITY_FOCUS && id == focused) {
+            focused = HOST_VIEW_ID
+            event(id, TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
+            host.invalidate()
+        } else if (action == ACTION_CLICK && c.click != null) {
+            event(id, TYPE_VIEW_CLICKED)
+            c.click.run()
+        } else if (action == ACTION_LONG_CLICK && c.hold != null) {
+            event(id, TYPE_VIEW_LONG_CLICKED)
+            c.hold?.run()
+        } else if ((action == ACTION_SELECT || action == PREVIEW) && c.preview != null) {
+            c.preview?.run()
+        } else if (action == EXTRA && c.extra != null) {
+            c.extra?.run()
+        } else if (c.adjust != null) {
+            var value: Float
+            if (direction != 0) {
+                value = (c.progress + 5 * direction).toFloat()
+            } else if (action == AccessibilityAction.ACTION_SET_PROGRESS.getId() && args != null) {
+                value = args.getFloat(ACTION_ARGUMENT_PROGRESS_VALUE, Float.NaN)
+            } else {
+                return false
+            }
+            if (!value.isFinite()) return false
+            val percent = minOf(100, maxOf(c.minimum, Math.round(value)))
+            if (percent == c.progress) return direction == 0
+            c.adjust?.accept(percent)
+            event(id, TYPE_VIEW_SELECTED)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    fun hover(motion: MotionEvent): Boolean {
+        if (!exploring()) return false
+        update()
+        var next = HOST_VIEW_ID
+        if (motion.actionMasked != MotionEvent.ACTION_HOVER_EXIT) {
+            for (row in controls.entries) {
+                if (row.value.bounds.contains(motion.x.toInt(), motion.y.toInt())) {
+                    next = row.key
+                    break
+                }
+            }
+        }
+        if (next != hovered) {
+            if (next != HOST_VIEW_ID) {
+                event(next, TYPE_VIEW_HOVER_ENTER)
+            }
+            if (hovered != HOST_VIEW_ID) {
+                event(hovered, TYPE_VIEW_HOVER_EXIT)
+            }
+            hovered = next
+        }
+        return true
+    }
+
+    private fun event(id: Int, type: Int) {
+        event(id, type, controls[id])
+    }
+
+    private fun event(id: Int, type: Int, c: CanvasAccess.Control?) {
+        if (host.parent == null || !manager.isEnabled()) return
+        val event = AccessibilityEvent(type)
+        event.setSource(host, id)
+        event.setPackageName(host.context.getPackageName())
+        event.setClassName((if (c == null) host.getAccessibilityClassName() else c.role()))
+        event.setEnabled(true)
+        if (c != null) {
+            event.setContentDescription(c.label())
+        }
+        if (type == TYPE_WINDOW_CONTENT_CHANGED) {
+            event.setContentChangeTypes(CONTENT_CHANGE_TYPE_SUBTREE)
+        }
+        host.parent.requestSendAccessibilityEvent(host, event)
+    }
+
+    companion object {
+        @JvmStatic
+        fun label(item: Entry): String {
+            val kind =
+                if (item.folder())
+                    "folder, " + item.count + ((if (item.count == 1) " title" else " titles"))
+                else (if (item.rom == null) "app" else requireNotNull(item.system).title)
+            return item.title + ", " + kind + ((if (item.favorite) ", favorite" else ""))
+        }
+
+        // Custom actions use non-framework IDs so services can include them by name in Actions.
+        private const val EXTRA = 0x7f010001
+        private const val PREVIEW = 0x7f010002
+    }
+}
