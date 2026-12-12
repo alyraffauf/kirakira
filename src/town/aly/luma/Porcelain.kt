@@ -27,9 +27,14 @@ class Porcelain(private val colors: Palette) {
     }
 
     fun backdrop(w: Int, h: Int, top: Boolean): Bitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        // The lower backdrop is purely smooth gradients; half resolution is visually identical
+        // at 1/4 the RAM and GPU bandwidth. The upper backdrop composites in full 8-bit color
+        // and converts once to RGB_565 to match Hero's RGB_565 surface at half the RAM.
+        val bw = if (top) w else maxOf(1, w / 2)
+        val bh = if (top) h else maxOf(1, h / 2)
+        val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
-        c.scale(w / 1920f, h / 1080f)
+        c.scale(bw / 1920f, bh / 1080f)
         if (colors.dark) {
             c.drawPaint(
                 ramp(
@@ -106,17 +111,26 @@ class Porcelain(private val colors: Palette) {
             )
         }
         bitmap.setHasAlpha(false)
+        if (top) {
+            val compact = bitmap.copy(Bitmap.Config.RGB_565, false)
+            if (compact != null) {
+                bitmap.recycle()
+                compact.setHasAlpha(false)
+                return compact
+            }
+            return bitmap
+        }
         bitmap.prepareToDraw()
         return bitmap
     }
 
-    // The draw area is 320px square inside a 400px bitmap, leaving space for penumbra.
+    // Pure Gaussian blur: half resolution (240px) is indistinguishable at 1/4 the RAM and cost.
     fun halo(): Bitmap {
-        val b = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
+        val b = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         color(0xff26d9c4.toInt())
-            .setShadowLayer(51f, 0f, 21f, colors.color(0x9913aca4.toInt(), 0xb00bdfc5.toInt()))
-        c.drawRoundRect(85f, 85f, 395f, 395f, 67f, 67f, p)
+            .setShadowLayer(25.5f, 0f, 10.5f, colors.color(0x9913aca4.toInt(), 0xb00bdfc5.toInt()))
+        c.drawRoundRect(42.5f, 42.5f, 197.5f, 197.5f, 33.5f, 33.5f, p)
         p.clearShadowLayer()
         b.prepareToDraw()
         return b
@@ -204,10 +218,13 @@ class Porcelain(private val colors: Palette) {
         return b
     }
 
-    /** System icons are cached at 2x. Their short labels stay legible on a six-column grid. */
-    fun system(studio: Studio, e: Entry, cover: Bitmap?): Bitmap {
-        val b = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+    /** System icons keep their short labels legible on both grid densities. */
+    fun system(studio: Studio, e: Entry, cover: Bitmap?, size: Int = 264): Bitmap {
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
+        if (size != 320) {
+            c.scale(size / 320f, size / 320f)
+        }
         val label = if (e.system != null && e.title == e.system.title) e.system.label else e.title
         c.save()
         // Artwork ends around y=203, leaving room before the label's cap line at y=230.

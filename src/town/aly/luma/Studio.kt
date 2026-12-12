@@ -10,23 +10,21 @@ import kotlin.math.abs
 class Studio(context: Context) {
     val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     val pen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    val regular = font(context, 450)
-    val bold = font(context, 560)
-    val heavy = font(context, 675)
+    val regular: Typeface
+    val bold: Typeface
+    val heavy: Typeface
     private val path = Path()
     private val rect = RectF()
     val glyphs = Glyphs(context)
 
     init {
+        val faces = typefaces(context.applicationContext)
+        regular = faces[0]
+        bold = faces[1]
+        heavy = faces[2]
         pen.strokeCap = Paint.Cap.ROUND
         pen.strokeJoin = Paint.Join.ROUND
     }
-
-    private fun font(context: Context, weight: Int): Typeface =
-        Typeface.Builder(context.assets, "inter.ttf")
-            .setFontVariationSettings("'opsz' 28, 'wght' " + weight)
-            .setWeight(weight)
-            .build()
 
     fun fill(color: Int): Paint {
         pen.shader = null
@@ -177,8 +175,10 @@ class Studio(context: Context) {
     }
 
     fun tile(e: Entry, cover: Bitmap?, palette: Palette): Bitmap {
-        val b = Bitmap.createBitmap(244, 244, Bitmap.Config.ARGB_8888)
+        val size = 224
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
+        c.scale(size / 244f, size / 244f)
         path.rewind()
         rect.set(0f, 0f, 244f, 244f)
         path.addRoundRect(rect, 48f, 48f, Path.Direction.CW)
@@ -208,5 +208,20 @@ class Studio(context: Context) {
         const val MINT = 0xff19dcad.toInt()
         const val INK = 0xff283241.toInt()
         const val WHITE = 0xfff7fcff.toInt()
+
+        @Volatile private var cachedFaces: Array<Typeface>? = null
+
+        private fun typefaces(context: Context): Array<Typeface> {
+            cachedFaces?.let { return it }
+            synchronized(this) {
+                cachedFaces?.let { return it }
+                fun build(weight: Int): Typeface =
+                    Typeface.Builder(context.assets, "inter.ttf")
+                        .setFontVariationSettings("'opsz' 28, 'wght' " + weight)
+                        .setWeight(weight)
+                        .build()
+                return arrayOf(build(450), build(560), build(675)).also { cachedFaces = it }
+            }
+        }
     }
 }

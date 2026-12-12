@@ -1,5 +1,6 @@
 package town.aly.luma
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.*
 import android.os.*
@@ -7,6 +8,8 @@ import android.util.LruCache
 import java.io.*
 import java.util.*
 import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class Artwork(
     context: Context,
@@ -14,6 +17,7 @@ class Artwork(
     private val repaint: () -> Unit,
     private val pageChanged: () -> Unit,
     private val sceneReady: () -> Unit,
+    private val disposePaper: (Bitmap) -> Unit = { it.recycle() },
 ) {
     class Scene {
         val item: Entry
@@ -21,6 +25,31 @@ class Artwork(
         val logo: Bitmap?
         private val poster: Paint?
         private val bounds: RectF?
+        private val refs = AtomicInteger(1)
+        @Volatile var hardwareDrawn = false
+
+        fun posterBounds(): RectF? = bounds
+
+        fun retain(): Boolean {
+            while (true) {
+                val count = refs.get()
+                if (count <= 0) return false
+                if (refs.compareAndSet(count, count + 1)) return true
+            }
+        }
+
+        fun release() {
+            if (refs.decrementAndGet() == 0 && !hardwareDrawn) {
+                backdrop?.recycle()
+                logo?.recycle()
+            }
+        }
+
+        fun dispose() {
+            refs.set(0)
+            backdrop?.recycle()
+            logo?.recycle()
+        }
 
         fun drawPoster(c: Canvas, draw: Studio, colors: Palette, wide: Boolean) {
             val bounds = bounds ?: return
@@ -49,8 +78,13 @@ class Artwork(
                 backdrop = gallery(item, wide, palette)
                 return
             }
-            val source = decode(item.hero, maxOf(panel.widthPx, panel.heightPx))
-            val mark = if (hideLogo) null else decode(item.logo, 900)
+            val margin = (if (wide) 32 else 26).toFloat()
+            val frame =
+                RectF(margin, if (wide) 128f else 114f, panel.width - margin, panel.height - margin)
+            val posterW = maxOf(1, Math.round(frame.width() * panel.scale))
+            val posterH = maxOf(1, Math.round(frame.height() * panel.scale))
+            val source = decodeCover(item.hero, posterW, posterH, false)
+            val mark = if (hideLogo) null else decode(item.logo, if (wide) 760 else 645, false)
             if (source == null) {
                 bounds = null
                 poster = null
@@ -58,11 +92,18 @@ class Artwork(
                 backdrop = null
                 return
             }
-            // Prepare a native-size texture off the render thread, including the legibility mask.
+            // Composite in full 8-bit color at exact poster dimensions, then convert once to
+            // RGB_565 (matching Hero's surface) for bit-exact output at ~41% of the original RAM.
             val w = panel.widthPx
             val h = panel.heightPx
-            val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val c = Canvas(image)
+            val zoom = maxOf(frame.width() / w, frame.height() / h)
+            val tx = frame.centerX() - w * zoom / 2
+            val ty = frame.centerY() - h * zoom / 2
+            val scratch = Bitmap.createBitmap(posterW, posterH, Bitmap.Config.ARGB_8888)
+            val c = Canvas(scratch)
+            c.scale(panel.scale, panel.scale)
+            c.translate(tx - frame.left, ty - frame.top)
+            c.scale(zoom, zoom)
             val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             var scale = maxOf(w.toFloat() / source.width, h.toFloat() / source.height)
             val dx = (w - source.width * scale) / 2
@@ -82,7 +123,7 @@ class Artwork(
                     // Pale halo behind dark lettering, computed once instead of a live blur.
                     val blur = Paint()
                     blur.setMaskFilter(BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL))
-                    val offset: IntArray = IntArray(2)
+                    val offset = IntArray(2)
                     val alpha = mark.extractAlpha(blur, offset)
                     p.color = 0xdcffffff.toInt()
                     val shadow =
@@ -100,30 +141,30 @@ class Artwork(
                 c.drawBitmap(mark, null, area, p)
                 mark.recycle()
             }
-            image.setHasAlpha(false)
+            scratch.setHasAlpha(false)
+            val image =
+                scratch.copy(Bitmap.Config.RGB_565, false)?.also {
+                    scratch.recycle()
+                    it.setHasAlpha(false)
+                } ?: scratch
             backdrop = image
             logo = null
-            // Reuse one rounded bitmap fill on both canvases. Building a new path clip on
-            // each drag frame forces the Duo's GPU to rasterize a full-size mask repeatedly.
-            val margin = (if (wide) 32 else 26).toFloat()
-            bounds =
-                RectF(margin, if (wide) 128f else 114f, panel.width - margin, panel.height - margin)
+            bounds = frame
             val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            val crop = Matrix()
-            val zoom = maxOf(bounds.width() / w, bounds.height() / h)
-            crop.setScale(zoom, zoom)
-            crop.postTranslate(bounds.centerX() - w * zoom / 2, bounds.centerY() - h * zoom / 2)
-            shader.setLocalMatrix(crop)
+            val shift = Matrix()
+            if (panel.scale != 1f) {
+                shift.setScale(1f / panel.scale, 1f / panel.scale)
+            }
+            shift.postTranslate(frame.left, frame.top)
+            shader.setLocalMatrix(shift)
             poster = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             poster.shader = shader
         }
 
-        // Immutable and identical for every scene on a given display.
-        private class Masks {
-            companion object {
-                val WIDE: Bitmap = makeShade(1920, 1080)
-                val SMALL: Bitmap = makeShade(1280, 960)
-            }
+        // Immutable and identical for every scene on a given display; allocate lazily per panel.
+        private object Masks {
+            val WIDE: Bitmap by lazy { makeShade(1920, 1080) }
+            val SMALL: Bitmap by lazy { makeShade(1280, 960) }
         }
 
         fun size(): Int = bytes(backdrop) + bytes(logo) + 1
@@ -136,6 +177,8 @@ class Artwork(
                 val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val c = Canvas(out)
                 val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val matrix = Matrix()
+                val rect = RectF()
                 val count = folder.previews.size
                 var centerWidth = (if (wide) 696 else 518).toFloat()
                 val centerHeight = (if (wide) 408 else 345).toFloat()
@@ -164,17 +207,21 @@ class Artwork(
                     val width = if (main) centerWidth else size
                     val height = if (main) centerHeight else size
                     val file = if (main) folder.hero else folder.previews[i]
-                    val b = decode(file, width.toInt() * 2)
+                    val b =
+                        decodeCover(
+                            file,
+                            Math.ceil(width.toDouble()).toInt(),
+                            Math.ceil(height.toDouble()).toInt(),
+                            false,
+                        )
                     if (b == null) continue
-                    val rect =
-                        RectF(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
+                    rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
                     val corner = height * .138f
                     p.color = Color.WHITE
                     p.setShadowLayer(17f, 0f, 12f, palette.color(0x40445874, 0x78000000))
                     c.drawRoundRect(rect, corner, corner, p)
                     p.clearShadowLayer()
                     val scale = maxOf(width / b.width, height / b.height)
-                    val matrix = Matrix()
                     matrix.setScale(scale, scale)
                     matrix.postTranslate(x - b.width * scale / 2, h / 2f - b.height * scale / 2)
                     val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -194,14 +241,23 @@ class Artwork(
             }
 
             private fun dark(logo: Bitmap): Boolean {
+                val width = logo.width
+                val height = logo.height
+                if (width <= 1 || height <= 1) return false
+                val row = IntArray(width)
                 var count = 0
                 var dark = 0
-                for (x in 1 until logo.width step 9) {
-                    for (y in 1 until logo.height step 9) {
-                        val color = logo.getPixel(x, y)
-                        if (Color.alpha(color) < 160) continue
+                for (y in 1 until height step 9) {
+                    logo.getPixels(row, 0, width, 0, y, width, 1)
+                    for (x in 1 until width step 9) {
+                        val color = row[x]
+                        if (color ushr 24 < 160) continue
                         count++
-                        if (Color.red(color) + Color.green(color) + Color.blue(color) < 240) {
+                        if (
+                            ((color shr 16) and 0xff) +
+                                ((color shr 8) and 0xff) +
+                                (color and 0xff) < 240
+                        ) {
                             dark++
                         }
                     }
@@ -243,22 +299,67 @@ class Artwork(
         }
     }
 
-    private val main = Handler(Looper.getMainLooper())
-    private val tiles = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
-    private var tileGeneration = 0
-    private val scenes = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
-    private val cache: LruCache<Entry, Scene> =
-        object : LruCache<Entry, Scene>(36 * 1024 * 1024) {
-            override fun sizeOf(e: Entry, scene: Scene): Int = scene.size()
+    private class PriorityJob(
+        private val priority: Int,
+        private val order: Long,
+        private val task: Runnable,
+    ) : Runnable, Comparable<PriorityJob> {
+        override fun run() = task.run()
+
+        override fun compareTo(other: PriorityJob): Int {
+            val byPriority = priority.compareTo(other.priority)
+            return if (byPriority != 0) byPriority else other.order.compareTo(order)
         }
-    private val icons: LruCache<Entry, Bitmap> = LruCache(HOME_ICONS)
+    }
+
+    private val context = context.applicationContext
+    private val lowRam = isLowRam(this.context)
+    private val main = Handler(Looper.getMainLooper())
+    private val tiles =
+        ThreadPoolExecutor(
+            1,
+            1,
+            0L,
+            TimeUnit.MILLISECONDS,
+            LinkedBlockingQueue(),
+            workerThreads("Luma-Tiles"),
+        )
+    private var tileGeneration = 0
+    private val scenes =
+        ThreadPoolExecutor(
+            2,
+            2,
+            0L,
+            TimeUnit.MILLISECONDS,
+            PriorityBlockingQueue(),
+            workerThreads("Luma-Scenes"),
+        )
+    private val sequence = AtomicLong(0)
+    private val cache: LruCache<Entry, Scene> =
+        object : LruCache<Entry, Scene>((if (lowRam) 14 else 18) * 1024 * 1024) {
+            override fun sizeOf(e: Entry, scene: Scene): Int = scene.size()
+
+            override fun entryRemoved(
+                evicted: Boolean,
+                key: Entry,
+                oldValue: Scene,
+                newValue: Scene?,
+            ) {
+                if (oldValue !== newValue) {
+                    oldValue.release()
+                }
+            }
+        }
+    private val icons: LruCache<Entry, Bitmap> = LruCache(if (lowRam) 36 else 48)
     private val pending: MutableSet<Entry> = HashSet()
     private val visibleTiles: MutableSet<Entry> = HashSet()
-    private val context = context.applicationContext
-    private val studio = Studio(context)
+    private val studio = Studio(this.context)
     private val material = Porcelain(palette)
-    private var wanted: Entry? = null
-    private var closed = false
+    @Volatile private var wanted: Entry? = null
+    @Volatile private var predicted: Entry? = null
+    @Volatile private var neighbor: Entry? = null
+    @Volatile private var closed = false
+    @Volatile var wallpaperHardwareDrawn = false
     var wallpaper: Bitmap? = null
     var field: Bitmap? = null
     var glass: Bitmap? = null
@@ -266,6 +367,20 @@ class Artwork(
     var halo: Bitmap? = null
     var current: Scene? = null
         private set
+
+    private fun setCurrent(scene: Scene?) {
+        if (current === scene) return
+        val next = scene?.takeIf { it.retain() }
+        val previous = current
+        current = next
+        previous?.release()
+    }
+
+    private fun recyclePaper(paper: Bitmap?) {
+        if (paper != null && !wallpaperHardwareDrawn) {
+            disposePaper(paper)
+        }
+    }
 
     // Only allocate backdrops for the current arrangement. Returning from a game
     // recreates them off the UI thread. A late result cannot refill a stopped Home.
@@ -275,34 +390,46 @@ class Artwork(
     internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout?) {
         val screens = gridLayout to heroLayout
         if (closed || arrangement == screens) return
-        icons.resize(HOME_ICONS)
+        icons.resize(if (lowRam) 44 else 64)
         if (heroLayout == null) {
             releaseScenes()
             panel = null
+            recyclePaper(wallpaper)
             wallpaper = null
         }
         arrangement = screens
         val generation = ++backgroundGeneration
-        val needMaterials = glass == null
-        scenes.execute {
-            val background = Porcelain(palette)
-            val tile = if (needMaterials) background.glass(false) else null
-            val lit = if (needMaterials) background.glass(true) else null
-            val pool = if (needMaterials) background.halo() else null
-            val grid = background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
-            val art = heroLayout?.let { background.backdrop(it.widthPx, it.heightPx, true) }
-            main.post {
-                if (closed || generation != backgroundGeneration) return@post
-                if (needMaterials) {
-                    glass = tile
-                    litGlass = lit
-                    halo = pool
-                }
-                field = grid
-                wallpaper = art
-                changed()
-            }
-        }
+        val needMaterials = glass == null || litGlass == null || halo == null
+        scenes.execute(
+            PriorityJob(
+                0,
+                sequence.incrementAndGet(),
+                {
+                    if (closed || generation != backgroundGeneration) return@PriorityJob
+                    val background = Porcelain(palette)
+                    val tile = if (needMaterials) background.glass(false) else null
+                    val lit = if (needMaterials) background.glass(true) else null
+                    val pool = if (needMaterials) background.halo() else null
+                    val grid = background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
+                    val art =
+                        heroLayout?.let { background.backdrop(it.widthPx, it.heightPx, true) }
+                    main.post {
+                        if (closed || generation != backgroundGeneration) {
+                            art?.recycle()
+                            return@post
+                        }
+                        if (tile != null) glass = tile
+                        if (lit != null) litGlass = lit
+                        if (pool != null) halo = pool
+                        field = grid
+                        recyclePaper(wallpaper)
+                        wallpaperHardwareDrawn = false
+                        wallpaper = art
+                        changed()
+                    }
+                },
+            )
+        )
     }
 
     fun closeDrawer() {
@@ -314,13 +441,26 @@ class Artwork(
         icons.resize(Shelf.TRAY_SIZE + 2)
     }
 
-    fun stopHome() {
+    fun stopHome(keepCompanion: Boolean = false) {
         ++backgroundGeneration
         arrangement = null
-        field = null
+        recyclePaper(wallpaper)
         wallpaper = null
+        litGlass = null
+        halo = null
+        if (!keepCompanion || !palette.dark) {
+            field = null
+            glass = null
+        }
         releaseScenes()
         closeDrawer()
+    }
+
+    fun trimMemory(keepCompanion: Boolean) {
+        stopHome(keepCompanion)
+        if (!keepCompanion) {
+            icons.evictAll()
+        }
     }
 
     private fun changed() {
@@ -332,6 +472,10 @@ class Artwork(
     fun tile(item: Entry): Bitmap? = icons.get(item)
 
     fun loadPage(browser: Browser, stride: Int) {
+        val targetCache = (browser.capacity() * 2 + 12).coerceIn(32, if (lowRam) 44 else 64)
+        if (icons.maxSize() != targetCache) {
+            icons.resize(targetCache)
+        }
         visibleTiles.clear()
         for (shortcut in browser.tray) {
             visibleTiles.add(shortcut)
@@ -385,33 +529,44 @@ class Artwork(
     fun loadTile(item: Entry) {
         if (closed || icons.get(item) != null || !pending.add(item)) return
         val generation = tileGeneration
+        val wideGrid = arrangement?.first?.wide == true
         tiles.execute {
-            var cover: Bitmap? = decode(item.cover, if (item.folder()) 680 else 350)
+            if (closed || generation != tileGeneration) return@execute
+            var cover: Bitmap? =
+                if (item.app != null) null
+                else if (item.folder()) decodeCover(item.cover, 178, 167, false)
+                else decode(item.cover, 244, false)
             if (item.app != null) {
                 try {
                     val drawable = context.packageManager.getActivityIcon(item.app)
-                    cover = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
+                    val appBitmap = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
                     drawable.setBounds(0, 0, 224, 224)
-                    drawable.draw(Canvas(cover))
+                    drawable.draw(Canvas(appBitmap))
+                    cover = appBitmap
                 } catch (_: Exception) {
                     cover = null
                 }
             }
             val icon =
-                if (item.folder()) material.system(studio, item, cover)
-                else studio.tile(item, cover, palette)
+                try {
+                    if (item.folder()) material.system(studio, item, cover, if (wideGrid) 304 else 264)
+                    else studio.tile(item, cover, palette)
+                } finally {
+                    cover?.recycle()
+                }
             main.post {
-                if (closed || generation != tileGeneration) return@post
+                if (closed || generation != tileGeneration) {
+                    icon.recycle()
+                    return@post
+                }
                 pending.remove(item)
                 icons.put(item, icon)
-                if (!closed) {
-                    if (wanted != null && item === wanted && current == null) {
-                        changed()
-                    } else if (
-                        arrangement == null || item === neighbor || visibleTiles.contains(item)
-                    ) {
-                        pageChanged()
-                    }
+                if (wanted != null && item === wanted && current == null) {
+                    changed()
+                } else if (
+                    arrangement == null || item === neighbor || visibleTiles.contains(item)
+                ) {
+                    pageChanged()
                 }
             }
         }
@@ -422,21 +577,26 @@ class Artwork(
     // All queue bookkeeping belongs to the UI thread. Keep the visible selection and one
     // predicted neighbor. An in-flight neighbor becomes the main request without decoding twice.
     private val loading = hashMapOf<Entry, Runnable>()
-    private var predicted: Entry? = null
-    private var neighbor: Entry? = null
 
     fun preview(entry: Entry): Scene? {
-        if (entry === wanted && current != null) return current
+        val active = current
+        if (entry === wanted && active != null) {
+            active.hardwareDrawn = true
+            return active
+        }
         if (entry !== neighbor) {
             neighbor = entry
             loadTile(entry)
-            preload(entry)
+            preload(entry, 1)
         }
-        return cache.get(entry)
+        return cache.get(entry)?.also { it.hardwareDrawn = true }
     }
 
     fun forget(item: Entry) {
         cache.remove(item)
+        if (current?.item === item) {
+            setCurrent(null)
+        }
         val job = loading.remove(item)
         if (job != null) {
             scenes.remove(job)
@@ -454,12 +614,15 @@ class Artwork(
         loading.entries.removeIf { pair ->
             pair.key !== item && pair.key !== next && scenes.remove(pair.value)
         }
-        current = if (item == null) null else cache.get(item)
-        preload(item)
-        preload(next)
+        setCurrent(if (item == null) null else cache.get(item))
+        preload(item, 0)
+        preload(next, 2)
     }
 
-    private fun preload(item: Entry?) {
+    private fun isStillNeeded(item: Entry): Boolean =
+        !closed && (item === wanted || item === predicted || item === neighbor)
+
+    private fun preload(item: Entry?, priority: Int) {
         if (
             closed ||
                 item == null ||
@@ -470,27 +633,37 @@ class Artwork(
             return
         val hideLogo = item.hideLogo
         val layout = panel ?: return
-        val job =
-            object : Runnable {
-                override fun run() {
+        lateinit var job: Runnable
+        job =
+            PriorityJob(
+                priority,
+                sequence.incrementAndGet(),
+                {
+                    if (!isStillNeeded(item)) {
+                        main.post { loading.remove(item, job) }
+                        return@PriorityJob
+                    }
                     val ready = Scene(item, layout, hideLogo, palette)
+                    if (!isStillNeeded(item)) {
+                        ready.dispose()
+                        main.post { loading.remove(item, job) }
+                        return@PriorityJob
+                    }
                     main.post {
-                        if (
-                            !loading.remove(item, this) ||
-                                closed ||
-                                item !== wanted && item !== predicted && item !== neighbor
-                        )
+                        if (!loading.remove(item, job) || !isStillNeeded(item)) {
+                            ready.dispose()
                             return@post
+                        }
                         cache.put(item, ready)
                         if (item === wanted) {
-                            current = ready
+                            setCurrent(ready)
                             sceneReady()
                         } else if (item === neighbor) {
                             pageChanged()
                         }
                     }
-                }
-            }
+                },
+            )
         loading.put(item, job)
         scenes.execute(job)
     }
@@ -498,8 +671,8 @@ class Artwork(
     private fun releaseScenes() {
         for (job in loading.values) scenes.remove(job)
         loading.clear()
+        setCurrent(null)
         cache.evictAll()
-        current = null
         wanted = null
         neighbor = null
         predicted = null
@@ -508,30 +681,81 @@ class Artwork(
 
     fun close() {
         closed = true
+        ++backgroundGeneration
         scenes.shutdownNow()
         tiles.shutdownNow()
-        releaseScenes()
+        stopHome(false)
+        icons.evictAll()
     }
 
     companion object {
-        private const val HOME_ICONS = 84
-
         private fun bytes(b: Bitmap?): Int = if (b == null) 0 else b.allocationByteCount
 
-        fun decode(file: File?, max: Int): Bitmap? {
+        private fun isLowRam(context: Context): Boolean {
+            val manager = context.getSystemService(ActivityManager::class.java) ?: return false
+            val info = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(info)
+            return info.totalMem <= 4_800_000_000L
+        }
+
+        private fun workerThreads(name: String): ThreadFactory = ThreadFactory { runnable ->
+            Thread(
+                {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_LESS_FAVORABLE)
+                    runnable.run()
+                },
+                name,
+            )
+        }
+
+        fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? {
             if (file == null) return null
             try {
                 return ImageDecoder.decodeBitmap(
                     ImageDecoder.createSource(file),
-                    { decoder, info, source ->
-                        val w = info.size.getWidth()
-                        val h = info.size.getHeight()
+                    { decoder, info, _ ->
+                        val w = info.size.width
+                        val h = info.size.height
                         if (maxOf(w, h) > max) {
                             val scale = max.toFloat() / maxOf(w, h)
                             decoder.setTargetSize(
                                 maxOf(1, Math.round(w * scale)),
                                 maxOf(1, Math.round(h * scale)),
                             )
+                        }
+                        if (lowRam) {
+                            decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
+                        }
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+                    },
+                )
+            } catch (_: IOException) {
+                return null
+            } catch (_: RuntimeException) {
+                return null
+            }
+        }
+
+        /** Decode at the minimum size needed to center-crop into targetW x targetH without upscaling. */
+        fun decodeCover(file: File?, targetW: Int, targetH: Int, lowRam: Boolean = false): Bitmap? {
+            if (file == null) return null
+            try {
+                return ImageDecoder.decodeBitmap(
+                    ImageDecoder.createSource(file),
+                    { decoder, info, _ ->
+                        val w = info.size.width
+                        val h = info.size.height
+                        if (w > 0 && h > 0) {
+                            val scale = maxOf(targetW.toFloat() / w, targetH.toFloat() / h)
+                            if (scale < 1f) {
+                                decoder.setTargetSize(
+                                    maxOf(1, Math.round(w * scale)),
+                                    maxOf(1, Math.round(h * scale)),
+                                )
+                            }
+                        }
+                        if (lowRam) {
+                            decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
                         }
                         decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
                     },

@@ -44,7 +44,7 @@ class Companion : Activity() {
         home.companion = this
         started = intent.getLongExtra("started", SystemClock.uptimeMillis())
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window.setBackgroundDrawable(null)
         light = CompanionLight(this)
         root = FrameLayout(this)
         setContentView(root)
@@ -72,8 +72,8 @@ class Companion : Activity() {
                         material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
                     else null
                 val glass = if (needsField) material.glass(false) else null
-                val banner = Artwork.decode(item.hero, 1280)
-                val cover = Artwork.decode(item.cover, 360)
+                val banner = Artwork.decodeCover(item.hero, 1280, 774, true)
+                val cover = Artwork.decode(item.cover, 280, true)
                 if (banner != null) {
                     banner.prepareToDraw()
                 }
@@ -117,6 +117,12 @@ class Companion : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (::view.isInitialized) {
+            view.banner = null
+            view.cover = null
+            view.field = null
+            view.glass = null
+        }
         if (::home.isInitialized && home.companion === this) {
             home.companion = null
         }
