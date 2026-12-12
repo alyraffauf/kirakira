@@ -33,7 +33,7 @@ dependency com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-
   dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79
 dependency net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar \
   f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2
-sources=(src/town/aly/luma/*.java tests/*.java)
+sources=(src/town/aly/luma/*.java tests/*.java tests/device/*.java)
 if [[ "$mode" != --unit ]]; then
   dependency org/quicktheories/quicktheories/0.26/quicktheories-0.26.jar \
     3e2af5d5d5337608c803eb5259a2a440a61f50f5735a89bc82060fe844f5fdb8

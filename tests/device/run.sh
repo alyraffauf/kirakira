@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+case "${1:-home}" in
+  home|companion) ;;
+  *) echo "Usage: $0 [home|companion]" >&2; exit 2 ;;
+esac
+sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
+export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
+platform="$sdk/platforms/android-35/android.jar"
+key="$HOME/.android/luma-dev.keystore"
+test -f "$key" || { echo 'Run ./build.sh first' >&2; exit 1; }
+adb get-state >/dev/null
+package=town.aly.luma.check
+if adb shell pm path "$package" | grep -q '^package:'; then
+  echo "Test package $package already exists" >&2
+  exit 1
+fi
+mkdir -p build
+work=$(mktemp -d build/reader.XXXXXX)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/classes" "$work/dex"
+javac --release 17 -encoding UTF-8 -cp "$platform" -d "$work/classes" tests/device/Reader.java
+jar cf "$work/test.jar" -C "$work/classes" .
+aapt2 link -I "$platform" --manifest tests/device/AndroidManifest.xml -o "$work/reader.apk"
+d8 --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/test.jar"
+(cd "$work/dex" && zip -q ../reader.apk classes.dex)
+zipalign -f 4 "$work/reader.apk" "$work/aligned.apk"
+apksigner sign --ks "$key" --ks-pass pass:android --out "$work/test.apk" "$work/aligned.apk"
+adb install -t --no-incremental "$work/test.apk"
+trap 'adb uninstall "$package"; rm -rf "$work"' EXIT
+adb shell am instrument -w -e screen "${1:-home}" "$package/.Reader" | tee "$work/result"
+grep -q '^Luma accessibility passed' "$work/result"

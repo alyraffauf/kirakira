@@ -1,6 +1,6 @@
 # Testing Luma
 
-Run from the repository root with JDK 21 and Android SDK Platform 35. The tests use temporary files on the host. They need no device, ROMs, account or API key. On first use, `test.sh` uses curl to download QuickTheories, kXML and Android JSON from Maven Central. It checks their SHA-256 digests with shasum on every run. The cache lives under `build/test-deps`. The APK build uses none of these libraries.
+Run from the repository root with JDK 21 and Android SDK Platform 35. The `./test.sh` suites use temporary files on the host. They need no device, ROMs, account or API key. On first use, `test.sh` uses curl to download QuickTheories, kXML and Android JSON from Maven Central. It checks their SHA-256 digests with shasum on every run. The cache lives under `build/test-deps`. The APK build uses none of these libraries.
 
 ```sh
 ./test.sh
@@ -24,6 +24,16 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 | `art` | Shared image paths, partial coverage, explicit choices, resets, removals and reorders. Independently rank the candidates for the tile, banner and four previews. |
 | `hash` | Synthesize cartridges with header, byte order and block boundary variations. Compare raw and ZIP digests with the expected logical bytes. Each of three file-heavy properties gets one tenth of the budget, between 1 and 200 examples. |
 | `scan` | Exhaust all 96 combinations of two ROM metadata states, XML record ordering and cover source types. Include a nested namesake, save files and a hidden file. This suite ignores the random seed and budget. |
+
+## Screen readers on the Duo
+
+The host build compiles the Android test client. Run it separately on a Duo with Luma installed, USB debugging authorized and `ANDROID_SERIAL` set. Each run installs a temporary test APK, reads Luma's controls through Android UiAutomation and uninstalls the client on exit. It leaves existing accessibility services enabled. Use an Apps collection with at least two pages and at least two tiles on the current page.
+
+1. Start on the Luma Home grid with no dialog open. Run `./tests/device/run.sh home`. It focuses and previews an app, checks that its artwork changed on the other display, pages away and rejects the old tile's action. It scrolls back and returns Home. Repeat after swapping screens with Select.
+2. Open a single-screen app such as Clock from Luma. With the companion visible and awake, run `./tests/device/run.sh companion`. It pages through the drawer, opens and cancels a favorite prompt, checks that the brightness slider advertises a range and an adjustment action, and blanks and wakes the lower screen. It does not adjust brightness or save a favorite.
+3. On a device with TalkBack and speech installed, check spoken labels, touch exploration, swipe order, the actions menu, and focus after closing a dialog. Try a game, a folder and a tray shortcut. Confirm the D-pad still controls the upper app during a companion session.
+
+The client checks the controls presented to accessibility services. Listening to TalkBack and checking its behavior across displays are separate manual checks.
 
 ## Navigation on the Duo
 
