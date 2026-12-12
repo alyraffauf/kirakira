@@ -6,7 +6,7 @@ Browse your library on the lower display while the upper display shows folder ca
 
 <p align="center">
   <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="KiraKira Light on the Retroid Pocket Duo Lite, showing the Game Boy Color gallery, themed top status pills, system folders, and shortcut tray."></a>
-  <a href="docs/screenshots/thor.webp"><img src="docs/screenshots/thor.webp" width="48%" alt="KiraKira Dark on the AYN Thor, showing the Game Boy Advance gallery, themed obsidian status pills, system folders, and shortcut tray."></a>
+  <a href="docs/screenshots/thor.webp"><img src="docs/screenshots/thor.webp" width="48%" alt="KiraKira Dark on the AYN Thor, showing the PlayStation 2 cover fan with ambient wash, themed obsidian status pills, system folders, and shortcut tray."></a>
 </p>
 
 <p align="center"><em>Duo Lite in KiraKira Light and AYN Thor in KiraKira Dark, captured at native proportions. <a href="docs/screenshots/library.webp">View a game folder.</a></em></p>
