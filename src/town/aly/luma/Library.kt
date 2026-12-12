@@ -287,7 +287,7 @@ class Library {
             listFiles()?.firstOrNull { it.name == name }
                 ?: listFiles()?.firstOrNull { it.name.equals(name, true) }
 
-        private fun findLibrary(context: Context): File? {
+        internal fun findLibrary(context: Context): File? {
             val volumes = context.getSystemService(StorageManager::class.java).storageVolumes
             val roots =
                 volumes.filter { it.isRemovable }.mapNotNull { it.directory } +

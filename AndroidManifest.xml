@@ -16,6 +16,8 @@
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true">
+        <provider android:name=".RomProvider" android:authorities="town.aly.luma.rom"
+            android:exported="false" android:grantUriPermissions="true"/>
         <activity android:name=".Home" android:exported="true" android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode">

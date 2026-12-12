@@ -55,8 +55,11 @@ object Players {
         fun value(text: String): String =
             when (text) {
                 "%ROM%" -> file.absolutePath
-                "%ROMSAF%",
-                "%ROMPROVIDER%" -> document.toString()
+                "%ROMSAF%" -> document.toString()
+                "%ROMPROVIDER%" -> {
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    RomProvider.uri(file).toString()
+                }
                 "%INJECT%=%ROM%" -> readShortcut(file)
                 else -> {
                     val result =
