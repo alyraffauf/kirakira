@@ -58,7 +58,12 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
     fun settle(step: Int, now: Long) {
         if (!advance(step)) return
         released = now
-        releaseOffset = offset + (step - crossed) * width
+        var distance = offset + (step - crossed) * width
+        val lap = pages * width
+        if (lap > 0f && abs(distance) >= lap) {
+            distance %= lap
+        }
+        releaseOffset = distance
         duration = if (releaseOffset == 0f) 0 else 110 + Math.round(abs(releaseOffset) * 150 / width)
         drawFromSelection(releaseOffset)
     }

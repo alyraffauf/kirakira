@@ -28,6 +28,18 @@ object NavigationTest {
         check(!midAnim.animate(66L, true) && midAnim.offset() == 0f && midAnim.selectedPage == 3) {
             "Pager.move must clear active animation state"
         }
+        // Repeated rapid page commands must not accumulate multi-lap settle times.
+        val rapid = Pager(2, 0, 1280f)
+        var t = 0L
+        repeat(32) {
+            rapid.settle(1, t)
+            t += 16L
+            rapid.animate(t, true)
+        }
+        check(!rapid.animate(t + 600L, true) && rapid.offset() == 0f) {
+            "Repeated pager commands accumulated multi-lap settle time"
+        }
+        check(AppPages(Int.MAX_VALUE).pages > 0) { "AppPages overflowed at Int.MAX_VALUE" }
         // Exercise every displacement in both orientations and check the first held
         // frame after grabbing an in-flight animation.
         for (width in intArrayOf(1280, 1920)) {

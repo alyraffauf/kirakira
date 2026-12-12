@@ -3,7 +3,8 @@ package town.aly.kirakira
 import kotlin.math.abs
 
 /** A separate page cursor keeps the companion from changing Home's selection. */
-class AppPages(private val count: Int) : Pager((count + SIZE - 1) / SIZE, 0, WIDTH.toFloat()) {
+class AppPages(private val count: Int) :
+    Pager(if (count <= 0) 0 else (count - 1) / SIZE + 1, 0, WIDTH.toFloat()) {
     fun start(): Int = selectedPage * SIZE
 
     fun end(): Int = minOf(count, start() + SIZE)

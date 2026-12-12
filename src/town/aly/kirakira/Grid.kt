@@ -306,13 +306,21 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         }
         // The focus child normally draws separately from the grid. A vertical pull must clip
         // the tile, its halo and its caption together, between the fixed toolbar and tray.
-        focus.alpha = if (dy == 0f) 1f else 0f
+        val selectedPage = browser.cursor / browser.capacity()
+        val focusVisible =
+            dy == 0f &&
+                (pager == null ||
+                    dx == 0f && pager.page() == selectedPage ||
+                    dx != 0f &&
+                        (selectedPage == pager.page() ||
+                            selectedPage == pager.relative(if (dx < 0) 1 else -1)))
+        focus.alpha = if (focusVisible) 1f else 0f
         if (dy != 0f) {
             cursor(c)
         }
         if (!dragging) {
             var tx = dx
-            if (pager != null && pager.page() != browser.cursor / browser.capacity()) {
+            if (pager != null && pager.page() != selectedPage) {
                 tx += if (dx < 0) logicalWidth else -logicalWidth
             }
             translateFocus(tx, dy)
@@ -1199,7 +1207,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (touch.ended) {
             val dy = pull.position
             pull.settle(0f, touch.time)
-            if (!touch.cancelled) {
+            if (!touch.cancelled && touch.vertical) {
                 if (dy > 115) {
                     home.back()
                 } else if (dy < -115) {
