@@ -78,8 +78,9 @@ class CanvasAccess(
         }
 
         fun slider(minimum: Int, percent: Int, action: (Int) -> Unit) {
-            this.minimum = minOf(minimum, percent)
-            progress = percent
+            val clamped = percent.coerceIn(0, 100)
+            this.minimum = minOf(minimum.coerceIn(0, 100), clamped)
+            progress = clamped
             adjust = action
         }
 
@@ -108,7 +109,7 @@ class CanvasAccess(
                 Math.round(b * sy),
             )
         val child = Control(label, bounds, click)
-        if (bounds.intersect(0, 0, host.width, host.height)) {
+        if (!bounds.isEmpty && bounds.intersect(0, 0, host.width, host.height)) {
             val id = ids.computeIfAbsent(key, { ignored -> ++nextId })
             controls.put(id, child)
         }
@@ -143,6 +144,7 @@ class CanvasAccess(
     fun exploring(): Boolean = manager.isTouchExplorationEnabled()
 
     private fun update() {
+        if (host.width <= 0 || host.height <= 0) return
         if (!dirty && measuredWidth == host.width && measuredHeight == host.height) return
         dirty = false
         measuredWidth = host.width
@@ -160,8 +162,9 @@ class CanvasAccess(
             event(id, TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED, previousFocus)
         }
         if (hovered != HOST_VIEW_ID && !controls.containsKey(hovered)) {
-            event(hovered, TYPE_VIEW_HOVER_EXIT, previousHover)
+            val id = hovered
             hovered = HOST_VIEW_ID
+            event(id, TYPE_VIEW_HOVER_EXIT, previousHover)
         }
     }
 
@@ -269,7 +272,7 @@ class CanvasAccess(
     }
 
     override fun performAction(id: Int, action: Int, args: Bundle?): Boolean {
-        if (!host.isShown()) return false
+        if (!host.isShown() || host.width <= 0 || host.height <= 0) return false
         update()
         val direction =
             if (action == ACTION_SCROLL_FORWARD) 1
@@ -316,7 +319,10 @@ class CanvasAccess(
             val percent = minOf(100, maxOf(c.minimum, Math.round(value)))
             if (percent == c.progress) return direction == 0
             c.adjust?.invoke(percent)
-            event(id, TYPE_VIEW_SELECTED)
+            update()
+            if (controls.containsKey(id)) {
+                event(id, TYPE_VIEW_SELECTED)
+            }
         } else {
             return false
         }
@@ -328,21 +334,24 @@ class CanvasAccess(
         update()
         var next = HOST_VIEW_ID
         if (motion.actionMasked != MotionEvent.ACTION_HOVER_EXIT) {
+            val x = Math.floor(motion.x.toDouble()).toInt()
+            val y = Math.floor(motion.y.toDouble()).toInt()
             for (row in controls.entries) {
-                if (row.value.bounds.contains(motion.x.toInt(), motion.y.toInt())) {
+                if (row.value.bounds.contains(x, y)) {
                     next = row.key
                     break
                 }
             }
         }
         if (next != hovered) {
+            val previous = hovered
+            hovered = next
             if (next != HOST_VIEW_ID) {
                 event(next, TYPE_VIEW_HOVER_ENTER)
             }
-            if (hovered != HOST_VIEW_ID) {
-                event(hovered, TYPE_VIEW_HOVER_EXIT)
+            if (previous != HOST_VIEW_ID) {
+                event(previous, TYPE_VIEW_HOVER_EXIT)
             }
-            hovered = next
         }
         return true
     }
