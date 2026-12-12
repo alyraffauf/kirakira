@@ -105,6 +105,10 @@ public final class Reader extends Instrumentation {
                                         && !n.isSelected()
                                         && label(n).contains(", app")
                                         && !label(n).startsWith("Tray, "));
+        Rect tile = new Rect();
+        app.getBoundsInScreen(tile);
+        require(tile.width() > 0 && Math.abs(tile.width() - tile.height()) <= 1,
+                "Distorted app tile on display " + grid + " " + tile);
         act(app, ACTION_ACCESSIBILITY_FOCUS);
         await("accessibility focus", n -> n.equals(app) && n.isAccessibilityFocused());
         var preview =

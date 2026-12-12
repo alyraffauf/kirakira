@@ -7,7 +7,7 @@ import android.view.*
 import kotlin.math.abs
 import town.aly.luma.Companion as GameCompanion
 
-/** Touch surface laid out in the native 1280 x 960 coordinate space. */
+/** The toolbar and tray stay pinned to the display while the app drawer moves. */
 class CompanionView(private val activity: GameCompanion) : View(activity) {
     private val home: Home
     private val item: Entry
@@ -27,7 +27,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private var trophyLeft: Float = Float.NaN
     private val drag = TouchDrag()
     private val drawerY: Slide
-    private val drawerHeight: Int
+    private val panel = PanelLayout.forWindow(activity, wide = false)
+    private val extra = panel.extraHeight
+    private val drawerHeight: Float
     private var pulling = false
     private var wasOpen = false
     private val hideSlider: Runnable = Runnable {
@@ -57,16 +59,16 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         item = activity.item
         colors = Palette(true)
         draw = Studio(activity)
-        tray = QuickTray(home, draw, 1280f, 960f, colors)
-        drawerHeight = if (home.browser.tray.isEmpty()) 960 else 811
-        drawerY = Slide(drawerHeight.toFloat())
+        tray = QuickTray(home, draw, 1280f, panel.height, colors)
+        drawerHeight = if (home.browser.tray.isEmpty()) panel.height else panel.height - 149f
+        drawerY = Slide(drawerHeight)
         val base = colors.canvas
         shade.setShader(
             LinearGradient(
                 0f,
                 130f,
                 0f,
-                774f,
+                774f + extra,
                 intArrayOf(
                     0x19061423,
                     0x00061423,
@@ -78,7 +80,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 Shader.TileMode.CLAMP,
             )
         )
-        access = CanvasAccess(this, 1280f, 960f, ::describe)
+        access = CanvasAccess(this, 1280f, panel.height, ::describe)
     }
 
     override fun getAccessibilityNodeProvider(): CanvasAccess = access
@@ -94,7 +96,15 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private fun describe(out: CanvasAccess) {
         if (activity.promptOpen()) return
         if (activity.sleeping()) {
-            out.add("wake", "Wake lower screen", 0f, 0f, 1280f, 960f, { activate(Target.WAKE) })
+            out.add(
+                "wake",
+                "Wake lower screen",
+                0f,
+                0f,
+                1280f,
+                panel.height,
+                { activate(Target.WAKE) },
+            )
             return
         }
         if (badgesOpen) {
@@ -161,7 +171,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             )
             out.add("moon", "Blank lower screen", 1069f, 0f, 1280f, 135f, { activate(Target.MOON) })
             val playing = "Playing " + CanvasAccess.label(item)
-            out.add("playing", playing, 0f, 135f, 1280f, 673f, null).liveLabel {
+            out.add("playing", playing, 0f, 135f, 1280f, 673f + extra, null).liveLabel {
                 playing +
                     ", elapsed " +
                     PlaySession.elapsed(SystemClock.uptimeMillis() - activity.started)
@@ -172,9 +182,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                     "achievements",
                     "Achievements, " + score.earned + " of " + score.total + " earned",
                     0f,
-                    673f,
+                    673f + extra,
                     1280f,
-                    790f,
+                    790f + extra,
                     { activate(Target.TROPHY) },
                 )
             }
@@ -224,14 +234,14 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         c.drawColor(if (activity.sleeping()) Color.BLACK else colors.canvas)
         if (activity.sleeping()) return
         c.save()
-        c.scale(width / 1280f, height / 960f)
+        c.scale(width / 1280f, height / panel.height)
         if (drawerY.animate(drawingTime, android.animation.ValueAnimator.areAnimatorsEnabled())) {
             postInvalidateOnAnimation()
-        } else if (drawer != null && drawerY.position == drawerHeight.toFloat() && !pulling) {
+        } else if (drawer != null && drawerY.position == drawerHeight && !pulling) {
             closeDrawer()
         }
         if (banner == null || badgesOpen) {
-            draw.bitmap(c, field, 0f, 0f, 1280f, 960f, true)
+            draw.bitmap(c, field, 0f, 0f, 1280f, panel.height, true)
         }
         if (badgesOpen) {
             draw.hinge(c, 1280f, colors)
@@ -250,8 +260,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (drawer != null) {
                 c.save()
                 c.translate(0f, drawerY.position)
-                c.drawRect(0f, 0f, 1280f, 960f, draw.fill(colors.canvas))
-                draw.bitmap(c, field, 0f, 0f, 1280f, 960f, true)
+                c.drawRect(0f, 0f, 1280f, panel.height, draw.fill(colors.canvas))
+                draw.bitmap(c, field, 0f, 0f, 1280f, panel.height, true)
                 c.clipRect(0f, 0f, 1280f, drawerHeight - drawerY.position)
                 drawer?.render(c)
                 c.restore()
@@ -300,8 +310,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun game(c: Canvas) {
         c.save()
-        c.clipRect(0, 130, 1280, 774)
-        draw.bitmap(c, banner, 0f, 130f, 1280f, 774f, true)
+        c.clipRect(0f, 130f, 1280f, 774f + extra)
+        draw.bitmap(c, banner, 0f, 130f, 1280f, 774f + extra, true)
         c.drawPaint(shade)
         c.restore()
         val tile = if (cover == null) home.art.tile(item) else cover
@@ -310,7 +320,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             val aspect = tile.width / tile.height.toFloat()
             val w = minOf(280f, 212 * aspect)
             val h = w / aspect
-            val top = 645 - h / 2
+            val top = 645 + extra - h / 2
             val radius = minOf(w, h) * .12f
             glass(c, 65f, top - 6, 77 + w, top + h + 6, radius + 6)
             clip.rewind()
@@ -321,15 +331,24 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             c.restore()
             left = 111 + w
         }
-        draw.label(c, item.system?.title ?: "Apps", left, 586f, 34f, colors.ink, draw.bold, LEFT)
-        draw.fit(c, item.title, left, 662f, 61f, 1210 - left, colors.ink, LEFT)
-        stats(c, left, 725f)
+        draw.label(
+            c,
+            item.system?.title ?: "Apps",
+            left,
+            586f + extra,
+            34f,
+            colors.ink,
+            draw.bold,
+            LEFT,
+        )
+        draw.fit(c, item.title, left, 662f + extra, 61f, 1210 - left, colors.ink, LEFT)
+        stats(c, left, 725f + extra)
     }
 
     private fun app(c: Canvas) {
-        draw.icon(c, home.art, item, glass, colors, 640f, 389f, 143f)
-        draw.fit(c, item.title, 640f, 632f, 66f, 1110f, colors.ink, CENTER)
-        stats(c, 0f, 712f)
+        draw.icon(c, home.art, item, glass, colors, 640f, 389f + extra / 2, 143f)
+        draw.fit(c, item.title, 640f, 632f + extra, 66f, 1110f, colors.ink, CENTER)
+        stats(c, 0f, 712f + extra)
     }
 
     private fun stats(c: Canvas, left: Float, y: Float) {
@@ -391,7 +410,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (slider) return Target.SLIDER
         }
         if (tray.hit(x, y) >= 0) return Target.PIN
-        if (y > 673 && y < 790 && x >= trophyLeft && x < trophyLeft + 620) return Target.TROPHY
+        if (y > 673 + extra && y < 790 + extra && x >= trophyLeft && x < trophyLeft + 620)
+            return Target.TROPHY
         return Target.NONE
     }
 
@@ -415,18 +435,18 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun openDrawer() {
         slider = false
-        drawer = AppDrawer(this, activity)
+        drawer = AppDrawer(this, activity, extra)
         drawerY.settle(0f, SystemClock.uptimeMillis())
     }
 
     fun dismissDrawer() {
-        drawerY.settle(drawerHeight.toFloat(), SystemClock.uptimeMillis())
+        drawerY.settle(drawerHeight, SystemClock.uptimeMillis())
         invalidate()
     }
 
     fun closeDrawer() {
         drawerY.grab()
-        drawerY.position = drawerHeight.toFloat()
+        drawerY.position = drawerHeight
         drawer = null
         home.art.loadTile(item)
         for (entry in home.browser.tray) {
@@ -462,9 +482,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val x = e.x * 1280 / width
-        val y = e.y * 960 / height
+        val y = e.y * panel.height / height
         val action = e.actionMasked
-        if (!drag.read(this, e, 1280f, 960f)) return true
+        if (!drag.read(this, e, 1280f, panel.height)) return true
         if (drag.down) {
             wasOpen = drawer != null && drawerY.position < drawerHeight / 2f
             pulling = drawerY.grab()
@@ -478,7 +498,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         ) {
             if (drawer == null) {
                 slider = false
-                drawer = AppDrawer(this, activity)
+                drawer = AppDrawer(this, activity, extra)
             } else {
                 drawer?.touch(drag, x, y, tray)
             }
@@ -486,7 +506,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         }
         if (pulling) {
             if (drag.vertical) {
-                drawerY.drag(drag.stepY, 0f, drawerHeight.toFloat())
+                drawerY.drag(drag.stepY, 0f, drawerHeight)
             }
             if (drag.ended) {
                 var open = drawerY.position < drawerHeight / 2f
@@ -495,7 +515,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 } else if (abs(drag.speedY) >= 900 && abs(drag.dy) > 32) {
                     open = drag.speedY < 0
                 }
-                drawerY.settle((if (open) 0 else drawerHeight).toFloat(), drag.time)
+                drawerY.settle(if (open) 0f else drawerHeight, drag.time)
                 pulling = false
                 down = Target.NONE
                 access.changed()

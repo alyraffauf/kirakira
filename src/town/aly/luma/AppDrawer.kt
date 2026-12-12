@@ -6,7 +6,11 @@ import android.graphics.Paint
 import kotlin.math.abs
 
 /** The lower Apps page. The upper activity retains the controller while it is open. */
-class AppDrawer(private val view: CompanionView, private val activity: Companion) {
+class AppDrawer(
+    private val view: CompanionView,
+    private val activity: Companion,
+    private val extra: Float,
+) {
     private val apps = activity.home.browser.library.apps
     private val pages = AppPages(apps.size)
     private val draw = view.draw
@@ -23,18 +27,34 @@ class AppDrawer(private val view: CompanionView, private val activity: Companion
     fun describe(out: CanvasAccess) {
         out.add("back", "Close apps", 0f, 0f, 200f, 130f, view::dismissDrawer)
         if (apps.isEmpty()) {
-            out.add("empty", "No apps available", 0f, 130f, 1280f, 680f, null)
+            out.add("empty", "No apps available", 0f, 130f, 1280f, 680f + extra, null)
         }
         for (i in pages.start() until pages.end()) {
             val x = AppPages.x(i)
-            val y = AppPages.y(i)
+            val y = AppPages.y(i) + extra / 2
             view.shortcut(out, apps[i], false, x - 110, y - 106, x + 110, y + 141)
         }
         if (pages.pages <= 1) return
         out.pages(::turn)
         val position = ", page " + (pages.page() + 1) + " of " + pages.pages
-        out.add("previous", "Previous page" + position, 0f, 685f, 210f, 810f, { turn(-1) })
-        out.add("next", "Next page" + position, 1070f, 685f, 1280f, 810f, { turn(1) })
+        out.add(
+            "previous",
+            "Previous page" + position,
+            0f,
+            685f + extra,
+            210f,
+            810f + extra,
+            { turn(-1) },
+        )
+        out.add(
+            "next",
+            "Next page" + position,
+            1070f,
+            685f + extra,
+            1280f,
+            810f + extra,
+            { turn(1) },
+        )
     }
 
     private fun turn(direction: Int) {
@@ -53,7 +73,7 @@ class AppDrawer(private val view: CompanionView, private val activity: Companion
         draw.glyphs.draw(c, "squares-four-fill", 572f, 64f, 58f, 0xffb28cff.toInt())
         draw.label(c, "Apps", 617f, 79f, 43f, colors.ink, draw.bold, Paint.Align.LEFT)
         if (apps.isEmpty()) {
-            draw.center(c, "No apps available", 640f, 444f, 44f, colors.muted)
+            draw.center(c, "No apps available", 640f, 444f + extra / 2, 44f, colors.muted)
         }
         val enabled = ValueAnimator.areAnimatorsEnabled()
         val now = view.drawingTime
@@ -71,7 +91,10 @@ class AppDrawer(private val view: CompanionView, private val activity: Companion
             page(c, pages.relative(neighbor), dx + neighbor * AppPages.WIDTH)
         }
         if (pages.pages > 1) {
+            c.save()
+            c.translate(0f, extra)
             footer(c, pages.relative(neighbor), abs(dx) / AppPages.WIDTH)
+            c.restore()
         }
     }
 
@@ -80,7 +103,7 @@ class AppDrawer(private val view: CompanionView, private val activity: Companion
         val end = minOf(start + AppPages.SIZE, apps.size)
         for (i in start until end) {
             val x = AppPages.x(i) + offset
-            val y = AppPages.y(i)
+            val y = AppPages.y(i) + extra / 2
             if (x < -110 || x > AppPages.WIDTH + 110) continue
             val app = apps[i]
             draw.icon(
@@ -139,7 +162,7 @@ class AppDrawer(private val view: CompanionView, private val activity: Companion
             downX = x
             downY = y
             caught = pages.grab()
-            pressed = if (caught) -1 else pages.hit(x, y)
+            pressed = if (caught) -1 else pages.hit(x, y - extra / 2)
         }
         if (drag.horizontal || drag.vertical) {
             pressed = -1
@@ -169,11 +192,11 @@ class AppDrawer(private val view: CompanionView, private val activity: Companion
         val pin = tray.hit(x, y)
         if (downY < 130 && y < 130 && downX < 200 && x < 200) {
             view.dismissDrawer()
-        } else if (pressed >= 0 && pressed == pages.hit(x, y)) {
+        } else if (pressed >= 0 && pressed == pages.hit(x, y - extra / 2)) {
             view.pick(apps[pressed])
         } else if (pin >= 0 && pin == tray.hit(downX, downY)) {
             view.pick(activity.home.browser.tray[pin])
-        } else if (y > 685 && y < 810 && (x < 210 || x > 1070)) {
+        } else if (y > 685 + extra && y < 810 + extra && (x < 210 || x > 1070)) {
             pages.settle(if (x < 640) -1 else 1, now)
         }
     }

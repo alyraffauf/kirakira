@@ -16,8 +16,11 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val colors: Palette
     private val browser: Browser
     private val draw: Studio
-    private val logicalWidth: Float
-    private val logicalHeight: Float
+    private val panel = PanelLayout.forWindow(context, wide)
+    private val logicalWidth = panel.width
+    private val logicalHeight = panel.height
+    private val titleY = logicalHeight - if (wide) 218f else 258f
+    private val dotsY = titleY + if (wide) 42f else 50f
     private var pitch = 0f
     private var row = 0f
     private var tile = 0f
@@ -66,8 +69,6 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         colors = home.palette
         this.browser = home.browser
         draw = Studio(context)
-        logicalWidth = if (wide) 1920f else 1280f
-        logicalHeight = if (wide) 1080f else 960f
         tray = QuickTray(home, draw, logicalWidth, logicalHeight)
         gleam.shader = light
         setWillNotDraw(false)
@@ -112,6 +113,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             tile = if (wide) 168f else 181f
             firstY = if (wide) 233f else 267f
         }
+        val gap = panel.rowGap(browser.rows)
+        firstY += gap
+        row += gap
     }
 
     private fun firstY(start: Int): Float {
@@ -558,7 +562,6 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun caption(c: Canvas, item: Entry?) {
         val pager = pager
-        val titleY = if (wide) 862f else 702f
         if (home.tool >= 0) return
         if (browser.inTray()) {
             val shortcut = browser.highlighted() ?: return
@@ -574,9 +577,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 if (pin) logicalHeight - (if (pages > 1) 182 else 163) else titleY,
             )
         }
-        val y =
-            if (browser.overview()) logicalHeight - (if (pin) 150 else 164)
-            else titleY + if (wide) 42 else 50
+        val y = if (browser.overview()) logicalHeight - (if (pin) 150 else 164) else dotsY
         if (pages > 20) {
             var current = browser.cursor / browser.capacity()
             if (pager != null) {
@@ -714,7 +715,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             if (home.tool < 0 && !browser.inTray()) {
                 val position =
                     ", page " + (start / browser.capacity() + 1) + " of " + browser.pages()
-                val y = if (browser.overview()) logicalHeight - 164 else if (wide) 904f else 752f
+                val y = if (browser.overview()) logicalHeight - 164 else dotsY
                 out.add(
                     "previous",
                     "Previous page" + position,

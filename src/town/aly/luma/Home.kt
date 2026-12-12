@@ -231,13 +231,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
         second?.dismiss()
         second = null
         val screens = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-        if (screens.size > 0) {
-            var target = screens[0]
-            for (d in screens) {
-                if (d.mode.getPhysicalWidth() == 1280) {
-                    target = d
-                }
-            }
+        // Prefer the handheld panel when a larger external presentation is connected.
+        val target = screens.minByOrNull { it.mode.physicalWidth * it.mode.physicalHeight }
+        if (target != null) {
             val presentation =
                 object :
                     Presentation(

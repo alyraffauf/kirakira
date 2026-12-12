@@ -13,8 +13,9 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val colors: Palette
     private val draw: Studio
-    private val w: Float
-    private val h: Float
+    private val panel = PanelLayout.forWindow(context, wide)
+    private val w = panel.width
+    private val h = panel.height
     val frame: FrameLayout
     private val touchLayer: TouchLayer
     private var transitionStart = 0L
@@ -34,8 +35,6 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     init {
         colors = home.palette
         draw = Studio(context)
-        w = if (wide) 1920f else 1280f
-        h = if (wide) 1080f else 960f
         frame = FrameLayout(context)
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
         frame.addView(this)
@@ -267,12 +266,17 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         }
         if (item.folder()) {
             if (scene != null && scene.backdrop != null) {
-                c.drawBitmap(scene.backdrop, 0f, if (wide) 178f else 169f, null)
+                c.drawBitmap(
+                    scene.backdrop,
+                    0f,
+                    (if (wide) 178f else 169f) + panel.extraHeight * .4f,
+                    null,
+                )
             } else {
                 draw.glyphs.draw(c, "folder-open-fill", w / 2, h * .40f, 288f, 0xff4398f4.toInt())
             }
             val size = if (wide) 84f else 70f
-            val baseline = if (wide) 804f else 724f
+            val baseline = (if (wide) 804f else 724f) + panel.extraHeight * .65f
             val name = item.title
             val extent = minOf(w - 230, draw.measure(name, size, draw.bold))
             val start = (w - extent - size * 1.25f) / 2
@@ -293,7 +297,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 c,
                 subtitle,
                 w / 2,
-                if (wide) 892f else 807f,
+                baseline + if (wide) 88f else 83f,
                 if (wide) 43f else 38f,
                 colors.muted,
                 draw.regular,
@@ -302,7 +306,10 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             return
         }
         if (scene != null && scene.backdrop != null) {
+            c.save()
+            c.translate(0f, panel.extraHeight / 2)
             scene.drawPoster(c, draw, colors, wide)
+            c.restore()
         } else if (scene != null && scene.logo != null) {
             draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
         } else {
