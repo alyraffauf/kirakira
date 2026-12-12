@@ -194,6 +194,7 @@ class Library {
                 } catch (_: java.nio.file.InvalidPathException) {
                     return
                 }
+            if (sameFile(ref, owner)) return
             if (discs.add(ref)) {
                 discKeys.getOrPut(foldKey(base, ref)) { ArrayList(1) }.add(ref)
             }
@@ -204,7 +205,7 @@ class Library {
             if (file.extension.equals("m3u", true)) {
                 try {
                     file.forEachLine { line ->
-                        val name = line.trim().removePrefix("\uFEFF").replace('\\', '/')
+                        val name = line.removePrefix("\uFEFF").trim().replace('\\', '/')
                         if (name.isNotEmpty() && !name.startsWith('#')) {
                             hideReferenced(file, name)
                         }
@@ -235,13 +236,15 @@ class Library {
     private fun File.anyHidden() = path.split(File.separatorChar).any { it.startsWith('.') }
 
     private fun readGames(
-        directory: File,
+        rawDirectory: File,
         system: Platform,
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
         out: SystemScan,
     ) {
+        val directory = rawDirectory.toPath().normalize().toFile()
         if (!directory.isDirectory) return
+        system.preferred = null
         val metadata = parse(system, directory, parsers, out.warnings)
         val files = candidates(directory, system, metadata, out.warnings)
         if (files.isEmpty()) return
@@ -326,7 +329,7 @@ class Library {
         parsers: () -> XmlPullParser,
         scanWarnings: MutableList<String>,
     ): MutableMap<File, Map<String, String>> {
-        val records: MutableMap<File, Map<String, String>> = HashMap()
+        val records: MutableMap<File, Map<String, String>> = LinkedHashMap()
         val file = gameList(system.folder) ?: return records
         try {
             file.inputStream().buffered().use { stream ->
@@ -367,9 +370,11 @@ class Library {
 
     // The pull parser would otherwise accumulate a long padded prefix as a single text token.
     private fun BufferedInputStream.skipXmlWhitespace() {
-        do {
+        while (true) {
             mark(1)
-        } while (read().toChar().isWhitespace())
+            val b = read()
+            if (b != ' '.code && b != '\t'.code && b != '\r'.code && b != '\n'.code) break
+        }
         reset()
     }
 
@@ -399,10 +404,10 @@ class Library {
         while (event != XmlPullParser.END_DOCUMENT) {
             val tag = parser.name
             if (event == XmlPullParser.END_TAG && parser.depth == 2) break
-            if (event == XmlPullParser.START_TAG && "game" == tag) {
+            if (event == XmlPullParser.START_TAG && parser.depth == 3 && "game" == tag) {
                 game = HashMap(6)
                 romPath = null
-            } else if (event == XmlPullParser.START_TAG && game != null) {
+            } else if (event == XmlPullParser.START_TAG && parser.depth == 4 && game != null) {
                 if ("path" == tag) {
                     val text = parser.nextText().trim()
                     if (text.isNotEmpty()) romPath = text
@@ -412,7 +417,7 @@ class Library {
                         game[tag] = text
                     }
                 }
-            } else if (event == XmlPullParser.END_TAG && "game" == tag && game != null) {
+            } else if (event == XmlPullParser.END_TAG && parser.depth == 3 && "game" == tag && game != null) {
                 // A hidden ZIP or a game in a subfolder must not mask a different ROM.
                 val path = romPath?.replace('\\', '/')
                 if (path != null && path.indexOf('\u0000') < 0) {
@@ -443,7 +448,7 @@ class Library {
 
     companion object {
         private fun cueFileTarget(line: String): String? {
-            val trimmed = line.trim().removePrefix("\uFEFF")
+            val trimmed = line.removePrefix("\uFEFF").trim()
             if (trimmed.length < 6 || !trimmed.regionMatches(0, "FILE", 0, 4, true)) return null
             if (!trimmed[4].isWhitespace()) return null
             val rest = trimmed.substring(5).trimStart()

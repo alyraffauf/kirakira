@@ -77,6 +77,46 @@ object CatalogTest {
         check((checkNotNull(first.system).playerName(first) == "Standard"))
         check((checkNotNull(second.system).playerName(second) == "Other"))
         check((first.cover == cover.toFile()))
+
+        // Blank <entry>, trailing <entry> outside </rule>, nested <name>, trailing path slash, blank <command>.
+        val edgeCatalog = Fixtures.catalog()
+        val retroBefore = edgeCatalog.packages["RETROARCH"].orEmpty()
+        edgeCatalog.read(
+            """
+            <ruleList>
+              <emulator name="RETROARCH"><rule type="androidpackage"><entry>   </entry></rule></emulator>
+              <emulator name="EDGE">
+                <rule type="androidpackage"><entry>a/.B</entry></rule>
+                <entry>leak/.C</entry>
+              </emulator>
+            </ruleList>
+            """
+                .byteInputStream(),
+            KXmlParser(),
+        )
+        check(edgeCatalog.packages["RETROARCH"] == retroBefore) { "Blank entry overwrote RETROARCH" }
+        check(edgeCatalog.packages["EDGE"] == listOf("a/.B")) { "Entry outside rule leaked" }
+        edgeCatalog.read(
+            """
+            <systemList>
+              <system>
+                <name>trail</name>
+                <fullname>Trail</fullname>
+                <path>%ROMPATH%/trail/</path>
+                <extension>.rom</extension>
+                <extra><name>hijack</name></extra>
+                <command label="Blank">   </command>
+                <command label="Real">%EMULATOR_EDGE% %ROM%</command>
+              </system>
+            </systemList>
+            """
+                .byteInputStream(),
+            KXmlParser(),
+        )
+        val trail = checkNotNull(edgeCatalog.systems["trail"]) { "Trailing slash dropped system" }
+        check(trail.directory == "trail")
+        check(trail.commands.keys == setOf("Real")) { "Blank command kept: ${trail.commands.keys}" }
+        check(!edgeCatalog.systems.containsKey("hijack")) { "Nested name hijacked system id" }
         println("Custom systems, emulator overrides, playlists and split storage passed")
     }
 }

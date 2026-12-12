@@ -130,5 +130,36 @@ object ScanTest {
         if (keys != listOf("psx/Saga.m3u", "psx/Single.cue")) {
             throw AssertionError("Expected cue tracks and m3u discs to collapse, got $keys")
         }
+
+        // BOM + leading spaces in CUE/M3U, self-referencing M3U, unnormalized root, and nested XML tags.
+        val edgeRoot = Files.createTempDirectory("kirakira-scan-edge")
+        val edgePsx = Files.createDirectories(edgeRoot.resolve("roms/psx"))
+        edgePsx.resolve("BomCue.cue").toFile().writeText("\uFEFF  FILE \"BomTrack.bin\" BINARY\n")
+        Files.createFile(edgePsx.resolve("BomTrack.bin"))
+        edgePsx.resolve("BomList.m3u").toFile().writeText("\uFEFF  #EXTM3U\n\uFEFF  DiscA.bin\nBomList.m3u\n")
+        Files.createFile(edgePsx.resolve("DiscA.bin"))
+        val edgeList = Files.createDirectories(edgeRoot.resolve("ES-DE/gamelists/psx"))
+        edgeList.resolve("gamelist.xml").toFile().writeText(
+            """
+            <gameList>
+              <game>
+                <path>./BomCue.cue</path>
+                <name>Outer Title</name>
+                <nested><name>Inner Hijack</name><path>./BomTrack.bin</path></nested>
+              </game>
+            </gameList>
+            """
+        )
+        val unnormalized = java.io.File(edgeRoot.toFile(), "./roms")
+        val edgeLib =
+            Library(unnormalized, edgeRoot.toFile(), Preferences.create(), ::KXmlParser, catalog)
+        val edgeKeys = edgeLib.games.map { it.key }
+        if (edgeKeys != listOf("psx/BomList.m3u", "psx/BomCue.cue")) {
+            throw AssertionError("Expected BOM tracks hidden and self-m3u kept, got $edgeKeys")
+        }
+        val bomCue = edgeLib.games.first { it.key == "psx/BomCue.cue" }
+        if (bomCue.title != "Outer Title") {
+            throw AssertionError("Expected Outer Title with unnormalized root & nested tag guard, got ${bomCue.title}")
+        }
     }
 }

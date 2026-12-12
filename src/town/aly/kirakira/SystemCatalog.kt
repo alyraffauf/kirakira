@@ -73,12 +73,14 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
                 "emulator" -> {
                     val name = parser.getAttributeValue(null, "name") ?: continue
                     val entries = mutableListOf<String>()
-                    var android = false
                     parser.children { tag ->
-                        when (tag) {
-                            "rule" ->
-                                android = parser.getAttributeValue(null, "type") == "androidpackage"
-                            "entry" -> if (android) entries.add(parser.nextText().trim())
+                        if (tag == "rule" && parser.getAttributeValue(null, "type") == "androidpackage") {
+                            parser.children { child ->
+                                if (child == "entry") {
+                                    val value = parser.nextText().trim()
+                                    if (value.isNotEmpty()) entries.add(value)
+                                }
+                            }
                         }
                     }
                     if (entries.isNotEmpty()) rules[name] = entries
@@ -93,7 +95,7 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
         val level = depth
         while (next() != XmlPullParser.END_DOCUMENT) {
             if (eventType == XmlPullParser.END_TAG && depth == level) return
-            if (eventType == XmlPullParser.START_TAG) visit(name)
+            if (eventType == XmlPullParser.START_TAG && depth == level + 1) visit(name)
         }
     }
 
@@ -111,12 +113,13 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
                 "path" -> path = xml.nextText().trim()
                 "command" -> {
                     val label = xml.getAttributeValue(null, "label") ?: "Default"
-                    commands[label] = xml.nextText()
+                    val command = xml.nextText().trim()
+                    if (command.isNotEmpty()) commands[label] = command
                 }
             }
         }
         if (!validId(id)) return null
-        val directory = path.removePrefix("%ROMPATH%/").ifEmpty { id }
+        val directory = path.removePrefix("%ROMPATH%/").trimEnd('/').ifEmpty { id }
         if (directory.split('/').any { !validId(it) }) return null
         return Platform(id, title.ifEmpty { id }, directory, formats, commands, this)
     }
