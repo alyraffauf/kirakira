@@ -153,7 +153,15 @@ class AppDrawer(
     }
 
     private fun marker(c: Canvas, x: Float, size: Float) {
-        draw.box(c, x - 13 * size, 743f, x + 13 * size, 753f, 5f, 0xff5de3c3.toInt())
+        draw.jellyPill(
+            c,
+            x - 14f * size,
+            742.5f,
+            x + 14f * size,
+            753.5f,
+            0xff65f2d2.toInt(),
+            0x3c65f2d2,
+        )
     }
 
     fun touch(drag: TouchDrag, x: Float, y: Float, tray: QuickTray) {

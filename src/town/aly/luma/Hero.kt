@@ -295,7 +295,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             draw.bitmap(c, paper, 0f, 0f, w, h, true)
             return
         }
-        val radius = (if (wide) 59f else 46f) + 2f
+        val radius = (if (wide) 64f else 50f) + 2f
         c.save()
         // Exclude the opaque interior of the rounded poster to skip ~90% of the software blit.
         c.clipOutRect(bounds.left + radius, bounds.top, bounds.right - radius, bounds.bottom)
@@ -350,16 +350,41 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             } else {
                 draw.fit(c, name, w / 2, baseline, size, extent, colors.ink, CENTER)
             }
-            draw.label(
-                c,
-                subtitle,
-                w / 2,
-                baseline + if (wide) 88f else 83f,
-                if (wide) 43f else 38f,
-                colors.muted,
-                draw.regular,
-                CENTER,
-            )
+            if (subtitle.isNotEmpty()) {
+                val subSize = if (wide) 40f else 36f
+                val subBaseline = baseline + if (wide) 86f else 80f
+                val subW = draw.measure(subtitle, subSize, draw.bold)
+                val pillHalf = subW * .5f + 34f
+                val pillMid = subBaseline - subSize * .35f
+                val pillH = if (wide) 29f else 26f
+                val pillColors =
+                    item.system?.let { draw.systemPillColors(it.folder, colors.dark) }
+                val fillTint =
+                    pillColors?.get(0) ?: colors.color(0x88ffffff.toInt(), 0x42242e44)
+                val rimTint =
+                    pillColors?.get(1) ?: colors.color(0xd8ffffff.toInt(), 0x38d2e6ff)
+                val textTint = pillColors?.get(2) ?: colors.muted
+                draw.box(
+                    c,
+                    w / 2 - pillHalf,
+                    pillMid - pillH,
+                    w / 2 + pillHalf,
+                    pillMid + pillH,
+                    pillH,
+                    fillTint,
+                )
+                draw.edge(
+                    c,
+                    w / 2 - pillHalf,
+                    pillMid - pillH,
+                    w / 2 + pillHalf,
+                    pillMid + pillH,
+                    pillH,
+                    rimTint,
+                    1.8f,
+                )
+                draw.label(c, subtitle, w / 2, subBaseline, subSize, textTint, draw.bold, CENTER)
+            }
             return
         }
         if (scene != null && scene.backdrop != null) {
@@ -373,41 +398,74 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun status(c: Canvas, data: Snapshot) {
         val y = if (wide) 70f else 60f
-        val blue = if (data.online) colors.blue else colors.muted
-        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 53f, blue)
-        draw.label(
-            c,
-            if (data.online) "Internet" else "Offline",
-            123f,
-            y + 14,
-            40f,
-            blue,
-            draw.bold,
-            LEFT,
-        )
+        val pillH = 33f
+        val pillBg = colors.color(0xd8ffffff.toInt(), 0x7c14161c)
+        val pillRim = colors.color(0x2a486484, 0x32ffffff)
+
+        val netLabel = if (data.online) "Internet" else "Offline"
         val count =
             if (data.progress.isEmpty()) data.earned.toString()
             else data.progress.replace(" earned", "")
-        if (data.progress.isNotEmpty() || data.earned > 0) {
-            draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, 0xffffac0a.toInt())
+        val showTrophy = data.progress.isNotEmpty() || data.earned > 0
+        val leftEnd =
+            if (showTrophy) 380f + draw.measure(count, 40f, draw.bold) + 34f
+            else 123f + draw.measure(netLabel, 40f, draw.bold) + 34f
+        draw.box(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillBg)
+        draw.edge(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillRim, 1.8f)
+
+        val dateW = draw.measure(data.date, 40f, draw.regular)
+        val rightStart = w - 399f - dateW - 34f
+        draw.box(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillBg)
+        draw.edge(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillRim, 1.8f)
+
+        val blue = if (data.online) colors.blue else colors.muted
+        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 52f, blue)
+        draw.label(c, netLabel, 123f, y + 14, 40f, blue, draw.bold, LEFT)
+        if (showTrophy) {
+            draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, 0xffffb424.toInt())
             draw.label(c, count, 380f, y + 14, 40f, colors.ink, draw.bold, LEFT)
         }
         if (data.collection.isNotEmpty() && wide) {
-            draw.fit(c, data.collection, w / 2, y + 13, 39f, 630f, colors.muted, CENTER)
+            val colW = minOf(630f, draw.measure(data.collection, 38f, draw.bold))
+            val half = colW * .5f + 34f
+            draw.box(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillBg)
+            draw.edge(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillRim, 1.6f)
+            draw.fit(c, data.collection, w / 2, y + 13, 38f, 630f, colors.muted, CENTER)
         }
         draw.label(c, data.clock, w - 164, y + 14, 40f, colors.ink, draw.bold, RIGHT)
         draw.label(c, data.date, w - 399, y + 14, 40f, colors.ink, draw.regular, RIGHT)
-        draw.edge(c, w - 126, y - 18, w - 63, y + 18, 10f, colors.muted, 3f)
-        draw.box(c, w - 59, y - 7, w - 54, y + 7, 3f, colors.muted)
+        // Plump glossy pill battery with soft mood tint and specular highlight.
         draw.box(
             c,
-            w - 120,
-            y - 12,
-            w - 120 + data.battery * .51f,
-            y + 12,
-            5f,
-            if (data.battery < 15) 0xffff5963.toInt() else 0xff26b5ed.toInt(),
+            w - 129,
+            y - 19,
+            w - 63,
+            y + 19,
+            13f,
+            colors.color(0x20405670, 0x38080c18),
         )
+        draw.edge(c, w - 129, y - 19, w - 63, y + 19, 13f, colors.muted, 3.2f)
+        draw.box(c, w - 59, y - 7.5f, w - 52, y + 7.5f, 4f, colors.muted)
+        val chargeW = maxOf(6f, data.battery * .53f)
+        val chargeTint =
+            when {
+                data.battery < 15 -> 0xffff5a72.toInt()
+                data.battery < 30 -> 0xffffb248.toInt()
+                data.battery >= 80 -> 0xff22dfba.toInt()
+                else -> 0xff2ebaf6.toInt()
+            }
+        draw.box(c, w - 122, y - 12, w - 122 + chargeW, y + 12, 8f, chargeTint)
+        if (chargeW > 14f) {
+            draw.box(
+                c,
+                w - 117,
+                y - 9,
+                w - 122 + chargeW - 5,
+                y - 3,
+                3f,
+                0x80ffffff.toInt(),
+            )
+        }
     }
 
     fun controlsChanged() {

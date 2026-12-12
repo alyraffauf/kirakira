@@ -4,6 +4,7 @@ import android.app.*
 import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Environment
@@ -123,7 +124,20 @@ class Panels(private val home: Home) {
                     row.setTextColor(colors.ink)
                     row.setHeight(98)
                     row.setPadding(36, 0, 33, 0)
-                    val icon = type.glyphs.drawable(home, option.icon, iconColor(option.icon), 51)
+                    val tint = iconColor(option.icon)
+                    val bubbleTint =
+                        (tint and 0x00ffffff) or (if (colors.dark) 0x2c000000 else 0x22000000)
+                    val bubble =
+                        GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(bubbleTint)
+                        }
+                    val glyph = type.glyphs.drawable(home, option.icon, tint, 44)
+                    val icon =
+                        LayerDrawable(arrayOf(bubble, glyph)).apply {
+                            setLayerInset(1, 12, 12, 12, 12)
+                            setBounds(0, 0, 68, 68)
+                        }
                     row.setCompoundDrawables(
                         icon,
                         null,
@@ -137,7 +151,7 @@ class Panels(private val home: Home) {
                         else null,
                         null,
                     )
-                    row.compoundDrawablePadding = 27
+                    row.compoundDrawablePadding = 24
                     return row
                 }
             }
@@ -151,7 +165,7 @@ class Panels(private val home: Home) {
             )
         dialog.window?.setLayout(1020, -2)
         val list = dialog.listView
-        list.setSelector(surface(colors.selection, 22))
+        list.setSelector(surface(colors.selection, 32))
         list.setDivider(null)
         list.setScrollBarFadeDuration(350)
     }
@@ -812,43 +826,43 @@ class Panels(private val home: Home) {
             val states = StateListDrawable()
             states.addState(
                 intArrayOf(android.R.attr.state_pressed),
-                surface(colors.color(0xff9ce9d8.toInt(), 0xff165c55.toInt()), 18),
+                surface(colors.color(0xff94ecd8.toInt(), 0xff19685e.toInt()), 999),
             )
             states.addState(
                 intArrayOf(android.R.attr.state_focused),
-                surface(colors.color(0xff8bead4.toInt(), 0xff197365.toInt()), 18),
+                surface(colors.color(0xff84ebd4.toInt(), 0xff1d7c6e.toInt()), 999),
             )
-            states.addState(intArrayOf(), surface(tint, 18))
+            states.addState(intArrayOf(), surface(tint, 999))
             button.background = states
-            button.setPadding(40, 16, 40, 16)
-            button.minimumWidth = 172
-            (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(9, 3, 9, 3)
+            button.setPadding(44, 16, 44, 16)
+            button.minimumWidth = 176
+            (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(10, 4, 10, 4)
             (button.parent as? View)?.setDefaultFocusHighlightEnabled(false)
             button.setDefaultFocusHighlightEnabled(false)
         }
 
         fun decorate(dialog: AlertDialog, colors: Palette, type: Studio) {
             val window = dialog.window ?: return
-            val panel = surface(colors.panel, 45)
-            panel.setStroke(3, colors.color(Color.WHITE, 0x33d3ddf8))
-            panel.setPadding(25, 18, 25, 21)
+            val panel = surface(colors.panel, 54)
+            panel.setStroke(3, colors.color(Color.WHITE, 0x34ffffff))
+            panel.setPadding(28, 20, 28, 22)
             window.setBackgroundDrawable(panel)
-            window.setDimAmount(.31f)
+            window.setDimAmount(.38f)
             style(
                 dialog.getButton(-1),
-                colors.color(0xffd8e7f8.toInt(), 0xff37485f.toInt()),
+                colors.color(0xffd8e7f8.toInt(), 0xff2b2e36.toInt()),
                 colors,
                 type,
             )
             style(
                 dialog.getButton(-2),
-                colors.color(0xffe7ecf3.toInt(), 0xff313949.toInt()),
+                colors.color(0xffe7ecf3.toInt(), 0xff22242b.toInt()),
                 colors,
                 type,
             )
             style(
                 dialog.getButton(-3),
-                colors.color(0xffe7ecf3.toInt(), 0xff313949.toInt()),
+                colors.color(0xffe7ecf3.toInt(), 0xff22242b.toInt()),
                 colors,
                 type,
             )

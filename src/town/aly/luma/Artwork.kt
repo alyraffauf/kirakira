@@ -71,7 +71,7 @@ class Artwork(
         fun drawPoster(c: Canvas, draw: Studio, colors: Palette, wide: Boolean) {
             val bounds = bounds ?: return
             val image = backdrop ?: return
-            val radius = if (wide) 59f else 46f
+            val radius = if (wide) 64f else 50f
             // Soft studio elevation shadow beneath the framed poster.
             draw.box(
                 c,
@@ -219,7 +219,7 @@ class Artwork(
             logo = null
             bounds = frame
             poster = null
-            val radius = if (wide) 59f else 46f
+            val radius = if (wide) 64f else 50f
             clipPath = Path().apply { addRoundRect(frame, radius, radius, Path.Direction.CW) }
             // Luminous top-to-bottom specular bevel around the framed poster.
             edge =
@@ -233,7 +233,7 @@ class Artwork(
                             frame.left,
                             frame.bottom,
                             if (palette.dark)
-                                intArrayOf(0x64e6f4ff, 0x26b8d0ec, 0x38d0e4ff)
+                                intArrayOf(0x5affffff, 0x20d8dce4, 0x34ffffff)
                             else
                                 intArrayOf(
                                     0xf4ffffff.toInt(),
@@ -302,12 +302,25 @@ class Artwork(
                         )
                     if (b == null) continue
                     rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
-                    val corner = height * .138f
+                    val corner = height * .156f
+                    // Gentle fanned storybook arch on the neighboring preview cards.
+                    val tilt =
+                        if (main) 0f
+                        else (if (i % 2 == 0) -1f else 1f) * (if (rank == 1) 2.5f else 4.6f)
+                    val dropY =
+                        if (main) 0f
+                        else if (wide) (if (rank == 1) 9f else 22f)
+                        else (if (rank == 1) 7f else 16f)
+                    c.save()
+                    if (tilt != 0f || dropY != 0f) {
+                        c.translate(0f, dropY)
+                        c.rotate(tilt, x, h / 2f)
+                    }
                     p.color = Color.WHITE
                     p.setShadowLayer(
-                        if (main) 22f else 17f,
+                        if (main) 22f else 16f,
                         0f,
-                        if (main) 14f else 11f,
+                        if (main) 14f else 10f,
                         palette.color(0x46445874, 0x88000000.toInt()),
                     )
                     c.drawRoundRect(rect, corner, corner, p)
@@ -318,12 +331,26 @@ class Artwork(
                     dest.set(x - bw / 2, h / 2f - bh / 2, x + bw / 2, h / 2f + bh / 2)
                     cardClip.rewind()
                     cardClip.addRoundRect(rect, corner, corner, Path.Direction.CW)
-                    p.alpha = if (main) 255 else if (rank == 1) 238 else 179
+                    p.alpha = if (main) 255 else if (rank == 1) 242 else 192
                     c.save()
                     c.clipPath(cardClip)
                     c.drawBitmap(b, null, dest, p)
-                    c.restore()
+                    // Subtle glossy porcelain sheen across the upper-left corner of each card.
                     p.alpha = 255
+                    p.shader =
+                        LinearGradient(
+                            rect.left,
+                            rect.top,
+                            rect.left + width * .55f,
+                            rect.top + height * .55f,
+                            if (main) intArrayOf(0x28ffffff, 0x08ffffff, 0x00ffffff)
+                            else intArrayOf(0x20ffffff, 0x06ffffff, 0x00ffffff),
+                            floatArrayOf(0f, .45f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                    c.drawRect(rect, p)
+                    p.shader = null
+                    c.restore()
                     if (main) {
                         p.shader =
                             LinearGradient(
@@ -331,24 +358,54 @@ class Artwork(
                                 rect.top,
                                 rect.left,
                                 rect.bottom,
-                                if (palette.dark) intArrayOf(0x6ee8f6ff, 0x28b8d0ec, 0x42cfe6ff)
+                                if (palette.dark) intArrayOf(0x6cffffff, 0x26d8dce4, 0x3effffff)
                                 else
                                     intArrayOf(
-                                        0xf2ffffff.toInt(),
-                                        0xaad4e0f0.toInt(),
-                                        0xdcffffff.toInt(),
+                                        0xf8ffffff.toInt(),
+                                        0xb8d8e4f4.toInt(),
+                                        0xeaffffff.toInt(),
                                     ),
                                 floatArrayOf(0f, .52f, 1f),
                                 Shader.TileMode.CLAMP,
                             )
                     } else {
-                        p.setColor(palette.color(0xbfffffff.toInt(), 0x42ffffff))
+                        p.setColor(palette.color(0xd8ffffff.toInt(), 0x48ffffff))
                     }
                     p.style = Paint.Style.STROKE
-                    p.strokeWidth = if (main) 3.2f else 2.8f
+                    p.strokeWidth = if (main) 3.6f else 3.0f
                     c.drawRoundRect(rect, corner, corner, p)
                     p.shader = null
                     p.style = Paint.Style.FILL
+                    if (main) {
+                        // Balanced twin Luma starlight accents framing the center banner.
+                        fun drawCornerStar(sx: Float, sy: Float, sr: Float, tint: Int) {
+                            val waist = sr * .24f
+                            cardClip.rewind()
+                            cardClip.moveTo(sx, sy - sr)
+                            cardClip.quadTo(sx + waist * .55f, sy - waist * .55f, sx + sr, sy)
+                            cardClip.quadTo(sx + waist * .55f, sy + waist * .55f, sx, sy + sr)
+                            cardClip.quadTo(sx - waist * .55f, sy + waist * .55f, sx - sr, sy)
+                            cardClip.quadTo(sx - waist * .55f, sy - waist * .55f, sx, sy - sr)
+                            cardClip.close()
+                            p.color = tint
+                            c.drawPath(cardClip, p)
+                            p.color = Color.WHITE
+                            c.drawCircle(sx, sy, sr * .22f, p)
+                        }
+                        drawCornerStar(
+                            rect.right - 6f,
+                            rect.top + 6f,
+                            if (wide) 19f else 15f,
+                            palette.color(0xffffcf44.toInt(), 0xffffea88.toInt()),
+                        )
+                        drawCornerStar(
+                            rect.left + 8f,
+                            rect.bottom - 8f,
+                            if (wide) 13f else 10.5f,
+                            palette.color(0xff1cdcb8.toInt(), 0xff78ffe8.toInt()),
+                        )
+                    }
+                    c.restore()
                     b.recycle()
                 }
                 return out

@@ -357,7 +357,8 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 c.save()
                 enter(c, x(i), y(i))
             }
-            game(c, i, 1f)
+            val press = if (heldIndex == i && !dragging) .935f else 1f
+            game(c, i, press)
             if (arriving) {
                 c.restore()
             }
@@ -370,7 +371,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private fun layoutFocus(tight: Boolean = focusTight) {
         val sx = width / logicalWidth
         val sy = height / logicalHeight
-        val margin = tile * .86f + if (arriving) 152 else 0
+        val margin = tile * .96f + if (arriving) 152 else 0
         var leftX = if (tight) toX else minOf(fromX, toX)
         var rightX = if (tight) toX else maxOf(fromX, toX)
         var topY = if (tight) toY else minOf(fromY, toY)
@@ -422,7 +423,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         val x = fromX + (toX - fromX) * spring
         val y = fromY + (toY - fromY) * spring
         val pop = Motion.progress(elapsed, 310)
-        val scale = 1 + (if (home.glow) .122f else .048f) * spring + .058f * Motion.peak(pop)
+        val wobble = Motion.wobble(Motion.progress(elapsed, 340))
+        val press = if (heldIndex == browser.cursor && !dragging) .935f else 1f
+        val scale = (1 + (if (home.glow) .122f else .048f) * spring + .062f * Motion.peak(pop)) * press
         c.save()
         if (arriving) {
             enter(c, toX, toY)
@@ -445,7 +448,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             // Let the mint halo flow smoothly from the departing tile into the lifted tile.
             val haloX = toX + (x - toX) * .28f
             val haloY = toY + (y - toY) * .28f - tile * .04f * spring
-            val radius = tile * .75f * scale
+            val radius = tile * .76f * scale
             draw.bitmap(
                 c,
                 home.art.halo,
@@ -455,7 +458,18 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 haloY + radius,
                 false,
             )
-            c.translate(0f, -tile * .04f * spring)
+            c.translate(0f, -tile * .042f * spring)
+        }
+        // Squishy mochi squash-and-stretch + playful charm tilt that settles cleanly at rest.
+        val hopDir =
+            if (toX != fromX) (if (toX > fromX) 1f else -1f)
+            else if ((browser.cursor and 1) == 0) 1f else -1f
+        c.save()
+        if (wobble != 0f) {
+            c.translate(toX, toY)
+            c.rotate(hopDir * 2.1f * wobble)
+            c.scale(1f + .046f * wobble, 1f - .042f * wobble)
+            c.translate(-toX, -toY)
         }
         game(c, browser.cursor, scale)
         val shine = Motion.progress(elapsed - 65, 357)
@@ -465,7 +479,51 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             lightTransform.postTranslate(toX + r * (3.9f * Motion.smooth(shine) - 1.95f), toY)
             light.setLocalMatrix(lightTransform)
             shineBox.set(toX - r, toY - r, toX + r, toY + r)
-            c.drawRoundRect(shineBox, r * .43f, r * .43f, gleam)
+            c.drawRoundRect(shineBox, r * .48f, r * .48f, gleam)
+        }
+        c.restore()
+        // Luma starlight sparkles twinkle around the lifted tile and vanish cleanly at rest.
+        if (elapsed in 15L..410L) {
+            val r = tile * .5f * scale
+            val p1 = Motion.progress(elapsed - 15, 325)
+            if (p1 > 0f && p1 < 1f) {
+                val s = Motion.peak(p1)
+                val drift = p1 * 9f
+                draw.sparkle(
+                    c,
+                    toX + r * .92f + drift * .6f,
+                    toY - r * .86f - drift * .7f,
+                    tile * .096f * s,
+                    colors.color(0xffeeb422.toInt(), 0xffffe580.toInt()),
+                    16f * p1,
+                )
+            }
+            val p2 = Motion.progress(elapsed - 55, 315)
+            if (p2 > 0f && p2 < 1f) {
+                val s = Motion.peak(p2)
+                val drift = p2 * 8f
+                draw.sparkle(
+                    c,
+                    toX - r * .95f - drift * .6f,
+                    toY - r * .72f - drift * .5f,
+                    tile * .082f * s,
+                    colors.color(0xff14d4b4.toInt(), 0xff6bffe6.toInt()),
+                    -18f * p2,
+                )
+            }
+            val p3 = Motion.progress(elapsed - 90, 295)
+            if (p3 > 0f && p3 < 1f) {
+                val s = Motion.peak(p3)
+                val drift = p3 * 7f
+                draw.sparkle(
+                    c,
+                    toX + r * .94f + drift * .5f,
+                    toY + r * .68f + drift * .4f,
+                    tile * .068f * s,
+                    colors.color(0xffff6ea8.toInt(), 0xffff98c6.toInt()),
+                    24f * p3,
+                )
+            }
         }
         val half = tile * (.5f * scale + .078f + .03f * Motion.peak(pop))
         val stretch = .115f * Motion.peak(time)
@@ -479,28 +537,18 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             )
         }
         if (home.glow) {
-            val bar = tile * (.102f + stretch * .85f)
-            val center = y + tile * .666f
-            // Soft mint bloom behind the focus underline pill.
-            draw.box(
-                c,
-                x - bar - 8,
-                center - 8,
-                x + bar + 8,
-                center + 8,
-                8f,
-                if (browser.moving()) 0x36248fff
-                else colors.color(0x28049c90, 0x3a67ffe2),
-            )
-            draw.box(
+            val bar = tile * (.108f + stretch * .88f)
+            val center = y + tile * .668f
+            draw.jellyPill(
                 c,
                 x - bar,
-                center - 5,
+                center - 5.5f,
                 x + bar,
-                center + 5,
-                5f,
-                if (browser.moving()) 0xff248fff.toInt()
-                else colors.color(0xff049c90.toInt(), 0xff67ffe2.toInt()),
+                center + 5.5f,
+                if (browser.moving()) 0xff2894ff.toInt()
+                else colors.color(0xff08aa9b.toInt(), 0xff6bffe4.toInt()),
+                if (browser.moving()) 0x3a2894ff
+                else colors.color(0x2c08aa9b, 0x406bffe4),
             )
         } else {
             brackets(
@@ -587,46 +635,59 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 }
             if (current) {
                 val tint = (if (colors.dark) NIGHT_ICONS else TINTS)[i]
-                draw.box(
+                draw.jellyPill(
                     c,
-                    x - 26,
-                    105f,
-                    x + 26,
-                    117f,
-                    6f,
-                    (tint and 0x00ffffff) or (if (colors.dark) 0x38000000 else 0x26000000),
+                    x - 21f,
+                    107f,
+                    x + 21f,
+                    115f,
+                    tint,
+                    (tint and 0x00ffffff) or (if (colors.dark) 0x3c000000 else 0x2a000000),
                 )
-                draw.box(c, x - 20, 108f, x + 20, 114f, 3f, tint)
             }
         }
-        // Smoothly glide the toolbar focus capsule across the 7 icons.
+        // Smoothly glide the bouncy toolbar focus capsule across the 7 icons.
+        var toolBounce = 0f
         if (home.tool >= 0) {
             val targetX = toolX(home.tool)
             val t =
                 if (android.animation.ValueAnimator.areAnimatorsEnabled())
-                    Motion.progress(drawingTime - toolStarted, 155)
+                    Motion.progress(drawingTime - toolStarted, 185)
                 else 1f
+            val spring = Motion.spring(t, 1.25f)
+            toolBounce = spring
             val gx =
-                if (toolFromX >= 0f) toolFromX + (targetX - toolFromX) * Motion.spring(t, 1.05f)
+                if (toolFromX >= 0f) toolFromX + (targetX - toolFromX) * spring
                 else targetX
             if (t < 1f) {
                 postInvalidateOnAnimation()
             }
-            draw.box(c, gx - 47, 17f, gx + 47, 111f, 24f, colors.tile)
+            draw.box(c, gx - 48, 16f, gx + 48, 112f, 28f, colors.tile)
             if (home.glow) {
-                draw.box(c, gx - 45, 19f, gx + 45, 109f, 24f, colors.selection)
+                draw.box(c, gx - 46, 18f, gx + 46, 110f, 28f, colors.selection)
                 draw.edge(
                     c,
-                    gx - 46,
-                    18f,
-                    gx + 46,
-                    110f,
-                    24f,
-                    colors.color(0xd8ffffff.toInt(), 0x5288ffe8),
-                    2f,
+                    gx - 47,
+                    17f,
+                    gx + 47,
+                    111f,
+                    28f,
+                    colors.color(0xe4ffffff.toInt(), 0x5c92ffec),
+                    2.2f,
                 )
             } else {
                 brackets(c, gx, 64f, 51f, MINT)
+            }
+            if (t > 0f && t < 1f) {
+                val s = Motion.peak(t)
+                draw.sparkle(
+                    c,
+                    gx + 46f,
+                    20f,
+                    11f * s,
+                    colors.color(0xffffc83d.toInt(), 0xffffea8a.toInt()),
+                    15f * t,
+                )
             }
         }
         for (i in 0 until 7) {
@@ -638,12 +699,16 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             if (i == 6 && home.dense) {
                 name = "grid-four-fill"
             }
+            val focusedTool = i == home.tool
+            val baseSize = (if (i == 3) 82 else if (i == 0 || i == 6) 65 else 68).toFloat()
+            val iconSize = if (focusedTool) baseSize * (1f + .11f * toolBounce) else baseSize
+            val iconY = if (focusedTool) 64f - 3.5f * toolBounce else 64f
             draw.glyphs.draw(
                 c,
                 name,
                 x,
-                64f,
-                (if (i == 3) 82 else if (i == 0 || i == 6) 65 else 68).toFloat(),
+                iconY,
+                iconSize,
                 (if (colors.dark) NIGHT_ICONS else TINTS)[i],
             )
         }
@@ -722,37 +787,22 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             )
             return
         }
-        // Use the platform of the file even inside a personal folder or cross-system search.
-        val system = requireNotNull(item.system).label
+        // Use the platform of the file as a cute glossy pastel candy pill.
+        val platform = requireNotNull(item.system)
+        val system = platform.label
+        val pill = draw.systemPillColors(platform.folder, colors.dark)
         val badge = cachedBadgeWidth
         val x = cachedTitleX
         val middle = baseline - size * .36f
-        draw.box(
-            c,
-            x,
-            middle - 22,
-            x + badge,
-            middle + 22,
-            12f,
-            colors.color(0x1e405977, 0x27c3d4ee),
-        )
-        draw.edge(
-            c,
-            x,
-            middle - 22,
-            x + badge,
-            middle + 22,
-            12f,
-            colors.color(0x36ffffff, 0x26d6e4fd),
-            1.5f,
-        )
+        draw.box(c, x, middle - 22, x + badge, middle + 22, 22f, pill[0])
+        draw.edge(c, x, middle - 22, x + badge, middle + 22, 22f, pill[1], 1.8f)
         draw.label(
             c,
             system,
             x + badge / 2,
             middle + 10,
             27f,
-            colors.color(0xff455870.toInt(), 0xffd6e4fd.toInt()),
+            pill[2],
             draw.heavy,
             CENTER,
         )
@@ -835,23 +885,14 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                         dotStep *
                         (1 - Motion.smooth(maxOf(0f, (t - .33f) / .67f)))
             }
-            draw.box(
+            draw.jellyPill(
                 c,
-                minOf(head, tail) - 18,
-                y - 8,
-                maxOf(head, tail) + 18,
-                y + 8,
-                8f,
-                colors.color(0x281c9d8d, 0x385de3c3),
-            )
-            draw.box(
-                c,
-                minOf(head, tail) - 13,
-                y - 5,
-                maxOf(head, tail) + 13,
-                y + 5,
-                5f,
-                colors.color(0xff1c9d8d.toInt(), 0xff5de3c3.toInt()),
+                minOf(head, tail) - 14f,
+                y - 5.5f,
+                maxOf(head, tail) + 14f,
+                y + 5.5f,
+                colors.color(0xff14b6a0.toInt(), 0xff65f2d2.toInt()),
+                colors.color(0x2c14b6a0, 0x3e65f2d2),
             )
         }
     }
@@ -1070,9 +1111,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (browser.inTray()) {
             val fraction =
                 if (android.animation.ValueAnimator.areAnimatorsEnabled())
-                    Motion.progress(drawingTime - started, 215)
+                    Motion.progress(drawingTime - started, 235)
                 else 1f
-            tray.render(c, fraction, prevQuick)
+            tray.render(c, fraction, prevQuick, heldShortcut)
             if (fraction < 1) {
                 postInvalidateOnAnimation()
             }
@@ -1083,7 +1124,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             key(c, logicalWidth / 2 - 118, cy, "B", "Cancel")
             key(c, logicalWidth / 2 + 118, cy, "A", "Place")
         } else {
-            tray.render(c, 1f)
+            tray.render(c, 1f, -1, heldShortcut)
         }
     }
 
@@ -1245,6 +1286,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             }
             heldShortcut = if (home.tool < 0 && !browser.moving()) tray.hit(x, y) else -1
             heldIndex = indexAt(x, y)
+            if (heldIndex >= 0 || heldShortcut >= 0) {
+                invalidate()
+                if (heldIndex == browser.cursor) {
+                    focus.invalidate()
+                }
+            }
             if (!caught && (heldIndex >= 0 || heldShortcut >= 0) && !browser.moving()) {
                 postDelayed(hold, TouchDrag.HOLD_MS.toLong())
             }
@@ -1253,7 +1300,23 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (touch.ended || touch.horizontal || touch.vertical) {
             removeCallbacks(hold)
         }
-        if (consumedHold) return true
+        if (touch.horizontal || touch.vertical) {
+            if (heldIndex >= 0 || heldShortcut >= 0) {
+                heldIndex = -1
+                heldShortcut = -1
+                invalidate()
+                focus.invalidate()
+            }
+        }
+        if (consumedHold) {
+            if (touch.ended) {
+                heldIndex = -1
+                heldShortcut = -1
+                invalidate()
+                focus.invalidate()
+            }
+            return true
+        }
         if (dragging) {
             reorder(x, y)
             return true
@@ -1269,7 +1332,16 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             pullMenu()
             return true
         }
-        if (!touch.ended || touch.cancelled) return true
+        if (!touch.ended) return true
+        val tappedIndex = heldIndex
+        val tappedShortcut = heldShortcut
+        if (heldIndex >= 0 || heldShortcut >= 0) {
+            heldIndex = -1
+            heldShortcut = -1
+            invalidate()
+            focus.invalidate()
+        }
+        if (touch.cancelled) return true
         if (y > logicalHeight - 133) {
             if (home.tool >= 0) {
                 home.toolbar(-1)
@@ -1285,7 +1357,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 }
             } else {
                 val hit = tray.hit(x, y)
-                if (hit >= 0 && hit == heldShortcut) {
+                if (hit >= 0 && hit == tappedShortcut) {
                     home.focusTray(hit)
                     home.launch()
                 } else if (browser.inTray()) {
@@ -1300,7 +1372,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             home.shortcut(toolAt(x))
         } else {
             val hit = indexAt(x, y)
-            if (hit >= 0 && hit == heldIndex) {
+            if (hit >= 0 && hit == tappedIndex) {
                 home.pick(hit)
             }
         }

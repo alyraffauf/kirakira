@@ -29,7 +29,7 @@ class QuickTray(
                 0f,
                 y + 57,
                 if (colors.dark)
-                    intArrayOf(0xd83b485d.toInt(), 0xe8212938.toInt(), 0xf0273142.toInt())
+                    intArrayOf(0xe22a2c34.toInt(), 0xee16181e.toInt(), 0xf41c1e24.toInt())
                 else intArrayOf(0xf2ffffff.toInt(), 0xa4f8fbff.toInt(), 0xd4ebf2fa.toInt()),
                 null,
                 CLAMP,
@@ -41,7 +41,7 @@ class QuickTray(
                 y - 56,
                 0f,
                 y - 4,
-                if (colors.dark) intArrayOf(0x2cd8ecff, 0x08c4dcf8, 0x00ffffff)
+                if (colors.dark) intArrayOf(0x22ffffff, 0x06ffffff, 0x00ffffff)
                 else intArrayOf(0x66ffffff, 0x18ffffff, 0x00ffffff),
                 floatArrayOf(0f, .55f, 1f),
                 CLAMP,
@@ -55,7 +55,7 @@ class QuickTray(
                 y - 56,
                 0f,
                 y + 56,
-                if (colors.dark) intArrayOf(0x62e2f2ff, 0x24a8c4e4, 0x3ed0e6ff)
+                if (colors.dark) intArrayOf(0x52ffffff, 0x1cd8dce4, 0x32ffffff)
                 else intArrayOf(0xf8ffffff.toInt(), 0xa6d0ddec.toInt(), 0xeaffffff.toInt()),
                 floatArrayOf(0f, .52f, 1f),
                 CLAMP,
@@ -74,8 +74,8 @@ class QuickTray(
         return if (abs(px - x(i)) <= step * .5f) i else -1
     }
 
-    fun render(c: Canvas, progress: Float, previous: Int = -1) {
-        render(c, progress, browser.quick, home.art.glass, previous)
+    fun render(c: Canvas, progress: Float, previous: Int = -1, pressed: Int = -1) {
+        render(c, progress, browser.quick, home.art.glass, previous, pressed)
     }
 
     fun render(
@@ -84,18 +84,19 @@ class QuickTray(
         focused: Int,
         base: Bitmap?,
         previous: Int = -1,
+        pressed: Int = -1,
     ) {
         val count = browser.tray.size
         if (count == 0) {
             if (browser.selected() == null) return
             draw.box(
                 c,
-                middle - 44,
+                middle - 45,
                 y - 40,
-                middle + 44,
-                y + 48,
-                44f,
-                colors.color(0x14395875, 0x4802060e),
+                middle + 45,
+                y + 49,
+                45f,
+                colors.color(0x16395875, 0x4c02060e),
             )
             c.drawCircle(middle, y, 42f, glass)
             c.drawCircle(middle, y, 42f, rim)
@@ -111,7 +112,7 @@ class QuickTray(
             middle + radius + 4,
             y + 66,
             60f,
-            colors.color(0x10395875, 0x3801040a),
+            colors.color(0x12395875, 0x3a01040a),
         )
         draw.box(
             c,
@@ -120,7 +121,7 @@ class QuickTray(
             middle + radius + 1,
             y + 61,
             57f,
-            colors.color(0x16395875, 0x4602060e),
+            colors.color(0x18395875, 0x4802060e),
         )
         c.drawRoundRect(middle - radius, y - 56, middle + radius, y + 56, 56f, 56f, glass)
         pillClip.rewind()
@@ -139,51 +140,54 @@ class QuickTray(
         c.restore()
         c.drawRoundRect(middle - radius, y - 56, middle + radius, y + 56, 56f, 56f, rim)
 
-        val spring = Motion.spring(progress, 1.25f)
+        val spring = Motion.spring(progress, 1.32f)
+        val wobble = Motion.wobble(progress)
         val hasGlide = focused in 0 until count && previous in 0 until count && previous != focused
         if (focused in 0 until count) {
             val targetX = x(focused)
             val fromX = if (hasGlide) x(previous) else targetX
             val glideX = fromX + (targetX - fromX) * spring
-            val barHalf = 14f + (if (hasGlide) 12f * Motion.peak(progress) else 0f)
-            // Flowing mint bloom + underline pill gliding smoothly between tray slots.
+            val barHalf = 15f + (if (hasGlide) 13f * Motion.peak(progress) else 0f)
+            // Flowing mint bloom + glossy jelly underline pill gliding between tray slots.
             draw.bitmap(
                 c,
                 home.art.halo,
-                glideX - 66,
-                y - 13 * spring - 66,
-                glideX + 66,
-                y - 13 * spring + 66,
+                glideX - 68,
+                y - 14 * spring - 68,
+                glideX + 68,
+                y - 14 * spring + 68,
                 false,
             )
-            draw.box(
-                c,
-                glideX - barHalf - 6,
-                y + 40,
-                glideX + barHalf + 6,
-                y + 53,
-                7f,
-                colors.color(0x2801877b, 0x3a60ffe2),
-            )
-            draw.box(
+            draw.jellyPill(
                 c,
                 glideX - barHalf,
-                y + 43,
+                y + 42.5f,
                 glideX + barHalf,
-                y + 50,
-                4f,
-                colors.color(0xff01877b.toInt(), 0xff60ffe2.toInt()),
+                y + 50.5f,
+                colors.color(0xff049c8d.toInt(), 0xff67ffe4.toInt()),
+                colors.color(0x2c049c8d, 0x4067ffe4),
             )
         }
         val settle = 1f - Motion.smooth(minOf(1f, progress * 1.45f))
+        val hopDir =
+            if (hasGlide) (if (focused > previous) 1f else -1f)
+            else if ((focused and 1) == 0) 1f else -1f
         for (i in 0 until count) {
             val entry = browser.tray[i]
             val picked = i == focused
             val departing = hasGlide && i == previous && settle > 0.01f
             val t = if (picked) spring else if (departing) settle else 0f
+            val press = if (i == pressed) .91f else 1f
             val x = x(i)
-            val cy = y - 13 * t
-            val r = 37 + 10 * t
+            val cy = y - 14 * t
+            val r = (37 + 10.5f * t) * press
+            c.save()
+            if (picked && wobble != 0f) {
+                c.translate(x, cy)
+                c.rotate(hopDir * 2.6f * wobble)
+                c.scale(1f + .055f * wobble, 1f - .05f * wobble)
+                c.translate(-x, -cy)
+            }
             if (entry.folder()) {
                 val edge = 1.25f * r
                 draw.bitmap(
@@ -200,10 +204,31 @@ class QuickTray(
             if (icon != null) {
                 draw.bitmap(c, icon, x - r, cy - r, x + r, cy + r, false)
             } else {
-                draw.box(c, x - r, cy - r, x + r, cy + r, 19f, colors.tile)
+                draw.box(c, x - r, cy - r, x + r, cy + r, 21f, colors.tile)
             }
             if (entry.favorite) {
                 draw.heart(c, x + r - 5, cy - r + 6, 14f, colors)
+            }
+            c.restore()
+            // Twin tiny Luma sparkles twinkle as a tray charm pops up.
+            if (picked && progress > 0f && progress < 1f) {
+                val s = Motion.peak(progress)
+                draw.sparkle(
+                    c,
+                    x + r * .95f,
+                    cy - r * .92f,
+                    12f * s,
+                    colors.color(0xffeeb422.toInt(), 0xffffe580.toInt()),
+                    18f * progress,
+                )
+                draw.sparkle(
+                    c,
+                    x - r * .95f,
+                    cy - r * .68f,
+                    9.5f * s,
+                    colors.color(0xff14d4b4.toInt(), 0xff6bffe6.toInt()),
+                    -16f * progress,
+                )
             }
         }
     }

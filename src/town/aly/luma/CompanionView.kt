@@ -303,16 +303,17 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (linked) 0xff62ebc9.toInt() else colors.muted,
         )
         draw.label(c, if (linked) "Both" else "Lower", 342f, 77f, 36f, colors.ink, draw.bold, LEFT)
-        draw.box(c, 522f, 57f, 837f, 71f, 7f, colors.hairline)
+        draw.box(c, 522f, 56f, 837f, 72f, 8f, colors.hairline)
         val x = 522 + 315 * levels.level()
-        draw.box(c, 522f, 57f, x, 71f, 7f, 0xff5ee9c4.toInt())
-        c.drawCircle(x, 64f, 22f, draw.fill(colors.ink))
+        draw.jellyPill(c, 522f, 56f, maxOf(536f, x), 72f, 0xff5ef0cb.toInt(), 0x365ef0cb)
+        c.drawCircle(x, 64f, 23f, draw.fill(colors.ink))
+        c.drawCircle(x, 64f, 23f, draw.stroke(0x885ef0cb.toInt(), 3f))
     }
 
     private fun glass(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
-        draw.box(c, l, t + 5, r, b + 5, radius, 0x14051122)
-        draw.box(c, l, t, r, b, radius, colors.color(0xeefbfcff.toInt(), 0xcf14202e.toInt()))
-        draw.edge(c, l, t, r, b, radius, colors.color(0xdfffffff.toInt(), 0x48e4f5ff), 2f)
+        draw.box(c, l, t + 5, r, b + 5, radius, 0x24000000)
+        draw.box(c, l, t, r, b, radius, colors.color(0xeefbfcff.toInt(), 0xd812141a.toInt()))
+        draw.edge(c, l, t, r, b, radius, colors.color(0xdfffffff.toInt(), 0x3effffff), 2f)
     }
 
     private fun game(c: Canvas) {
@@ -393,14 +394,14 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val r = start + 495
         draw.box(c, l, y - 7, r, y + 7, 7f, colors.hairline)
         if (score.earned > 0 && score.total > 0) {
-            draw.box(
+            draw.jellyPill(
                 c,
                 l,
-                y - 7,
+                y - 7.5f,
                 l + (r - l) * minOf(1f, score.earned / score.total.toFloat()),
-                y + 7,
-                7f,
-                colors.color(0xff009879.toInt(), 0xff5ee8bf.toInt()),
+                y + 7.5f,
+                colors.color(0xff00a888.toInt(), 0xff62f0c8.toInt()),
+                colors.color(0x2800a888, 0x3862f0c8),
             )
         }
         draw.glyphs.draw(c, "caret-right-bold", r + 40, y, 30f, colors.muted)
