@@ -29,7 +29,20 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-      - name: Run regression tests
+      - name: Regression tests and fixed-seed properties
         run: ./test.sh
+      - name: Explore fresh histories
+        env:
+          SEED: ${{ github.run_id }}
+          CASES: '3000'
+        run: ./test.sh --properties
+      - name: Save counterexamples
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: property-failures
+          path: build/failure-*.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Build and verify local APK
         run: ./build.sh

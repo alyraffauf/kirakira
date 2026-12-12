@@ -6,10 +6,11 @@ if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 platform="$sdk/platforms/android-35/android.jar"
 test -f "$platform" || { echo 'Missing Android SDK Platform 35' >&2; exit 1; }
 mode=${1:---all}
-case "$mode" in
-  --all|--unit|--properties) ;;
-  *) echo 'Usage: ./test.sh [--unit | --properties [suite]]' >&2; exit 2 ;;
-esac
+if [[ "$mode" != --all && "$mode" != --unit && "$mode" != --properties ]] ||
+   [[ $# -gt 2 || ( $# -eq 2 && "$mode" != --properties ) ]]; then
+  echo 'Usage: ./test.sh [--unit | --properties [suite]]' >&2
+  exit 2
+fi
 
 mkdir -p build/test-deps
 work=$(mktemp -d build/test.XXXXXX)
@@ -38,10 +39,9 @@ if [[ "$mode" != --unit ]]; then
     3e2af5d5d5337608c803eb5259a2a440a61f50f5735a89bc82060fe844f5fdb8
   sources+=(tests/properties/*.java)
 fi
-cp="$cp:$platform"
 javac --release 17 -encoding UTF-8 -cp "$platform:$cp" -d "$work" "${sources[@]}"
 run() {
-  java -Xmx384m -ea -Djava.io.tmpdir="$work" -cp "$cp" "town.aly.luma.$1" "$work"
+  java -Xmx384m -ea -Djava.io.tmpdir="$work" -cp "$cp:$platform" "town.aly.luma.$1" "$work"
 }
 if [[ "$mode" != --properties ]]; then
   for test in tests/*Test.java; do
