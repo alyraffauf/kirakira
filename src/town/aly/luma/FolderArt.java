@@ -18,8 +18,9 @@ final class FolderArt {
                     case "snes" -> new String[] {"donkey kong country", "yoshi's island"};
                     default -> new String[] {"", ""};
                 };
+        // System tiles use their own symbol unless the chosen game can still supply art.
         folder.cover =
-                tile == null && folder.system != null ? null : find(entries, tile, pair[0], null);
+                folder.system == null ? find(entries, tile, pair[0], null) : chosen(entries, tile);
         folder.hero = find(entries, banner, pair[1], entries.size() == 1 ? null : folder.cover);
         if (folder.hero == null && !entries.isEmpty()) folder.hero = folder.cover;
         folder.previews.clear();
@@ -34,11 +35,14 @@ final class FolderArt {
         }
     }
 
+    private static File chosen(List<Entry> items, Entry choice) {
+        if (choice == null || !items.contains(choice)) return null;
+        return choice.hero == null ? choice.cover : choice.hero;
+    }
+
     private static File find(List<Entry> items, Entry choice, String part, File avoid) {
-        if (choice != null
-                && items.contains(choice)
-                && (choice.hero != null || choice.cover != null))
-            return choice.hero == null ? choice.cover : choice.hero;
+        File selected = chosen(items, choice);
+        if (selected != null) return selected;
         File fallback = null;
         for (Entry e : items) {
             if (e.hero == null || e.hero.equals(avoid)) continue;
