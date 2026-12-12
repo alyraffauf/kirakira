@@ -407,9 +407,9 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         draw.box(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillBg)
         draw.edge(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillRim, 2f)
 
-        val netTint = if (data.online) colors.accentInk else colors.muted
-        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 52f, netTint)
-        draw.label(c, netLabel, 123f, y + 14, 40f, netTint, draw.bold, LEFT)
+        val wifiTint = if (data.online) colors.accentInk else colors.muted
+        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 52f, wifiTint)
+        draw.label(c, netLabel, 123f, y + 14, 40f, colors.ink, draw.bold, LEFT)
         if (showTrophy) {
             draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, colors.starGold)
             draw.label(c, count, 380f, y + 14, 40f, colors.ink, draw.bold, LEFT)
