@@ -419,14 +419,13 @@ final class Hero extends SurfaceView
             }
             pager.dragBy(touch.stepX);
             if (touch.ended) {
-                if (touch.cancelled) pager.settle(0, touch.time);
-                else pager.release(touch.speedX, touch.time);
-                if (pager.page() != (tray ? b.quick : b.cursor)) {
+                int target = pager.finish(touch.cancelled, touch.speedX, touch.time);
+                if (target != (tray ? b.quick : b.cursor)) {
                     committing = true;
-                    if (tray) home.focusTray(pager.page());
+                    if (tray) home.focusTray(target);
                     else {
                         home.tool = -1;
-                        b.go(pager.page());
+                        b.go(target);
                         home.changed();
                     }
                     committing = false;

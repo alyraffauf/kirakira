@@ -92,9 +92,10 @@ final class AppDrawer {
         }
         if (drag.horizontal || drag.vertical) pressed = -1;
         if (drag.horizontal) pages.dragBy(drag.stepX);
-        if (drag.ended) {
-            if (drag.cancelled || drag.vertical) pages.settle(0, drag.time);
-            else if (drag.horizontal) pages.release(drag.speedX, drag.time);
+        // CompanionView owns the rest of a vertical gesture, including its UP.
+        if (drag.ended || drag.vertical) {
+            if (drag.cancelled || drag.horizontal || drag.vertical)
+                pages.finish(drag.cancelled || drag.vertical, drag.speedX, drag.time);
             else if (caught) pages.settle(0, drag.time);
             else tap(x, y, tray, drag.time);
             pressed = -1;

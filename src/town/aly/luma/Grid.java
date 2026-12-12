@@ -524,13 +524,19 @@ final class Grid extends android.widget.FrameLayout {
                 float t = Math.abs(pager.offset()) / width;
                 float position =
                         Math.abs(next - pager.page()) == 1
-                                ? pager.page() + step * t
+                                ? pager.page() + (next - pager.page()) * t
                                 : t < .5f ? pager.page() : next;
                 head = tail = left + position * dotStep;
             } else if (arriving && pageSign != 0 && Math.abs(previousPage - current) == 1) {
                 float t = Motion.progress(getDrawingTime() - revealed, 186);
-                head -= pageSign * dotStep * (1 - Motion.smooth(Math.min(1, t * 1.5f)));
-                tail -= pageSign * dotStep * (1 - Motion.smooth(Math.max(0, (t - .33f) / .67f)));
+                head -=
+                        (current - previousPage)
+                                * dotStep
+                                * (1 - Motion.smooth(Math.min(1, t * 1.5f)));
+                tail -=
+                        (current - previousPage)
+                                * dotStep
+                                * (1 - Motion.smooth(Math.max(0, (t - .33f) / .67f)));
             }
             draw.box(
                     c,
@@ -633,9 +639,8 @@ final class Grid extends android.widget.FrameLayout {
         }
         arriving = false;
         if (touch.ended) {
-            if (touch.cancelled) pager.settle(0, touch.time);
-            else pager.release(touch.speedX, touch.time);
-            int step = pager.page() - browser.cursor / browser.capacity();
+            int target = pager.finish(touch.cancelled, touch.speedX, touch.time);
+            int step = target - browser.cursor / browser.capacity();
             if (step != 0) {
                 committing = true;
                 home.page(step);

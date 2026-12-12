@@ -31,6 +31,23 @@ public final class NavigationTest {
             }
         }
 
+        // Catch a moving page, cross a seam, then cancel with a second finger.
+        for (int direction : new int[] {-1, 1}) {
+            for (int pages : new int[] {2, 3, 8}) {
+                for (int speed : new int[] {0, 1200}) {
+                    Pager pager = new Pager(pages, 0, 1280);
+                    pager.dragBy(-direction * 480);
+                    pager.release(direction * -speed, 100);
+                    int committed = pager.page();
+                    assert pager.animate(116, true) && pager.grab();
+                    pager.dragBy(-direction * 1050);
+                    assert pager.finish(true, 0, 170) == committed;
+                    assert !pager.animate(900, true);
+                    assert pager.page() == committed && pager.offset() == 0;
+                }
+            }
+        }
+
         Slide slide = new Slide(811);
         slide.drag(-330, 0, 811);
         slide.drag(115, 0, 811);

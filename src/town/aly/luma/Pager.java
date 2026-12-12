@@ -4,7 +4,7 @@ package town.aly.luma;
 class Pager {
     final int pages;
     final float width;
-    private int page;
+    private int page, crossed, destination;
     private float offset, releaseOffset;
     private long released;
     private int duration;
@@ -29,7 +29,10 @@ class Pager {
 
     // Change which page we measure from without moving anything on screen.
     private void anchor(int step) {
-        if (move(step)) offset += step * width;
+        if (move(step)) {
+            offset += step * width;
+            crossed += step;
+        }
     }
 
     boolean grab() {
@@ -45,6 +48,17 @@ class Pager {
         if (Math.abs(offset) >= width) anchor(offset < 0 ? 1 : -1);
     }
 
+    // Dragging past an edge changes the drawing anchor, not the start of this gesture.
+    int finish(boolean cancelled, float velocity, long now) {
+        if (!cancelled) {
+            release(velocity, now);
+            return page;
+        }
+        settle(-crossed, now);
+        if (Math.abs(offset) > width) anchor(offset < 0 ? 1 : -1);
+        return destination;
+    }
+
     void release(float velocity, long now) {
         // Prefer the nearest page on a slow drag. A short flick may cross the midpoint,
         // but a reversal toward the starting page must not advance from stale distance.
@@ -55,6 +69,8 @@ class Pager {
 
     void settle(int step, long now) {
         if (step != 0) anchor(step);
+        destination = page;
+        crossed = 0;
         released = now;
         releaseOffset = offset;
         duration = offset == 0 ? 0 : 110 + Math.round(Math.abs(offset) * 150 / width);
@@ -65,6 +81,10 @@ class Pager {
         float t = enabled ? Motion.progress(now - released, duration) : 1;
         float remaining = 1 - t;
         offset = releaseOffset * remaining * remaining * remaining;
+        // A cancelled drag may have more than one screen left to travel.
+        page = destination;
+        crossed = 0;
+        if (Math.abs(offset) > width) anchor(offset < 0 ? 1 : -1);
         if (t == 1) duration = 0;
         return duration != 0;
     }
