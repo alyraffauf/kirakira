@@ -6,7 +6,7 @@ import java.util.Map;
 
 public final class ArtTest {
     private static Entry game(String name) {
-        Entry e = new Entry(Platform.ADVANCE, new File(name + ".gba"), Map.of());
+        Entry e = new Entry(Fixtures.ADVANCE, new File(name + ".gba"), Map.of());
         e.hero = new File(name + ".png");
         return e;
     }

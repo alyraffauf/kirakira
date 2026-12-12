@@ -28,7 +28,7 @@ final class ArtProperties {
             int mask = masks.get(i);
             String name = i == 2 ? "Mother 3" : "Game" + i;
             for (String ext : (mask & 4) == 0 ? List.of(".gba") : List.of(".gba", ".zip")) {
-                Entry e = new Entry(Platform.ADVANCE, new File(name + ext), Map.of());
+                Entry e = new Entry(Fixtures.ADVANCE, new File(name + ext), Map.of());
                 if ((mask & 1) != 0) e.cover = new File("covers", name + ".png");
                 if ((mask & 2) != 0) e.hero = new File("fanart", name + ".jpg");
                 games.add(e);
@@ -60,7 +60,7 @@ final class ArtProperties {
                                 : null;
         if (order.size() > 1) ranked.remove(cover);
         File hero = ranked.isEmpty() ? cover : ranked.iterator().next();
-        if (folder.system == Platform.ADVANCE)
+        if (folder.system == Fixtures.ADVANCE)
             for (Entry e : order)
                 if (e.title.equals("Mother 3") && e.hero != null && ranked.contains(e.hero))
                     hero = e.hero;
@@ -88,7 +88,7 @@ final class ArtProperties {
     private static void history(List<Integer> masks, int t, int h, List<Integer> moves) {
         List<Entry> order = games(masks);
         Entry tile = choice(order, t), banner = choice(order, h);
-        Entry system = new Entry("gba", "GBA", Platform.ADVANCE, null);
+        Entry system = new Entry("gba", "GBA", Fixtures.ADVANCE, null);
         FolderArt.select(system, order, tile, banner);
         check(system, order, tile, banner);
         FolderArt.select(system, order, null, null);

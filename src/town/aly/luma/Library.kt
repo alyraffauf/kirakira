@@ -12,39 +12,36 @@ import java.util.*
 import java.util.function.Supplier
 import org.xmlpull.v1.*
 
-class Library(
-    root: File?,
-    private val internal: File,
-    prefs: SharedPreferences?,
-    parsers: Supplier<XmlPullParser>?,
-) {
-    @JvmField val games: MutableList<Entry> = ArrayList()
-    @JvmField val apps: MutableList<Entry> = ArrayList()
-    @JvmField val systems: MutableList<Entry> = ArrayList()
-    @JvmField val warnings: MutableList<String> = ArrayList()
-    private val es = File(internal, "ES-DE")
+class Library {
+    @JvmField val games = mutableListOf<Entry>()
+    @JvmField val apps = mutableListOf<Entry>()
+    @JvmField val systems = mutableListOf<Entry>()
+    @JvmField val warnings = mutableListOf<String>()
+    private val roots: List<File>
 
-    init {
-        if (root == null) {
-            warnings.add("No ROMs/roms folder found. Check the SD card and file access.")
-        } else {
-            requireNotNull(prefs)
-            requireNotNull(parsers)
-            for (system in Platform.entries) {
-                readGames(root, system, prefs, parsers)
-            }
-        }
+    constructor() {
+        roots = emptyList()
     }
 
     constructor(
-        context: Context,
+        root: File,
+        internal: File,
         prefs: SharedPreferences,
-    ) : this(
-        findLibrary(context),
-        Environment.getExternalStorageDirectory(),
-        prefs,
-        Xml::newPullParser,
+        parsers: Supplier<XmlPullParser>,
+        catalog: SystemCatalog,
     ) {
+        roots = storage(root, internal)
+        scan(root, prefs, parsers, catalog)
+    }
+
+    constructor(context: Context, prefs: SharedPreferences) {
+        val root = findLibrary(context)
+        roots = storage(root, Environment.getExternalStorageDirectory())
+        if (root == null) {
+            warnings.add("No ROMs/roms folder found. Check the SD card and file access.")
+        } else {
+            scan(root, prefs, Xml::newPullParser, SystemCatalog.load(context, roots))
+        }
         readApps(context, prefs)
         Log.i(
             "Luma",
@@ -54,31 +51,106 @@ class Library(
         )
     }
 
+    private fun scan(
+        root: File,
+        prefs: SharedPreferences,
+        parsers: Supplier<XmlPullParser>,
+        catalog: SystemCatalog,
+    ) {
+        warnings.addAll(catalog.warnings)
+        val directories =
+            root.listFiles()?.filter { it.isDirectory && SystemCatalog.validId(it.name) }.orEmpty()
+        val configured = catalog.systems.values.groupBy { it.directory.substringBefore('/') }
+        for (directory in directories.sortedBy { it.name }) {
+            val definitions = configured[directory.name]
+            if (definitions != null) {
+                for (system in definitions) readGames(root, system, prefs, parsers)
+            } else if (gameList(directory.name) != null) {
+                // An exported collection may outlive its custom system definition.
+                val id = directory.name
+                readGames(root, Platform(id, id, id, "", emptyMap(), catalog), prefs, parsers)
+            }
+        }
+    }
+
+    private fun gameList(id: String) =
+        roots
+            .asSequence()
+            .map { File(it, "ES-DE/gamelists/$id/gamelist.xml") }
+            .firstOrNull { it.isFile }
+
+    private fun candidates(
+        directory: File,
+        system: Platform,
+        metadata: Map<File, Map<String, String>>,
+    ): List<File> {
+        // Include indexed subfolders without walking emulator data directories on every rescan.
+        val files = linkedSetOf<File>()
+        val base = directory.toPath()
+        val listedOnly = system.commands.isEmpty()
+        if (!listedOnly) {
+            for (file in directory.listFiles().orEmpty()) {
+                if (system.playable(file.name) && file.isFile) files.add(file)
+            }
+        }
+        for (file in metadata.keys) {
+            if (!file.toPath().startsWith(base) || !file.isFile) continue
+            if (file.relativeTo(directory).anyHidden()) continue
+            if (listedOnly || system.playable(file.name)) files.add(file)
+        }
+        val discs = hashSetOf<File>()
+        for (file in files) {
+            if (!file.extension.equals("m3u", true) || file.length() > 1024 * 1024) continue
+            try {
+                file.forEachLine { line ->
+                    val name = line.trim().removePrefix("\uFEFF")
+                    if (name.isNotEmpty() && !name.startsWith('#'))
+                        discs.add(file.resolveSibling(name).normalize())
+                }
+            } catch (_: IOException) {
+                warnings.add("Could not read " + file.name)
+            }
+        }
+        return files.filterNot { it in discs }
+    }
+
+    private fun File.anyHidden() = path.split(File.separatorChar).any { it.startsWith('.') }
+
     private fun readGames(
         root: File,
         system: Platform,
         prefs: SharedPreferences,
         parsers: Supplier<XmlPullParser>,
     ) {
-        val directory = File(root, system.folder)
-        val files = directory.listFiles()
-        if (files == null) return
+        val directory = File(root, system.directory)
+        if (!directory.isDirectory) return
         val metadata = parse(system, directory, parsers)
-        val primary = File(es, "downloaded_media/" + system.folder)
-        val fallback = File(internal, "Cocoon/downloaded_media/" + system.folder)
-        val covers = artwork(primary, "covers", "miximages", "3dboxes")
-        val heroes = artwork(primary, "fanart")
-        val logos = artwork(primary, "marquees")
-        val shots = artwork(primary, "screenshots", "titlescreens")
-        addArtwork(covers, fallback, "icon")
-        addArtwork(heroes, fallback, "hero")
-        addArtwork(logos, fallback, "logo")
-        addArtwork(shots, fallback, "screenshot_gameplay", "screenshot_title")
+        val files = candidates(directory, system, metadata)
+        if (files.isEmpty()) return
+        val covers = artwork(system, "icon", "covers", "miximages", "3dboxes")
+        val heroes = artwork(system, "hero", "fanart")
+        val logos = artwork(system, "logo", "marquees")
+        val shots = artwork(system, "screenshot_gameplay", "screenshots", "titlescreens")
+        for (volume in roots) addArtwork(
+            shots,
+            File(volume, "Cocoon/downloaded_media/" + system.folder),
+            "screenshot_title",
+        )
         val entries: MutableList<Entry> = ArrayList()
         for (file in files) {
-            if (!system.playable(file.name) || !file.isFile()) continue
+            val relative = file.relativeTo(directory).invariantSeparatorsPath
             val name = Entry.stem(file)
-            val item = Entry(system, file, metadata[file].orEmpty())
+            // A patch release beside its extracted executable isn't another game.
+            if (
+                file.extension.equals("zip", true) &&
+                    file !in metadata &&
+                    system.catalog.profiles[system.folder]
+                        ?.optString("extensions")
+                        ?.split(" ")
+                        ?.contains("zip") == false
+            )
+                continue
+            val item = Entry(system, file, metadata[file].orEmpty(), relative)
             if ("true" == item.field("hidden")) continue
             item.cover = covers[name]
             item.hero = heroes[name]
@@ -95,9 +167,22 @@ class Library(
         systems.add(Entry(system.folder, system.title, system, null))
     }
 
-    private fun artwork(media: File, vararg folders: String): MutableMap<String, File> {
-        val index: MutableMap<String, File> = HashMap()
-        addArtwork(index, media, *folders)
+    private fun artwork(
+        system: Platform,
+        fallback: String,
+        vararg folders: String,
+    ): MutableMap<String, File> {
+        val index = hashMapOf<String, File>()
+        for (volume in roots) addArtwork(
+            index,
+            File(volume, "ES-DE/downloaded_media/" + system.folder),
+            *folders,
+        )
+        for (volume in roots) addArtwork(
+            index,
+            File(volume, "Cocoon/downloaded_media/" + system.folder),
+            fallback,
+        )
         return index
     }
 
@@ -126,14 +211,26 @@ class Library(
         parsers: Supplier<XmlPullParser>,
     ): MutableMap<File, MutableMap<String, String>> {
         val records: MutableMap<File, MutableMap<String, String>> = HashMap()
-        val file = File(es, "gamelists/" + system.folder + "/gamelist.xml")
-        if (!file.isFile()) return records
+        val file = gameList(system.folder) ?: return records
         try {
             // ES-DE writes alternativeEmulator as a sibling of gameList, outside the XML root.
             val xml = String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
             val start = xml.indexOf("<gameList")
             if (start < 0) throw IOException("Missing gameList")
             val parser = parsers.get()
+            val prefix = xml.substring(0, start)
+            if (prefix.contains("<alternativeEmulator")) {
+                val choice = parsers.get()
+                choice.setInput(
+                    StringReader(prefix.substring(prefix.indexOf("<alternativeEmulator")))
+                )
+                while (choice.next() != XmlPullParser.END_DOCUMENT) {
+                    if (choice.eventType == XmlPullParser.START_TAG && choice.name == "label") {
+                        system.preferred = choice.nextText().trim()
+                        break
+                    }
+                }
+            }
             parser.setInput(StringReader(xml.substring(start)))
             var game: MutableMap<String, String>? = null
             var event = parser.next()
@@ -180,15 +277,28 @@ class Library(
     }
 
     companion object {
+        private fun storage(root: File?, internal: File): List<File> {
+            val parent = root?.parentFile
+            val volume = parent?.takeIf { it.name.equals("ROMs", true) }?.parentFile
+            return listOfNotNull(volume, internal).distinct()
+        }
+
+        // Document IDs preserve spelling even when the SD card filesystem folds case.
+        private fun File.child(name: String) =
+            listFiles()?.firstOrNull { it.name == name }
+                ?: listFiles()?.firstOrNull { it.name.equals(name, true) }
+
         private fun findLibrary(context: Context): File? {
-            val volumes = context.getSystemService(StorageManager::class.java).getStorageVolumes()
-            for (volume in volumes) {
-                if (!volume.isRemovable() || volume.directory == null) continue
-                val root = File(volume.directory, "ROMs/roms")
-                if (root.isDirectory()) return root
+            val volumes = context.getSystemService(StorageManager::class.java).storageVolumes
+            val roots =
+                volumes.filter { it.isRemovable }.mapNotNull { it.directory } +
+                    Environment.getExternalStorageDirectory()
+            for (volume in roots) {
+                val parent = volume.child("ROMs") ?: continue
+                val root = parent.child("roms")
+                if (root?.isDirectory == true) return root
             }
-            val root = File(Environment.getExternalStorageDirectory(), "ROMs/roms")
-            return if (root.isDirectory()) root else null
+            return null
         }
 
         @JvmStatic

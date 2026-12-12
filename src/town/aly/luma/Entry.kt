@@ -23,11 +23,17 @@ class Entry {
 
     @JvmField var lastPlayed = 0L
 
-    constructor(system: Platform, rom: File, metadata: Map<String, String>) {
+    @JvmOverloads
+    constructor(
+        system: Platform,
+        rom: File,
+        metadata: Map<String, String>,
+        relativePath: String = rom.name,
+    ) {
         this.rom = rom
         this.system = system
         this.metadata = metadata
-        key = system.folder + "/" + rom.name
+        key = system.folder + "/" + relativePath
         title = (metadata["name"] ?: stem(rom)).replace(" :", ":").trim()
         app = null
     }

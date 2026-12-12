@@ -7,12 +7,8 @@ import java.util.List;
 public final class PlaySessionTest {
     public static void main(String[] args) {
         String game = "com.joeysretro.joey64";
-        for (Platform system : Platform.values()) {
-            boolean single =
-                    switch (system) {
-                        case DS, THREE_DS -> false;
-                        case GAME_BOY, COLOR, ADVANCE, N64, NES, SNES -> true;
-                    };
+        for (Platform system : Fixtures.values()) {
+            boolean single = system != Fixtures.DS && system != Fixtures.THREE_DS;
             assert PlaySession.supported(system, game) == single : system;
         }
 
@@ -25,6 +21,7 @@ public final class PlaySessionTest {
                         "org.azahar_emu.azahar",
                         "org.citra.citra_emu",
                         "me.magnum.melonds",
+                        "me.magnum.melondualds",
                         "com.dsemu.drastic",
                         "rip.moth.cocoonshell",
                         "com.retroidpocket.dualscreen.assistant")) {

@@ -12,8 +12,8 @@ public final class NavigationTest {
             }
         }
         Browser search = new Browser();
-        search.library = new Library(null, new File("."), null, null);
-        search.library.games.add(new Entry(Platform.ADVANCE, new File("Only.gba"), Map.of()));
+        search.library = new Library();
+        search.library.games.add(new Entry(Fixtures.ADVANCE, new File("Only.gba"), Map.of()));
         search.search(" missing ");
         assert search.items.isEmpty() && search.query.equals("missing");
         search.search("  ");
@@ -75,14 +75,14 @@ public final class NavigationTest {
 
     private static void systems(boolean wide, boolean dense) {
         Browser b = new Browser();
-        b.library = new Library(null, new File("."), null, null);
+        b.library = new Library();
         b.tab = "gba";
         b.resize(wide, dense);
         int page = b.capacity(), columns = b.columns;
         for (Platform platform :
-                List.of(Platform.DS, Platform.ADVANCE, Platform.N64, Platform.COLOR)) {
+                List.of(Fixtures.DS, Fixtures.ADVANCE, Fixtures.N64, Fixtures.COLOR)) {
             b.library.systems.add(new Entry(platform.folder, platform.title, platform, null));
-            int size = platform == Platform.N64 ? 3 : page * 2;
+            int size = platform == Fixtures.N64 ? 3 : page * 2;
             for (int i = 0; i < size; i++)
                 b.library.games.add(new Entry(platform, new File("test" + i), Map.of()));
         }

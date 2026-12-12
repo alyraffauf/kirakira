@@ -33,7 +33,7 @@ public final class HashTest {
                 out.write(image);
             }
             for (Path file : new Path[] {raw, zip}) {
-                if (!expected.equals(RomHash.compute(Platform.DS, file.toFile())))
+                if (!expected.equals(RomHash.compute(Fixtures.DS, file.toFile())))
                     throw new AssertionError("Expected zero-filled missing icon for " + file);
             }
         } finally {

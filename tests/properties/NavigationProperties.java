@@ -67,7 +67,7 @@ final class NavigationProperties {
             if (id.equals(Shelf.HOME)) saved.add(new Entry(FOLDER, "Collection", null, null));
             else browser.shelf.names.put(id, "Collection");
             for (int i = 0; i < count; i++)
-                saved.add(new Entry(Platform.ADVANCE, new File(id + i + ".gba"), Map.of()));
+                saved.add(new Entry(Fixtures.ADVANCE, new File(id + i + ".gba"), Map.of()));
             for (Entry e : saved) {
                 browser.index.put(e.key, e);
                 browser.shelf.add(id, e.key);

@@ -6,9 +6,9 @@ import java.util.*;
 public final class CollectionTest {
     public static void main(String[] args) {
         Browser b = new Browser();
-        b.library = new Library(null, new File("."), null, null);
-        Entry a = new Entry(Platform.ADVANCE, new File("First.gba"), Map.of());
-        Entry z = new Entry(Platform.COLOR, new File("Last.gbc"), Map.of());
+        b.library = new Library();
+        Entry a = new Entry(Fixtures.ADVANCE, new File("First.gba"), Map.of());
+        Entry z = new Entry(Fixtures.COLOR, new File("Last.gbc"), Map.of());
         Entry app = new Entry("test.app/Main", "Clock", null, null);
         b.library.games.addAll(List.of(a, z));
         b.library.apps.add(app);
@@ -39,7 +39,7 @@ public final class CollectionTest {
         assert b.items.equals(List.of(a, z)) && b.selected() == z && b.highlighted() == a;
 
         var prefs = Preferences.create();
-        Entry imported = new Entry(Platform.ADVANCE, a.rom, Map.of("favorite", "true"));
+        Entry imported = new Entry(Fixtures.ADVANCE, a.rom, Map.of("favorite", "true"));
         Library.readPreferences(imported, prefs);
         assert imported.favorite;
         prefs.edit()

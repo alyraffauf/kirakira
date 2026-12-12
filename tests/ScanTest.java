@@ -30,7 +30,7 @@ public final class ScanTest {
                         root.resolve("roms").toFile(),
                         root.toFile(),
                         Preferences.create(),
-                        KXmlParser::new);
+                        KXmlParser::new, Fixtures.catalog());
         if (library.games.size() != 1
                 || !library.games.get(0).key.equals("gba/Twin.gba")
                 || !library.games.get(0).title.equals("Visible")

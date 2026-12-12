@@ -217,7 +217,7 @@ class Porcelain(private val colors: Palette) {
             path.addRoundRect(-89f, -83f, 89f, 84f, 36f, 36f, Path.Direction.CW)
             c.clipPath(path)
             studio.bitmap(c, cover, -89f, -83f, 89f, 84f, true)
-        } else if (e.system != null) {
+        } else if (e.system?.portrait != null) {
             studio.glyphs.system(c, e.system)
         } else {
             studio.glyphs.draw(c, "folder-open-fill", 0f, 0f, 166f, 0xff329aff.toInt())

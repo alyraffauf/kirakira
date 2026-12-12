@@ -17,17 +17,9 @@ class Glyphs(context: Context) {
         tints.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
 
     fun system(canvas: Canvas, system: Platform) {
-        val icon = bitmap(context, "systems/${system.folder}")
-        // The source squares include the empty space above and below wide controllers.
-        // Keep the actual hardware within the same height as the folder cover.
-        val radius =
-            when (system) {
-                Platform.ADVANCE,
-                Platform.SNES,
-                Platform.NES -> 100f
-                Platform.N64 -> 92f
-                else -> 84f
-            }
+        val icon = bitmap(context, "systems/" + requireNotNull(system.portrait).first)
+        // Fit the visible silhouette, not its transparent square, above the label.
+        val radius = portraitRadius(icon)
         box.set(-radius, -radius, radius, radius)
         paint.colorFilter = null
         canvas.drawBitmap(icon, null, box, paint)
@@ -47,6 +39,22 @@ class Glyphs(context: Context) {
     }
 
     companion object {
+        internal fun radius(height: Int, top: Int, bottom: Int): Float {
+            val extent = maxOf(height / 2 - top, bottom - height / 2)
+            return minOf(100f, 78f * height / (2 * extent.coerceAtLeast(1)))
+        }
+
+        private fun portraitRadius(icon: Bitmap): Float {
+            val row = IntArray(icon.width)
+            fun visible(y: Int): Boolean {
+                icon.getPixels(row, 0, row.size, 0, y, row.size, 1)
+                return row.any { it ushr 24 > 0 }
+            }
+            val top = (0 until icon.height).firstOrNull(::visible) ?: return 84f
+            val bottom = (icon.height - 1 downTo top).first(::visible) + 1
+            return radius(icon.height, top, bottom)
+        }
+
         private val cache: MutableMap<String, Bitmap> = HashMap()
 
         @Synchronized

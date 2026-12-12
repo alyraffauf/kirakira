@@ -61,7 +61,7 @@ final class ScanProperties {
                                         root.resolve("roms").toFile(),
                                         root.toFile(),
                                         Preferences.create(),
-                                        KXmlParser::new);
+                                        KXmlParser::new, Fixtures.catalog());
                         try {
                             check(library, raw, zip, cover == Cover.FILE ? primary : fallback);
                         } catch (AssertionError failure) {

@@ -33,7 +33,7 @@ final class HashProperties {
             theory.forAll(
                             size,
                             data,
-                            arbitrary().pick(Platform.ADVANCE, Platform.GAME_BOY, Platform.COLOR))
+                            arbitrary().pick(Fixtures.ADVANCE, Fixtures.GAME_BOY, Fixtures.COLOR))
                     .checkAssert(hashes::cartridges);
             theory.forAll(arbitrary().pick(1, 2, 16383, 16384, 16385, 32769), data)
                     .checkAssert(hashes::n64);
@@ -43,9 +43,9 @@ final class HashProperties {
                             booleans().all(),
                             data)
                     .checkAssert(hashes::ds);
-            hashes.both(Platform.ADVANCE, "gba", new byte[0], null);
+            hashes.both(Fixtures.ADVANCE, "gba", new byte[0], null);
             for (int games : List.of(0, 2, 3))
-                check(Platform.ADVANCE, hashes.archive("gba", new byte[] {1}, games), null);
+                check(Fixtures.ADVANCE, hashes.archive("gba", new byte[] {1}, games), null);
         } finally {
             try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
                 for (Path file : files) Files.delete(file);
@@ -64,32 +64,32 @@ final class HashProperties {
         header[1] = 'E';
         header[2] = 'S';
         header[3] = 26;
-        both(Platform.NES, "nes", join(header, payload), md5(payload));
+        both(Fixtures.NES, "nes", join(header, payload), md5(payload));
         if (size <= 16) {
             byte[] shortImage = Arrays.copyOf(header, size);
-            both(Platform.NES, "nes", shortImage, size < 16 ? md5(shortImage) : md5());
+            both(Fixtures.NES, "nes", shortImage, size < 16 ? md5(shortImage) : md5());
         }
         header[3] = 25;
         byte[] nearMiss = join(header, payload);
-        both(Platform.NES, "nes", nearMiss, md5(nearMiss));
+        both(Fixtures.NES, "nes", nearMiss, md5(nearMiss));
 
         // A copier prefix is meaningful only in front of whole 32 KiB banks.
         byte[] prefixed = join(bytes(random, 512), payload);
-        both(Platform.SNES, "smc", prefixed, md5(size % 32768 == 0 ? payload : prefixed));
+        both(Fixtures.SNES, "smc", prefixed, md5(size % 32768 == 0 ? payload : prefixed));
     }
 
     private void n64(int words, int seed) {
         byte[] big = bytes(new Random(seed), words * 4);
         ByteBuffer.wrap(big).putInt(0x80371240);
         String expected = md5(big);
-        both(Platform.N64, "z64", big, expected);
+        both(Fixtures.N64, "z64", big, expected);
         // Encode the same numeric values in little endian units of two different widths.
         ByteBuffer little = ByteBuffer.allocate(big.length).order(ByteOrder.LITTLE_ENDIAN);
         little.asShortBuffer().put(ByteBuffer.wrap(big).asShortBuffer());
-        both(Platform.N64, "v64", little.array(), expected);
+        both(Fixtures.N64, "v64", little.array(), expected);
         little.asIntBuffer().put(ByteBuffer.wrap(big).asIntBuffer());
-        both(Platform.N64, "n64", little.array(), expected);
-        both(Platform.N64, "n64", Arrays.copyOf(little.array(), big.length - 1), null);
+        both(Fixtures.N64, "n64", little.array(), expected);
+        both(Fixtures.N64, "n64", Arrays.copyOf(little.array(), big.length - 1), null);
     }
 
     // Build the image in physical order. Assemble the oracle from the original logical parts.
@@ -134,13 +134,13 @@ final class HashProperties {
                     .putInt(0xb0, 0x00964644);
         }
         byte[] image = join(prefix, header.array(), body.toByteArray());
-        both(Platform.DS, "nds", image, expected);
+        both(Fixtures.DS, "nds", image, expected);
         if (!order.endsWith("I")) {
-            both(Platform.DS, "nds", Arrays.copyOf(image, image.length - 1), null);
+            both(Fixtures.DS, "nds", Arrays.copyOf(image, image.length - 1), null);
         } else {
             // Move ARM7 onto ARM9 while retaining the original file length and program sizes.
             header.putInt(0x30, header.getInt(0x20));
-            both(Platform.DS, "nds", join(prefix, header.array(), body.toByteArray()), null);
+            both(Fixtures.DS, "nds", join(prefix, header.array(), body.toByteArray()), null);
         }
     }
 

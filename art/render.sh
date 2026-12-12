@@ -3,8 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p assets/systems
-# Only the systems in Platform.kt ship in the APK.
-for icon in art/systems/{n3ds,nds,gba,gbc,gb,n64,snes,nes}.svg; do
+for icon in art/systems/*.svg; do
   name=${icon##*/}
   resvg --width 200 "$icon" "assets/systems/${name%.svg}.png"
 done

@@ -12,6 +12,7 @@ object PlaySession {
             "org.azahar_emu.azahar",
             "org.citra.citra_emu",
             "me.magnum.melonds",
+            "me.magnum.melondualds",
             "com.dsemu.drastic",
             "rip.moth.cocoonshell",
             "com.retroidpocket.dualscreen.assistant",
@@ -19,7 +20,7 @@ object PlaySession {
 
     @JvmStatic
     fun supported(platform: Platform?, pkg: String): Boolean =
-        platform != Platform.DS && platform != Platform.THREE_DS && pkg !in BOTH
+        platform?.dual != true && pkg !in BOTH
 
     enum class Destination {
         LIBRARY,

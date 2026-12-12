@@ -1,40 +1,40 @@
 package town.aly.luma
 
-import java.util.*
-
-enum class Platform(
+/** A system in the current scan. IDs, paths, formats and players come from the library. */
+class Platform
+internal constructor(
     @JvmField val folder: String,
     @JvmField val title: String,
-    @JvmField val label: String,
-    @JvmField val consoleId: Int,
-    @JvmField val player: String,
+    val directory: String,
     formats: String,
+    val commands: Map<String, String>,
+    val catalog: SystemCatalog,
 ) {
-    THREE_DS("n3ds", "Nintendo 3DS", "3DS", 0, "Azahar RF", "zcci cci 3ds 3dsx cxi zcxi"),
-    DS("nds", "Nintendo DS", "DS", 18, "SeedlessDS", "nds zip"),
-    ADVANCE("gba", "Game Boy Advance", "GBA", 5, "mgba", "gba zip"),
-    COLOR("gbc", "Game Boy Color", "GBC", 6, "gambatte", "gbc zip"),
-    GAME_BOY("gb", "Game Boy", "GB", 4, "gambatte", "gb zip"),
-    N64("n64", "Nintendo 64", "N64", 2, "Joey64", "n64 z64 v64 zip"),
-    SNES("snes", "Super Nintendo Entertainment System", "SNES", 3, "snes9x", "smc sfc zip"),
-    NES("nes", "Nintendo Entertainment System", "NES", 7, "nestopia", "nes zip");
-
-    private val extensions = formats.split(" ").toSet()
+    private val extensions =
+        formats.lowercase().split(Regex("\\s+")).map { it.removePrefix(".") }.toSet()
+    private val profile = catalog.profiles[folder]
+    val consoleId = profile?.optInt("achievements") ?: 0
+    val dual = profile?.optBoolean("dual") == true
+    val portrait = catalog.portraits[folder]
+    @JvmField val label = portrait?.second ?: folder.uppercase()
+    var preferred: String? = null
 
     fun playable(name: String): Boolean {
         val dot = name.lastIndexOf('.')
-        return dot > 0 &&
-            !name.startsWith(".") &&
-            extensions.contains(name.substring(dot + 1).lowercase(Locale.ROOT))
+        if (dot <= 0 || name.startsWith(".")) return false
+        val ext = name.substring(dot + 1).lowercase()
+        return ext.isNotEmpty() && ext in extensions
     }
 
-    fun playerName(): String {
-        return when (player) {
-            "mgba" -> "RetroArch  ·  mGBA"
-            "gambatte" -> "RetroArch  ·  Gambatte"
-            "snes9x" -> "RetroArch  ·  Snes9x"
-            "nestopia" -> "RetroArch  ·  Nestopia"
-            else -> player
-        }
+    fun player(game: Entry): Map.Entry<String, String>? {
+        val choice = game.field("altemulator").ifBlank { preferred }
+        return if (choice.isNullOrBlank()) commands.entries.firstOrNull()
+        else commands.entries.find { it.key == choice }
+    }
+
+    fun playerName(game: Entry): String {
+        val command = player(game) ?: return "Check the emulator in ES-DE"
+        return if (command.value.startsWith("%EMULATOR_RETROARCH%")) "RetroArch  ·  " + command.key
+        else command.key.removeSuffix(" (Standalone)")
     }
 }

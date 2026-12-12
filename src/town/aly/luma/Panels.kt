@@ -645,7 +645,7 @@ class Panels(private val home: Home) {
         console.gravity = Gravity.CENTER
         console.setPadding(0, 21, 0, 1)
         left.addView(console)
-        val emulator = text(system.playerName(), 27, colors.muted, type.regular)
+        val emulator = text(system.playerName(item), 27, colors.muted, type.regular)
         emulator.gravity = Gravity.CENTER
         left.addView(emulator)
         card.addView(left, 398, -2)

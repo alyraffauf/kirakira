@@ -45,22 +45,22 @@ public final class LibraryTest {
         new Random(54321).nextBytes(bytes);
         String expected = digest(bytes);
         check(
-                expected.equals(RomHash.compute(Platform.ADVANCE, zip("dir/Example.gba", bytes))),
+                expected.equals(RomHash.compute(Fixtures.ADVANCE, zip("dir/Example.gba", bytes))),
                 "ZIP content hash");
         byte[] snes = new byte[bytes.length + 512];
         System.arraycopy(bytes, 0, snes, 512, bytes.length);
         check(
-                expected.equals(RomHash.compute(Platform.SNES, raw("Headered.smc", snes))),
+                expected.equals(RomHash.compute(Fixtures.SNES, raw("Headered.smc", snes))),
                 "copier header");
 
         byte[] big = {(byte) 0x80, 0x37, 0x12, 0x40, 1, 2, 3, 4};
         byte[] little = {0x40, 0x12, 0x37, (byte) 0x80, 4, 3, 2, 1};
         byte[] swapped = {0x37, (byte) 0x80, 0x40, 0x12, 2, 1, 4, 3};
         check(
-                digest(big).equals(RomHash.compute(Platform.N64, raw("Little.n64", little))),
+                digest(big).equals(RomHash.compute(Fixtures.N64, raw("Little.n64", little))),
                 "N64 byte order");
         check(
-                digest(big).equals(RomHash.compute(Platform.N64, zip("Pair.v64", swapped))),
+                digest(big).equals(RomHash.compute(Fixtures.N64, zip("Pair.v64", swapped))),
                 "N64 pair swap");
 
         ByteBuffer ds = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
@@ -76,25 +76,25 @@ public final class LibraryTest {
         wanted.write(bytes, 8192, 2560);
         check(
                 digest(wanted.toByteArray())
-                        .equals(RomHash.compute(Platform.DS, zip("Example.nds", bytes))),
+                        .equals(RomHash.compute(Fixtures.DS, zip("Example.nds", bytes))),
                 "DS segments");
         ds.putInt(0x2c, Integer.MAX_VALUE);
         try {
-            RomHash.compute(Platform.DS, raw("Bad.nds", bytes));
+            RomHash.compute(Fixtures.DS, raw("Bad.nds", bytes));
             throw new AssertionError("Bad DS header accepted");
         } catch (IOException expectedFailure) {
         }
     }
 
     private static Entry example(int i) {
-        Entry e = new Entry(Platform.ADVANCE, new File("test" + i + ".gba"), Map.of());
+        Entry e = new Entry(Fixtures.ADVANCE, new File("test" + i + ".gba"), Map.of());
         e.hero = new File("image" + i + ".jpg");
         e.cover = new File("box" + i + ".png");
         return e;
     }
 
     private static void shelfTests() {
-        Entry gba = new Entry("gba", "Game Boy Advance", Platform.ADVANCE, null);
+        Entry gba = new Entry("gba", "Game Boy Advance", Fixtures.ADVANCE, null);
         Entry a = example(1), b = example(2);
         Shelf s = new Shelf();
         s.includeSystems(List.of(gba));
@@ -270,7 +270,7 @@ public final class LibraryTest {
                         "moon-stars-duotone",
                         "sun-duotone",
                         "x-bold"));
-        for (Platform system : Platform.values())
+        for (Platform system : Fixtures.values())
             check(
                     Files.size(Path.of("assets", "systems", system.folder + ".png")) > 0,
                     "missing system artwork for " + system.folder);
@@ -283,7 +283,7 @@ public final class LibraryTest {
     public static void main(String[] args) throws Exception {
         temp = Path.of(args[0]);
         check(
-                Platform.DS.playable("Title.ZIP") && Platform.THREE_DS.playable("Name.zcci"),
+                Fixtures.DS.playable("Title.ZIP") && Fixtures.THREE_DS.playable("Name.zcci"),
                 "allowed formats");
         for (String name :
                 List.of(
@@ -292,13 +292,13 @@ public final class LibraryTest {
                         ".partial.zip",
                         "backup.srm",
                         "state.ml0"))
-            for (Platform platform : Platform.values())
+            for (Platform platform : Fixtures.values())
                 check(!platform.playable(name), "Indexed " + name);
-        check(!Platform.THREE_DS.playable("Archive.zip"), "3DS release archive");
+        check(!Fixtures.THREE_DS.playable("Archive.zip"), "3DS release archive");
         Browser browser = new Browser();
         for (int i = 0; i < 24; i++)
             browser.items.add(
-                    new Entry(Platform.THREE_DS, new File("test" + i + ".zcci"), Map.of()));
+                    new Entry(Fixtures.THREE_DS, new File("test" + i + ".zcci"), Map.of()));
         browser.move(-1);
         check(
                 browser.cursor == 23 && browser.pages() == 3 && browser.start() == 20,

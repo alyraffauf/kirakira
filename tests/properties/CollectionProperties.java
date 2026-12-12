@@ -34,14 +34,14 @@ final class CollectionProperties {
     // The last two entries stand in for Android app rows. Their ComponentNames are
     // only available on-device. This model checks collection membership by key.
     private static Library scan(android.content.SharedPreferences prefs) {
-        Library l = new Library(null, new File("."), null, null);
+        Library l = new Library();
         for (int i = 0; i < 8; i++) {
             String title = "Title " + (7 - i);
             Entry item;
             if (i < 6) {
                 item =
                         new Entry(
-                                Platform.ADVANCE,
+                                Fixtures.ADVANCE,
                                 new File(title + ".gba"),
                                 Map.of("favorite", Boolean.toString(i == 2)));
                 l.games.add(item);

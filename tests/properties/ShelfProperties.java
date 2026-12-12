@@ -60,7 +60,7 @@ final class ShelfProperties {
 
         Tray(int count) {
             for (int i = 0; i < 10; i++)
-                catalog.add(new Entry(Platform.ADVANCE, new File("game " + i + ".gba"), Map.of()));
+                catalog.add(new Entry(Fixtures.ADVANCE, new File("game " + i + ".gba"), Map.of()));
             String id = browser.shelf.create(title);
             folder = new Entry(id, title, null, null);
             browser.shelf.add(id, catalog.get(0).key);

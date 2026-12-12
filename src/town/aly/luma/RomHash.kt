@@ -48,7 +48,7 @@ object RomHash {
     }
 
     private fun read(system: Platform, input: InputStream, size: Long, digest: MessageDigest) {
-        if (system === Platform.DS) {
+        if (system.folder == "nds") {
             readDs(input, digest)
             return
         }
@@ -62,11 +62,11 @@ object RomHash {
             stream.readFully(block, 0, count)
             var start = 0
             if (remaining == size.toInt()) {
-                if (system === Platform.SNES && size % 32768 == 512L) {
+                if (system.folder == "snes" && size % 32768 == 512L) {
                     start = 512
                 }
                 if (
-                    system === Platform.NES &&
+                    system.folder == "nes" &&
                         count >= 16 &&
                         block[0].toInt() == 'N'.code &&
                         block[1].toInt() == 'E'.code &&
@@ -75,7 +75,7 @@ object RomHash {
                 ) {
                     start = 16
                 }
-                if (system === Platform.N64) {
+                if (system.folder == "n64") {
                     swap =
                         if (block[0].toInt() == 0x37) 2 else if (block[0].toInt() == 0x40) 4 else 1
                 }

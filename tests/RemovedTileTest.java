@@ -6,10 +6,10 @@ import java.util.Map;
 
 public final class RemovedTileTest {
     public static void main(String[] args) {
-        Entry system = new Entry("gba", "Game Boy Advance", Platform.ADVANCE, null);
-        Entry local = new Entry(Platform.ADVANCE, new File("Local.gba"), Map.of());
+        Entry system = new Entry("gba", "Game Boy Advance", Fixtures.ADVANCE, null);
+        Entry local = new Entry(Fixtures.ADVANCE, new File("Local.gba"), Map.of());
         local.hero = new File("local.png");
-        Entry shortcut = new Entry(Platform.DS, new File("Other.nds"), Map.of());
+        Entry shortcut = new Entry(Fixtures.DS, new File("Other.nds"), Map.of());
         shortcut.hero = new File("other.png");
         FolderArt.select(system, List.of(shortcut, local), shortcut, null);
         if (!shortcut.hero.equals(system.cover)) throw new AssertionError("setup");
