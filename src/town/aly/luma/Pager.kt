@@ -28,7 +28,7 @@ open class Pager(@JvmField val pages: Int, private var page: Int, @JvmField val 
     fun grab(): Boolean {
         duration = 0
         if (abs(offset) > width / 2) {
-            anchor((if (offset < 0) 1 else -1))
+            anchor(if (offset < 0) 1 else -1)
         }
         return offset != 0f
     }
@@ -38,7 +38,7 @@ open class Pager(@JvmField val pages: Int, private var page: Int, @JvmField val 
         offset += dx
         // A second swipe can catch a settling page and continue past its far edge.
         if (abs(offset) >= width) {
-            anchor((if (offset < 0) 1 else -1))
+            anchor(if (offset < 0) 1 else -1)
         }
     }
 
@@ -50,7 +50,7 @@ open class Pager(@JvmField val pages: Int, private var page: Int, @JvmField val 
         }
         settle(-crossed, now)
         if (abs(offset) > width) {
-            anchor((if (offset < 0) 1 else -1))
+            anchor(if (offset < 0) 1 else -1)
         }
         return destination
     }
@@ -60,7 +60,7 @@ open class Pager(@JvmField val pages: Int, private var page: Int, @JvmField val 
         // but a reversal toward the starting page must not advance from stale distance.
         val flick = abs(velocity) >= 900 && abs(offset) >= 32
         val advance = if (flick) velocity * offset > 0 else abs(offset) >= width / 2
-        settle((if (advance) ((if (offset < 0) 1 else -1)) else 0), now)
+        settle(if (advance) (if (offset < 0) 1 else -1) else 0, now)
     }
 
     fun settle(step: Int, now: Long) {
@@ -83,7 +83,7 @@ open class Pager(@JvmField val pages: Int, private var page: Int, @JvmField val 
         page = destination
         crossed = 0
         if (abs(offset) > width) {
-            anchor((if (offset < 0) 1 else -1))
+            anchor(if (offset < 0) 1 else -1)
         }
         if (t == 1f) {
             duration = 0

@@ -9,33 +9,30 @@ import android.view.*
 import android.widget.FrameLayout
 
 /** Artwork stays still at rest. Publish a complete scene in a single frame. */
-class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
-    private val home: Home
+class Hero(context: Context, private val home: Home, private val wide: Boolean) :
+    SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
     private val colors: Palette
     private val draw: Studio
-    private val wide: Boolean
     private val w: Float
     private val h: Float
     val frame: FrameLayout
-    private val touchLayer: Hero.TouchLayer
+    private val touchLayer: TouchLayer
     private var transitionStart = 0L
     private var lastSwap = 0L
     private var shown = false
     private var zooming = false
     private var strip = 0
-    @Volatile private var previous: Hero.Snapshot? = null
+    @Volatile private var previous: Snapshot? = null
     private var overlay: SurfaceControl? = null
     private var layer: Surface? = null
     private var transaction: SurfaceControl.Transaction? = null
     private val vsync: Choreographer = Choreographer.getInstance()
     @Volatile private var live = false
-    @Volatile private var pending: Hero.Snapshot? = null
+    @Volatile private var pending: Snapshot? = null
     @Volatile private var visible: Entry? = null
 
-    constructor(context: Context, home: Home, wide: Boolean) : super(context) {
-        this.home = home
+    init {
         colors = home.palette
-        this.wide = wide
         draw = Studio(context)
         w = if (wide) 1920f else 1280f
         h = if (wide) 1080f else 960f
@@ -62,7 +59,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         val collection: String =
             if (
                 item != null &&
-                    (home.browser.shelf.custom(home.browser.tab) || (home.browser.tab == "search"))
+                    (home.browser.shelf.custom(home.browser.tab) || home.browser.tab == "search")
             )
                 home.browser.title()
             else ""
@@ -75,7 +72,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        strip = (height * ((if (wide) 116 else 106)) / h).toInt()
+        strip = (height * (if (wide) 116 else 106) / h).toInt()
         if (overlay != null) {
             releaseOverlay()
         }
@@ -150,7 +147,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         }
     }
 
-    private fun present(snapshot: Hero.Snapshot) {
+    private fun present(snapshot: Snapshot) {
         if (!live || snapshot !== pending) return
         val now = SystemClock.uptimeMillis()
         val animate =
@@ -165,7 +162,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         visible = snapshot.item
         refreshPreview()
         val overlay = overlay
-        if (overlay == null || (shown && (!changed || (!animate && !zooming)))) return
+        if (overlay == null || shown && (!changed || !animate && !zooming)) return
         vsync.removeFrameCallback(this)
         if (!shown) {
             transaction?.setVisibility(overlay, true)
@@ -175,7 +172,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         doFrame(now * 1000000)
     }
 
-    private fun statusChanged(data: Hero.Snapshot): Boolean {
+    private fun statusChanged(data: Snapshot): Boolean {
         val previous = this.previous
         return previous == null ||
             previous.paper !== data.paper ||
@@ -202,7 +199,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         pending = snapshot
         val target = layer
         val height = strip
-        home.loader.execute({
+        home.loader.execute {
             if (!live || snapshot !== pending) return@execute
             val holder = getHolder()
             if (statusChanged(snapshot) || target == null) {
@@ -229,12 +226,12 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
                 try {
                     canvas = target.lockCanvas(null)
                 } catch (failure: RuntimeException) {
-                    home.main.post({
+                    home.main.post {
                         if (live && layer === target) {
                             releaseOverlay()
                             bind()
                         }
-                    })
+                    }
                     return@execute
                 }
                 try {
@@ -247,11 +244,11 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
                     target.unlockCanvasAndPost(canvas)
                 }
             }
-            home.main.post({ present(snapshot) })
-        })
+            home.main.post { present(snapshot) }
+        }
     }
 
-    private fun content(c: Canvas, data: Hero.Snapshot) {
+    private fun content(c: Canvas, data: Snapshot) {
         content(c, draw, data.item, data.scene, data.tile, data.subtitle, data.empty)
     }
 
@@ -313,13 +310,13 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         }
     }
 
-    private fun status(c: Canvas, data: Hero.Snapshot) {
+    private fun status(c: Canvas, data: Snapshot) {
         val y = if (wide) 70f else 60f
         val blue = if (data.online) colors.blue else colors.muted
         draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 53f, blue)
         draw.label(
             c,
-            (if (data.online) "Internet" else "Offline"),
+            if (data.online) "Internet" else "Offline",
             123f,
             y + 14,
             40f,
@@ -328,7 +325,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
             LEFT,
         )
         val count =
-            if (data.progress.isEmpty()) (data.earned).toString()
+            if (data.progress.isEmpty()) data.earned.toString()
             else data.progress.replace(" earned", "")
         if (data.progress.isNotEmpty() || data.earned > 0) {
             draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, 0xffffac0a.toInt())
@@ -348,7 +345,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
             w - 120 + data.battery * .51f,
             y + 12,
             5f,
-            (if (data.battery < 15) 0xffff5963.toInt() else 0xff26b5ed.toInt()),
+            if (data.battery < 15) 0xffff5963.toInt() else 0xff26b5ed.toInt(),
         )
     }
 
@@ -370,7 +367,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
 
     // The static artwork surface stays intact. Only touch motion draws these cached scenes on
     // the hardware canvas, without blocking the main thread on a Surface buffer or a decode.
-    private inner class TouchLayer : View {
+    private inner class TouchLayer(context: Context) : View(context) {
         private val painter: Studio
         private val touch = TouchDrag()
         private val pull = Slide(0f)
@@ -383,7 +380,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
         private var tray = false
         val access: CanvasAccess
 
-        constructor(context: Context) : super(context) {
+        init {
             painter = Studio(context)
             access = CanvasAccess(this, w, h, ::describe)
         }
@@ -409,8 +406,8 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
                     ", battery " +
                     home.battery +
                     " percent, " +
-                    ((if (home.online) "online" else "offline")) +
-                    ((if (total > 0) ", " + total + " achievements on account" else "")),
+                    (if (home.online) "online" else "offline") +
+                    if (total > 0) ", " + total + " achievements on account" else "",
                 w / 2,
                 0f,
                 w,
@@ -428,14 +425,14 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
             }
             val action =
                 if (item.folder()) "Open "
-                else (if (item.rom == null) "App info for " else "Game details for ")
+                else if (item.rom == null) "App info for " else "Game details for "
             val artwork = out.add("art/" + item.key, action + label, 0f, top, w, h, home::details)
             if (item.hero != null && item.logo != null) {
-                artwork.hold((if (item.hideLogo) "Show logo" else "Hide logo"), home::toggleLogo)
+                artwork.hold(if (item.hideLogo) "Show logo" else "Hide logo", home::toggleLogo)
             }
             val titles = if (b.inTray()) b.tray else b.items
             if (titles.size > 1) {
-                out.pages({ step ->
+                out.pages { step ->
                     if (b.inTray()) {
                         home.focusTray(Math.floorMod(b.quick + step, titles.size))
                     } else {
@@ -443,7 +440,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
                         b.go(Math.floorMod(b.cursor + step, titles.size))
                         home.changed()
                     }
-                })
+                }
             }
         }
 
@@ -519,7 +516,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
             } else {
                 val subtitle =
                     if (item.folder())
-                        item.count.toString() + ((if (item.count == 1) " title" else " titles"))
+                        item.count.toString() + (if (item.count == 1) " title" else " titles")
                     else ""
                 content(c, painter, item, home.art.preview(item), home.art.tile(item), subtitle, "")
             }
@@ -540,7 +537,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
             pager.dragBy(touch.stepX)
             if (touch.ended) {
                 val target = pager.finish(touch.cancelled, touch.speedX, touch.time)
-                if (target != ((if (tray) b.quick else b.cursor))) {
+                if (target != (if (tray) b.quick else b.cursor)) {
                     committing = true
                     if (tray) {
                         home.focusTray(target)
@@ -570,7 +567,7 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
                 }
                 return true
             }
-            if (touch.horizontal || (caught && pager != null)) {
+            if (touch.horizontal || caught && pager != null) {
                 if (pull.position != 0f) {
                     pull.settle(0f, touch.time)
                 }
@@ -593,8 +590,8 @@ class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
             ) {
                 if (touch.time - event.downTime > 550) {
                     home.toggleLogo()
-                } else if (touch.startY < ((if (wide) 128 else 114))) {
-                    home.tab((if (touch.startX < w / 2) Shelf.HOME else "settings"))
+                } else if (touch.startY < (if (wide) 128 else 114)) {
+                    home.tab(if (touch.startX < w / 2) Shelf.HOME else "settings")
                 } else {
                     home.details()
                 }

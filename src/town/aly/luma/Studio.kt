@@ -7,23 +7,19 @@ import android.text.TextUtils
 import kotlin.math.abs
 
 /** Drawing primitives in display pixels, shared by both panels. */
-class Studio {
-    @JvmField val text = TextPaint((Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG))
-    @JvmField val pen = Paint((Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    @JvmField val regular: Typeface
-    @JvmField val bold: Typeface
-    @JvmField val heavy: Typeface
+class Studio(context: Context) {
+    val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    val pen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    val regular = font(context, 450)
+    val bold = font(context, 560)
+    val heavy = font(context, 675)
     private val path = Path()
     private val rect = RectF()
-    @JvmField val glyphs: Glyphs
+    val glyphs = Glyphs(context)
 
-    constructor(context: Context) {
-        glyphs = Glyphs(context)
-        regular = font(context, 450)
-        bold = font(context, 560)
-        heavy = font(context, 675)
-        pen.setStrokeCap(Paint.Cap.ROUND)
-        pen.setStrokeJoin(Paint.Join.ROUND)
+    init {
+        pen.strokeCap = Paint.Cap.ROUND
+        pen.strokeJoin = Paint.Join.ROUND
     }
 
     private fun font(context: Context, weight: Int): Typeface =
@@ -33,15 +29,15 @@ class Studio {
             .build()
 
     fun fill(color: Int): Paint {
-        pen.setShader(null)
-        pen.setColor(color)
-        pen.setStyle(Paint.Style.FILL)
+        pen.shader = null
+        pen.color = color
+        pen.style = Paint.Style.FILL
         return pen
     }
 
     fun stroke(color: Int, width: Float): Paint {
         fill(color).setStyle(Paint.Style.STROKE)
-        pen.setStrokeWidth(width)
+        pen.strokeWidth = width
         return pen
     }
 
@@ -72,11 +68,11 @@ class Studio {
         face: Typeface,
         align: Paint.Align,
     ) {
-        text.setTextAlign(align)
-        text.setTypeface(face)
-        text.setLetterSpacing(-.012f)
+        text.textAlign = align
+        text.typeface = face
+        text.letterSpacing = -.012f
         text.setTextSize(size)
-        text.setColor(color)
+        text.color = color
         c.drawText(value, x, y, text)
     }
 
@@ -90,8 +86,8 @@ class Studio {
     }
 
     fun measure(value: String, size: Float, font: Typeface): Float {
-        text.setTypeface(font)
-        text.setLetterSpacing(-.012f)
+        text.typeface = font
+        text.letterSpacing = -.012f
         text.setTextSize(size)
         return text.measureText(value)
     }
@@ -106,16 +102,14 @@ class Studio {
         color: Int,
         align: Paint.Align,
     ) {
-        var value = value
-        var size = size
         val width = measure(value, size, bold)
-        if (width > max) {
-            size *= maxOf(.70f, max / width)
-            text.setLetterSpacing(-.012f)
-            text.setTextSize(size)
-            value = TextUtils.ellipsize(value, text, max, TextUtils.TruncateAt.END).toString()
-        }
-        label(c, value, x, y, size, color, bold, align)
+        val fitted = if (width > max) size * maxOf(.70f, max / width) else size
+        val visible =
+            if (width > max) {
+                text.textSize = fitted
+                TextUtils.ellipsize(value, text, max, TextUtils.TruncateAt.END).toString()
+            } else value
+        label(c, visible, x, y, fitted, color, bold, align)
     }
 
     fun bitmap(c: Canvas, b: Bitmap?, l: Float, t: Float, r: Float, bottom: Float, crop: Boolean) {
@@ -149,7 +143,7 @@ class Studio {
             if (abs(dy) > 115) colors.color(0xff007966.toInt(), 0xff61e6c5.toInt())
             else colors.muted
         val x = (width - measure(label, 39f, bold) - 67) / 2
-        glyphs.draw(c, (if (dy > 0) "arrow-left-bold" else "gear-six-fill"), x + 25, y, 52f, color)
+        glyphs.draw(c, if (dy > 0) "arrow-left-bold" else "gear-six-fill", x + 25, y, 52f, color)
         label(c, label, x + 67, y + 14, 39f, color, bold, Paint.Align.LEFT)
     }
 

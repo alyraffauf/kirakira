@@ -9,14 +9,13 @@ import kotlin.math.abs
 import town.aly.luma.Studio.Companion.MINT
 import town.aly.luma.Studio.Companion.WHITE
 
-class Grid : android.widget.FrameLayout {
+class Grid(context: Context, private val home: Home, private val wide: Boolean) :
+    android.widget.FrameLayout(context) {
     private val tray: QuickTray
     private val access: CanvasAccess
-    private val home: Home
     private val colors: Palette
     private val browser: Browser
     private val draw: Studio
-    private val wide: Boolean
     private val logicalWidth: Float
     private val logicalHeight: Float
     private var pitch = 0f
@@ -63,16 +62,14 @@ class Grid : android.widget.FrameLayout {
     private var oldStart = -1
     private var oldTab = ""
 
-    constructor(context: Context, home: Home, wide: Boolean) : super(context) {
-        this.home = home
+    init {
         colors = home.palette
         this.browser = home.browser
-        this.wide = wide
         draw = Studio(context)
         logicalWidth = if (wide) 1920f else 1280f
         logicalHeight = if (wide) 1080f else 960f
         tray = QuickTray(home, draw, logicalWidth, logicalHeight)
-        gleam.setShader(light)
+        gleam.shader = light
         setWillNotDraw(false)
         focus =
             object : View(context) {
@@ -91,7 +88,7 @@ class Grid : android.widget.FrameLayout {
     }
 
     fun nearestShortcut(): Int =
-        tray.closest((if (browser.items.isEmpty()) logicalWidth / 2 else x(browser.cursor)))
+        tray.closest(if (browser.items.isEmpty()) logicalWidth / 2 else x(browser.cursor))
 
     fun navColumns(): Int = browser.columns
 
@@ -133,7 +130,7 @@ class Grid : android.widget.FrameLayout {
 
     private fun x(index: Int): Float {
         val local = index % browser.capacity()
-        return lineStart(index - local, local / browser.columns) + (local % browser.columns) * pitch
+        return lineStart(index - local, local / browser.columns) + local % browser.columns * pitch
     }
 
     private fun y(index: Int): Float {
@@ -164,11 +161,10 @@ class Grid : android.widget.FrameLayout {
             previousPage = if (oldStart < 0) 0 else oldStart / browser.capacity()
             pageSign =
                 if (turnDirection != 0) turnDirection
-                else
-                    (if (folder || oldTile != tile) 0
-                    else Integer.compare(browser.start(), oldStart))
-            sourceX = if (oldStart < 0) logicalWidth / 2 else (if (browser.overview()) x else toX)
-            sourceY = if (oldStart < 0) logicalHeight / 2 else (if (browser.overview()) y else toY)
+                else if (folder || oldTile != tile) 0
+                else Integer.compare(browser.start(), oldStart)
+            sourceX = if (oldStart < 0) logicalWidth / 2 else if (browser.overview()) x else toX
+            sourceY = if (oldStart < 0) logicalHeight / 2 else if (browser.overview()) y else toY
             revealed = now
             arriving = !committing && android.animation.ValueAnimator.areAnimatorsEnabled()
         }
@@ -203,7 +199,7 @@ class Grid : android.widget.FrameLayout {
         }
         header(c)
         if (arriving) {
-            arriving = drawingTime - revealed < ((if (pageSign == 0) 377 else 190))
+            arriving = drawingTime - revealed < if (pageSign == 0) 377 else 190
             if (arriving) {
                 postInvalidateOnAnimation()
             }
@@ -236,14 +232,14 @@ class Grid : android.widget.FrameLayout {
         }
         // The focus child normally draws separately from the grid. A vertical pull must clip
         // the tile, its halo and its caption together, between the fixed toolbar and tray.
-        focus.setAlpha(if (dy == 0f) 1f else 0f)
+        focus.alpha = if (dy == 0f) 1f else 0f
         if (dy != 0f) {
             cursor(c)
         }
         if (!dragging) {
             var tx = dx
             if (pager != null && pager.page() != browser.cursor / browser.capacity()) {
-                tx += (if (dx < 0) logicalWidth else -logicalWidth)
+                tx += if (dx < 0) logicalWidth else -logicalWidth
             }
             translateFocus(tx, dy)
         }
@@ -276,8 +272,8 @@ class Grid : android.widget.FrameLayout {
     }
 
     private fun translateFocus(dx: Float, dy: Float) {
-        focus.setTranslationX(dx * width / logicalWidth)
-        focus.setTranslationY(dy * height / logicalHeight)
+        focus.translationX = dx * width / logicalWidth
+        focus.translationY = dy * height / logicalHeight
     }
 
     private fun page(c: Canvas, start: Int, dx: Float) {
@@ -305,7 +301,7 @@ class Grid : android.widget.FrameLayout {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val sx = width / logicalWidth
         val sy = height / logicalHeight
-        val margin = tile * .86f + ((if (arriving) 152 else 0))
+        val margin = tile * .86f + if (arriving) 152 else 0
         focus.layout(
             ((minOf(fromX, toX) - margin) * sx).toInt(),
             ((minOf(fromY, toY) - margin) * sy).toInt(),
@@ -340,7 +336,7 @@ class Grid : android.widget.FrameLayout {
         val x = fromX + (toX - fromX) * spring
         val y = fromY + (toY - fromY) * spring
         val pop = Motion.progress(elapsed, 310)
-        val scale = 1 + ((if (home.glow) .122f else .048f)) * spring + .058f * Motion.peak(pop)
+        val scale = 1 + (if (home.glow) .122f else .048f) * spring + .058f * Motion.peak(pop)
         c.save()
         if (arriving) {
             enter(c, toX, toY)
@@ -373,8 +369,8 @@ class Grid : android.widget.FrameLayout {
         val horizontal = abs(toX - fromX) > abs(toY - fromY)
         if (fromX != toX || fromY != toY) {
             c.scale(
-                1 + ((if (horizontal) stretch else -stretch * .45f)),
-                1 + ((if (horizontal) -stretch * .45f else stretch)),
+                1 + if (horizontal) stretch else -stretch * .45f,
+                1 + if (horizontal) -stretch * .45f else stretch,
                 x,
                 y,
             )
@@ -389,8 +385,8 @@ class Grid : android.widget.FrameLayout {
                 x + bar,
                 center + 5,
                 5f,
-                (if (browser.moving()) 0xff248fff.toInt()
-                else colors.color(0xff049c90.toInt(), 0xff67ffe2.toInt())),
+                if (browser.moving()) 0xff248fff.toInt()
+                else colors.color(0xff049c90.toInt(), 0xff67ffe2.toInt()),
             )
         } else {
             brackets(
@@ -398,7 +394,7 @@ class Grid : android.widget.FrameLayout {
                 x,
                 y,
                 half,
-                (if (browser.moving()) 0xff188bf6.toInt() else 0xff10dcaa.toInt()),
+                if (browser.moving()) 0xff188bf6.toInt() else 0xff10dcaa.toInt(),
             )
         }
         c.restore()
@@ -430,8 +426,8 @@ class Grid : android.widget.FrameLayout {
 
     private fun toolX(i: Int): Float {
         if (i == 0) return if (wide) 150f else 100f
-        if (i == 6) return logicalWidth - ((if (wide) 150 else 100))
-        return logicalWidth / 2 + (i - 3) * ((if (wide) 205 else 146))
+        if (i == 6) return logicalWidth - if (wide) 150 else 100
+        return logicalWidth / 2 + (i - 3) * if (wide) 205 else 146
     }
 
     fun nearestTool(): Int = if (browser.items.isEmpty()) 0 else toolAt(x(browser.cursor))
@@ -464,11 +460,11 @@ class Grid : android.widget.FrameLayout {
             }
             val current =
                 when (i) {
-                    1 -> (browser.tab == "favorite")
-                    2 -> (browser.tab == "recent")
-                    3 -> (browser.tab == "all")
-                    4 -> (browser.tab == "search")
-                    5 -> (browser.tab == "apps")
+                    1 -> browser.tab == "favorite"
+                    2 -> browser.tab == "recent"
+                    3 -> browser.tab == "all"
+                    4 -> browser.tab == "search"
+                    5 -> browser.tab == "apps"
                     else -> false
                 }
             if (current) {
@@ -479,7 +475,7 @@ class Grid : android.widget.FrameLayout {
                     x + 20,
                     114f,
                     3f,
-                    ((if (colors.dark) NIGHT_ICONS else TINTS))[i],
+                    (if (colors.dark) NIGHT_ICONS else TINTS)[i],
                 )
             }
             if (home.tool == i) {
@@ -495,8 +491,8 @@ class Grid : android.widget.FrameLayout {
                 name,
                 x,
                 64f,
-                ((if (i == 3) 82 else (if (i == 0 || i == 6) 65 else 68))).toFloat(),
-                ((if (colors.dark) NIGHT_ICONS else TINTS))[i],
+                (if (i == 3) 82 else if (i == 0 || i == 6) 65 else 68).toFloat(),
+                (if (colors.dark) NIGHT_ICONS else TINTS)[i],
             )
         }
     }
@@ -517,7 +513,7 @@ class Grid : android.widget.FrameLayout {
     }
 
     private fun selectionTitle(c: Canvas, item: Entry, baseline: Float) {
-        val size = ((if (browser.overview()) 40 else (if (wide) 49 else 46))).toFloat()
+        val size = (if (browser.overview()) 40 else if (wide) 49 else 46).toFloat()
         if (item.rom == null) {
             draw.fit(
                 c,
@@ -566,7 +562,7 @@ class Grid : android.widget.FrameLayout {
         if (home.tool >= 0) return
         if (browser.inTray()) {
             val shortcut = browser.highlighted() ?: return
-            selectionTitle(c, shortcut, (if (browser.overview()) logicalHeight - 165 else titleY))
+            selectionTitle(c, shortcut, if (browser.overview()) logicalHeight - 165 else titleY)
             return
         }
         val pages = browser.pages()
@@ -575,18 +571,18 @@ class Grid : android.widget.FrameLayout {
             selectionTitle(
                 c,
                 item,
-                (if (pin) logicalHeight - ((if (pages > 1) 182 else 163)) else titleY),
+                if (pin) logicalHeight - (if (pages > 1) 182 else 163) else titleY,
             )
         }
         val y =
-            if (browser.overview()) logicalHeight - ((if (pin) 150 else 164))
-            else titleY + ((if (wide) 42 else 50))
+            if (browser.overview()) logicalHeight - (if (pin) 150 else 164)
+            else titleY + if (wide) 42 else 50
         if (pages > 20) {
             var current = browser.cursor / browser.capacity()
             if (pager != null) {
                 current = pager.page()
                 if (abs(pager.offset()) > logicalWidth / 2) {
-                    current = pager.relative((if (pager.offset() < 0) 1 else -1))
+                    current = pager.relative(if (pager.offset() < 0) 1 else -1)
                 }
             }
             draw.center(
@@ -618,7 +614,7 @@ class Grid : android.widget.FrameLayout {
                 val t = abs(pager.offset()) / logicalWidth
                 val position =
                     if (abs(next - pager.page()) == 1) pager.page() + (next - pager.page()) * t
-                    else ((if (t < .5f) pager.page() else next)).toFloat()
+                    else (if (t < .5f) pager.page() else next).toFloat()
                 tail = left + position * dotStep
                 head = tail
             } else if (arriving && pageSign != 0 && abs(previousPage - current) == 1) {
@@ -796,8 +792,7 @@ class Grid : android.widget.FrameLayout {
     ) {
         val picked =
             home.tool < 0 &&
-                ((if (pin) browser.quick == index
-                else !browser.inTray() && browser.cursor == index))
+                if (pin) browser.quick == index else !browser.inTray() && browser.cursor == index
         val preview: Runnable = Runnable {
             if (pin) {
                 home.focusTray(index)
@@ -808,10 +803,10 @@ class Grid : android.widget.FrameLayout {
                 home.changed()
             }
         }
-        val label = ((if (pin) "Tray, " else "")) + CanvasAccess.label(item)
+        val label = (if (pin) "Tray, " else "") + CanvasAccess.label(item)
         val control =
             out.add(
-                    ((if (pin) "pin/" else "tile/")) + item.key,
+                    (if (pin) "pin/" else "tile/") + item.key,
                     label,
                     cx - r,
                     cy - r,
@@ -833,7 +828,7 @@ class Grid : android.widget.FrameLayout {
                 )
         if (!item.folder()) {
             control.extra(
-                (if (item.rom == null) "App info" else "Game details"),
+                if (item.rom == null) "App info" else "Game details",
                 {
                     preview.run()
                     home.details()
@@ -876,7 +871,7 @@ class Grid : android.widget.FrameLayout {
 
     private fun key(c: Canvas, x: Float, y: Float, key: String, title: String) {
         val color = colors.ink
-        draw.text.setTypeface(draw.regular)
+        draw.text.typeface = draw.regular
         draw.text.setTextSize(30f)
         val l = x - (draw.text.measureText(title) + 55) / 2
         c.drawCircle(
@@ -952,7 +947,7 @@ class Grid : android.widget.FrameLayout {
                 }
         pager.dragBy(touch.stepX)
         if (pager.offset() != 0f) {
-            val next = pager.relative((if (pager.offset() < 0) 1 else -1))
+            val next = pager.relative(if (pager.offset() < 0) 1 else -1)
             if (preview != next) {
                 home.art.previewPage(browser, next)
                 preview = next
@@ -975,8 +970,8 @@ class Grid : android.widget.FrameLayout {
         val back = browser.inTray() || home.tool >= 0 || browser.moving() || !browser.overview()
         pull.drag(
             touch.stepY,
-            (if (browser.moving()) 0f else -logicalHeight),
-            (if (back) logicalHeight else 0f),
+            if (browser.moving()) 0f else -logicalHeight,
+            if (back) logicalHeight else 0f,
         )
         if (touch.ended) {
             val dy = pull.position
@@ -1045,7 +1040,7 @@ class Grid : android.widget.FrameLayout {
             reorder(x, y)
             return true
         }
-        if (touch.horizontal || (caught && (pager?.offset() ?: 0f) != 0f)) {
+        if (touch.horizontal || caught && pager?.offset() ?: 0f != 0f) {
             if (pull.position != 0f) {
                 pull.settle(0f, touch.time)
             }

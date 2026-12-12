@@ -5,40 +5,29 @@ import android.graphics.Shader.TileMode.CLAMP
 import kotlin.math.abs
 
 /** A small persistent row. Focus never changes the grid's remembered position. */
-class QuickTray {
-    private val browser: Browser
-    private val home: Home
-    private val draw: Studio
-    private val colors: Palette
-    @JvmField val middle: Float
-    @JvmField val y: Float
-    @JvmField val step: Float
+class QuickTray(
+    private val home: Home,
+    private val draw: Studio,
+    width: Float,
+    height: Float,
+    private val colors: Palette = home.palette,
+) {
+    private val browser = home.browser
+    val middle = width / 2
+    val y = height - 76
+    val step = if (width > 1400) 116f else 105f
     private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    constructor(
-        home: Home,
-        draw: Studio,
-        width: Float,
-        height: Float,
-    ) : this(home, draw, width, height, home.palette) {}
-
-    constructor(home: Home, draw: Studio, width: Float, height: Float, palette: Palette) {
-        this.home = home
-        browser = home.browser
-        this.draw = draw
-        colors = palette
-        middle = width / 2
-        y = height - 76
-        step = ((if (width > 1400) 116 else 105)).toFloat()
+    init {
         glass.setShader(
             LinearGradient(
                 0f,
                 y - 57,
                 0f,
                 y + 57,
-                (if (colors.dark)
+                if (colors.dark)
                     intArrayOf(0xd0343f50.toInt(), 0xe5202734.toInt(), 0xeb262f3e.toInt())
-                else intArrayOf(0xeaffffff.toInt(), 0x98f8fbff.toInt(), 0xccebf2fa.toInt())),
+                else intArrayOf(0xeaffffff.toInt(), 0x98f8fbff.toInt(), 0xccebf2fa.toInt()),
                 null,
                 CLAMP,
             )
@@ -112,7 +101,7 @@ class QuickTray {
                 val edge = 1.25f * r
                 draw.bitmap(
                     c,
-                    (if (picked) home.art.litGlass else base),
+                    if (picked) home.art.litGlass else base,
                     x - edge,
                     cy - edge,
                     x + edge,

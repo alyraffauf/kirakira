@@ -12,22 +12,19 @@ import java.util.*
 import java.util.function.Supplier
 import org.xmlpull.v1.*
 
-class Library {
+class Library(
+    root: File?,
+    private val internal: File,
+    prefs: SharedPreferences?,
+    parsers: Supplier<XmlPullParser>?,
+) {
     @JvmField val games: MutableList<Entry> = ArrayList()
     @JvmField val apps: MutableList<Entry> = ArrayList()
     @JvmField val systems: MutableList<Entry> = ArrayList()
     @JvmField val warnings: MutableList<String> = ArrayList()
-    private val internal: File
-    private val es: File
+    private val es = File(internal, "ES-DE")
 
-    constructor(
-        root: File?,
-        internal: File,
-        prefs: SharedPreferences?,
-        parsers: Supplier<XmlPullParser>?,
-    ) {
-        this.internal = internal
-        es = File(internal, "ES-DE")
+    init {
         if (root == null) {
             warnings.add("No ROMs/roms folder found. Check the SD card and file access.")
         } else {
@@ -52,8 +49,8 @@ class Library {
         Log.i(
             "Luma",
             "${games.size} games, ${systems.size} systems, ${apps.size} apps, " +
-                "${games.count {it.cover != null}} covers, ${games.count {it.hero != null}} backgrounds, " +
-                "${games.count {it.metadata.isNotEmpty()}} ES-DE records",
+                "${games.count { it.cover != null }} covers, ${games.count { it.hero != null }} backgrounds, " +
+                "${games.count { it.metadata.isNotEmpty() }} ES-DE records",
         )
     }
 
@@ -82,7 +79,7 @@ class Library {
             if (!system.playable(file.name) || !file.isFile()) continue
             val name = Entry.stem(file)
             val item = Entry(system, file, metadata[file].orEmpty())
-            if (("true" == item.field("hidden"))) continue
+            if ("true" == item.field("hidden")) continue
             item.cover = covers[name]
             item.hero = heroes[name]
             item.logo = logos[name]
@@ -142,14 +139,14 @@ class Library {
             var event = parser.next()
             while (event != XmlPullParser.END_DOCUMENT) {
                 val tag = parser.name
-                if (event == XmlPullParser.START_TAG && ("game" == tag)) {
+                if (event == XmlPullParser.START_TAG && "game" == tag) {
                     game = HashMap()
                 } else if (event == XmlPullParser.START_TAG && game != null) {
                     val text = parser.nextText().trim()
-                    if (!text.isEmpty()) {
+                    if (text.isNotEmpty()) {
                         game.put(tag, text)
                     }
-                } else if (event == XmlPullParser.END_TAG && ("game" == tag) && game != null) {
+                } else if (event == XmlPullParser.END_TAG && "game" == tag && game != null) {
                     // A hidden ZIP or a game in a subfolder must not mask a different ROM.
                     val path = game["path"]
                     if (path != null && path.indexOf('\u0000') < 0) {
@@ -168,12 +165,12 @@ class Library {
     }
 
     private fun readApps(context: Context, prefs: SharedPreferences) {
-        val packages = context.getPackageManager()
+        val packages = context.packageManager
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         for (info in
             packages.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))) {
             val activity = info.activityInfo
-            if (!activity.exported || (activity.packageName == context.packageName)) continue
+            if (!activity.exported || activity.packageName == context.packageName) continue
             val name = ComponentName(activity.packageName, activity.name)
             val app = Entry(name.flattenToString(), info.loadLabel(packages).toString(), null, name)
             readPreferences(app, prefs)
@@ -196,7 +193,7 @@ class Library {
 
         @JvmStatic
         fun readPreferences(item: Entry, prefs: SharedPreferences) {
-            item.favorite = prefs.getBoolean("star/" + item.key, ("true" == item.field("favorite")))
+            item.favorite = prefs.getBoolean("star/" + item.key, "true" == item.field("favorite"))
             if (item.rom == null) return
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
             item.lastPlayed = prefs.getLong("play/" + item.key, 0L)

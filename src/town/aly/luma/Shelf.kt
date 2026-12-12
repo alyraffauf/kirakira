@@ -34,7 +34,7 @@ class Shelf {
 
     fun add(folder: String, key: String): Boolean {
         val keys = order(folder)
-        if (keys.contains(key) || ((TRAY == folder) && keys.size >= TRAY_SIZE)) return false
+        if (keys.contains(key) || TRAY == folder && keys.size >= TRAY_SIZE) return false
         keys.add(key)
         return true
     }
@@ -82,7 +82,7 @@ class Shelf {
         val entries: MutableList<Entry> = ArrayList()
         for (key in order(folder)) {
             val e = index[key]
-            if (e != null && ((HOME == folder) || (TRAY == folder) || !e.folder())) {
+            if (e != null && (HOME == folder || TRAY == folder || !e.folder())) {
                 entries.add(e)
             }
         }

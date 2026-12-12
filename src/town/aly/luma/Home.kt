@@ -70,7 +70,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             return@Runnable
         val games = browser.contents(entry.key)
         val wide = swapped || second == null
-        val size = if (dense) ((if (wide) 36 else 18)) else ((if (wide) 21 else 10))
+        val size = if (dense) (if (wide) 36 else 18) else if (wide) 21 else 10
         val position = browser.positions.getOrDefault(entry.key, 0)
         val start = position / size * size
         for (i in start until minOf(games.size, start + size)) {
@@ -104,7 +104,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, ::back)
     }
 
-    private fun night(): Boolean = appearance.night(resources.getConfiguration().uiMode)
+    private fun night(): Boolean = appearance.night(resources.configuration.uiMode)
 
     private fun prepareUi() {
         if (::art.isInitialized) {
@@ -189,9 +189,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (reading) return
         reading = true
         fileAccess = Environment.isExternalStorageManager()
-        loader.execute({
+        loader.execute {
             val library = Library(this, prefs)
-            main.post({
+            main.post {
                 reading = false
                 scannedAt = SystemClock.elapsedRealtime()
                 if (isDestroyed()) return@post
@@ -222,8 +222,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     message(library.warnings[0])
                 }
                 achievements.refresh(false)
-            })
-        })
+            }
+        }
     }
 
     private fun attach() {
@@ -234,7 +234,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (screens.size > 0) {
             var target = screens[0]
             for (d in screens) {
-                if (d.getMode().getPhysicalWidth() == 1280) {
+                if (d.mode.getPhysicalWidth() == 1280) {
                     target = d
                 }
             }
@@ -264,13 +264,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val presentation = second
         val wideGrid = swapped || second == null
         val other = presentation?.context ?: this
-        grid = Grid((if (wideGrid) this else other), this, wideGrid)
-        hero = Hero((if (wideGrid) other else this), this, !wideGrid)
+        grid = Grid(if (wideGrid) this else other, this, wideGrid)
+        hero = Hero(if (wideGrid) other else this, this, !wideGrid)
         browser.resize(wideGrid, dense)
-        setContentView((if (wideGrid) grid else hero.frame))
+        setContentView(if (wideGrid) grid else hero.frame)
         immersive(window)
         if (presentation != null) {
-            presentation.setContentView((if (wideGrid) hero.frame else grid))
+            presentation.setContentView(if (wideGrid) hero.frame else grid)
             try {
                 presentation.show()
                 presentation.window?.let(::immersive)
@@ -346,7 +346,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
             )
         val connectivity = getSystemService(ConnectivityManager::class.java)
-        online = connectivity.getActiveNetwork() != null
+        online = connectivity.activeNetwork != null
     }
 
     private fun remember() {
@@ -355,7 +355,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (browser.overview() || browser.isFolder()) {
             prefs
                 .edit()
-                .putString("homeFocus", (if (browser.overview()) item.key else browser.tab))
+                .putString("homeFocus", if (browser.overview()) item.key else browser.tab)
                 .apply()
         }
     }
@@ -390,7 +390,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         art.select(item, next, !large)
         if (item != null) {
             if (item.folder()) {
-                subtitle = item.count.toString() + ((if (item.count == 1) " title" else " titles"))
+                subtitle = item.count.toString() + if (item.count == 1) " title" else " titles"
             }
             art.loadTile(item)
         }
@@ -465,9 +465,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun tab(name: String) {
         toolbar(-1)
         if (!browser.loaded() || browser.moving()) return
-        if ((name == "settings")) {
+        if (name == "settings") {
             panels.settings()
-        } else if ((name == "search")) {
+        } else if (name == "search") {
             panels.search()
         } else {
             browser.open(name)
@@ -602,7 +602,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         art.forget(item)
         changed()
-        message((if (item.hideLogo) "Logo hidden for this game" else "Logo restored"))
+        message(if (item.hideLogo) "Logo hidden for this game" else "Logo restored")
     }
 
     fun star(target: Entry) {
@@ -653,7 +653,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             startActivity(intent, options.toBundle())
             if (item.rom != null) {
                 item.lastPlayed = System.currentTimeMillis()
-                if ((browser.tab == "recent")) {
+                if (browser.tab == "recent") {
                     browser.refreshCollection("recent")
                     changed()
                 }
@@ -669,16 +669,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
             GameCompanion.close(this)
             message(
                 "Could not start " +
-                    ((if (item.app == null) requireNotNull(item.system).playerName()
-                    else item.title)) +
+                    (if (item.app == null) requireNotNull(item.system).playerName()
+                    else item.title) +
                     ". Check the app and folder permissions."
             )
         } catch (e: SecurityException) {
             GameCompanion.close(this)
             message(
                 "Could not start " +
-                    ((if (item.app == null) requireNotNull(item.system).playerName()
-                    else item.title)) +
+                    (if (item.app == null) requireNotNull(item.system).playerName()
+                    else item.title) +
                     ". Check the app and folder permissions."
             )
         }
@@ -769,7 +769,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             if (Build.VERSION.SDK_INT < 35) {
                 w.setDecorFitsSystemWindows(false)
             }
-            val controller = w.decorView.getWindowInsetsController()
+            val controller = w.decorView.windowInsetsController
             if (controller != null) {
                 controller.setSystemBarsBehavior(
                     WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

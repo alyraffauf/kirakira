@@ -4,26 +4,20 @@ import android.graphics.*
 import android.graphics.Shader.TileMode.CLAMP
 
 /** Build the two backgrounds and the tile materials once, off the animation thread. */
-class Porcelain {
-    private val colors: Palette
-
-    constructor(colors: Palette) {
-        this.colors = colors
-    }
-
-    private val p = Paint((Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG))
+class Porcelain(private val colors: Palette) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val path = Path()
     private val r = RectF()
 
     private fun color(value: Int): Paint {
-        p.setShader(null)
-        p.setColor(value)
-        p.setStyle(Paint.Style.FILL)
+        p.shader = null
+        p.color = value
+        p.style = Paint.Style.FILL
         return p
     }
 
     private fun wash(c: Canvas, x: Float, y: Float, radius: Float, tint: Int) {
-        color(WHITE).setShader(RadialGradient(x, y, radius, tint, (tint and 0xffffff), CLAMP))
+        color(WHITE).setShader(RadialGradient(x, y, radius, tint, tint and 0xffffff, CLAMP))
         c.drawCircle(x, y, radius, p)
     }
 
@@ -70,7 +64,7 @@ class Porcelain {
             // Echo the staggered rows on the top LCD, with a light fade under the status line.
             for (i in -1 until 6) {
                 for (j in -1 until 10) {
-                    val x = (j * 239 + ((if (i % 2 == 0) 0 else 115)) - 30).toFloat()
+                    val x = (j * 239 + (if (i % 2 == 0) 0 else 115) - 30).toFloat()
                     val y = (i * 225 - 55).toFloat()
                     r.set(x, y, x + 204, y + 199)
                     c.drawRoundRect(r, 45f, 45f, color(colors.color(0x61ffffff, 0x0cffffff)))
@@ -175,7 +169,7 @@ class Porcelain {
                 39f,
                 184f,
                 375f,
-                (if (colors.dark)
+                if (colors.dark)
                     intArrayOf(0x79e2efff, 0x318da3b1, 0x10b7bad4, 0x2195a4b7, 0x4aaee3ff)
                 else
                     intArrayOf(
@@ -184,13 +178,13 @@ class Porcelain {
                         0x88afc0d4.toInt(),
                         0x77c6d2e9,
                         0xfaffffff.toInt(),
-                    )),
+                    ),
                 null,
                 CLAMP,
             )
         )
-        p.setStyle(Paint.Style.STROKE)
-        p.setStrokeWidth(5f)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 5f
         c.drawRoundRect(r, 69f, 69f, p)
         r.inset(5f, 5f)
         p.setShader(
@@ -204,7 +198,7 @@ class Porcelain {
                 CLAMP,
             )
         )
-        p.setStrokeWidth(3f)
+        p.strokeWidth = 3f
         c.drawRoundRect(r, 65f, 65f, p)
         b.prepareToDraw()
         return b
@@ -214,7 +208,7 @@ class Porcelain {
     fun system(studio: Studio, e: Entry, cover: Bitmap?): Bitmap {
         val b = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        val label = if (e.system != null && (e.title == e.system.title)) e.system.label else e.title
+        val label = if (e.system != null && e.title == e.system.title) e.system.label else e.title
         c.save()
         // Artwork ends around y=203, leaving room before the label's cap line at y=230.
         c.translate(160f, 119f)

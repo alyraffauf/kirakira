@@ -8,24 +8,20 @@ import java.security.KeyStore
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
-class Account {
-    private val prefs: SharedPreferences
-
-    constructor(context: Context) {
-        prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
-    }
+class Account(context: Context) {
+    private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
 
     fun username(): String = prefs.getString("name", "").orEmpty()
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore")
         store.load(null)
-        if (store.containsAlias(ALIAS)) return (store.getKey(ALIAS, null) as SecretKey)
+        if (store.containsAlias(ALIAS)) return store.getKey(ALIAS, null) as SecretKey
         val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
                     ALIAS,
-                    (KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT),
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                 )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)

@@ -28,7 +28,7 @@ class Entry {
         this.system = system
         this.metadata = metadata
         key = system.folder + "/" + rom.name
-        title = metadata.getOrDefault("name", stem(rom)).replace(" :", ":").trim()
+        title = (metadata["name"] ?: stem(rom)).replace(" :", ":").trim()
         app = null
     }
 
@@ -41,7 +41,7 @@ class Entry {
         rom = null
     }
 
-    fun field(name: String): String = metadata.getOrDefault(name, "")
+    fun field(name: String): String = metadata[name].orEmpty()
 
     fun year(): String {
         val date = field("releasedate")

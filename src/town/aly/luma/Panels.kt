@@ -17,27 +17,20 @@ import android.view.*
 import android.widget.*
 import java.util.*
 
-class Panels {
-    private val colors: Palette
-    private val home: Home
-    private val type: Studio
+class Panels(private val home: Home) {
+    private val colors = home.palette
+    private val type = Studio(home)
     private var current: AlertDialog? = null
 
     fun open(): Boolean = current?.isShowing == true
 
     fun forward(event: KeyEvent): Boolean = current?.dispatchKeyEvent(event) == true
 
-    constructor(home: Home) {
-        this.home = home
-        colors = home.palette
-        type = Studio(home)
-    }
-
     private fun builder(): AlertDialog.Builder =
         AlertDialog.Builder(
             home,
-            (if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
-            else android.R.style.Theme_Material_Light_Dialog_Alert),
+            if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
+            else android.R.style.Theme_Material_Light_Dialog_Alert,
         )
 
     private fun show(builder: AlertDialog.Builder): AlertDialog {
@@ -46,27 +39,25 @@ class Panels {
             home.toolbar(-1)
         }
         val dialog = builder.create()
-        dialog.window
-            ?.decorView
-            ?.setOnGenericMotionListener({ v, e ->
-                if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK))
-                    return@setOnGenericMotionListener false
-                home.pad.motion(e)
-                return@setOnGenericMotionListener true
-            })
+        dialog.window?.decorView?.setOnGenericMotionListener { v, e ->
+            if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK))
+                return@setOnGenericMotionListener false
+            home.pad.motion(e)
+            return@setOnGenericMotionListener true
+        }
         current = dialog
-        dialog.setOnDismissListener({ d ->
+        dialog.setOnDismissListener { d ->
             if (current === dialog) {
                 home.pad.stop()
                 current = null
                 home.controlsChanged()
                 home.main.post(home::refreshAppearance)
             }
-        })
+        }
         dialog.show()
         home.controlsChanged()
         decorate(dialog, colors, type)
-        dialog.setOnKeyListener({ d, code, event -> handle(dialog, code, event) })
+        dialog.setOnKeyListener { d, code, event -> handle(dialog, code, event) }
         return dialog
     }
 
@@ -106,14 +97,12 @@ class Panels {
     private data class Choice(
         val icon: String,
         val name: String,
-        val run: Runnable,
-        val checked: Boolean,
-    ) {
-        constructor(icon: String, name: String, run: Runnable) : this(icon, name, run, false) {}
-    }
+        val action: () -> Unit,
+        val checked: Boolean = false,
+    )
 
-    private fun choices(title: String, options: MutableList<Panels.Choice>) {
-        val adapter: ArrayAdapter<Panels.Choice> =
+    private fun choices(title: String, options: List<Choice>) {
+        val adapter: ArrayAdapter<Choice> =
             object :
                 ArrayAdapter<Choice>(
                     builder().getContext(),
@@ -121,16 +110,16 @@ class Panels {
                     options,
                 ) {
                 override fun getView(i: Int, view: View?, parent: ViewGroup): View {
-                    val row = (super.getView(i, view, parent) as TextView)
+                    val row = super.getView(i, view, parent) as TextView
                     val option = options[i]
                     row.setText(option.name)
                     row.setContentDescription(
-                        (if (option.checked) option.name + ", selected" else option.name)
+                        if (option.checked) option.name + ", selected" else option.name
                     )
-                    row.setTypeface(type.bold)
+                    row.typeface = type.bold
                     row.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f)
                     row.setSingleLine(true)
-                    row.setEllipsize(android.text.TextUtils.TruncateAt.END)
+                    row.ellipsize = android.text.TextUtils.TruncateAt.END
                     row.setTextColor(colors.ink)
                     row.setHeight(98)
                     row.setPadding(36, 0, 33, 0)
@@ -138,30 +127,30 @@ class Panels {
                     row.setCompoundDrawables(
                         icon,
                         null,
-                        (if (option.checked)
+                        if (option.checked)
                             type.glyphs.drawable(
                                 home,
                                 "check-fat-duotone",
                                 colors.color(0xff0c8071.toInt(), 0xff74e9d8.toInt()),
                                 40,
                             )
-                        else null),
+                        else null,
                         null,
                     )
-                    row.setCompoundDrawablePadding(27)
+                    row.compoundDrawablePadding = 27
                     return row
                 }
             }
         val name = text(title, 43, colors.ink, type.heavy)
-        name.setMaxLines(2)
-        name.setEllipsize(android.text.TextUtils.TruncateAt.END)
+        name.maxLines = 2
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
         name.setPadding(36, 22, 30, 23)
         val dialog =
             show(
-                builder().setCustomTitle(name).setAdapter(adapter, { d, i -> options[i].run.run() })
+                builder().setCustomTitle(name).setAdapter(adapter, { d, i -> options[i].action() })
             )
         dialog.window?.setLayout(1020, -2)
-        val list = dialog.getListView()
+        val list = dialog.listView
         list.setSelector(surface(colors.selection, 22))
         list.setDivider(null)
         list.setScrollBarFadeDuration(350)
@@ -288,7 +277,7 @@ class Panels {
         )
     }
 
-    private fun appearanceChoice(icon: String, label: String, mode: Palette.Mode): Panels.Choice {
+    private fun appearanceChoice(icon: String, label: String, mode: Palette.Mode): Choice {
         return Choice(icon, label, { home.appearance(mode) }, home.appearance === mode)
     }
 
@@ -315,47 +304,42 @@ class Panels {
     }
 
     // A rescan can replace the selection, close a system folder or clear tray focus.
-    private fun shelfChoices(title: String, options: MutableList<Panels.Choice>) {
+    private fun shelfChoices(title: String, options: List<Choice>) {
         val opened = home.browser.library
-        val guarded: MutableList<Panels.Choice> = ArrayList()
-        for (option in options) {
-            guarded.add(
-                Choice(
-                    option.icon,
-                    option.name,
-                    {
+        val guarded =
+            options.map { option ->
+                option.copy(
+                    action = {
                         if (home.browser.library === opened) {
-                            option.run.run()
+                            option.action()
                         } else {
                             home.message("Library refreshed. Choose the item again.")
                         }
-                    },
-                    option.checked,
+                    }
                 )
-            )
-        }
+            }
         choices(title, guarded)
     }
 
-    private fun trayChoice(item: Entry): Panels.Choice {
+    private fun trayChoice(item: Entry): Choice {
         val order = home.browser.shelf.order(Shelf.TRAY)
         val pinned = order.contains(item.key)
         return Choice(
-            (if (pinned) "push-pin-slash" else "push-pin"),
-            (if (pinned) "Unpin from tray" else "Pin to tray"),
+            if (pinned) "push-pin-slash" else "push-pin",
+            if (pinned) "Unpin from tray" else "Pin to tray",
             {
                 if (pinned) {
                     order.remove(item.key)
                 } else if (!home.browser.shelf.add(Shelf.TRAY, item.key)) {
-                    val slots: MutableList<Panels.Choice> = ArrayList()
+                    val slots: MutableList<Choice> = ArrayList()
                     for (key in order) {
                         val shortcut = home.browser.index[key]
                         slots.add(
                             Choice(
                                 "swap",
-                                (if (shortcut == null) "Unavailable shortcut" else shortcut.title),
+                                shortcut?.title ?: "Unavailable shortcut",
                                 {
-                                    order.set(order.indexOf(key), item.key)
+                                    order[order.indexOf(key)] = item.key
                                     home.saveTray()
                                 },
                             )
@@ -378,12 +362,12 @@ class Panels {
             return
         }
         val shelf = b.shelf
-        val actions: MutableList<Panels.Choice> = ArrayList()
+        val actions: MutableList<Choice> = ArrayList()
         if (!item.folder()) {
             actions.add(
                 Choice(
-                    (if (item.favorite) "heart-fill" else "heart"),
-                    (if (item.favorite) "Remove from favorites" else "Add to favorites"),
+                    if (item.favorite) "heart-fill" else "heart",
+                    if (item.favorite) "Remove from favorites" else "Add to favorites",
                     { home.star(item) },
                 )
             )
@@ -411,8 +395,8 @@ class Panels {
             val pinned = shelf.order(Shelf.HOME).contains(item.key)
             actions.add(
                 Choice(
-                    (if (pinned) "push-pin-slash" else "push-pin"),
-                    (if (pinned) "Unpin from Home" else "Pin to Home"),
+                    if (pinned) "push-pin-slash" else "push-pin",
+                    if (pinned) "Unpin from Home" else "Pin to Home",
                     {
                         if (pinned) {
                             shelf.order(Shelf.HOME).remove(item.key)
@@ -420,7 +404,7 @@ class Panels {
                             shelf.add(Shelf.HOME, item.key)
                         }
                         home.updateShelf(b.tab, item.key)
-                        home.message((if (pinned) "Unpinned" else "Pinned to Home"))
+                        home.message(if (pinned) "Unpinned" else "Pinned to Home")
                     },
                 )
             )
@@ -444,8 +428,8 @@ class Panels {
                 actions.add(
                     Choice(
                         "monitor-play-duotone",
-                        (if (dual) "Show companion for this app"
-                        else "Let this app use both screens"),
+                        if (dual) "Show companion for this app"
+                        else "Let this app use both screens",
                         { home.prefs.edit().putBoolean(key, !dual).apply() },
                     )
                 )
@@ -496,11 +480,11 @@ class Panels {
 
     private fun chooseFolder(item: Entry) {
         val b = home.browser
-        val options: MutableList<Panels.Choice> = ArrayList()
+        val options = mutableListOf<Choice>()
         options.add(Choice("folder-simple-plus", "New folder", { nameFolder(null, item) }))
         for (f in b.folders()) {
             if (
-                (item.rom != null && item.system === f.system) ||
+                item.rom != null && item.system === f.system ||
                     b.shelf.order(f.key).contains(item.key)
             )
                 continue
@@ -530,13 +514,13 @@ class Panels {
         val dialog =
             show(
                 builder()
-                    .setTitle((if (folder == null) "New folder" else "Rename folder"))
+                    .setTitle(if (folder == null) "New folder" else "Rename folder")
                     .setView(field)
                     .setNegativeButton("Cancel", null)
-                    .setPositiveButton((if (folder == null) "Create" else "Save"), null)
+                    .setPositiveButton(if (folder == null) "Create" else "Save", null)
             )
         val ok = dialog.getButton(-1)
-        ok.setOnClickListener({ v ->
+        ok.setOnClickListener { v ->
             val value = field.text.toString().trim()
             if (!dialog.isShowing()) return@setOnClickListener
             if (value.isEmpty()) {
@@ -551,11 +535,11 @@ class Panels {
                 shelf.add(id, first.key)
             }
             home.updateShelf(Shelf.HOME, id)
-        })
-        field.setOnEditorActionListener({ v, a, e ->
+        }
+        field.setOnEditorActionListener { v, a, e ->
             ok.performClick()
             return@setOnEditorActionListener true
-        })
+        }
         field.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
@@ -588,7 +572,7 @@ class Panels {
         field.setSingleLine()
         field.setPadding(54, 26, 54, 26)
         field.setTextColor(colors.ink)
-        field.setTypeface(type.bold)
+        field.typeface = type.bold
         return field
     }
 
@@ -610,17 +594,17 @@ class Panels {
                     )
                     .setNegativeButton("Cancel", null)
             )
-        query.setOnEditorActionListener({ v, a, e ->
+        query.setOnEditorActionListener { v, a, e ->
             dialog.getButton(-1).performClick()
             return@setOnEditorActionListener true
-        })
+        }
         query.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
 
     private fun text(value: String, size: Int, color: Int, face: Typeface): TextView {
         val line = TextView(home)
-        line.setTypeface(face)
+        line.typeface = face
         line.setTextColor(color)
         line.setTextSize(TypedValue.COMPLEX_UNIT_PX, size.toFloat())
         line.setText(value)
@@ -630,7 +614,7 @@ class Panels {
 
     private fun column(): LinearLayout {
         val layout = LinearLayout(home)
-        layout.setOrientation(LinearLayout.VERTICAL)
+        layout.orientation = LinearLayout.VERTICAL
         return layout
     }
 
@@ -647,22 +631,22 @@ class Panels {
         image.setClipToOutline(true)
         image.setImageBitmap(home.art.tile(item))
         left.addView(image, 398, -2)
-        home.loader.execute({
+        home.loader.execute {
             val cover = Artwork.decode(item.cover, 640)
             if (cover != null) {
-                home.main.post({
+                home.main.post {
                     if (image.isAttachedToWindow()) {
                         image.setImageBitmap(cover)
                     }
-                })
+                }
             }
-        })
+        }
         val console = text(system.title, 32, colors.muted, type.bold)
-        console.setGravity(Gravity.CENTER)
+        console.gravity = Gravity.CENTER
         console.setPadding(0, 21, 0, 1)
         left.addView(console)
         val emulator = text(system.playerName(), 27, colors.muted, type.regular)
-        emulator.setGravity(Gravity.CENTER)
+        emulator.gravity = Gravity.CENTER
         left.addView(emulator)
         card.addView(left, 398, -2)
         val copy = column()
@@ -677,7 +661,7 @@ class Panels {
         }
         if (!item.field("players").isEmpty()) {
             val players = item.field("players")
-            data.add(players + ((if ((players == "1")) " player" else " players")))
+            data.add(players + if (players == "1") " player" else " players")
         }
         try {
             val rating = item.field("rating").toFloat()
@@ -729,17 +713,17 @@ class Panels {
         }
         val dialog = show(panel)
         dialog.window?.setLayout(1570, -2)
-        val first = dialog.getButton((if (progress.isEmpty()) -2 else -3))
+        val first = dialog.getButton(if (progress.isEmpty()) -2 else -3)
         first.post(first::requestFocus)
-        dialog.setOnKeyListener({ d, code, event ->
+        dialog.setOnKeyListener { d, code, event ->
             if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    scroll.smoothScrollBy(0, (if (code == KeyEvent.KEYCODE_DPAD_UP) -180 else 180))
+                    scroll.smoothScrollBy(0, if (code == KeyEvent.KEYCODE_DPAD_UP) -180 else 180)
                 }
                 return@setOnKeyListener true
             }
             return@setOnKeyListener handle(dialog, code, event)
-        })
+        }
     }
 
     private fun badges(game: Entry, progress: String) {
@@ -785,10 +769,10 @@ class Panels {
 
     private fun signin() {
         val fields = LinearLayout(home)
-        fields.setOrientation(LinearLayout.VERTICAL)
+        fields.orientation = LinearLayout.VERTICAL
         val user = input("Username")
         val key = input("Web API key")
-        key.setInputType((InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD))
+        key.setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         user.setText(home.achievements.account.username())
         fields.addView(user)
         fields.addView(key)
@@ -821,7 +805,7 @@ class Panels {
 
         private fun style(button: Button?, tint: Int, colors: Palette, type: Studio) {
             if (button == null) return
-            button.setTypeface(type.bold)
+            button.typeface = type.bold
             button.setTextColor(colors.ink)
             button.setAllCaps(false)
             button.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f)
@@ -835,9 +819,9 @@ class Panels {
                 surface(colors.color(0xff8bead4.toInt(), 0xff197365.toInt()), 18),
             )
             states.addState(intArrayOf(), surface(tint, 18))
-            button.setBackground(states)
+            button.background = states
             button.setPadding(40, 16, 40, 16)
-            button.setMinimumWidth(172)
+            button.minimumWidth = 172
             (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(9, 3, 9, 3)
             (button.parent as? View)?.setDefaultFocusHighlightEnabled(false)
             button.setDefaultFocusHighlightEnabled(false)
@@ -872,7 +856,7 @@ class Panels {
             if (description != null) {
                 description.setTextColor(colors.ink)
                 description.setLineSpacing(3f, 1.07f)
-                description.setTypeface(type.regular)
+                description.typeface = type.regular
                 description.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f)
             }
         }

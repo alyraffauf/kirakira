@@ -20,8 +20,8 @@ class AppPages(private val count: Int) : Pager((count + SIZE - 1) / SIZE, 0, WID
         const val COLUMNS = 5
         const val SIZE: Int = 2 * COLUMNS
 
-        @JvmStatic fun x(i: Int): Float = (168 + (i % COLUMNS) * 236).toFloat()
+        @JvmStatic fun x(i: Int): Float = (168 + i % COLUMNS * 236).toFloat()
 
-        @JvmStatic fun y(i: Int): Float = (263 + (i % SIZE / COLUMNS) * 265).toFloat()
+        @JvmStatic fun y(i: Int): Float = (263 + i % SIZE / COLUMNS * 265).toFloat()
     }
 }

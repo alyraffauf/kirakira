@@ -77,8 +77,7 @@ object RomHash {
                 }
                 if (system === Platform.N64) {
                     swap =
-                        if (block[0].toInt() == 0x37) 2
-                        else (if (block[0].toInt() == 0x40) 4 else 1)
+                        if (block[0].toInt() == 0x37) 2 else if (block[0].toInt() == 0x40) 4 else 1
                 }
             }
             if (count % swap != 0) throw IOException("Partial N64 word")

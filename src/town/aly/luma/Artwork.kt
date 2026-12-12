@@ -8,11 +8,17 @@ import java.io.*
 import java.util.*
 import java.util.concurrent.*
 
-class Artwork {
+class Artwork(
+    context: Context,
+    private val palette: Palette,
+    private val repaint: () -> Unit,
+    private val pageChanged: () -> Unit,
+    private val sceneReady: () -> Unit,
+) {
     class Scene {
-        @JvmField val item: Entry
-        @JvmField val backdrop: Bitmap?
-        @JvmField val logo: Bitmap?
+        val item: Entry
+        val backdrop: Bitmap?
+        val logo: Bitmap?
         private val poster: Paint?
         private val bounds: RectF?
 
@@ -56,16 +62,16 @@ class Artwork {
             val h = if (wide) 1080 else 960
             val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(image)
-            val p = Paint((Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             var scale = maxOf(w.toFloat() / source.width, h.toFloat() / source.height)
             val dx = (w - source.width * scale) / 2
             val dy = (h - source.height * scale) / 2
             c.drawBitmap(source, null, RectF(dx, dy, w - dx, h - dy), p)
             source.recycle()
-            c.drawBitmap((if (wide) Masks.WIDE else Masks.SMALL), null, Rect(0, 0, w, h), p)
+            c.drawBitmap(if (wide) Masks.WIDE else Masks.SMALL, null, Rect(0, 0, w, h), p)
             if (mark != null) {
-                val left = ((if (wide) 98 else 65)).toFloat()
-                val max = ((if (wide) 760 else 645)).toFloat()
+                val left = (if (wide) 98 else 65).toFloat()
+                val max = (if (wide) 760 else 645).toFloat()
                 scale = minOf(max / mark.width, 420f / mark.height)
                 val x = left + (max - mark.width * scale) * .5f
                 val y = h * .26f + (420 - mark.height * scale) * .5f
@@ -76,7 +82,7 @@ class Artwork {
                     blur.setMaskFilter(BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL))
                     val offset: IntArray = IntArray(2)
                     val alpha = mark.extractAlpha(blur, offset)
-                    p.setColor(0xdcffffff.toInt())
+                    p.color = 0xdcffffff.toInt()
                     val shadow =
                         RectF(
                             x + offset[0] * scale,
@@ -87,7 +93,7 @@ class Artwork {
                     c.drawBitmap(alpha, null, shadow, p)
                     c.drawBitmap(alpha, null, shadow, p)
                     alpha.recycle()
-                    p.setColor(Color.WHITE)
+                    p.color = Color.WHITE
                 }
                 c.drawBitmap(mark, null, area, p)
                 mark.recycle()
@@ -97,23 +103,23 @@ class Artwork {
             logo = null
             // Reuse one rounded bitmap fill on both canvases. Building a new path clip on
             // each drag frame forces the Duo's GPU to rasterize a full-size mask repeatedly.
-            val margin = ((if (wide) 32 else 26)).toFloat()
-            bounds = RectF(margin, (if (wide) 128f else 114f), w - margin, h - margin)
+            val margin = (if (wide) 32 else 26).toFloat()
+            bounds = RectF(margin, if (wide) 128f else 114f, w - margin, h - margin)
             val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             val crop = Matrix()
             val zoom = maxOf(bounds.width() / w, bounds.height() / h)
             crop.setScale(zoom, zoom)
             crop.postTranslate(bounds.centerX() - w * zoom / 2, bounds.centerY() - h * zoom / 2)
             shader.setLocalMatrix(crop)
-            poster = Paint((Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-            poster.setShader(shader)
+            poster = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            poster.shader = shader
         }
 
         // Immutable and identical for every scene on a given display.
         private class Masks {
             companion object {
-                @JvmField val WIDE: Bitmap = makeShade(1920, 1080)
-                @JvmField val SMALL: Bitmap = makeShade(1280, 960)
+                val WIDE: Bitmap = makeShade(1920, 1080)
+                val SMALL: Bitmap = makeShade(1280, 960)
             }
         }
 
@@ -126,10 +132,10 @@ class Artwork {
                 val h = if (wide) 510 else 430
                 val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val c = Canvas(out)
-                val p = Paint((Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 val count = folder.previews.size
-                var centerWidth = ((if (wide) 696 else 518)).toFloat()
-                val centerHeight = ((if (wide) 408 else 345)).toFloat()
+                var centerWidth = (if (wide) 696 else 518).toFloat()
+                val centerHeight = (if (wide) 408 else 345).toFloat()
                 if (count == 0) {
                     centerWidth *= 1.12f
                 }
@@ -137,22 +143,21 @@ class Artwork {
                     val main = i == -1
                     val rank = if (main) 0 else 1 + i / 2
                     val size =
-                        ((if (wide) ((if (rank == 1) 298 else 211))
-                            else ((if (rank == 1) 202 else 126))))
+                        (if (wide) (if (rank == 1) 298 else 211) else if (rank == 1) 202 else 126)
                             .toFloat()
-                    val gap = ((if (wide) 34 else 22)).toFloat()
+                    val gap = (if (wide) 34 else 22).toFloat()
                     val off =
                         if (main) 0f
                         else
                             centerWidth / 2 +
                                 gap +
                                 size / 2 +
-                                ((if (rank == 2) gap + ((if (wide) 298 else 202)) else 0f))
+                                if (rank == 2) gap + (if (wide) 298 else 202) else 0f
                     val offset =
-                        ((if (count == 1) ((if (wide) 166 else 112))
-                            else (if (count == 3) ((if (wide) 122 else 74)) else 0)))
+                        (if (count == 1) (if (wide) 166 else 112)
+                            else if (count == 3) (if (wide) 122 else 74) else 0)
                             .toFloat()
-                    val x = w / 2f + offset + ((if (i % 2 == 0) -off else off))
+                    val x = w / 2f + offset + if (i % 2 == 0) -off else off
                     val width = if (main) centerWidth else size
                     val height = if (main) centerHeight else size
                     val file = if (main) folder.hero else folder.previews[i]
@@ -161,7 +166,7 @@ class Artwork {
                     val rect =
                         RectF(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
                     val corner = height * .138f
-                    p.setColor(Color.WHITE)
+                    p.color = Color.WHITE
                     p.setShadowLayer(17f, 0f, 12f, palette.color(0x40445874, 0x78000000))
                     c.drawRoundRect(rect, corner, corner, p)
                     p.clearShadowLayer()
@@ -171,15 +176,15 @@ class Artwork {
                     matrix.postTranslate(x - b.width * scale / 2, h / 2f - b.height * scale / 2)
                     val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                     shader.setLocalMatrix(matrix)
-                    p.setShader(shader)
-                    p.setAlpha((if (main) 255 else (if (rank == 1) 238 else 179)))
+                    p.shader = shader
+                    p.alpha = if (main) 255 else if (rank == 1) 238 else 179
                     c.drawRoundRect(rect, corner, corner, p)
-                    p.setShader(null)
+                    p.shader = null
                     p.setColor(palette.color(0xbfffffff.toInt(), 0x40ffffff))
-                    p.setStyle(Paint.Style.STROKE)
-                    p.setStrokeWidth(3f)
+                    p.style = Paint.Style.STROKE
+                    p.strokeWidth = 3f
                     c.drawRoundRect(rect, corner, corner, p)
-                    p.setStyle(Paint.Style.FILL)
+                    p.style = Paint.Style.FILL
                     b.recycle()
                 }
                 return out
@@ -238,74 +243,58 @@ class Artwork {
     private val main = Handler(Looper.getMainLooper())
     private val tiles: ExecutorService = Executors.newSingleThreadExecutor()
     private val scenes = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue())
-    private val cache: LruCache<Entry, Artwork.Scene> =
+    private val cache: LruCache<Entry, Scene> =
         object : LruCache<Entry, Scene>(36 * 1024 * 1024) {
-            override fun sizeOf(e: Entry, scene: Artwork.Scene): Int = scene.size()
+            override fun sizeOf(e: Entry, scene: Scene): Int = scene.size()
         }
     private val icons: LruCache<Entry, Bitmap> = LruCache(84)
     private val pending: MutableSet<Entry> = HashSet()
     private val visibleTiles: MutableSet<Entry> = HashSet()
-    private val context: Context
-    private val studio: Studio
-    private val repaint: Runnable
-    private val pageChanged: Runnable
-    private val sceneReady: Runnable
+    private val context = context.applicationContext
+    private val studio = Studio(context)
+    private val material = Porcelain(palette)
     private var wanted: Entry? = null
     private var closed = false
-    @JvmField var wallpaper: Bitmap? = null
-    @JvmField var wideWallpaper: Bitmap? = null
-    @JvmField var field: Bitmap? = null
-    @JvmField var wideField: Bitmap? = null
-    @JvmField var glass: Bitmap? = null
-    @JvmField var litGlass: Bitmap? = null
-    @JvmField var halo: Bitmap? = null
-    private val material: Porcelain
-    private val palette: Palette
-    @JvmField var current: Artwork.Scene? = null
+    var wallpaper: Bitmap? = null
+    var wideWallpaper: Bitmap? = null
+    var field: Bitmap? = null
+    var wideField: Bitmap? = null
+    var glass: Bitmap? = null
+    var litGlass: Bitmap? = null
+    var halo: Bitmap? = null
+    var current: Scene? = null
+        private set
 
-    constructor(
-        context: Context,
-        palette: Palette,
-        repaint: Runnable,
-        pageChanged: Runnable,
-        sceneReady: Runnable,
-    ) {
-        this.palette = palette
-        material = Porcelain(palette)
-        this.context = context.applicationContext
-        this.repaint = repaint
-        this.pageChanged = pageChanged
-        this.sceneReady = sceneReady
-        studio = Studio(context)
+    init {
         // Do not queue thumbnail decoding behind the background artwork.
-        scenes.execute({
+        scenes.execute {
             val background = Porcelain(palette)
             val tile = background.glass(false)
             val lit = background.glass(true)
             val pool = background.halo()
             val lower = background.backdrop(1280, 960, false)
             val upper = background.backdrop(1920, 1080, true)
-            main.post({
+            main.post {
                 glass = tile
                 litGlass = lit
                 halo = pool
                 field = lower
                 wideWallpaper = upper
                 changed()
-            })
+            }
             val top = background.backdrop(1280, 960, true)
             val bottom = background.backdrop(1920, 1080, false)
-            main.post({
+            main.post {
                 wallpaper = top
                 wideField = bottom
                 changed()
-            })
-        })
+            }
+        }
     }
 
     private fun changed() {
         if (!closed) {
-            repaint.run()
+            repaint()
         }
     }
 
@@ -348,10 +337,10 @@ class Artwork {
     }
 
     // Decode the current page first, then both neighbors before a finger can expose them.
-    fun loadApps(apps: MutableList<Entry>, pages: AppPages) {
+    fun loadApps(apps: List<Entry>, pages: AppPages) {
         visibleTiles.clear()
         for (n in 0 until minOf(3, pages.pages)) {
-            val start = pages.relative((if (n == 2) -1 else n)) * AppPages.SIZE
+            val start = pages.relative(if (n == 2) -1 else n) * AppPages.SIZE
             val end = minOf(apps.size, start + AppPages.SIZE)
             for (i in start until end) {
                 val app = apps[i]
@@ -363,11 +352,11 @@ class Artwork {
 
     fun loadTile(item: Entry) {
         if (closed || icons.get(item) != null || !pending.add(item)) return
-        tiles.execute({
-            var cover: Bitmap? = decode(item.cover, (if (item.folder()) 680 else 350))
+        tiles.execute {
+            var cover: Bitmap? = decode(item.cover, if (item.folder()) 680 else 350)
             if (item.app != null) {
                 try {
-                    val drawable = context.getPackageManager().getActivityIcon(item.app)
+                    val drawable = context.packageManager.getActivityIcon(item.app)
                     cover = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
                     drawable.setBounds(0, 0, 224, 224)
                     drawable.draw(Canvas(cover))
@@ -378,18 +367,18 @@ class Artwork {
             val icon =
                 if (item.folder()) material.system(studio, item, cover)
                 else studio.tile(item, cover, palette)
-            main.post({
+            main.post {
                 pending.remove(item)
                 icons.put(item, icon)
                 if (!closed) {
                     if (wanted != null && item === wanted && current == null) {
                         changed()
                     } else if (item === neighbor || visibleTiles.contains(item)) {
-                        pageChanged.run()
+                        pageChanged()
                     }
                 }
-            })
-        })
+            }
+        }
     }
 
     private var wide = false
@@ -400,7 +389,7 @@ class Artwork {
     private var predicted: Entry? = null
     private var neighbor: Entry? = null
 
-    fun preview(entry: Entry): Artwork.Scene? {
+    fun preview(entry: Entry): Scene? {
         if (entry === wanted && current != null) return current
         if (entry !== neighbor) {
             neighbor = entry
@@ -426,9 +415,9 @@ class Artwork {
         wanted = item
         neighbor = null
         predicted = next
-        loading.entries.removeIf({ pair ->
+        loading.entries.removeIf { pair ->
             pair.key !== item && pair.key !== next && scenes.remove(pair.value)
-        })
+        }
         current = if (item == null) null else cache.get(item)
         preload(item)
         preload(next)
@@ -438,7 +427,7 @@ class Artwork {
         if (
             closed ||
                 item == null ||
-                (item.hero == null && item.logo == null) ||
+                item.hero == null && item.logo == null ||
                 loading.containsKey(item) ||
                 cache.get(item) != null
         )
@@ -449,21 +438,21 @@ class Artwork {
             object : Runnable {
                 override fun run() {
                     val ready = Scene(item, wideDisplay, hideLogo, palette)
-                    main.post({
+                    main.post {
                         if (
                             !loading.remove(item, this) ||
                                 closed ||
-                                (item !== wanted && item !== predicted && item !== neighbor)
+                                item !== wanted && item !== predicted && item !== neighbor
                         )
                             return@post
                         cache.put(item, ready)
                         if (item === wanted) {
                             current = ready
-                            sceneReady.run()
+                            sceneReady()
                         } else if (item === neighbor) {
-                            pageChanged.run()
+                            pageChanged()
                         }
-                    })
+                    }
                 }
             }
         loading.put(item, job)
@@ -490,9 +479,8 @@ class Artwork {
     }
 
     companion object {
-        private fun bytes(b: Bitmap?): Int = if (b == null) 0 else b.getAllocationByteCount()
+        private fun bytes(b: Bitmap?): Int = if (b == null) 0 else b.allocationByteCount
 
-        @JvmStatic
         fun decode(file: File?, max: Int): Bitmap? {
             if (file == null) return null
             try {

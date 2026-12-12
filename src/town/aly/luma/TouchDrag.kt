@@ -14,20 +14,20 @@ class TouchDrag {
     private var slop = 0f
     private var lastMove = 0L
     private var started = 0L
-    @JvmField var startX = 0f
-    @JvmField var startY = 0f
-    @JvmField var dx = 0f
-    @JvmField var dy = 0f
-    @JvmField var stepX = 0f
-    @JvmField var stepY = 0f
-    @JvmField var speedX = 0f
-    @JvmField var speedY = 0f
-    @JvmField var horizontal = false
-    @JvmField var vertical = false
-    @JvmField var cancelled = false
-    @JvmField var ended = false
-    @JvmField var down = false
-    @JvmField var time = 0L
+    var startX = 0f
+    var startY = 0f
+    var dx = 0f
+    var dy = 0f
+    var stepX = 0f
+    var stepY = 0f
+    var speedX = 0f
+    var speedY = 0f
+    var horizontal = false
+    var vertical = false
+    var cancelled = false
+    var ended = false
+    var down = false
+    var time = 0L
 
     fun read(view: View, event: MotionEvent, width: Float, height: Float): Boolean {
         val action = event.actionMasked

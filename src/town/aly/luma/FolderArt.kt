@@ -21,19 +21,15 @@ object FolderArt {
         // System tiles use their own symbol unless the chosen game can still supply art.
         folder.cover =
             if (folder.system == null) find(entries, tile, pair[0], null) else chosen(entries, tile)
-        folder.hero =
-            find(entries, banner, pair[1], (if (entries.size == 1) null else folder.cover))
-        if (folder.hero == null && !entries.isEmpty()) {
+        folder.hero = find(entries, banner, pair[1], if (entries.size == 1) null else folder.cover)
+        if (folder.hero == null && entries.isNotEmpty()) {
             folder.hero = folder.cover
         }
         folder.previews.clear()
         for (e in entries) {
-            if (folder.hero != null && ((folder.hero == e.hero) || (folder.hero == e.cover)))
-                continue
+            if (folder.hero != null && (folder.hero == e.hero || folder.hero == e.cover)) continue
             val picture = e.hero ?: e.cover
-            if (
-                picture != null && !(picture == folder.hero) && !folder.previews.contains(picture)
-            ) {
+            if (picture != null && picture != folder.hero && !folder.previews.contains(picture)) {
                 folder.previews.add(picture)
             }
             if (folder.previews.size == 4) break
@@ -50,7 +46,7 @@ object FolderArt {
         if (selected != null) return selected
         var fallback: File? = null
         for (e in items) {
-            if (e.hero == null || (e.hero == avoid)) continue
+            if (e.hero == null || e.hero == avoid) continue
             if (fallback == null) {
                 fallback = e.hero
             }
@@ -58,7 +54,7 @@ object FolderArt {
         }
         if (fallback == null) {
             for (e in items) {
-                if (e.cover != null && !(e.cover == avoid)) return e.cover
+                if (e.cover != null && e.cover != avoid) return e.cover
             }
         }
         return fallback

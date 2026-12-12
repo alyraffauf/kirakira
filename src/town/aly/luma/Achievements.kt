@@ -8,38 +8,28 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.*
 import java.util.concurrent.*
-import java.util.function.Consumer
 import javax.net.ssl.HttpsURLConnection
 import org.json.*
 
-class Achievements {
-    private val home: Home
-    @JvmField val account: Account
-    private val ids: SharedPreferences
-    private val hashes: SharedPreferences
-    private val earned: SharedPreferences
+class Achievements(private val home: Home) {
+    val account = Account(home)
+    private val ids = home.getSharedPreferences("sets", Context.MODE_PRIVATE)
+    private val hashes = home.getSharedPreferences("hashes", Context.MODE_PRIVATE)
+    private val earned = home.getSharedPreferences("earned", Context.MODE_PRIVATE)
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     @Volatile private var generation = 0
     private var busy = false
     private var nextRequest = 0L
-    @JvmField var status = "Connect RetroAchievements"
-
-    constructor(home: Home) {
-        this.home = home
-        account = Account(home)
-        ids = home.getSharedPreferences("sets", Context.MODE_PRIVATE)
-        hashes = home.getSharedPreferences("hashes", Context.MODE_PRIVATE)
-        earned = home.getSharedPreferences("earned", Context.MODE_PRIVATE)
-        if (!account.username().isEmpty()) {
-            status = "RetroAchievements  ·  " + account.username()
-        }
-    }
+    var status =
+        if (account.username().isEmpty()) "Connect RetroAchievements"
+        else "RetroAchievements  ·  " + account.username()
+        private set
 
     fun total(): Int = if (account.username().isEmpty()) 0 else earned.getInt("total", 0)
 
-    @JvmRecord data class Score(val earned: Int, val total: Int)
+    data class Score(val earned: Int, val total: Int)
 
-    fun score(e: Entry?): Achievements.Score? {
+    fun score(e: Entry?): Score? {
         if (e == null || e.rom == null || account.username().isEmpty()) return null
         val id = ids.getInt(e.key, 0)
         if (id == 0) return null
@@ -54,18 +44,18 @@ class Achievements {
     fun connect(user: String, key: String) {
         val ticket = ++generation
         busy = false
-        worker.execute({
+        worker.execute {
             try {
                 account.save(user, key)
-                home.main.post({
+                home.main.post {
                     if (ticket != generation) return@post
                     earned.edit().clear().apply()
                     refresh(true)
-                })
+                }
             } catch (_: Exception) {
-                home.main.post({ home.message("Could not save account. Check both fields.") })
+                home.main.post { home.message("Could not save account. Check both fields.") }
             }
-        })
+        }
     }
 
     fun disconnect() {
@@ -89,7 +79,7 @@ class Achievements {
         busy = true
         val ticket = generation
         status = "Syncing RetroAchievements…"
-        worker.execute({
+        worker.execute {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             var message: String
             try {
@@ -108,7 +98,7 @@ class Achievements {
                 message = error(failure)
             }
             val result = message
-            home.main.post({
+            home.main.post {
                 if (ticket != generation) return@post
                 busy = false
                 status = result
@@ -117,8 +107,8 @@ class Achievements {
                 if (manual) {
                     home.message(result)
                 }
-            })
-        })
+            }
+        }
     }
 
     private fun syncProgress(ticket: Int): Int {
@@ -188,7 +178,7 @@ class Achievements {
     }
 
     private fun catalog(console: Int): JSONArray {
-        val cache = File(home.getFilesDir(), "catalog-" + console + ".json")
+        val cache = File(home.filesDir, "catalog-" + console + ".json")
         if (cache.isFile() && System.currentTimeMillis() - cache.lastModified() < WEEK) {
             try {
                 return JSONArray(String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8))
@@ -201,14 +191,14 @@ class Achievements {
         return catalog
     }
 
-    fun list(game: Entry, callback: Consumer<String>) {
+    fun list(game: Entry, callback: (String) -> Unit) {
         val id = ids.getInt(game.key, 0)
         if (id == 0) {
-            callback.accept("No matched set for this ROM.")
+            callback("No matched set for this ROM.")
             return
         }
         val ticket = generation
-        worker.execute({
+        worker.execute {
             var text: String
             try {
                 val response = JSONObject(request("GetGameInfoAndUserProgress", "g=" + id))
@@ -220,11 +210,11 @@ class Achievements {
                         !badge.isNull("DateEarned") || !badge.isNull("DateEarnedHardcore")
                     val points = badge.getInt("Points")
                     rows.add(
-                        ((if (unlocked) "✓  " else "○  ")) +
+                        (if (unlocked) "✓  " else "○  ") +
                             badge.getString("Title") +
                             "   ·   " +
                             points +
-                            ((if (points == 1) " pt\n" else " pts\n")) +
+                            (if (points == 1) " pt\n" else " pts\n") +
                             badge.getString("Description")
                     )
                 }
@@ -246,13 +236,13 @@ class Achievements {
                 text = error(failure)
             }
             val result = text
-            home.main.post({
+            home.main.post {
                 if (ticket == generation) {
-                    callback.accept(result)
+                    callback(result)
                     home.updateProgress()
                 }
-            })
-        })
+            }
+        }
     }
 
     private class Denied : IOException() {}
@@ -266,23 +256,23 @@ class Achievements {
         }
         nextRequest = android.os.SystemClock.elapsedRealtime() + 1250
         var query = args + "&y=" + Uri.encode(account.apiKey())
-        if (!(api == "GetGameList")) {
+        if (api != "GetGameList") {
             query += "&u=" + Uri.encode(account.username())
         }
         val url =
             java.net.URI.create("https://retroachievements.org/API/API_" + api + ".php?" + query)
                 .toURL()
-        val connection = (url.openConnection() as HttpsURLConnection)
-        connection.setInstanceFollowRedirects(false)
-        connection.setConnectTimeout(10000)
-        connection.setReadTimeout(20000)
+        val connection = url.openConnection() as HttpsURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 10000
+        connection.readTimeout = 20000
         connection.setRequestProperty("User-Agent", "Luma/0.5 (Android handheld frontend)")
         try {
-            val code = connection.getResponseCode()
+            val code = connection.responseCode
             if (code == 401 || code == 403 || code == 400 || code == 404) throw Denied()
             if (code == 429) throw Limited()
             if (code != 200) throw IOException()
-            connection.getInputStream().use { input ->
+            connection.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buffer: ByteArray = ByteArray(16384)
                 while (true) {

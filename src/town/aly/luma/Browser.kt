@@ -41,7 +41,7 @@ class Browser {
             columns = if (wide) 9 else 6
             rows = if (wide) 4 else 3
         } else {
-            columns = if (overview()) ((if (wide) 5 else 4)) else ((if (wide) 7 else 5))
+            columns = if (overview()) (if (wide) 5 else 4) else if (wide) 7 else 5
             rows = if (wide && !overview()) 3 else 2
         }
     }
@@ -54,7 +54,7 @@ class Browser {
 
     fun selected(): Entry? = if (items.isEmpty()) null else items[cursor]
 
-    fun overview(): Boolean = (tab == Shelf.HOME)
+    fun overview(): Boolean = tab == Shelf.HOME
 
     fun moving(): Boolean = origin >= 0
 
@@ -105,7 +105,7 @@ class Browser {
         }
     }
 
-    private fun updateFolder(folder: Entry, contents: MutableList<Entry>) {
+    private fun updateFolder(folder: Entry, contents: List<Entry>) {
         folder.count = contents.size
         FolderArt.select(
             folder,
@@ -117,7 +117,7 @@ class Browser {
 
     fun folders(): MutableList<Entry> {
         val result = shelf.resolve(Shelf.HOME, index)
-        result.removeIf({ e -> !e.folder() })
+        result.removeIf { e -> !e.folder() }
         return result
     }
 
@@ -147,23 +147,11 @@ class Browser {
             "apps" -> items.addAll(library.apps)
             "all" -> items.addAll(library.games)
             "favorite" -> {
-                for (e in library.games) {
-                    if (e.favorite) {
-                        items.add(e)
-                    }
-                }
-                for (e in library.apps) {
-                    if (e.favorite) {
-                        items.add(e)
-                    }
-                }
+                library.games.filterTo(items) { it.favorite }
+                library.apps.filterTo(items) { it.favorite }
             }
             "recent" -> {
-                for (e in library.games) {
-                    if (e.lastPlayed > 0) {
-                        items.add(e)
-                    }
-                }
+                library.games.filterTo(items) { it.lastPlayed > 0 }
                 items.sortByDescending { it.lastPlayed }
             }
             "search" -> {
@@ -183,7 +171,7 @@ class Browser {
                 }
             }
         }
-        if ((tab == "all") || (tab == "favorite") || (tab == "search")) {
+        if (tab == "all" || tab == "favorite" || tab == "search") {
             items.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         }
         cursor = maxOf(0, minOf(items.size - 1, positions.getOrDefault(tab, 0)))
@@ -191,7 +179,7 @@ class Browser {
 
     // A tray shortcut can change the collection underneath it. Keep both focus positions.
     fun refreshCollection(name: String) {
-        if (!(tab == name)) return
+        if (tab != name) return
         val shortcut = quick
         val old = selected()
         open(name)
@@ -203,13 +191,13 @@ class Browser {
 
     fun search(text: String) {
         query = text.trim { Character.isWhitespace(it) }
-        open((if (query.isEmpty()) "all" else "search"))
+        open(if (query.isEmpty()) "all" else "search")
         cursor = 0
     }
 
     fun focus(key: String) {
         for (i in 0 until items.size) {
-            if ((items[i].key == key)) {
+            if (items[i].key == key) {
                 cursor = i
                 break
             }
@@ -270,7 +258,7 @@ class Browser {
 
     private data class Target(val tab: String, val index: Int)
 
-    private fun horizontal(step: Int): Browser.Target {
+    private fun horizontal(step: Int): Target {
         val next = cursor + step
         if (next >= 0 && next < items.size && next / columns == cursor / columns)
             return Target(tab, next)
@@ -280,7 +268,7 @@ class Browser {
         var count = items.size
         if (page < 0 || page >= pages()) {
             folder = adjacentSystem(step)
-            if (!(tab == folder)) {
+            if (tab != folder) {
                 count = index.getValue(folder).count
             }
             page = if (step > 0) 0 else (count - 1) / capacity()
@@ -289,14 +277,14 @@ class Browser {
         val last = minOf(count, first + capacity()) - 1
         val line = minOf(row, (last - first) / columns)
         val left = first + line * columns
-        return Target(folder, (if (step > 0) left else minOf(left + columns - 1, last)))
+        return Target(folder, if (step > 0) left else minOf(left + columns - 1, last))
     }
 
     fun predicted(stride: Int): Entry? {
         if (items.isEmpty()) return null
         if (abs(stride) != 1) return items[Math.floorMod(cursor + stride, items.size)]
         val target = horizontal(stride)
-        val entries = if ((target.tab == tab)) items else contents(target.tab)
+        val entries = if (target.tab == tab) items else contents(target.tab)
         return entries[target.index]
     }
 
@@ -304,12 +292,12 @@ class Browser {
         if (items.isEmpty()) return
         if (abs(delta) == 1) {
             val target = horizontal(delta)
-            if (!(tab == target.tab)) {
+            if (tab != target.tab) {
                 open(target.tab)
             }
             go(target.index)
         } else if (overview() && abs(delta) == columns) {
-            val startRow = (cursor / columns) * columns
+            val startRow = cursor / columns * columns
             val dest = startRow + delta
             if (dest < 0 || dest >= items.size) return
             val fromSize = minOf(items.size - startRow, columns)

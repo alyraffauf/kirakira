@@ -16,13 +16,14 @@ import java.util.function.*
 /**
  * Virtual controls for a canvas. Build only the current page, and only on accessibility queries.
  */
-class CanvasAccess : AccessibilityNodeProvider {
-    private val host: View
-    private val width: Float
-    private val height: Float
-    private val manager: AccessibilityManager
-    private val populate: Consumer<CanvasAccess>
-    private val controls: MutableMap<Int, CanvasAccess.Control> = LinkedHashMap()
+class CanvasAccess(
+    private val host: View,
+    private val width: Float,
+    private val height: Float,
+    private val populate: (CanvasAccess) -> Unit,
+) : AccessibilityNodeProvider() {
+    private val manager = host.context.getSystemService(AccessibilityManager::class.java)
+    private val controls: MutableMap<Int, Control> = LinkedHashMap()
     private val ids: MutableMap<String, Int> = HashMap()
     private var nextId = 0
     private var focused: Int = HOST_VIEW_ID
@@ -32,59 +33,45 @@ class CanvasAccess : AccessibilityNodeProvider {
     private var measuredHeight = 0
     private var scroll: IntConsumer? = null
 
-    constructor(host: View, width: Float, height: Float, populate: Consumer<CanvasAccess>) {
-        this.host = host
-        this.width = width
-        this.height = height
-        this.populate = populate
-        manager = host.context.getSystemService(AccessibilityManager::class.java)
+    init {
         host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES)
     }
 
-    class Control {
-        private val label: String
-        private var liveLabel: Supplier<String>? = null
-        @JvmField val bounds: Rect
-        @JvmField val click: Runnable?
-        @JvmField var selected = false
+    class Control(private val label: String, val bounds: Rect, val click: Runnable?) {
+        private var liveLabel: (() -> String)? = null
+        var selected = false
         lateinit var holdLabel: String
-        @JvmField var hold: Runnable? = null
-        @JvmField var preview: Runnable? = null
+        var hold: Runnable? = null
+        var preview: Runnable? = null
         lateinit var extraLabel: String
-        @JvmField var extra: Runnable? = null
-        @JvmField var adjust: IntConsumer? = null
-        @JvmField var minimum = 0
-        @JvmField var progress = 0
+        var extra: Runnable? = null
+        var adjust: IntConsumer? = null
+        var minimum = 0
+        var progress = 0
 
-        constructor(label: String, bounds: Rect, click: Runnable?) {
-            this.label = label
-            this.bounds = bounds
-            this.click = click
-        }
-
-        fun liveLabel(text: Supplier<String>) {
+        fun liveLabel(text: () -> String) {
             liveLabel = text
         }
 
-        fun label(): String = liveLabel?.get() ?: label
+        fun label(): String = liveLabel?.invoke() ?: label
 
-        fun selected(value: Boolean): CanvasAccess.Control {
+        fun selected(value: Boolean): Control {
             selected = value
             return this
         }
 
-        fun hold(label: String, action: Runnable): CanvasAccess.Control {
+        fun hold(label: String, action: Runnable): Control {
             holdLabel = label
             hold = action
             return this
         }
 
-        fun preview(action: Runnable): CanvasAccess.Control {
+        fun preview(action: Runnable): Control {
             preview = action
             return this
         }
 
-        fun extra(label: String, action: Runnable): CanvasAccess.Control {
+        fun extra(label: String, action: Runnable): Control {
             extraLabel = label
             extra = action
             return this
@@ -110,7 +97,7 @@ class CanvasAccess : AccessibilityNodeProvider {
         r: Float,
         b: Float,
         click: Runnable?,
-    ): CanvasAccess.Control {
+    ): Control {
         val sx = host.width / width
         val sy = host.height / height
         val bounds =
@@ -159,7 +146,7 @@ class CanvasAccess : AccessibilityNodeProvider {
         val previousHover = controls[hovered]
         controls.clear()
         scroll = null
-        populate.accept(this)
+        populate(this)
         // IDs survive a reorder but are never reused for a different game under a stale action.
         ids.values.retainAll(controls.keys)
         if (focused != HOST_VIEW_ID && !controls.containsKey(focused)) {
@@ -195,9 +182,9 @@ class CanvasAccess : AccessibilityNodeProvider {
         if (c == null) return null
         val info = AccessibilityNodeInfo(host, id)
         info.setParent(host)
-        info.setPackageName(host.context.getPackageName())
+        info.setPackageName(host.context.packageName)
         info.setClassName(c.role())
-        info.setContentDescription(c.label())
+        info.contentDescription = c.label()
         info.setEnabled(true)
         info.setImportantForAccessibility(true)
         info.setScreenReaderFocusable(true)
@@ -205,8 +192,8 @@ class CanvasAccess : AccessibilityNodeProvider {
         info.setVisibleToUser(true)
         info.setAccessibilityFocused(id == focused)
         info.addAction(
-            (if (id == focused) AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
-            else AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
+            if (id == focused) AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS
+            else AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS
         )
         val origin: IntArray = IntArray(2)
         host.getLocationOnScreen(origin)
@@ -281,7 +268,7 @@ class CanvasAccess : AccessibilityNodeProvider {
         update()
         val direction =
             if (action == ACTION_SCROLL_FORWARD) 1
-            else (if (action == ACTION_SCROLL_BACKWARD) -1 else 0)
+            else if (action == ACTION_SCROLL_BACKWARD) -1 else 0
         if (id == HOST_VIEW_ID) {
             if (direction == 0 || scroll == null) return false
             scroll?.accept(direction)
@@ -359,15 +346,15 @@ class CanvasAccess : AccessibilityNodeProvider {
         event(id, type, controls[id])
     }
 
-    private fun event(id: Int, type: Int, c: CanvasAccess.Control?) {
+    private fun event(id: Int, type: Int, c: Control?) {
         if (host.parent == null || !manager.isEnabled()) return
         val event = AccessibilityEvent(type)
         event.setSource(host, id)
-        event.setPackageName(host.context.getPackageName())
-        event.setClassName((if (c == null) host.getAccessibilityClassName() else c.role()))
+        event.setPackageName(host.context.packageName)
+        event.setClassName(if (c == null) host.getAccessibilityClassName() else c.role())
         event.setEnabled(true)
         if (c != null) {
-            event.setContentDescription(c.label())
+            event.contentDescription = c.label()
         }
         if (type == TYPE_WINDOW_CONTENT_CHANGED) {
             event.setContentChangeTypes(CONTENT_CHANGE_TYPE_SUBTREE)
@@ -376,13 +363,12 @@ class CanvasAccess : AccessibilityNodeProvider {
     }
 
     companion object {
-        @JvmStatic
         fun label(item: Entry): String {
             val kind =
                 if (item.folder())
-                    "folder, " + item.count + ((if (item.count == 1) " title" else " titles"))
-                else (if (item.rom == null) "app" else requireNotNull(item.system).title)
-            return item.title + ", " + kind + ((if (item.favorite) ", favorite" else ""))
+                    "folder, " + item.count + (if (item.count == 1) " title" else " titles")
+                else if (item.rom == null) "app" else requireNotNull(item.system).title
+            return item.title + ", " + kind + if (item.favorite) ", favorite" else ""
         }
 
         // Custom actions use non-framework IDs so services can include them by name in Actions.

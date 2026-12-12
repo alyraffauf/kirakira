@@ -65,7 +65,7 @@ class Companion : Activity() {
         }
         val needsField = view.field == null || view.glass == null
         if (item.hero != null || item.cover != null || needsField) {
-            home.loader.execute({
+            home.loader.execute {
                 val material = Porcelain(view.colors)
                 val field = if (needsField) material.backdrop(1280, 960, false) else null
                 val glass = if (needsField) material.glass(false) else null
@@ -77,7 +77,7 @@ class Companion : Activity() {
                 if (cover != null) {
                     cover.prepareToDraw()
                 }
-                handler.post({
+                handler.post {
                     if (!isDestroyed() && !isFinishing()) {
                         if (needsField) {
                             view.field = field
@@ -87,8 +87,8 @@ class Companion : Activity() {
                         view.cover = cover
                         refresh()
                     }
-                })
-            })
+                }
+            }
         }
     }
 
@@ -210,10 +210,10 @@ class Companion : Activity() {
             val scroll = ScrollView(this)
             val list = TextView(this)
             this.list = list
-            list.setTypeface(view.draw.regular)
+            list.typeface = view.draw.regular
             list.setTextSize(
                 android.util.TypedValue.COMPLEX_UNIT_PX,
-                34 * resources.getDisplayMetrics().widthPixels / 1280f,
+                34 * resources.displayMetrics.widthPixels / 1280f,
             )
             list.setTextColor(view.colors.muted)
             list.setLineSpacing(4f, 1.12f)
@@ -233,7 +233,7 @@ class Companion : Activity() {
             if (target.folder()) {
                 home.browser.open(target.key)
             } else {
-                home.browser.open((if (target.app == null) "all" else "apps"))
+                home.browser.open(if (target.app == null) "all" else "apps")
                 home.browser.focus(target.key)
             }
         }
@@ -258,14 +258,14 @@ class Companion : Activity() {
                 .setIcon(
                     view.draw.glyphs.drawable(
                         this,
-                        (if (entry.favorite) "heart-fill" else "heart"),
+                        if (entry.favorite) "heart-fill" else "heart",
                         0xffff7694.toInt(),
                         51,
                     )
                 )
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(
-                    (if (entry.favorite) "Remove from favorites" else "Add to favorites"),
+                    if (entry.favorite) "Remove from favorites" else "Add to favorites",
                     { d, which ->
                         home.star(entry)
                         refresh()
@@ -274,13 +274,13 @@ class Companion : Activity() {
                 .create()
         favoritePrompt = prompt
         prompt.window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-        prompt.setOnDismissListener({ d ->
+        prompt.setOnDismissListener { d ->
             favoritePrompt = null
             controlsChanged()
             if (visible) {
                 light.touch(true)
             }
-        })
+        }
         prompt.show()
         controlsChanged()
         Panels.decorate(prompt, view.colors, view.draw)
@@ -306,7 +306,7 @@ class Companion : Activity() {
                     val intent =
                         Intent.makeMainActivity(entry.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     openingApp = true
-                    startActivity(intent, options(display.getDisplayId()))
+                    startActivity(intent, options(display.displayId))
                 } catch (e: ActivityNotFoundException) {
                     openingApp = false
                     Toast.makeText(this, "Could not open this shortcut here", Toast.LENGTH_SHORT)
@@ -333,7 +333,7 @@ class Companion : Activity() {
         if (::home.isInitialized && home.companion === this) {
             startActivity(
                 Intent(this, ReturnFocus::class.java)
-                    .addFlags((Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)),
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
                 options(Display.DEFAULT_DISPLAY),
             )
         }
@@ -342,7 +342,7 @@ class Companion : Activity() {
     class ReturnFocus : Activity() {
         override fun onCreate(state: Bundle?) {
             super.onCreate(state)
-            window.getDecorView().postDelayed(::finish, 300L)
+            window.decorView.postDelayed(::finish, 300L)
         }
 
         override fun onWindowFocusChanged(focused: Boolean) {
@@ -366,8 +366,8 @@ class Companion : Activity() {
             val intent =
                 Intent(home, GameCompanion::class.java)
                     .addFlags(
-                        ((Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK) or
-                            Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                        (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK) or
+                            Intent.FLAG_ACTIVITY_NO_ANIMATION
                     )
                     .putExtra("session", ++serial)
                     .putExtra("key", item.key)

@@ -9,21 +9,19 @@ import android.widget.Toast
 import town.aly.luma.Companion as GameCompanion
 
 /** Owns the companion window override and optional primary brightness sync. */
-class CompanionLight {
-    private val activity: GameCompanion
+class CompanionLight(private val activity: GameCompanion) {
     private val handler = Handler(Looper.getMainLooper())
     private val resolver: ContentResolver
     val levels: ScreenLevels
     private var pending = -1
     private var dragging = false
 
-    constructor(activity: GameCompanion) {
-        this.activity = activity
+    init {
         resolver = activity.contentResolver
         val prefs = activity.home.prefs
         val link = linked(activity.home)
         levels =
-            ScreenLevels((if (link) primary() else secondary()), link, prefs.getBoolean(DIM, true))
+            ScreenLevels(if (link) primary() else secondary(), link, prefs.getBoolean(DIM, true))
         apply()
     }
 
@@ -104,10 +102,10 @@ class CompanionLight {
 
     fun apply() {
         val value = levels.bottom(activity.sleeping())
-        val attrs = activity.window.getAttributes()
+        val attrs = activity.window.attributes
         if (attrs.screenBrightness == value) return
         attrs.screenBrightness = value
-        activity.window.setAttributes(attrs)
+        activity.window.attributes = attrs
     }
 
     fun slide(value: Float) {

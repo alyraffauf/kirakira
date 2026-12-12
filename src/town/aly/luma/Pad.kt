@@ -56,16 +56,13 @@ class Pad(private val handler: Handler, private val step: IntConsumer) {
 
     companion object {
         @JvmStatic
-        fun direction(hx: Float, hy: Float, x: Float, y: Float, held: Int): Int {
-            var x = x
-            var y = y
-            if (maxOf(abs(hx), abs(hy)) >= .5f) {
-                x = hx
-                y = hy
-            } else if (maxOf(abs(x), abs(y)) < ((if (held == 0) .66f else .44f))) {
-                return 0
-            }
-            if (abs(x) > abs(y)) return (if (x > 0) KEYCODE_DPAD_RIGHT else KEYCODE_DPAD_LEFT)
+        fun direction(hx: Float, hy: Float, stickX: Float, stickY: Float, held: Int): Int {
+            val hat = maxOf(abs(hx), abs(hy)) >= .5f
+            val x = if (hat) hx else stickX
+            val y = if (hat) hy else stickY
+            val threshold = if (held == 0) .66f else .44f
+            if (!hat && maxOf(abs(x), abs(y)) < threshold) return 0
+            if (abs(x) > abs(y)) return if (x > 0) KEYCODE_DPAD_RIGHT else KEYCODE_DPAD_LEFT
             return if (y > 0) KEYCODE_DPAD_DOWN else KEYCODE_DPAD_UP
         }
     }

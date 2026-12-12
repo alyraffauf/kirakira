@@ -8,8 +8,7 @@ import kotlin.math.abs
 import town.aly.luma.Companion as GameCompanion
 
 /** Touch surface laid out in the native 1280 x 960 coordinate space. */
-class CompanionView : View {
-    private val activity: GameCompanion
+class CompanionView(private val activity: GameCompanion) : View(activity) {
     private val home: Home
     private val item: Entry
     val draw: Studio
@@ -50,11 +49,10 @@ class CompanionView : View {
         CLOSE,
     }
 
-    private var down: CompanionView.Target = Target.NONE
+    private var down: Target = Target.NONE
     private var pin = -1
 
-    constructor(activity: GameCompanion) : super(activity) {
-        this.activity = activity
+    init {
         home = activity.home
         item = activity.item
         colors = Palette(true)
@@ -72,8 +70,8 @@ class CompanionView : View {
                 intArrayOf(
                     0x19061423,
                     0x00061423,
-                    (base and 0x00ffffff),
-                    (((base and 0xffffff)) or 0xce000000.toInt()),
+                    base and 0x00ffffff,
+                    (base and 0xffffff) or 0xce000000.toInt(),
                     base,
                 ),
                 floatArrayOf(0f, .20f, .33f, .73f, 1f),
@@ -120,8 +118,8 @@ class CompanionView : View {
                 val levels = activity.light.levels
                 out.add(
                     "link",
-                    (if (levels.linked()) "Both screens, unlink brightness"
-                    else "Lower screen, link brightness"),
+                    if (levels.linked()) "Both screens, unlink brightness"
+                    else "Lower screen, link brightness",
                     211f,
                     0f,
                     478f,
@@ -130,8 +128,8 @@ class CompanionView : View {
                 )
                 out.add(
                         "level",
-                        (if (levels.linked()) "Brightness of both screens"
-                        else "Lower screen brightness"),
+                        if (levels.linked()) "Brightness of both screens"
+                        else "Lower screen brightness",
                         478f,
                         0f,
                         893f,
@@ -154,7 +152,7 @@ class CompanionView : View {
             }
             out.add(
                 "sun",
-                (if (slider) "Hide brightness" else "Brightness"),
+                if (slider) "Hide brightness" else "Brightness",
                 893f,
                 0f,
                 1069f,
@@ -163,12 +161,11 @@ class CompanionView : View {
             )
             out.add("moon", "Blank lower screen", 1069f, 0f, 1280f, 135f, { activate(Target.MOON) })
             val playing = "Playing " + CanvasAccess.label(item)
-            out.add("playing", playing, 0f, 135f, 1280f, 673f, null)
-                .liveLabel({
-                    playing +
-                        ", elapsed " +
-                        PlaySession.elapsed(SystemClock.uptimeMillis() - activity.started)
-                })
+            out.add("playing", playing, 0f, 135f, 1280f, 673f, null).liveLabel {
+                playing +
+                    ", elapsed " +
+                    PlaySession.elapsed(SystemClock.uptimeMillis() - activity.started)
+            }
             val score = home.achievements.score(item)
             if (score != null) {
                 out.add(
@@ -207,8 +204,8 @@ class CompanionView : View {
     ) {
         val control =
             out.add(
-                ((if (pin) "pin/" else "app/")) + entry.key,
-                ((if (pin) "Tray, " else "")) + CanvasAccess.label(entry),
+                (if (pin) "pin/" else "app/") + entry.key,
+                (if (pin) "Tray, " else "") + CanvasAccess.label(entry),
                 l,
                 t,
                 r,
@@ -217,14 +214,14 @@ class CompanionView : View {
             )
         if (!entry.folder()) {
             control.hold(
-                (if (entry.favorite) "Remove from favorites" else "Add to favorites"),
+                if (entry.favorite) "Remove from favorites" else "Add to favorites",
                 { activity.askFavorite(entry) },
             )
         }
     }
 
     override fun onDraw(c: Canvas) {
-        c.drawColor((if (activity.sleeping()) Color.BLACK else colors.canvas))
+        c.drawColor(if (activity.sleeping()) Color.BLACK else colors.canvas)
         if (activity.sleeping()) return
         c.save()
         c.scale(width / 1280f, height / 960f)
@@ -282,22 +279,13 @@ class CompanionView : View {
         val linked = levels.linked()
         draw.glyphs.draw(
             c,
-            (if (linked) "link-bold" else "link-break-bold"),
+            if (linked) "link-bold" else "link-break-bold",
             292f,
             64f,
             54f,
-            (if (linked) 0xff62ebc9.toInt() else colors.muted),
+            if (linked) 0xff62ebc9.toInt() else colors.muted,
         )
-        draw.label(
-            c,
-            (if (linked) "Both" else "Lower"),
-            342f,
-            77f,
-            36f,
-            colors.ink,
-            draw.bold,
-            LEFT,
-        )
+        draw.label(c, if (linked) "Both" else "Lower", 342f, 77f, 36f, colors.ink, draw.bold, LEFT)
         draw.box(c, 522f, 57f, 837f, 71f, 7f, colors.hairline)
         val x = 522 + 315 * levels.level()
         draw.box(c, 522f, 57f, x, 71f, 7f, 0xff5ee9c4.toInt())
@@ -344,14 +332,14 @@ class CompanionView : View {
         stats(c, 0f, 712f)
     }
 
-    private fun stats(c: Canvas, x: Float, y: Float) {
-        var x = x
+    private fun stats(c: Canvas, left: Float, y: Float) {
+        var x = left
         val time = PlaySession.elapsed(SystemClock.uptimeMillis() - activity.started)
         val score = home.achievements.score(item)
         val width = 58 + draw.measure(time, 37f, draw.bold)
         val space = maxOf(255f, width + 42)
         if (x == 0f) {
-            x = (1280 - ((if (score == null) width else space + 550))) / 2
+            x = (1280 - if (score == null) width else space + 550) / 2
         }
         draw.glyphs.draw(
             c,
@@ -392,14 +380,14 @@ class CompanionView : View {
         draw.glyphs.draw(c, "caret-right-bold", r + 40, y, 30f, colors.muted)
     }
 
-    private fun hit(x: Float, y: Float): CompanionView.Target {
+    private fun hit(x: Float, y: Float): Target {
         if (activity.sleeping()) return Target.WAKE
-        if (badgesOpen) return (if (y < 145 && x > 1060) Target.CLOSE else Target.NONE)
+        if (badgesOpen) return if (y < 145 && x > 1060) Target.CLOSE else Target.NONE
         if (y < 135) {
             if (x < 211) return Target.HOME
             if (x > 1069) return Target.MOON
             if (x >= 893) return Target.SUN
-            if (x < 478) return (if (slider) Target.LINK else Target.APPS)
+            if (x < 478) return if (slider) Target.LINK else Target.APPS
             if (slider) return Target.SLIDER
         }
         if (tray.hit(x, y) >= 0) return Target.PIN
@@ -447,26 +435,26 @@ class CompanionView : View {
         controlsChanged()
     }
 
-    private fun activate(target: CompanionView.Target) {
+    private fun activate(target: Target) {
         removeCallbacks(hideSlider)
         // Accessibility actions bypass the activity's touch dispatcher.
         activity.light.touch(true)
         when (target) {
-            CompanionView.Target.WAKE,
-            CompanionView.Target.MOON -> {
+            Target.WAKE,
+            Target.MOON -> {
                 slider = false
                 activity.toggleBlack()
             }
-            CompanionView.Target.HOME -> activity.goHome(null)
-            CompanionView.Target.APPS -> openDrawer()
-            CompanionView.Target.LINK -> activity.light.toggle()
-            CompanionView.Target.TROPHY,
-            CompanionView.Target.CLOSE -> {
+            Target.HOME -> activity.goHome(null)
+            Target.APPS -> openDrawer()
+            Target.LINK -> activity.light.toggle()
+            Target.TROPHY,
+            Target.CLOSE -> {
                 slider = false
                 activity.toggleBadges()
             }
-            CompanionView.Target.SUN -> slider = !slider
-            CompanionView.Target.NONE -> slider = false
+            Target.SUN -> slider = !slider
+            Target.NONE -> slider = false
             else -> {}
         }
         controlsChanged()
@@ -486,7 +474,7 @@ class CompanionView : View {
                 !pulling &&
                 !activity.sleeping() &&
                 !badgesOpen &&
-                (drawer != null || (down !== Target.SLIDER && drag.startY > 135 && drag.dy < 0))
+                (drawer != null || down !== Target.SLIDER && drag.startY > 135 && drag.dy < 0)
         ) {
             if (drawer == null) {
                 slider = false
@@ -507,7 +495,7 @@ class CompanionView : View {
                 } else if (abs(drag.speedY) >= 900 && abs(drag.dy) > 32) {
                     open = drag.speedY < 0
                 }
-                drawerY.settle(((if (open) 0 else drawerHeight)).toFloat(), drag.time)
+                drawerY.settle((if (open) 0 else drawerHeight).toFloat(), drag.time)
                 pulling = false
                 down = Target.NONE
                 access.changed()

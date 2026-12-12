@@ -7,7 +7,6 @@ import android.provider.DocumentsContract
 import java.io.*
 
 object Players {
-    @JvmStatic
     @Throws(IOException::class)
     fun intent(context: Context, game: Entry): Intent {
         if (game.app != null)
@@ -54,7 +53,7 @@ object Players {
         val volume = context.getSystemService(StorageManager::class.java).getStorageVolume(rom)
         val root = volume?.directory ?: throw IOException("Storage unavailable")
         val parent = rom.parentFile ?: throw IOException("Missing system folder")
-        val prefix = ((if (volume.isPrimary()) "primary" else volume.uuid)) + ":"
+        val prefix = (if (volume.isPrimary()) "primary" else volume.uuid) + ":"
         val folder = prefix + root.toPath().relativize(parent.toPath())
         val tree =
             DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", folder)

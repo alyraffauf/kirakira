@@ -6,25 +6,17 @@ import android.graphics.Paint
 import kotlin.math.abs
 
 /** The lower Apps page. The upper activity retains the controller while it is open. */
-class AppDrawer {
-    private val view: CompanionView
-    private val activity: Companion
-    private val apps: MutableList<Entry>
-    private val pages: AppPages
-    private val draw: Studio
-    private val colors: Palette
+class AppDrawer(private val view: CompanionView, private val activity: Companion) {
+    private val apps = activity.home.browser.library.apps
+    private val pages = AppPages(apps.size)
+    private val draw = view.draw
+    private val colors = view.colors
     private var downX = 0f
     private var downY = 0f
     private var pressed = -1
     private var caught = false
 
-    constructor(view: CompanionView, activity: Companion) {
-        this.activity = activity
-        this.view = view
-        apps = activity.home.browser.library.apps
-        pages = AppPages(apps.size)
-        draw = view.draw
-        colors = view.colors
+    init {
         activity.home.art.loadApps(apps, pages)
     }
 
@@ -182,7 +174,7 @@ class AppDrawer {
         } else if (pin >= 0 && pin == tray.hit(downX, downY)) {
             view.pick(activity.home.browser.tray[pin])
         } else if (y > 685 && y < 810 && (x < 210 || x > 1070)) {
-            pages.settle((if (x < 640) -1 else 1), now)
+            pages.settle(if (x < 640) -1 else 1, now)
         }
     }
 }
