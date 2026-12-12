@@ -5,13 +5,14 @@ A fast, lightweight Kotlin launcher for dual-screen Android handhelds like the *
 Browse your library on the lower display while the upper display shows folder carousels, game artwork, and achievement progress. Press **Select** to swap displays.
 
 <p align="center">
-  <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="KiraKira Light on the Retroid Pocket Duo Lite, showing the Game Boy Color gallery, themed top status pills, system folders, and shortcut tray."></a>
-  <a href="docs/screenshots/thor.webp"><img src="docs/screenshots/thor.webp" width="48%" alt="KiraKira Dark on the AYN Thor, showing the PlayStation 2 cover fan with ambient wash, themed obsidian status pills, system folders, and shortcut tray."></a>
+  <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="KiraKira Light with Game Boy Color selected below and its cover gallery above."></a>
+  <a href="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-dark.webp" width="48%" alt="KiraKira Dark with Nintendo DS selected below and its cover gallery above."></a>
 </p>
 
-<p align="center"><em>Duo Lite in KiraKira Light and AYN Thor in KiraKira Dark, captured at native proportions. <a href="docs/screenshots/library.webp">View a game folder.</a></em></p>
+<p align="center"><em>KiraKira Light and KiraKira Dark. All screenshots show both displays of a Retroid Pocket Duo Lite at native proportions. <a href="docs/screenshots/library.webp">See inside a game folder.</a></em></p>
 
 <p align="center">
+  <a href="#settings">Settings</a> ·
   <a href="#themes">Themes</a> ·
   <a href="#install">Install</a> ·
   <a href="#controls">Controls</a> ·
@@ -27,21 +28,30 @@ Browse your library on the lower display while the upper display shows folder ca
 - **Yours to arrange.** Pin games beside systems, build mixed folders of games and apps, pick custom folder tiles and banners, and keep up to eight shortcuts in the bottom tray.
 - **Fast and quiet.** KiraKira renders the grid and artwork independently, decodes covers off both UI paths, and stops scheduling frames at rest.
 
+## Settings
+
+Tap the gear on Home or press **Start → Settings**. Move between tiles to preview each section on the upper display. In **Appearance**, highlight a palette to try it, then press **A** to apply it or **B** to go back.
+
+<p align="center">
+  <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the lower screen with an Appearance preview above."></a>
+  <a href="docs/screenshots/appearance.webp"><img src="docs/screenshots/appearance.webp" width="48%" alt="The dark theme list below and a preview of Haru Night on the upper screen."></a>
+</p>
+
 ## Themes
 
 Pick **System**, **Light**, or **Dark** under **Settings → Appearance**, then assign separate Light and Dark palettes from **KiraKira** and the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes (10 themes total). The status pills, toolbar and dock share the theme’s tint. Glow highlights the current selection.
 
 <p align="center">
-  <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Madoromi Haru (Day) theme on the Retroid Pocket Duo Lite, showing sakura washi surfaces, rose status pills, and the Game Boy gallery."></a>
-  <a href="docs/screenshots/theme-natsu-day.webp"><img src="docs/screenshots/theme-natsu-day.webp" width="48%" alt="Madoromi Natsu (Day) theme on the Retroid Pocket Duo Lite, showing sky-blue status pills with RetroAchievements count inside the Nintendo 3DS folder."></a>
+  <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Haru Day with a pink toolbar and dock below the Game Boy gallery."></a>
+  <a href="docs/screenshots/theme-natsu-day.webp"><img src="docs/screenshots/theme-natsu-day.webp" width="48%" alt="Natsu Day with a blue glow around the selected Nintendo 3DS game and its artwork above."></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/theme-aki-night.webp"><img src="docs/screenshots/theme-aki-night.webp" width="48%" alt="Madoromi Aki (Night) theme on the Retroid Pocket Duo Lite, showing warm espresso surfaces, amber status pills, and golden focus halo on Game Boy Advance."></a>
-  <a href="docs/screenshots/theme-fuyu-night.webp"><img src="docs/screenshots/theme-fuyu-night.webp" width="48%" alt="Madoromi Fuyu (Night) theme on the Retroid Pocket Duo Lite, showing deep indigo surfaces, wisteria status pills, and lavender focus halo on SNES."></a>
+  <a href="docs/screenshots/theme-aki-night.webp"><img src="docs/screenshots/theme-aki-night.webp" width="48%" alt="Aki Night with amber status pills and a golden glow around Game Boy Advance."></a>
+  <a href="docs/screenshots/theme-fuyu-night.webp"><img src="docs/screenshots/theme-fuyu-night.webp" width="48%" alt="Fuyu Night with an indigo toolbar and a lavender glow around SNES."></a>
 </p>
 
-<p align="center"><em>Top: Madoromi Haru (Day) and Madoromi Natsu (Day). Bottom: Madoromi Aki (Night) and Madoromi Fuyu (Night).</em></p>
+<p align="center"><em>Haru Day and Natsu Day above, Aki Night and Fuyu Night below.</em></p>
 
 ## Install
 
@@ -90,6 +100,8 @@ The first build creates a local signing key at `~/.android/kirakira-dev.keystore
 | **Select** / **Start** | Swap displays / open menu |
 
 Moving past a row edge keeps the same row on the next page and flows across systems in Home order.
+
+Use the grid button at the far right of the Home toolbar to switch between larger and smaller tiles. Settings uses the same tile size.
 
 With **touch**, tap a tile to select it, tap again to open it, or hold for options. Swipe across the grid to turn pages, swipe across the upper artwork to step one title at a time, and tap the artwork for details. KiraKira also exposes individual tiles, toolbar buttons, tray shortcuts, and companion controls to [screen readers](docs/guide.md#screen-readers).
 
