@@ -344,7 +344,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                     start + size * .5f,
                     baseline - size * .35f,
                     size * 1.08f,
-                    colors.color(0xff4c83af.toInt(), 0xff72bcf7.toInt()),
+                    colors.accent,
                 )
                 draw.fit(c, name, start + size * 1.25f, baseline, size, extent, colors.ink, LEFT)
             } else {
@@ -401,6 +401,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val pillH = 33f
         val pillBg = colors.statusPillBg
         val pillRim = colors.statusPillRim
+        val pillShadow = colors.color(0x14283040, 0x40000000)
 
         val netLabel = if (data.online) "Internet" else "Offline"
         val count =
@@ -410,31 +411,34 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val leftEnd =
             if (showTrophy) 380f + draw.measure(count, 40f, draw.bold) + 34f
             else 123f + draw.measure(netLabel, 40f, draw.bold) + 34f
+        draw.box(c, 40f, y - pillH + 3f, leftEnd, y + pillH + 4f, pillH, pillShadow)
         draw.box(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillBg)
-        draw.edge(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillRim, 1.8f)
+        draw.edge(c, 40f, y - pillH, leftEnd, y + pillH, pillH, pillRim, 2f)
 
         val dateW = draw.measure(data.date, 40f, draw.regular)
         val rightStart = w - 399f - dateW - 34f
+        draw.box(c, rightStart, y - pillH + 3f, w - 30f, y + pillH + 4f, pillH, pillShadow)
         draw.box(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillBg)
-        draw.edge(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillRim, 1.8f)
+        draw.edge(c, rightStart, y - pillH, w - 30f, y + pillH, pillH, pillRim, 2f)
 
-        val blue = if (data.online) colors.blue else colors.muted
-        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 52f, blue)
-        draw.label(c, netLabel, 123f, y + 14, 40f, blue, draw.bold, LEFT)
+        val netTint = if (data.online) colors.accentInk else colors.muted
+        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 52f, netTint)
+        draw.label(c, netLabel, 123f, y + 14, 40f, netTint, draw.bold, LEFT)
         if (showTrophy) {
-            draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, 0xffffb424.toInt())
+            draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, colors.starGold)
             draw.label(c, count, 380f, y + 14, 40f, colors.ink, draw.bold, LEFT)
         }
         if (data.collection.isNotEmpty() && wide) {
             val colW = minOf(630f, draw.measure(data.collection, 38f, draw.bold))
             val half = colW * .5f + 34f
+            draw.box(c, w / 2 - half, y - 30f + 3f, w / 2 + half, y + 30f + 4f, 30f, pillShadow)
             draw.box(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillBg)
-            draw.edge(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillRim, 1.6f)
+            draw.edge(c, w / 2 - half, y - 30f, w / 2 + half, y + 30f, 30f, pillRim, 1.8f)
             draw.fit(c, data.collection, w / 2, y + 13, 38f, 630f, colors.muted, CENTER)
         }
         draw.label(c, data.clock, w - 164, y + 14, 40f, colors.ink, draw.bold, RIGHT)
         draw.label(c, data.date, w - 399, y + 14, 40f, colors.ink, draw.regular, RIGHT)
-        // Plump glossy pill battery with soft mood tint and specular highlight.
+        // Plump glossy pill battery harmonized with the active theme.
         draw.box(
             c,
             w - 129,
@@ -442,7 +446,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             w - 63,
             y + 19,
             13f,
-            colors.color(0x20405670, 0x38080c18),
+            Palette.withAlpha(colors.ink, if (colors.dark) 0x1a else 0x14),
         )
         draw.edge(c, w - 129, y - 19, w - 63, y + 19, 13f, colors.muted, 3.2f)
         draw.box(c, w - 59, y - 7.5f, w - 52, y + 7.5f, 4f, colors.muted)
@@ -450,9 +454,8 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val chargeTint =
             when {
                 data.battery < 15 -> 0xffff5a72.toInt()
-                data.battery < 30 -> 0xffffb248.toInt()
-                data.battery >= 80 -> 0xff22dfba.toInt()
-                else -> 0xff2ebaf6.toInt()
+                data.battery < 30 -> colors.starGold
+                else -> colors.accent
             }
         draw.box(c, w - 122, y - 12, w - 122 + chargeW, y + 12, 8f, chargeTint)
         if (chargeW > 14f) {

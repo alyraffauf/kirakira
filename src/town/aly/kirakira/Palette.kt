@@ -122,8 +122,8 @@ class Palette(val theme: Theme) {
                 haloCoreShadow = 0xacff5692.toInt()
                 hingeRamp = intArrayOf(0xb8ffffff.toInt(), 0x9ef7faff.toInt(), 0x8aeef4fc.toInt())
                 trayRamp = intArrayOf(0xf2ffffff.toInt(), 0xa4f8fbff.toInt(), 0xd4ebf2fa.toInt())
-                statusPillBg = 0xd8ffffff.toInt()
-                statusPillRim = 0x2a486484
+                statusPillBg = 0xe8fff5f9.toInt()
+                statusPillRim = 0x48e44a82
                 buttonPrimary = 0xffd8e7f8.toInt()
                 buttonSecondary = 0xffe7ecf3.toInt()
                 buttonFocus = 0xffffadc9.toInt()
@@ -184,8 +184,8 @@ class Palette(val theme: Theme) {
                 haloCoreShadow = 0xd8ff66a0.toInt()
                 hingeRamp = intArrayOf(0xd60e1014.toInt(), 0xc20a0b0e.toInt(), 0xb0060709.toInt())
                 trayRamp = intArrayOf(0xe22a2c34.toInt(), 0xee16181e.toInt(), 0xf41c1e24.toInt())
-                statusPillBg = 0x7c14161c
-                statusPillRim = 0x32ffffff
+                statusPillBg = 0xc8221d23.toInt()
+                statusPillRim = 0x4aff8ab8
                 buttonPrimary = 0xff2b2e36.toInt()
                 buttonSecondary = 0xff22242b.toInt()
                 buttonFocus = 0xff7a2d51.toInt()
@@ -271,8 +271,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xac),
                         withAlpha(chitsu, 0xd8),
                     )
-                statusPillBg = withAlpha(0xfffdfaff.toInt(), 0xdc)
-                statusPillRim = withAlpha(sumi, 0x28)
+                statusPillBg = withAlpha(blend(0xffffffff.toInt(), nadeshiko, .10f), 0xe6)
+                statusPillRim = withAlpha(nadeshiko, 0x48)
                 buttonPrimary = nijimi
                 buttonSecondary = chitsu
                 buttonFocus = blend(kami, nadeshiko, .36f)
@@ -359,8 +359,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xac),
                         withAlpha(chitsu, 0xd8),
                     )
-                statusPillBg = withAlpha(0xfff7fcfe.toInt(), 0xdc)
-                statusPillRim = withAlpha(sumi, 0x28)
+                statusPillBg = withAlpha(blend(0xffffffff.toInt(), sora, .10f), 0xe6)
+                statusPillRim = withAlpha(sora, 0x48)
                 buttonPrimary = nijimi
                 buttonSecondary = chitsu
                 buttonFocus = blend(kami, sora, .36f)
@@ -447,8 +447,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xac),
                         withAlpha(chitsu, 0xd8),
                     )
-                statusPillBg = withAlpha(0xfffffbf7.toInt(), 0xdc)
-                statusPillRim = withAlpha(sumi, 0x28)
+                statusPillBg = withAlpha(blend(0xffffffff.toInt(), kaki, .09f), 0xe6)
+                statusPillRim = withAlpha(kaki, 0x48)
                 buttonPrimary = nijimi
                 buttonSecondary = chitsu
                 buttonFocus = blend(kami, kaki, .34f)
@@ -534,8 +534,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xac),
                         withAlpha(chitsu, 0xd8),
                     )
-                statusPillBg = withAlpha(0xfffafbff.toInt(), 0xdc)
-                statusPillRim = withAlpha(sumi, 0x28)
+                statusPillBg = withAlpha(blend(0xffffffff.toInt(), ai, .10f), 0xe6)
+                statusPillRim = withAlpha(ai, 0x48)
                 buttonPrimary = nijimi
                 buttonSecondary = chitsu
                 buttonFocus = blend(kami, ai, .36f)
@@ -617,8 +617,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xee),
                         withAlpha(hyoshi, 0xf4),
                     )
-                statusPillBg = withAlpha(hyoshi, 0x86)
-                statusPillRim = withAlpha(sumi, 0x34)
+                statusPillBg = withAlpha(blend(nijimi0, botan, .14f), 0xc8)
+                statusPillRim = withAlpha(nadeshiko, 0x4c)
                 buttonPrimary = nijimi1
                 buttonSecondary = nijimi0
                 buttonFocus = blend(kami, botan, .44f)
@@ -700,8 +700,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xee),
                         withAlpha(hyoshi, 0xf4),
                     )
-                statusPillBg = withAlpha(hyoshi, 0x86)
-                statusPillRim = withAlpha(sumi, 0x34)
+                statusPillBg = withAlpha(blend(nijimi0, ruri, .14f), 0xc8)
+                statusPillRim = withAlpha(sora, 0x4c)
                 buttonPrimary = nijimi1
                 buttonSecondary = nijimi0
                 buttonFocus = blend(kami, ruri, .44f)
@@ -782,8 +782,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xee),
                         withAlpha(hyoshi, 0xf4),
                     )
-                statusPillBg = withAlpha(hyoshi, 0x86)
-                statusPillRim = withAlpha(sumi, 0x34)
+                statusPillBg = withAlpha(blend(nijimi0, yamabuki, .14f), 0xc8)
+                statusPillRim = withAlpha(yamabuki, 0x4c)
                 buttonPrimary = nijimi1
                 buttonSecondary = nijimi0
                 buttonFocus = blend(kami, yamabuki, .42f)
@@ -865,8 +865,8 @@ class Palette(val theme: Theme) {
                         withAlpha(kami, 0xee),
                         withAlpha(hyoshi, 0xf4),
                     )
-                statusPillBg = withAlpha(hyoshi, 0x86)
-                statusPillRim = withAlpha(sumi, 0x34)
+                statusPillBg = withAlpha(blend(nijimi0, fuji, .14f), 0xc8)
+                statusPillRim = withAlpha(fuji, 0x4c)
                 buttonPrimary = nijimi1
                 buttonSecondary = nijimi0
                 buttonFocus = blend(kami, fuji, .44f)
