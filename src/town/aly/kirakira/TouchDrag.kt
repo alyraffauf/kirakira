@@ -46,6 +46,10 @@ class TouchDrag {
     var time = 0L
 
     fun read(view: View, event: MotionEvent, width: Float, height: Float): Boolean {
+        if (view.width <= 0 || view.height <= 0) {
+            stop()
+            return false
+        }
         val action = event.actionMasked
         val sx = width / view.width
         val sy = height / view.height
@@ -75,6 +79,9 @@ class TouchDrag {
         stepX = stepY
         if (!cancelled) {
             tracker.addMovement(event)
+            if (!ended && action == MotionEvent.ACTION_MOVE) {
+                lastMove = time
+            }
             dx = x - startX
             dy = y - startY
             if (!horizontal && !vertical && maxOf(abs(dx), abs(dy)) > slop) {
@@ -87,9 +94,7 @@ class TouchDrag {
                 stepY = y - lastY
                 lastX = x
                 lastY = y
-                if (!ended) {
-                    lastMove = time
-                } else if (time - lastMove <= 90) {
+                if (ended && time - lastMove <= 90) {
                     tracker.computeCurrentVelocity(1000)
                     speedX = tracker.xVelocity * sx
                     speedY = tracker.yVelocity * sy

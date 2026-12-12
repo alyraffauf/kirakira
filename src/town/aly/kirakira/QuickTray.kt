@@ -77,13 +77,17 @@ class QuickTray(
 
     fun x(i: Int): Float = middle + (i - (browser.tray.size - 1) * .5f) * step
 
-    fun closest(px: Float): Int =
-        maxOf(0, minOf(browser.tray.size - 1, Math.round((px - x(0)) / step)))
+    fun closest(px: Float): Int {
+        val count = browser.tray.size
+        if (count == 0) return -1
+        return maxOf(0, minOf(count - 1, Math.round((px - x(0)) / step)))
+    }
 
     fun hit(px: Float, py: Float): Int {
-        if (browser.tray.isEmpty() || abs(py - y) > 69) return -1
-        val i = closest(px)
-        return if (abs(px - x(i)) <= step * .5f) i else -1
+        val count = browser.tray.size
+        if (count == 0 || abs(py - y) > 69) return -1
+        if (px < x(0) - step * .5f || px > x(count - 1) + step * .5f) return -1
+        return closest(px)
     }
 
     fun render(c: Canvas, progress: Float, previous: Int = -1, pressed: Int = -1) {

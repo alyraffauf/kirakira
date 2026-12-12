@@ -19,6 +19,15 @@ object NavigationTest {
         check(search.items.isEmpty() && (search.query == "missing"))
         search.search("  ")
         check((search.tab == Browser.ALL) && (search.items == search.library.games))
+        check(Pad.direction(0f, 0f, Float.NaN, 0f, 0) == 0) { "NaN stick must return neutral" }
+        check(Pad.direction(Float.NaN, 0f, 0f, 0f, 0) == 0) { "NaN hat must return neutral" }
+        val midAnim = Pager(5, 0, 1280f)
+        midAnim.settle(1, 0L)
+        midAnim.animate(50L, true)
+        check(midAnim.move(2))
+        check(!midAnim.animate(66L, true) && midAnim.offset() == 0f && midAnim.selectedPage == 3) {
+            "Pager.move must clear active animation state"
+        }
         // Exercise every displacement in both orientations and check the first held
         // frame after grabbing an in-flight animation.
         for (width in intArrayOf(1280, 1920)) {

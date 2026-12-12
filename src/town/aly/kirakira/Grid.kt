@@ -1276,7 +1276,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             return true
         }
         if (!touch.ended || touch.cancelled) return true
-        if (y > logicalHeight - 133) {
+        if (y > logicalHeight - 133 || (!browser.moving() && home.tool < 0 && tray.hit(x, y) >= 0)) {
             if (home.tool >= 0) {
                 home.toolbar(-1)
             } else if (browser.moving()) {

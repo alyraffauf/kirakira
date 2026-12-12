@@ -56,7 +56,7 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
 
     // Commands compose from the requested page even while an earlier turn is still drawing.
     fun settle(step: Int, now: Long) {
-        if (!move(step)) return
+        if (!advance(step)) return
         released = now
         releaseOffset = offset + (step - crossed) * width
         duration = if (releaseOffset == 0f) 0 else 110 + Math.round(abs(releaseOffset) * 150 / width)
@@ -82,9 +82,18 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
         return duration != 0
     }
 
-    fun move(direction: Int): Boolean {
+    private fun advance(direction: Int): Boolean {
         if (pages <= 1) return false
         selectedPage = Math.floorMod(selectedPage + direction, pages)
+        return true
+    }
+
+    fun move(direction: Int): Boolean {
+        if (!advance(direction)) return false
+        offset = 0f
+        crossed = 0
+        releaseOffset = 0f
+        duration = 0
         return true
     }
 }
