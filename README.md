@@ -9,6 +9,11 @@ Browse your library on the lower display while the upper display shows folder ca
   <a href="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-dark.webp" width="48%" alt="KiraKira Dark with Nintendo DS selected below and its cover gallery above."></a>
 </p>
 
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22town.aly.kirakira%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Falyraffauf%2Fkirakira%22%2C%22author%22%3A%22alyraffauf%22%2C%22name%22%3A%22KiraKira%22%7D"><img src="docs/install/obtainium.png" width="184" alt="Get KiraKira on Obtainium"></a>
+  <a href="https://github.com/alyraffauf/kirakira/releases/latest/download/kirakira.apk"><img src="docs/install/download.svg" width="184" alt="Download the latest stable APK"></a>
+</p>
+
 <p align="center"><em>KiraKira Light and KiraKira Dark. All screenshots show both displays of a Retroid Pocket Duo Lite at native proportions. <a href="docs/screenshots/library.webp">See inside a game folder.</a></em></p>
 
 <p align="center">
@@ -57,17 +62,54 @@ Pick **System**, **Light**, or **Dark** under **Settings → Appearance**, then 
 
 KiraKira runs on Android 13 or newer. On single-screen devices, KiraKira shows the grid and tray on the main display and opens game details on **X**.
 
-### Download an APK
+### Install and update with Obtainium
 
-Each [GitHub Release](https://github.com/alyraffauf/kirakira/releases) includes a signed **`kirakira.apk`** under **Assets**. Install it directly. Until the first release, use a development build below.
+Tap **Get it on Obtainium** above and confirm the import. On a computer, scan the code with your Android device. [Obtainium](https://obtainium.imranr.dev/) tracks stable GitHub releases with the default settings.
 
-### Download a development build
+<details>
+<summary>Show the Obtainium QR code</summary>
+
+<img src="docs/install/obtainium-qr.png" width="207" alt="Scan to import KiraKira into Obtainium">
+
+</details>
+
+To add KiraKira manually, open **Add App** in Obtainium and paste the repository URL.
+
+```text
+https://github.com/alyraffauf/kirakira
+```
+
+### Install directly
+
+[Download the latest signed APK](https://github.com/alyraffauf/kirakira/releases/latest/download/kirakira.apk) or [read the release notes](https://github.com/alyraffauf/kirakira/releases/latest). Open `kirakira.apk` on your handheld. To update manually, install the new APK over your existing copy.
+
+<details>
+<summary>Verify the app and signing certificate</summary>
+
+The package ID is `town.aly.kirakira`. The SHA-256 fingerprint of the signing certificate stays the same across releases.
+
+```text
+F3:C0:F1:CD:2C:9B:F5:42:10:4F:B5:2C:0D:4B:1C:52:24:14:04:64:8F:5B:01:8A:E1:0F:5B:FC:81:27:40:8F
+```
+
+Each release also lists a SHA-256 checksum for that specific APK.
+
+</details>
+
+### Development builds
+
+<details>
+<summary>Test unreleased changes from Android CI</summary>
 
 Open a green [Android CI run on main](https://github.com/alyraffauf/kirakira/actions/workflows/ci.yml?query=branch%3Amain), download **`kirakira-apk-<commit>`** (kept for 14 days), and install `kirakira.apk`. Skip `signing-input`, which contains the unsigned intermediate build.
 
 Releases and `main` builds since [4127eb3](https://github.com/alyraffauf/kirakira/commit/4127eb33d365f9c40e6d83e40dcb8b7dc9bd5412) share a signing certificate. You can install updates over a matching KiraKira build and keep your settings.
 
 Older CI builds, `kirakira-preview-<commit>` artifacts, and local builds signed with a different key cannot switch to the main build in place. Uninstalling KiraKira clears its settings.
+
+If your development build is ahead of the latest release, wait for a newer stable version before switching back.
+
+</details>
 
 ### Build locally
 
@@ -130,4 +172,4 @@ The workflow waits for Android CI on that exact commit, checks the signing certi
 
 ## License
 
-KiraKira is [MIT licensed](LICENSE.md). System portraits come from [art/systems/](art/systems/). Bundled third-party assets: [Kotlin standard library](https://github.com/JetBrains/kotlin) ([Apache 2.0](assets/Kotlin-Apache-2.0.txt)), [Phosphor Icons](https://github.com/phosphor-icons/core) ([MIT](assets/Phosphor-MIT.txt)), and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ([OFL](assets/Inter-OFL.txt)). Screenshot artwork belongs to its respective owners.
+KiraKira is [MIT licensed](LICENSE.md). System portraits come from [art/systems/](art/systems/). Bundled third-party assets include the [Kotlin standard library](https://github.com/JetBrains/kotlin) ([Apache 2.0](assets/Kotlin-Apache-2.0.txt)), [Phosphor Icons](https://github.com/phosphor-icons/core) ([MIT](assets/Phosphor-MIT.txt)), and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ([OFL](assets/Inter-OFL.txt)). The [Obtainium badge](https://github.com/ImranR98/Obtainium/blob/main/assets/graphics/badge_obtainium.png) comes from the Obtainium project. Screenshot artwork belongs to its respective owners.
