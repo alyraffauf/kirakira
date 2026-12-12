@@ -51,13 +51,6 @@ class Artwork(
             }
         }
 
-        fun dispose() {
-            refs.set(0)
-            backdrop?.recycle()
-            wash?.recycle()
-            logo?.recycle()
-        }
-
         private fun hardwarePoster(image: Bitmap, frame: RectF): Paint {
             poster?.let { return it }
             val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -911,7 +904,7 @@ class Artwork(
                         Scene(item, layout, hideLogo, palette, ::acquireScratch, ::releaseScratch)
                     main.post {
                         if (!loading.remove(item, job) || !isStillNeeded(item)) {
-                            ready.dispose()
+                            ready.release()
                             return@post
                         }
                         if (item === wanted) setCurrent(ready)
@@ -971,6 +964,21 @@ class Artwork(
                 maxOf(targetW.toFloat() / width, targetH.toFloat() / height)
             }
 
+        private const val MAX_DECODE_PIXELS = 4_194_304L
+
+        internal fun boundedDecodeSize(width: Int, height: Int, scale: Float): Pair<Int, Int> {
+            val s = minOf(1f, scale)
+            var tw = maxOf(1, Math.round(width * s))
+            var th = maxOf(1, Math.round(height * s))
+            val pixels = tw.toLong() * th.toLong()
+            if (pixels > MAX_DECODE_PIXELS) {
+                val cap = kotlin.math.sqrt(MAX_DECODE_PIXELS.toDouble() / pixels.toDouble())
+                tw = maxOf(1, Math.round(tw * cap).toInt())
+                th = maxOf(1, Math.round(th * cap).toInt())
+            }
+            return tw to th
+        }
+
         private inline fun decode(
             file: File?,
             lowRam: Boolean,
@@ -981,12 +989,9 @@ class Artwork(
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                     val width = info.size.width
                     val height = info.size.height
-                    val scale = scaleFor(width, height)
-                    if (scale < 1f) {
-                        decoder.setTargetSize(
-                            maxOf(1, Math.round(width * scale)),
-                            maxOf(1, Math.round(height * scale)),
-                        )
+                    val (tw, th) = boundedDecodeSize(width, height, scaleFor(width, height))
+                    if (tw != width || th != height) {
+                        decoder.setTargetSize(tw, th)
                     }
                     if (lowRam) decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
                     decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)

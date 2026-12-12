@@ -360,8 +360,9 @@ class Studio(context: Context) {
             c.drawCircle(52f, 44f, 92f, fill(palette.color(0x32ffffff, 0x16ffffff)))
             sparkle(c, 184f, 62f, 13f, palette.color(0xccffffff.toInt(), 0x99ffffff.toInt()), 12f)
             sparkle(c, 64f, 70f, 7.5f, palette.color(0x99ffffff.toInt(), 0x70ffffff), -8f)
-            glyphs.draw(c, "game-controller-fill", 122f, 94f, 82f, WHITE)
-            fit(c, e.title, 122f, 174f, 26f, 200f, WHITE, Paint.Align.CENTER)
+            val fg = palette.color(INK, WHITE)
+            glyphs.draw(c, "game-controller-fill", 122f, 94f, 82f, fg)
+            fit(c, e.title, 122f, 174f, 26f, 200f, fg, Paint.Align.CENTER)
         }
         c.restore()
         b.prepareToDraw()

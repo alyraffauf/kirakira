@@ -425,6 +425,8 @@ object LibraryTest {
             Palette.blend(0xff804020.toInt(), 0xff2060a0.toInt(), Float.NaN) == 0xff804020.toInt(),
             "Palette.blend handles NaN",
         )
+        val (dw, dh) = Artwork.boundedDecodeSize(16384, 920, 1f)
+        check(dw.toLong() * dh.toLong() <= 4_194_304L && dw > 0 && dh > 0, "bounded decode cap")
         hashTests()
         println(
             "Library, folders, tray, artwork, D-pad, appearance, motion, navigation and ROM" +

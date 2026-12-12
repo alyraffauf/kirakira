@@ -271,6 +271,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private fun attach() {
         if (!visible) return
+        if (::grid.isInitialized) grid.cancelGesture()
+        art.finishPreview()
         second?.dismiss()
         second = null
         val screens = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)

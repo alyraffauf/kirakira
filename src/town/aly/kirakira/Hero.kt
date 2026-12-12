@@ -23,7 +23,9 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     private var shown = false
     private var zooming = false
     private var strip = 0
-    @Volatile private var previous: Status? = null
+    private var previous: Status? = null
+    private var previousSurface: Surface? = null
+    private var previousOverlay: Surface? = null
     private var overlay: SurfaceControl? = null
     private var layer: Surface? = null
     private var transaction: SurfaceControl.Transaction? = null
@@ -121,7 +123,6 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun releaseOverlay() {
         vsync.removeFrameCallback(this)
-        previous = null
         zooming = false
         shown = zooming
         overlay?.let { surface ->
@@ -156,11 +157,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val transaction = transaction ?: return
         val zoom = Motion.artworkZoom(nanos / 1000000 - transitionStart)
         transaction
-            .setPosition(
-                overlay,
-                -width * zoom * .5f,
-                strip - (height - strip) * zoom * .35f,
-            )
+            .setPosition(overlay, -width * zoom * .5f, strip.toFloat())
             .setScale(overlay, 1 + zoom, 1 + zoom)
             .apply()
         zooming = zoom > 0f
@@ -218,7 +215,13 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             try {
                 if (!live || snapshot !== pending) return@execute
                 val holder = getHolder()
-                if (snapshot.status != previous || target == null) {
+                val baseSurface = holder.surface
+                if (
+                    snapshot.status != previous ||
+                        baseSurface !== previousSurface ||
+                        target !== previousOverlay ||
+                        target == null
+                ) {
                     val c = holder.lockCanvas()
                     if (c == null) return@execute
                     try {
@@ -239,6 +242,8 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                         holder.unlockCanvasAndPost(c)
                     }
                     previous = snapshot.status
+                    previousSurface = baseSurface
+                    previousOverlay = target
                 }
                 if (target != null) {
                     var canvas: Canvas
