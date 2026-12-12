@@ -747,7 +747,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 second != null &&
                     prefs.getBoolean("companion", true) &&
                     PlaySession.supported(item.system, player) &&
-                    !prefs.getBoolean("dual/" + item.key, false)
+                    !Library.dualScreen(item, prefs)
             ) {
                 GameCompanion.start(this, item, player, second.display)
             }

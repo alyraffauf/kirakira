@@ -9,12 +9,36 @@ class Shelf {
         order(TRAY)
         for (pkg in STARTERS) {
             for (app in apps) {
-                if (app.key.startsWith(pkg + "/")) {
+                if (app.app?.packageName == pkg) {
                     add(TRAY, app.key)
                     break
                 }
             }
         }
+    }
+
+    fun migrateAppKeys(apps: List<Entry>, romKeys: Set<String>): Boolean {
+        val legacyToNew = hashMapOf<String, String>()
+        for (app in apps) {
+            val legacy = app.app?.legacyKey ?: continue
+            if (legacy !in romKeys) legacyToNew[legacy] = app.key
+        }
+        if (legacyToNew.isEmpty()) return false
+        var changed = false
+        for (folder in rows.keys.toList()) {
+            val list = rows[folder] ?: continue
+            var rowChanged = false
+            for (i in list.indices) {
+                val migrated = legacyToNew[list[i]] ?: continue
+                list[i] = migrated
+                rowChanged = true
+            }
+            if (rowChanged) {
+                restoreOrder(folder, list.asSequence())
+                changed = true
+            }
+        }
+        return changed
     }
 
     val rows = linkedMapOf<String, MutableList<String>>()

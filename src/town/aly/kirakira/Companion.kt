@@ -347,7 +347,7 @@ class Companion : Activity() {
             PlaySession.shortcut(
                 intent.getStringExtra("running"),
                 entry.app?.packageName,
-                home.prefs.getBoolean("dual/" + entry.key, false),
+                Library.dualScreen(entry, home.prefs),
             )
         ) {
             PlaySession.Destination.LIBRARY -> goHome(entry)

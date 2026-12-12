@@ -530,7 +530,7 @@ class Panels(private val home: Home) {
             actions.add(Choice("folder-open", "Add to folder", { chooseFolder(item) }))
             if (item.app != null && PlaySession.supported(null, item.app.packageName)) {
                 val key = "dual/" + item.key
-                val dual = home.prefs.getBoolean(key, false)
+                val dual = Library.dualScreen(item, home.prefs)
                 actions.add(
                     Choice(
                         "monitor-play-duotone",

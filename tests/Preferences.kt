@@ -12,6 +12,7 @@ object Preferences {
             arrayOf(SharedPreferences::class.java, SharedPreferences.Editor::class.java),
         ) { proxy, method, args ->
             when (method.name) {
+                "contains" -> data.containsKey(args[0] as String)
                 "getString",
                 "getBoolean",
                 "getLong" -> data.getOrDefault(args[0] as String, args[1])
@@ -19,6 +20,10 @@ object Preferences {
                 "putBoolean",
                 "putLong" -> {
                     data[args[0] as String] = args[1]
+                    proxy
+                }
+                "remove" -> {
+                    data.remove(args[0] as String)
                     proxy
                 }
                 "edit" -> proxy

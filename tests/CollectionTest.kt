@@ -20,7 +20,7 @@ object CollectionTest {
         b.rebuild(library)
         b.open(mixed)
         check(b.items == listOf(app, a) && !app.folder())
-        check(app.key == "test.app/test.app.Main")
+        check(app.key == "app:test.app/test.app.Main")
         a.favorite = true
         app.favorite = true
         b.open(Browser.FAVORITES)
@@ -58,6 +58,40 @@ object CollectionTest {
         Library.readPreferences(app, prefs)
         check(!imported.favorite && imported.lastPlayed == 42L)
         check(app.favorite)
+
+        // ROM and Android app with matching folder/filename vs package/class must never collide.
+        val collidingPlatform =
+            Platform("com.example", "Example", "com.example", ".Main", emptyMap(), Fixtures.catalog())
+        val collidingRom = Entry(collidingPlatform, File("com.example.Main"), emptyMap())
+        val collidingApp = Entry.app("com.example", "com.example.Main", "Example App")
+        check(collidingRom.key != collidingApp.key)
+        val colLib = Library()
+        colLib.games.add(collidingRom)
+        colLib.systems.add(Entry(collidingPlatform.folder, collidingPlatform.title, collidingPlatform))
+        colLib.apps.add(collidingApp)
+        val colBrowser = Browser()
+        colBrowser.shelf.add(Shelf.TRAY, collidingRom.key)
+        colBrowser.shelf.add(Shelf.TRAY, collidingApp.key)
+        colBrowser.rebuild(colLib)
+        check(colBrowser.tray == listOf(collidingRom, collidingApp)) {
+            "ROM and app keys collided in tray: ${colBrowser.tray.map { it.key }}"
+        }
+
+        // Legacy unprefixed app keys in shelf, star/, and dual/ migrate transparently.
+        val migBrowser = Browser()
+        migBrowser.shelf.add(Shelf.TRAY, "test.app/test.app.Main")
+        migBrowser.rebuild(library)
+        check(migBrowser.tray == listOf(app)) { "Legacy app tray key did not migrate" }
+        val legacyPrefs = Preferences.create()
+        legacyPrefs
+            .edit()
+            .putBoolean("star/test.app/test.app.Main", true)
+            .putBoolean("dual/test.app/test.app.Main", true)
+            .apply()
+        val legacyApp = Entry.app("test.app", "test.app.Main", "Clock")
+        Library.readPreferences(legacyApp, legacyPrefs)
+        check(legacyApp.favorite) { "Legacy app favorite pref did not migrate" }
+        check(Library.dualScreen(legacyApp, legacyPrefs)) { "Legacy app dual pref did not migrate" }
         println("Mixed favorites, local overrides, recent order and tray focus passed")
     }
 }

@@ -95,6 +95,7 @@ class Browser {
                 gamesBySystem.getOrPut(platform) { ArrayList() }.add(game)
             }
         }
+        shelf.migrateAppKeys(library.apps, index.keys)
         for (app in library.apps) {
             index.put(app.key, app)
         }

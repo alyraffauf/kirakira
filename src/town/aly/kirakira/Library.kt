@@ -551,8 +551,20 @@ class Library {
             return null
         }
 
+        fun dualScreen(item: Entry, prefs: SharedPreferences): Boolean {
+            val key = "dual/" + item.key
+            if (prefs.contains(key)) return prefs.getBoolean(key, false)
+            val legacy = item.app?.legacyKey ?: return false
+            return prefs.getBoolean("dual/$legacy", false)
+        }
+
         fun readPreferences(item: Entry, prefs: SharedPreferences) {
-            item.favorite = prefs.getBoolean("star/" + item.key, "true" == item.field("favorite"))
+            val fallback =
+                item.app?.legacyKey?.let { legacy ->
+                    if (prefs.contains("star/$legacy")) prefs.getBoolean("star/$legacy", false)
+                    else null
+                } ?: ("true" == item.field("favorite"))
+            item.favorite = prefs.getBoolean("star/" + item.key, fallback)
             if (item.rom == null) return
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
             item.lastPlayed = prefs.getLong("play/" + item.key, 0L)

@@ -6,6 +6,7 @@ import java.io.File
 class Entry {
     data class App(val packageName: String, val className: String) {
         val component: ComponentName get() = ComponentName(packageName, className)
+        val legacyKey: String get() = "$packageName/$className"
     }
 
     val key: String
@@ -59,8 +60,10 @@ class Entry {
     }
 
     companion object {
+        const val APP_PREFIX = "app:"
+
         fun app(packageName: String, className: String, title: String): Entry =
-            Entry("$packageName/$className", title, null, App(packageName, className))
+            Entry("$APP_PREFIX$packageName/$className", title, null, App(packageName, className))
 
         fun stem(file: File): String {
             val name = file.name
