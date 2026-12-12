@@ -249,9 +249,9 @@ public final class LibraryTest {
                     "explicit appearance overrides");
         }
         // Menu icons are loaded by asset name. The Android linker cannot catch a missing one.
-        String menus = Files.readString(Path.of("src/town/aly/luma/Panels.java"));
+        String menus = Files.readString(Path.of("src/town/aly/luma/Panels.kt"));
         Matcher icon =
-                Pattern.compile("(?:new Choice|appearanceChoice)\\s*\\(\\s*\"([a-z-]+)\"")
+                Pattern.compile("(?:Choice|appearanceChoice)\\s*\\(\\s*\"([a-z-]+)\"")
                         .matcher(menus);
         Set<String> icons =
                 new HashSet<>(List.of("push-pin", "push-pin-slash", "check-fat-duotone"));

@@ -1,0 +1,781 @@
+package town.aly.luma
+
+import android.app.*
+import android.content.*
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.net.*
+import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.view.KeyEvent.*
+import android.widget.Toast
+import java.util.*
+import java.util.concurrent.*
+import kotlin.math.abs
+import town.aly.luma.Companion as GameCompanion
+
+class Home : Activity(), DisplayManager.DisplayListener {
+    val browser = Browser()
+    val loader: ExecutorService = Executors.newSingleThreadExecutor()
+    val main = Handler(Looper.getMainLooper())
+    val pad =
+        Pad(
+            main,
+            { code ->
+                val press = KeyEvent(KeyEvent.ACTION_DOWN, code)
+                if (this@Home.panels.open()) {
+                    this@Home.panels.forward(press)
+                    if (this@Home.panels.open()) {
+                        this@Home.panels.forward(KeyEvent(KeyEvent.ACTION_UP, code))
+                    }
+                } else {
+                    dispatchKeyEvent(press)
+                }
+            },
+        )
+    lateinit var appearance: Palette.Mode
+    lateinit var palette: Palette
+    var glow = false
+    lateinit var art: Artwork
+    lateinit var prefs: SharedPreferences
+    lateinit var achievements: Achievements
+    lateinit var panels: Panels
+    var subtitle = ""
+    var clock = ""
+    var date = ""
+    var progress = ""
+    var battery = 0
+    var online = false
+    private lateinit var displays: DisplayManager
+    private var second: Presentation? = null
+    var companion: GameCompanion? = null
+    private lateinit var grid: Grid
+    private lateinit var hero: Hero
+    private var swapped = false
+    private var visible = false
+    private var reading = false
+    private var fileAccess = false
+    var dense = false
+    var tool = -1
+    private var lastMove = 0L
+    private var scannedAt = 0L
+    private val pendingEdits: MutableSet<String> = HashSet()
+    private var stride = 1
+
+    // Warm just the page the user is likely to enter. Cancel on another directional press.
+    private val warmFolder: Runnable = Runnable {
+        val entry = browser.selected()
+        if (!visible || tool >= 0 || browser.moving() || entry == null || !entry.folder())
+            return@Runnable
+        val games = browser.contents(entry.key)
+        val wide = swapped || second == null
+        val size = if (dense) ((if (wide) 36 else 18)) else ((if (wide) 21 else 10))
+        val position = browser.positions.getOrDefault(entry.key, 0)
+        val start = position / size * size
+        for (i in start until minOf(games.size, start + size)) {
+            art.loadTile(games[i])
+        }
+    }
+    private val tick: Runnable =
+        object : Runnable {
+            override fun run() {
+                updateStatus()
+                if (::hero.isInitialized) {
+                    hero.controlsChanged()
+                    hero.bind()
+                }
+                main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000)
+            }
+        }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        prefs = getSharedPreferences("luma", MODE_PRIVATE)
+        swapped = prefs.getBoolean("swap", false)
+        dense = prefs.getBoolean("dense", false)
+        browser.shelf = ShelfStore.read(prefs)
+        displays = getSystemService(DisplayManager::class.java)
+        appearance = Palette.Mode.valueOf(prefs.getString("appearance", "SYSTEM") ?: "SYSTEM")
+        glow = prefs.getBoolean("glow", true)
+        prepareUi()
+        achievements = Achievements(this)
+        immersive(window)
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, ::back)
+    }
+
+    private fun night(): Boolean = appearance.night(resources.getConfiguration().uiMode)
+
+    private fun prepareUi() {
+        if (::art.isInitialized) {
+            art.close()
+        }
+        palette = Palette(night())
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.canvas))
+        panels = Panels(this)
+        art =
+            Artwork(
+                this,
+                palette,
+                ::paint,
+                {
+                    if (visible) {
+                        grid.assetsReady()
+                        hero.refreshPreview()
+                    }
+                    companion?.refresh()
+                },
+                {
+                    if (visible) {
+                        hero.bind()
+                    }
+                },
+            )
+    }
+
+    fun appearance(mode: Palette.Mode) {
+        appearance = mode
+        prefs.edit().putString("appearance", mode.name).apply()
+        main.post(::refreshAppearance)
+    }
+
+    fun focusStyle(glow: Boolean) {
+        this.glow = glow
+        prefs.edit().putBoolean("glow", glow).apply()
+        grid.selected()
+    }
+
+    fun refreshAppearance() {
+        // Preserve an in-progress edit. The dialog dismissal callback applies a pending change.
+        if (
+            isDestroyed() ||
+                companion != null ||
+                !::palette.isInitialized ||
+                palette.dark == night() ||
+                panels.open()
+        )
+            return
+        prepareUi()
+        if (visible) {
+            attach()
+        }
+    }
+
+    override fun onConfigurationChanged(change: Configuration) {
+        super.onConfigurationChanged(change)
+        refreshAppearance()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        GameCompanion.close(this)
+        refreshAppearance()
+        visible = true
+        displays.registerDisplayListener(this, main)
+        attach()
+        tick.run()
+        if (
+            !browser.loaded() ||
+                fileAccess != Environment.isExternalStorageManager() ||
+                SystemClock.elapsedRealtime() - scannedAt > 300000
+        ) {
+            scan()
+        } else {
+            achievements.refresh(false)
+        }
+    }
+
+    fun scan() {
+        if (reading) return
+        reading = true
+        fileAccess = Environment.isExternalStorageManager()
+        loader.execute({
+            val library = Library(this, prefs)
+            main.post({
+                reading = false
+                scannedAt = SystemClock.elapsedRealtime()
+                if (isDestroyed()) return@post
+                val tab = if (!browser.loaded()) Shelf.HOME else browser.tab
+                val key =
+                    if (!browser.loaded()) prefs.getString("homeFocus", "").orEmpty()
+                    else browser.selected()?.key.orEmpty()
+                browser.library = library
+                val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
+                browser.rebuild()
+                // Replay only edits made while the worker was scanning.
+                for (id in pendingEdits) {
+                    val entry = browser.index[id]
+                    if (entry != null) {
+                        Library.readPreferences(entry, prefs)
+                    }
+                }
+                pendingEdits.clear()
+                if (firstTray) {
+                    ShelfStore.save(prefs, browser.shelf)
+                }
+                browser.open(tab)
+                browser.focus(key)
+                changed()
+                if (!fileAccess && visible) {
+                    panels.permission()
+                } else if (library.warnings.isNotEmpty()) {
+                    message(library.warnings[0])
+                }
+                achievements.refresh(false)
+            })
+        })
+    }
+
+    private fun attach() {
+        if (!visible) return
+        second?.dismiss()
+        second = null
+        val screens = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+        if (screens.size > 0) {
+            var target = screens[0]
+            for (d in screens) {
+                if (d.getMode().getPhysicalWidth() == 1280) {
+                    target = d
+                }
+            }
+            val presentation =
+                object :
+                    Presentation(
+                        this,
+                        target,
+                        android.R.style.Theme_Material_NoActionBar_Fullscreen,
+                    ) {
+                    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                        if (panels.open()) return panels.forward(event)
+                        return this@Home.dispatchKeyEvent(event)
+                    }
+
+                    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+                        this@Home.dispatchGenericMotionEvent(event)
+                }
+            second = presentation
+            presentation.setCancelable(false)
+            presentation.window?.setBackgroundDrawable(
+                android.graphics.drawable.ColorDrawable(palette.canvas)
+            )
+            presentation.window?.setTitle("town.aly.luma/Touch")
+            presentation.window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        }
+        val presentation = second
+        val wideGrid = swapped || second == null
+        val other = presentation?.context ?: this
+        grid = Grid((if (wideGrid) this else other), this, wideGrid)
+        hero = Hero((if (wideGrid) other else this), this, !wideGrid)
+        browser.resize(wideGrid, dense)
+        setContentView((if (wideGrid) grid else hero.frame))
+        immersive(window)
+        if (presentation != null) {
+            presentation.setContentView((if (wideGrid) hero.frame else grid))
+            try {
+                presentation.show()
+                presentation.window?.let(::immersive)
+            } catch (e: WindowManager.InvalidDisplayException) {
+                second = null
+                browser.resize(true, dense)
+                grid = Grid(this, this, true)
+                setContentView(grid)
+            }
+        }
+        changed()
+    }
+
+    override fun onDisplayAdded(id: Int) {
+        main.post(::attach)
+    }
+
+    override fun onDisplayRemoved(id: Int) {
+        main.post(::attach)
+    }
+
+    override fun onDisplayChanged(id: Int) {}
+
+    override fun onWindowFocusChanged(focused: Boolean) {
+        super.onWindowFocusChanged(focused)
+        if (focused) {
+            immersive(window)
+        } else {
+            pad.stop()
+        }
+    }
+
+    override fun onStop() {
+        pad.stop()
+        if (browser.moving()) {
+            browser.finishMove(false)
+        }
+        visible = false
+        remember()
+        main.removeCallbacks(tick)
+        main.removeCallbacks(warmFolder)
+        displays.unregisterDisplayListener(this)
+        second?.dismiss()
+        second = null
+        art.releaseScenes()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        GameCompanion.close(this)
+        main.removeCallbacksAndMessages(null)
+        loader.shutdown()
+        achievements.close()
+        art.close()
+        super.onDestroy()
+    }
+
+    fun swap() {
+        tool = -1
+        swapped = !swapped
+        prefs.edit().putBoolean("swap", swapped).apply()
+        attach()
+    }
+
+    private fun updateStatus() {
+        val now = Date()
+        clock = android.text.format.DateFormat.getTimeFormat(this).format(now)
+        date = android.text.format.DateFormat.format("EEE, MMM d", now).toString()
+        battery =
+            maxOf(
+                0,
+                getSystemService(BatteryManager::class.java)
+                    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
+            )
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        online = connectivity.getActiveNetwork() != null
+    }
+
+    private fun remember() {
+        val item = browser.selected()
+        if (item == null) return
+        if (browser.overview() || browser.isFolder()) {
+            prefs
+                .edit()
+                .putString("homeFocus", (if (browser.overview()) item.key else browser.tab))
+                .apply()
+        }
+    }
+
+    fun paint() {
+        companion?.refresh()
+        if (!visible) return
+        grid.assetsReady()
+        hero.bind()
+    }
+
+    fun updateProgress() {
+        progress = achievements.progress(browser.highlighted())
+        if (visible) {
+            hero.controlsChanged()
+        }
+        paint()
+    }
+
+    fun changed() {
+        if (!browser.loaded() || !visible) return
+        val large = second == null || swapped
+        browser.resize(large, dense)
+        val item = browser.highlighted()
+        subtitle = ""
+        // Changing display dimensions clears the previous page before the new tiles load.
+        val next =
+            if (!browser.inTray() && item != null && (item.rom != null || item.folder()))
+                browser.predicted(stride)
+            else null
+        hero.selectionChanged()
+        art.select(item, next, !large)
+        if (item != null) {
+            if (item.folder()) {
+                subtitle = item.count.toString() + ((if (item.count == 1) " title" else " titles"))
+            }
+            art.loadTile(item)
+        }
+        art.loadPage(browser, stride)
+        main.removeCallbacks(warmFolder)
+        if (browser.overview() && !browser.inTray()) {
+            main.postDelayed(warmFolder, 165L)
+        }
+        grid.selected()
+        updateProgress()
+    }
+
+    fun focusTray(index: Int) {
+        tool = -1
+        browser.quick = index
+        changed()
+    }
+
+    fun saveTray() {
+        browser.refreshTray()
+        ShelfStore.save(prefs, browser.shelf)
+        changed()
+    }
+
+    fun shiftTray(delta: Int) {
+        val previous = browser.quick
+        val next = Math.floorMod(previous + delta, browser.tray.size)
+        Collections.swap(browser.tray, previous, next)
+        browser.quick = next
+        browser.shelf.reorder(Shelf.TRAY, browser.tray)
+        saveTray()
+    }
+
+    fun controlsChanged() {
+        if (!visible) return
+        grid.getAccessibilityNodeProvider().changed()
+        hero.controlsChanged()
+    }
+
+    fun toolbar(index: Int) {
+        tool = index
+        grid.describeFocus()
+        grid.assetsReady()
+    }
+
+    fun shortcut(index: Int) {
+        if (browser.inTray()) {
+            focusTray(-1)
+        }
+        toolbar(-1)
+        when (index) {
+            0 -> {
+                if (browser.overview()) {
+                    panels.menu()
+                } else {
+                    back()
+                }
+            }
+            1 -> tab("favorite")
+            2 -> tab("recent")
+            3 -> tab("all")
+            4 -> panels.search()
+            5 -> tab("apps")
+            6 -> {
+                dense = !dense
+                prefs.edit().putBoolean("dense", dense).apply()
+                changed()
+            }
+        }
+    }
+
+    fun tab(name: String) {
+        toolbar(-1)
+        if (!browser.loaded() || browser.moving()) return
+        if ((name == "settings")) {
+            panels.settings()
+        } else if ((name == "search")) {
+            panels.search()
+        } else {
+            browser.open(name)
+            changed()
+        }
+    }
+
+    fun updateShelf(tab: String, key: String) {
+        ShelfStore.save(prefs, browser.shelf)
+        browser.rebuild()
+        browser.open(tab)
+        browser.focus(key)
+        changed()
+    }
+
+    fun arrange() {
+        tool = -1
+        browser.beginMove()
+        changed()
+    }
+
+    fun drop(commit: Boolean) {
+        browser.finishMove(commit)
+        if (commit) {
+            ShelfStore.save(prefs, browser.shelf)
+        }
+        changed()
+    }
+
+    fun pick(index: Int) {
+        if (browser.inTray() || tool >= 0) {
+            browser.go(index)
+            focusTray(-1)
+            return
+        }
+        if (index < 0 || index >= browser.items.size) return
+        if (browser.moving()) {
+            browser.go(index)
+            drop(true)
+        } else if (browser.cursor == index) {
+            launch()
+        } else {
+            browser.go(index)
+            changed()
+        }
+    }
+
+    fun page(direction: Int) {
+        if (browser.inTray()) {
+            focusTray(-1)
+        }
+        if (tool >= 0) {
+            toolbar(-1)
+        }
+        if (browser.pages() == 1) return
+        browser.page(direction)
+        changed()
+    }
+
+    fun move(delta: Int) {
+        if (browser.inTray()) {
+            if (delta < -1) {
+                focusTray(-1)
+            } else if (abs(delta) == 1) {
+                focusTray(Math.floorMod(browser.quick + delta, browser.tray.size))
+            }
+            return
+        }
+        if (tool >= 0) {
+            if (delta > 1) {
+                toolbar(-1)
+            } else if (abs(delta) == 1) {
+                toolbar(Math.floorMod(tool + delta, 7))
+            }
+            return
+        }
+        if (delta < -1 && browser.cursor - browser.start() < browser.columns && !browser.moving()) {
+            toolbar(grid.nearestTool())
+            return
+        }
+        if (delta > 1 && browser.bottomRow() && browser.tray.isNotEmpty() && !browser.moving()) {
+            focusTray(grid.nearestShortcut())
+            return
+        }
+        val before = browser.cursor
+        val tab = browser.tab
+        stride = delta
+        browser.move(delta)
+        if (before != browser.cursor || tab != browser.tab) {
+            if (abs(delta) == 1) {
+                grid.turnDirection = delta
+            }
+            changed()
+        }
+    }
+
+    fun back() {
+        if (browser.inTray()) {
+            focusTray(-1)
+            return
+        }
+        if (tool >= 0) {
+            toolbar(-1)
+            return
+        }
+        if (browser.moving()) {
+            drop(false)
+            return
+        }
+        if (!browser.loaded()) return
+        if (!browser.overview()) {
+            val previous = browser.tab
+            browser.open(Shelf.HOME)
+            browser.focus(previous)
+            changed()
+        } else if (!isTaskRoot() || !isHome()) {
+            finish()
+        }
+    }
+
+    private fun isHome(): Boolean =
+        getSystemService(android.app.role.RoleManager::class.java)
+            .isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+
+    fun toggleLogo() {
+        val item = browser.highlighted()
+        if (item == null || item.hero == null || item.logo == null) return
+        item.hideLogo = !item.hideLogo
+        prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply()
+        if (reading) {
+            pendingEdits.add(item.key)
+        }
+        art.forget(item)
+        changed()
+        message((if (item.hideLogo) "Logo hidden for this game" else "Logo restored"))
+    }
+
+    fun star(target: Entry) {
+        val item = browser.index[target.key]
+        if (item == null || item.folder()) return
+        item.favorite = !item.favorite
+        prefs.edit().putBoolean("star/" + item.key, item.favorite).apply()
+        if (reading) {
+            pendingEdits.add(item.key)
+        }
+        browser.refreshCollection("favorite")
+        changed()
+    }
+
+    fun launch() {
+        if (tool >= 0) {
+            shortcut(tool)
+            return
+        }
+        if (browser.moving()) {
+            drop(true)
+            return
+        }
+        if (browser.items.isEmpty() && !browser.inTray()) {
+            panels.menu()
+            return
+        }
+        val item = browser.highlighted()
+        if (item == null) return
+        if (item.rom == null && item.app == null) {
+            tab(item.key)
+            return
+        }
+        try {
+            val intent = Players.intent(this, item)
+            val second = second
+            val player = requireNotNull(intent.component).packageName
+            if (
+                second != null &&
+                    prefs.getBoolean("companion", true) &&
+                    PlaySession.supported(item.system, player) &&
+                    !prefs.getBoolean("dual/" + item.key, false)
+            ) {
+                GameCompanion.start(this, item, player, second.display)
+            }
+            remember()
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+            startActivity(intent, options.toBundle())
+            if (item.rom != null) {
+                item.lastPlayed = System.currentTimeMillis()
+                if ((browser.tab == "recent")) {
+                    browser.refreshCollection("recent")
+                    changed()
+                }
+                prefs.edit().putLong("play/" + item.key, item.lastPlayed).apply()
+                if (reading) {
+                    pendingEdits.add(item.key)
+                }
+            }
+        } catch (e: java.io.IOException) {
+            GameCompanion.close(this)
+            message(e.message ?: "Could not open this game")
+        } catch (e: ActivityNotFoundException) {
+            GameCompanion.close(this)
+            message(
+                "Could not start " +
+                    ((if (item.app == null) requireNotNull(item.system).playerName()
+                    else item.title)) +
+                    ". Check the app and folder permissions."
+            )
+        } catch (e: SecurityException) {
+            GameCompanion.close(this)
+            message(
+                "Could not start " +
+                    ((if (item.app == null) requireNotNull(item.system).playerName()
+                    else item.title)) +
+                    ". Check the app and folder permissions."
+            )
+        }
+    }
+
+    fun details() {
+        if (tool >= 0) {
+            toolbar(-1)
+        }
+        val item = browser.highlighted()
+        if (item == null) return
+        if (browser.moving()) return
+        if (item.rom != null) {
+            panels.details(item)
+        } else if (item.app != null) {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + item.app.packageName),
+                )
+            )
+        } else {
+            tab(item.key)
+        }
+    }
+
+    fun message(text: String) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code == KEYCODE_VOLUME_UP || code == KEYCODE_VOLUME_DOWN || code == KEYCODE_VOLUME_MUTE)
+            return super.dispatchKeyEvent(event)
+        if (event.action != KeyEvent.ACTION_DOWN || !browser.loaded()) return true
+        if (
+            event.repeatCount > 0 &&
+                (code < KEYCODE_DPAD_UP ||
+                    code > KEYCODE_DPAD_RIGHT ||
+                    event.eventTime - lastMove < 90)
+        )
+            return true
+        lastMove = event.eventTime
+        when (code) {
+            KEYCODE_DPAD_LEFT -> move(-1)
+            KEYCODE_DPAD_RIGHT -> move(1)
+            KEYCODE_DPAD_UP -> move(-grid.navColumns())
+            KEYCODE_DPAD_DOWN -> move(grid.navColumns())
+            KEYCODE_DPAD_CENTER,
+            KEYCODE_ENTER,
+            KEYCODE_BUTTON_A -> launch()
+            KEYCODE_BACK,
+            KEYCODE_ESCAPE,
+            KEYCODE_BUTTON_B -> back()
+            KEYCODE_BUTTON_L1,
+            KEYCODE_BUTTON_L2 -> page(-1)
+            KEYCODE_BUTTON_R1,
+            KEYCODE_BUTTON_R2 -> page(1)
+            KEYCODE_BUTTON_X -> {
+                if (tool < 0) {
+                    details()
+                }
+            }
+            KEYCODE_BUTTON_Y -> panels.organize()
+            KEYCODE_BUTTON_START,
+            KEYCODE_MENU -> panels.menu()
+            KEYCODE_BUTTON_SELECT -> swap()
+            KEYCODE_BUTTON_THUMBL -> tab("apps")
+            KEYCODE_BUTTON_THUMBR,
+            KEYCODE_SEARCH -> tab("search")
+            else -> {
+                return super.dispatchKeyEvent(event)
+            }
+        }
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK))
+            return super.dispatchGenericMotionEvent(event)
+        pad.motion(event)
+        return true
+    }
+
+    companion object {
+        @Suppress("DEPRECATION")
+        fun immersive(w: Window) {
+            if (Build.VERSION.SDK_INT < 35) {
+                w.setDecorFitsSystemWindows(false)
+            }
+            val controller = w.decorView.getWindowInsetsController()
+            if (controller != null) {
+                controller.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                )
+                controller.hide(WindowInsets.Type.systemBars())
+            }
+        }
+    }
+}

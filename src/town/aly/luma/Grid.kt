@@ -1,0 +1,1139 @@
+package town.aly.luma
+
+import android.content.Context
+import android.graphics.*
+import android.graphics.Paint.Align.*
+import android.os.SystemClock
+import android.view.*
+import kotlin.math.abs
+import town.aly.luma.Studio.Companion.MINT
+import town.aly.luma.Studio.Companion.WHITE
+
+class Grid : android.widget.FrameLayout {
+    private val tray: QuickTray
+    private val access: CanvasAccess
+    private val home: Home
+    private val colors: Palette
+    private val browser: Browser
+    private val draw: Studio
+    private val wide: Boolean
+    private val logicalWidth: Float
+    private val logicalHeight: Float
+    private var pitch = 0f
+    private var row = 0f
+    private var tile = 0f
+    private var firstY = 0f
+    private var heldIndex = -1
+    private var dragging = false
+    private var fromX = 0f
+    private var fromY = 0f
+    private var toX = 0f
+    private var toY = 0f
+    private var started = 0L
+    private var revealed = 0L
+    private var sourceX = 0f
+    private var sourceY = 0f
+    private var pageSign = 0
+    var turnDirection = 0
+    private var previousPage = 0
+    private val lightTransform = Matrix()
+    private val light =
+        LinearGradient(
+            -.6f,
+            0f,
+            .6f,
+            .32f,
+            intArrayOf(0x00ffffff, 0x18ffffff, 0x65ffffff, 0x1cffffff, 0x00ffffff),
+            floatArrayOf(0f, .29f, .50f, .76f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    private val gleam = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var arriving = false
+    private val shineBox = RectF()
+    private val touch = TouchDrag()
+    private val pull = Slide(0f)
+    private var pager: Pager? = null
+    private var caught = false
+    private var committing = false
+    private var preview = -1
+    private var grabX = 0f
+    private var grabY = 0f
+    private val corners = Path()
+    private val focus: View
+    private var oldStart = -1
+    private var oldTab = ""
+
+    constructor(context: Context, home: Home, wide: Boolean) : super(context) {
+        this.home = home
+        colors = home.palette
+        this.browser = home.browser
+        this.wide = wide
+        draw = Studio(context)
+        logicalWidth = if (wide) 1920f else 1280f
+        logicalHeight = if (wide) 1080f else 960f
+        tray = QuickTray(home, draw, logicalWidth, logicalHeight)
+        gleam.setShader(light)
+        setWillNotDraw(false)
+        focus =
+            object : View(context) {
+                override fun onDraw(canvas: Canvas) {
+                    canvas.translate((-getLeft()).toFloat(), (-getTop()).toFloat())
+                    canvas.scale(this@Grid.width / logicalWidth, this@Grid.height / logicalHeight)
+                    cursor(canvas)
+                }
+            }
+        focus.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
+        addView(focus)
+        access = CanvasAccess(this, logicalWidth, logicalHeight, ::describe)
+        setDefaultFocusHighlightEnabled(false)
+        setFocusable(true)
+        setFocusableInTouchMode(true)
+    }
+
+    fun nearestShortcut(): Int =
+        tray.closest((if (browser.items.isEmpty()) logicalWidth / 2 else x(browser.cursor)))
+
+    fun navColumns(): Int = browser.columns
+
+    private fun geometry() {
+        if (home.dense) {
+            pitch = if (wide) 197f else 196f
+            row = if (wide) 173f else 177f
+            tile = if (wide) 130f else 137f
+            firstY = if (wide) 218f else 221f
+            if (browser.overview()) {
+                firstY += 43f
+            }
+        } else if (browser.overview()) {
+            pitch = if (wide) 340f else 287f
+            row = if (wide) 354f else 300f
+            tile = if (wide) 264f else 224f
+            firstY = if (wide) 327f else 304f
+        } else {
+            pitch = if (wide) 247f else 236f
+            row = if (wide) 216f else 239f
+            tile = if (wide) 168f else 181f
+            firstY = if (wide) 233f else 267f
+        }
+    }
+
+    private fun firstY(start: Int): Float {
+        if (!browser.overview()) return firstY
+        val used = (browser.items.size - start + browser.columns - 1) / browser.columns
+        return firstY + maxOf(0, browser.rows - used) * row / 2
+    }
+
+    private fun lineStart(start: Int, line: Int): Float {
+        val columns = browser.columns
+        val count =
+            if (browser.overview()) minOf(columns, browser.items.size - start - line * columns)
+            else columns
+        return logicalWidth / 2 - (count - 1) * pitch / 2
+    }
+
+    private fun x(index: Int): Float {
+        val local = index % browser.capacity()
+        return lineStart(index - local, local / browser.columns) + (local % browser.columns) * pitch
+    }
+
+    private fun y(index: Int): Float {
+        val local = index % browser.capacity()
+        return firstY(index - local) + local / browser.columns * row
+    }
+
+    fun assetsReady() {
+        postInvalidateOnAnimation()
+        focus.postInvalidateOnAnimation()
+    }
+
+    fun selected() {
+        if (!committing && !dragging) {
+            pager = null
+            pull.grab()
+            pull.position = 0f
+            translateFocus(0f, 0f)
+        }
+        val oldTile = tile
+        geometry()
+        val folder = oldTab != browser.tab
+        val jump = oldStart != browser.start() || folder || oldTile != tile
+        val now = SystemClock.uptimeMillis()
+        val x = x(browser.cursor)
+        val y = y(browser.cursor)
+        if (jump) {
+            previousPage = if (oldStart < 0) 0 else oldStart / browser.capacity()
+            pageSign =
+                if (turnDirection != 0) turnDirection
+                else
+                    (if (folder || oldTile != tile) 0
+                    else Integer.compare(browser.start(), oldStart))
+            sourceX = if (oldStart < 0) logicalWidth / 2 else (if (browser.overview()) x else toX)
+            sourceY = if (oldStart < 0) logicalHeight / 2 else (if (browser.overview()) y else toY)
+            revealed = now
+            arriving = !committing && android.animation.ValueAnimator.areAnimatorsEnabled()
+        }
+        turnDirection = 0
+        // Begin the next hop where the cursor actually was, even during a fast reversal.
+        val fraction = Motion.spring(Motion.progress(now - started, 198), 1.08f)
+        fromX = if (jump) x else fromX + (toX - fromX) * fraction
+        fromY = if (jump) y else fromY + (toY - fromY) * fraction
+        toX = x
+        toY = y
+        started = if (committing || dragging) now - 600 else now
+        oldStart = browser.start()
+        oldTab = browser.tab
+        setAccessibilityPaneTitle(browser.title())
+        describeFocus()
+        requestLayout()
+        focus.invalidate()
+        invalidate()
+    }
+
+    override fun onDraw(c: Canvas) {
+        c.scale(width / logicalWidth, height / logicalHeight)
+        val field = if (wide) home.art.wideField else home.art.field
+        if (field == null) {
+            c.drawColor(colors.canvas)
+        } else {
+            draw.bitmap(c, field, 0f, 0f, logicalWidth, logicalHeight, true)
+        }
+        if (!browser.loaded()) {
+            draw.center(c, "Library", logicalWidth / 2, logicalHeight / 2, 54f, colors.ink)
+            return
+        }
+        header(c)
+        if (arriving) {
+            arriving = drawingTime - revealed < ((if (pageSign == 0) 377 else 190))
+            if (arriving) {
+                postInvalidateOnAnimation()
+            }
+        }
+        val enabled = android.animation.ValueAnimator.areAnimatorsEnabled()
+        val now = drawingTime
+        if (pull.animate(now, enabled)) {
+            postInvalidateOnAnimation()
+        }
+        val pager = pager
+        if (pager != null && pager.animate(now, enabled)) {
+            postInvalidateOnAnimation()
+        }
+        val dx = if (pager == null) 0f else pager.offset()
+        val dy = pull.position
+        if (dy != 0f) {
+            c.save()
+            c.clipRect(0f, 130f, logicalWidth, logicalHeight - 146)
+            draw.pullHint(c, colors, logicalWidth, 130f, logicalHeight - 146, dy, backHint())
+            c.translate(0f, dy)
+        }
+        if (pager == null) {
+            page(c, browser.start(), 0f)
+        } else {
+            page(c, pager.page() * browser.capacity(), dx)
+            if (dx != 0f) {
+                val step = if (dx < 0) 1 else -1
+                page(c, pager.relative(step) * browser.capacity(), dx + step * logicalWidth)
+            }
+        }
+        // The focus child normally draws separately from the grid. A vertical pull must clip
+        // the tile, its halo and its caption together, between the fixed toolbar and tray.
+        focus.setAlpha(if (dy == 0f) 1f else 0f)
+        if (dy != 0f) {
+            cursor(c)
+        }
+        if (!dragging) {
+            var tx = dx
+            if (pager != null && pager.page() != browser.cursor / browser.capacity()) {
+                tx += (if (dx < 0) logicalWidth else -logicalWidth)
+            }
+            translateFocus(tx, dy)
+        }
+        val item = browser.selected()
+        if (item == null && !browser.inTray()) {
+            draw.center(c, emptyHint(), logicalWidth / 2, logicalHeight * .44f, 36f, colors.ink)
+        }
+        caption(c, item)
+        if (dy != 0f) {
+            c.restore()
+        }
+        footer(c)
+    }
+
+    private fun emptyHint(): String {
+        return when (browser.tab) {
+            "favorite" -> "Hold a game or app, or press Y → Add to favorites"
+            "systems",
+            "all" -> "Check file access in Settings → Rescan library"
+            "apps" -> "No apps available"
+            "recent" -> "Games you open will appear here"
+            "search" -> "No games found"
+            else -> "Press Y on a game or app to add it here"
+        }
+    }
+
+    private fun backHint(): String {
+        if (browser.moving()) return "Cancel move"
+        return if (browser.inTray() || home.tool >= 0) "Back" else "Library"
+    }
+
+    private fun translateFocus(dx: Float, dy: Float) {
+        focus.setTranslationX(dx * width / logicalWidth)
+        focus.setTranslationY(dy * height / logicalHeight)
+    }
+
+    private fun page(c: Canvas, start: Int, dx: Float) {
+        c.save()
+        c.translate(dx, 0f)
+        val end = minOf(browser.items.size, start + browser.capacity())
+        for (i in start until end) {
+            if (i == browser.cursor && home.tool < 0 && !browser.inTray()) continue
+            if (dx != 0f && abs(x(i) + dx - logicalWidth / 2) > logicalWidth / 2 + tile * .7f)
+                continue
+            if (arriving) {
+                c.save()
+                enter(c, x(i), y(i))
+            }
+            game(c, i, 1f)
+            if (arriving) {
+                c.restore()
+            }
+        }
+        c.restore()
+    }
+
+    // Keep the animated region local to the cursor. The rest of the page stays in HWUI's display
+    // list.
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val sx = width / logicalWidth
+        val sy = height / logicalHeight
+        val margin = tile * .86f + ((if (arriving) 152 else 0))
+        focus.layout(
+            ((minOf(fromX, toX) - margin) * sx).toInt(),
+            ((minOf(fromY, toY) - margin) * sy).toInt(),
+            ((maxOf(fromX, toX) + margin) * sx).toInt(),
+            ((maxOf(fromY, toY) + margin) * sy).toInt(),
+        )
+    }
+
+    // Stagger by distance from the folder that was opened, not by list order.
+    private fun enter(c: Canvas, x: Float, y: Float) {
+        val age = maxOf(0L, drawingTime - revealed)
+        if (pageSign != 0) {
+            val t = Motion.progress(age, 186)
+            c.translate(pageSign * pitch * .38f * (1 - Motion.spring(t, .55f)), 0f)
+            return
+        }
+        val delay = Motion.wave(x, y, sourceX, sourceY).toLong()
+        val t = Motion.progress(age - delay, 287)
+        val s = Motion.spring(t, 1.24f)
+        c.translate((sourceX - x) * .069f * (1 - s), ((sourceY - y) * .08f + 23) * (1 - s))
+        c.scale(.62f + .38f * s, .62f + .38f * s, x, y)
+    }
+
+    private fun cursor(c: Canvas) {
+        if (browser.selected() == null || home.tool >= 0 || browser.inTray()) return
+        val elapsed =
+            if (!dragging && android.animation.ValueAnimator.areAnimatorsEnabled())
+                maxOf(0L, drawingTime - started)
+            else 600L
+        val time = Motion.progress(elapsed, 198)
+        val spring = Motion.spring(time, 1.08f)
+        val x = fromX + (toX - fromX) * spring
+        val y = fromY + (toY - fromY) * spring
+        val pop = Motion.progress(elapsed, 310)
+        val scale = 1 + ((if (home.glow) .122f else .048f)) * spring + .058f * Motion.peak(pop)
+        c.save()
+        if (arriving) {
+            enter(c, toX, toY)
+        }
+        if (home.glow) {
+            c.translate(0f, -tile * .04f * spring)
+            val radius = tile * .75f * scale
+            draw.bitmap(
+                c,
+                home.art.halo,
+                toX - radius,
+                toY - radius,
+                toX + radius,
+                toY + radius,
+                false,
+            )
+        }
+        game(c, browser.cursor, scale)
+        val shine = Motion.progress(elapsed - 65, 357)
+        if (shine > 0 && shine < 1) {
+            val r = tile * .5f * scale
+            lightTransform.setScale(r, r)
+            lightTransform.postTranslate(toX + r * (3.9f * Motion.smooth(shine) - 1.95f), toY)
+            light.setLocalMatrix(lightTransform)
+            shineBox.set(toX - r, toY - r, toX + r, toY + r)
+            c.drawRoundRect(shineBox, r * .43f, r * .43f, gleam)
+        }
+        val half = tile * (.5f * scale + .078f + .03f * Motion.peak(pop))
+        val stretch = .115f * Motion.peak(time)
+        val horizontal = abs(toX - fromX) > abs(toY - fromY)
+        if (fromX != toX || fromY != toY) {
+            c.scale(
+                1 + ((if (horizontal) stretch else -stretch * .45f)),
+                1 + ((if (horizontal) -stretch * .45f else stretch)),
+                x,
+                y,
+            )
+        }
+        if (home.glow) {
+            val bar = tile * (.102f + stretch * .85f)
+            val center = y + tile * .666f
+            draw.box(
+                c,
+                x - bar,
+                center - 5,
+                x + bar,
+                center + 5,
+                5f,
+                (if (browser.moving()) 0xff248fff.toInt()
+                else colors.color(0xff049c90.toInt(), 0xff67ffe2.toInt())),
+            )
+        } else {
+            brackets(
+                c,
+                x,
+                y,
+                half,
+                (if (browser.moving()) 0xff188bf6.toInt() else 0xff10dcaa.toInt()),
+            )
+        }
+        c.restore()
+        if (shine < 1 || arriving) {
+            focus.postInvalidateOnAnimation()
+        }
+    }
+
+    private fun brackets(c: Canvas, x: Float, y: Float, r: Float, tint: Int) {
+        corners.rewind()
+        val rad = r * .32f
+        val arm = r * .49f
+        corners.moveTo(-r + arm, -r)
+        corners.lineTo(-r + rad, -r)
+        corners.quadTo(-r, -r, -r, -r + rad)
+        corners.lineTo(-r, -r + arm)
+        c.save()
+        c.translate(x, y)
+        for (i in 0 until 4) {
+            c.drawPath(
+                corners,
+                draw.stroke(colors.color(0x80ffffff.toInt(), 0x4012182c), r * .127f),
+            )
+            c.drawPath(corners, draw.stroke(tint, r * .088f))
+            c.rotate(90f)
+        }
+        c.restore()
+    }
+
+    private fun toolX(i: Int): Float {
+        if (i == 0) return if (wide) 150f else 100f
+        if (i == 6) return logicalWidth - ((if (wide) 150 else 100))
+        return logicalWidth / 2 + (i - 3) * ((if (wide) 205 else 146))
+    }
+
+    fun nearestTool(): Int = if (browser.items.isEmpty()) 0 else toolAt(x(browser.cursor))
+
+    private fun toolAt(x: Float): Int {
+        for (i in 0 until 6) {
+            if (x < (toolX(i) + toolX(i + 1)) * .5f) return i
+        }
+        return 6
+    }
+
+    private fun header(c: Canvas) {
+        draw.hinge(c, logicalWidth, colors)
+        if (browser.moving()) {
+            draw.center(c, "Move", logicalWidth / 2, 80f, 48f, colors.ink)
+            return
+        }
+        for (i in 0 until 7) {
+            val x = toolX(i)
+            var name = SYMBOLS[i]
+            if (i == 0 && !browser.overview()) {
+                name = "arrow-left-bold"
+            }
+            if (i == 6 && home.dense) {
+                name = "grid-four-fill"
+            }
+            if (i == 0 || i == 6) {
+                val edge = if (i == 0) (x + toolX(1)) * .5f else (x + toolX(5)) * .5f
+                c.drawRect(edge - 1, 32f, edge + 1, 96f, draw.fill(colors.hairline))
+            }
+            val current =
+                when (i) {
+                    1 -> (browser.tab == "favorite")
+                    2 -> (browser.tab == "recent")
+                    3 -> (browser.tab == "all")
+                    4 -> (browser.tab == "search")
+                    5 -> (browser.tab == "apps")
+                    else -> false
+                }
+            if (current) {
+                draw.box(
+                    c,
+                    x - 20,
+                    108f,
+                    x + 20,
+                    114f,
+                    3f,
+                    ((if (colors.dark) NIGHT_ICONS else TINTS))[i],
+                )
+            }
+            if (home.tool == i) {
+                draw.box(c, x - 47, 17f, x + 47, 111f, 23f, colors.tile)
+                if (home.glow) {
+                    draw.box(c, x - 45, 19f, x + 45, 109f, 26f, colors.selection)
+                } else {
+                    brackets(c, x, 64f, 51f, MINT)
+                }
+            }
+            draw.glyphs.draw(
+                c,
+                name,
+                x,
+                64f,
+                ((if (i == 3) 82 else (if (i == 0 || i == 6) 65 else 68))).toFloat(),
+                ((if (colors.dark) NIGHT_ICONS else TINTS))[i],
+            )
+        }
+    }
+
+    private fun game(c: Canvas, index: Int, zoom: Float) {
+        val item = browser.items[index]
+        val x = x(index)
+        val y = y(index)
+        val r = tile * .5f * zoom
+        val base =
+            if (home.glow && home.tool < 0 && !browser.inTray() && index == browser.cursor)
+                home.art.litGlass
+            else home.art.glass
+        draw.icon(c, home.art, item, base, colors, x, y, r)
+        if (item.favorite) {
+            draw.heart(c, x + r - 12, y - r + 14, 19f, colors)
+        }
+    }
+
+    private fun selectionTitle(c: Canvas, item: Entry, baseline: Float) {
+        val size = ((if (browser.overview()) 40 else (if (wide) 49 else 46))).toFloat()
+        if (item.rom == null) {
+            draw.fit(
+                c,
+                item.title,
+                logicalWidth / 2,
+                baseline,
+                size,
+                logicalWidth - 119,
+                colors.ink,
+                CENTER,
+            )
+            return
+        }
+        // Use the platform of the file even inside a personal folder or cross-system search.
+        val system = requireNotNull(item.system).label
+        val badge = draw.measure(system, 27f, draw.heavy) + 32
+        val available = logicalWidth - 118 - badge - 20
+        val titleWidth = minOf(available, draw.measure(item.title, size, draw.bold))
+        val x = (logicalWidth - titleWidth - badge - 20) / 2
+        val middle = baseline - size * .36f
+        draw.box(
+            c,
+            x,
+            middle - 22,
+            x + badge,
+            middle + 22,
+            12f,
+            colors.color(0x1e405977, 0x27c3d4ee),
+        )
+        draw.label(
+            c,
+            system,
+            x + badge / 2,
+            middle + 10,
+            27f,
+            colors.color(0xff455870.toInt(), 0xffd6e4fd.toInt()),
+            draw.heavy,
+            CENTER,
+        )
+        draw.fit(c, item.title, x + badge + 20, baseline, size, available, colors.ink, LEFT)
+    }
+
+    private fun caption(c: Canvas, item: Entry?) {
+        val pager = pager
+        val titleY = if (wide) 862f else 702f
+        if (home.tool >= 0) return
+        if (browser.inTray()) {
+            val shortcut = browser.highlighted() ?: return
+            selectionTitle(c, shortcut, (if (browser.overview()) logicalHeight - 165 else titleY))
+            return
+        }
+        val pages = browser.pages()
+        val pin = browser.overview() && item != null && !item.folder()
+        if (item != null && !item.folder()) {
+            selectionTitle(
+                c,
+                item,
+                (if (pin) logicalHeight - ((if (pages > 1) 182 else 163)) else titleY),
+            )
+        }
+        val y =
+            if (browser.overview()) logicalHeight - ((if (pin) 150 else 164))
+            else titleY + ((if (wide) 42 else 50))
+        if (pages > 20) {
+            var current = browser.cursor / browser.capacity()
+            if (pager != null) {
+                current = pager.page()
+                if (abs(pager.offset()) > logicalWidth / 2) {
+                    current = pager.relative((if (pager.offset() < 0) 1 else -1))
+                }
+            }
+            draw.center(
+                c,
+                (current + 1).toString() + " / " + pages,
+                logicalWidth / 2,
+                y + 10,
+                29f,
+                colors.muted,
+            )
+        } else if (pages > 1) {
+            val current = browser.cursor / browser.capacity()
+            val dotStep = 26f
+            val left = logicalWidth / 2 - (pages - 1) * dotStep / 2
+            for (i in 0 until pages) {
+                c.drawCircle(
+                    left + i * dotStep,
+                    y,
+                    5f,
+                    draw.fill(colors.color(0x50485a71, 0x66afbdcc)),
+                )
+            }
+            val end = left + current * dotStep
+            var head = end
+            var tail = end
+            if (pager != null && pager.offset() != 0f) {
+                val step = if (pager.offset() < 0) 1 else -1
+                val next = pager.relative(step)
+                val t = abs(pager.offset()) / logicalWidth
+                val position =
+                    if (abs(next - pager.page()) == 1) pager.page() + (next - pager.page()) * t
+                    else ((if (t < .5f) pager.page() else next)).toFloat()
+                tail = left + position * dotStep
+                head = tail
+            } else if (arriving && pageSign != 0 && abs(previousPage - current) == 1) {
+                val t = Motion.progress(drawingTime - revealed, 186)
+                head -=
+                    (current - previousPage) * dotStep * (1 - Motion.smooth(minOf(1f, t * 1.5f)))
+                tail -=
+                    (current - previousPage) *
+                        dotStep *
+                        (1 - Motion.smooth(maxOf(0f, (t - .33f) / .67f)))
+            }
+            draw.box(
+                c,
+                minOf(head, tail) - 13,
+                y - 5,
+                maxOf(head, tail) + 13,
+                y + 5,
+                5f,
+                colors.color(0xff1c9d8d.toInt(), 0xff5de3c3.toInt()),
+            )
+        }
+    }
+
+    private fun toolLabel(index: Int): String {
+        if (index == 0 && !browser.overview()) return "Library"
+        if (index == 6 && home.dense) return "Larger tiles"
+        return TOOLS[index]
+    }
+
+    override fun getAccessibilityNodeProvider(): CanvasAccess = access
+
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+        access.hover(event) || super.dispatchHoverEvent(event)
+
+    fun describeFocus() {
+        access.changed()
+        access.announceSelection()
+    }
+
+    private fun describe(out: CanvasAccess) {
+        if (home.panels.open()) return
+        if (!browser.loaded()) {
+            out.add("loading", "Opening library", 0f, 0f, logicalWidth, logicalHeight, null)
+            return
+        }
+        val moving = browser.moving()
+        if (!moving) {
+            for (i in 0 until TOOLS.size) {
+                val index = i
+                val left = if (i == 0) 0f else (toolX(i - 1) + toolX(i)) / 2
+                val right = if (i == TOOLS.size - 1) logicalWidth else (toolX(i) + toolX(i + 1)) / 2
+                val name = toolLabel(i)
+                out.add("tool/" + name, name, left, 0f, right, 130f, { home.shortcut(index) })
+                    .selected(home.tool == i)
+            }
+        }
+        val start = browser.start()
+        val end = minOf(browser.items.size, start + browser.capacity())
+        if (end == 0 && !browser.inTray()) {
+            out.add(
+                "empty",
+                browser.title() + ". " + emptyHint(),
+                0f,
+                150f,
+                logicalWidth,
+                logicalHeight - 150,
+                null,
+            )
+        }
+        val radius = tile * .5f
+        for (i in start until end) {
+            val index = i
+            val e = browser.items[i]
+            val cx = x(i)
+            val cy = y(i)
+            if (moving) {
+                out.add(
+                    "place/" + i,
+                    "Move " +
+                        requireNotNull(browser.selected()).title +
+                        " to position " +
+                        (i + 1) +
+                        ", " +
+                        e.title,
+                    cx - radius,
+                    cy - radius,
+                    cx + radius,
+                    cy + radius,
+                    { home.pick(index) },
+                )
+            } else {
+                entry(out, e, false, index, cx, cy, radius)
+            }
+        }
+        if (browser.pages() > 1) {
+            out.pages(home::page)
+            if (home.tool < 0 && !browser.inTray()) {
+                val position =
+                    ", page " + (start / browser.capacity() + 1) + " of " + browser.pages()
+                val y = if (browser.overview()) logicalHeight - 164 else if (wide) 904f else 752f
+                out.add(
+                    "previous",
+                    "Previous page" + position,
+                    0f,
+                    y - 36,
+                    logicalWidth / 2,
+                    y + 36,
+                    { home.page(-1) },
+                )
+                out.add(
+                    "next",
+                    "Next page" + position,
+                    logicalWidth / 2,
+                    y - 36,
+                    logicalWidth,
+                    y + 36,
+                    { home.page(1) },
+                )
+            }
+        }
+        if (moving) {
+            out.add(
+                "cancel",
+                "Cancel move",
+                0f,
+                logicalHeight - 126,
+                logicalWidth / 2,
+                logicalHeight,
+                { home.drop(false) },
+            )
+            out.add(
+                "save",
+                "Place " + requireNotNull(browser.selected()).title,
+                logicalWidth / 2,
+                logicalHeight - 126,
+                logicalWidth,
+                logicalHeight,
+                { home.drop(true) },
+            )
+        } else if (home.tool >= 0) {
+            out.add(
+                "exitTools",
+                "Return to grid",
+                0f,
+                logicalHeight - 126,
+                logicalWidth,
+                logicalHeight,
+                { home.toolbar(-1) },
+            )
+        } else if (browser.tray.isEmpty() && browser.selected() != null) {
+            out.add(
+                "add",
+                "Shortcut options",
+                logicalWidth / 2 - 68,
+                logicalHeight - 133,
+                logicalWidth / 2 + 68,
+                logicalHeight,
+                home.panels::organize,
+            )
+        } else {
+            for (i in 0 until browser.tray.size) {
+                entry(out, browser.tray[i], true, i, tray.x(i), tray.y, tray.step / 2)
+            }
+        }
+    }
+
+    private fun entry(
+        out: CanvasAccess,
+        item: Entry,
+        pin: Boolean,
+        index: Int,
+        cx: Float,
+        cy: Float,
+        r: Float,
+    ) {
+        val picked =
+            home.tool < 0 &&
+                ((if (pin) browser.quick == index
+                else !browser.inTray() && browser.cursor == index))
+        val preview: Runnable = Runnable {
+            if (pin) {
+                home.focusTray(index)
+            } else {
+                home.tool = -1
+                browser.quick = -1
+                browser.go(index)
+                home.changed()
+            }
+        }
+        val label = ((if (pin) "Tray, " else "")) + CanvasAccess.label(item)
+        val control =
+            out.add(
+                    ((if (pin) "pin/" else "tile/")) + item.key,
+                    label,
+                    cx - r,
+                    cy - r,
+                    cx + r,
+                    cy + r,
+                    {
+                        preview.run()
+                        home.launch()
+                    },
+                )
+                .selected(picked)
+                .preview(preview)
+                .hold(
+                    "Options",
+                    {
+                        preview.run()
+                        home.panels.organize()
+                    },
+                )
+        if (!item.folder()) {
+            control.extra(
+                (if (item.rom == null) "App info" else "Game details"),
+                {
+                    preview.run()
+                    home.details()
+                },
+            )
+        }
+    }
+
+    private fun footer(c: Canvas) {
+        if (home.tool >= 0) {
+            draw.center(
+                c,
+                toolLabel(home.tool),
+                logicalWidth / 2,
+                logicalHeight - 58,
+                44f,
+                colors.ink,
+            )
+            return
+        }
+        if (browser.inTray()) {
+            val fraction =
+                if (android.animation.ValueAnimator.areAnimatorsEnabled())
+                    Motion.progress(drawingTime - started, 236)
+                else 1f
+            tray.render(c, fraction)
+            if (fraction < 1) {
+                postInvalidateOnAnimation()
+            }
+            return
+        }
+        val cy = logicalHeight - 72
+        if (browser.moving()) {
+            key(c, logicalWidth / 2 - 118, cy, "B", "Cancel")
+            key(c, logicalWidth / 2 + 118, cy, "A", "Place")
+        } else {
+            tray.render(c, 1f)
+        }
+    }
+
+    private fun key(c: Canvas, x: Float, y: Float, key: String, title: String) {
+        val color = colors.ink
+        draw.text.setTypeface(draw.regular)
+        draw.text.setTextSize(30f)
+        val l = x - (draw.text.measureText(title) + 55) / 2
+        c.drawCircle(
+            l + 20,
+            y,
+            19f,
+            draw.fill(colors.color(0xff63718a.toInt(), 0xff435367.toInt())),
+        )
+        draw.center(c, key, l + 20, y + 9, 25f, WHITE)
+        draw.label(c, title, l + 54, y + 10, 30f, color, draw.regular, LEFT)
+    }
+
+    private fun indexAt(x: Float, y: Float): Int {
+        if (pitch == 0f) return -1
+        val line = Math.round((y - firstY(browser.start())) / row)
+        val column = Math.round((x - lineStart(browser.start(), line)) / pitch)
+        if (column < 0 || column >= browser.columns || line < 0 || line >= browser.rows) return -1
+        val index = browser.start() + line * browser.columns + column
+        if (
+            index >= browser.items.size ||
+                abs(x - x(index)) > tile * .61f ||
+                abs(y - y(index)) > tile * .65f
+        )
+            return -1
+        return index
+    }
+
+    private var heldShortcut = -1
+    private var consumedHold = false
+    private val hold: Runnable = Runnable { longPress() }
+
+    private fun longPress() {
+        if (home.panels.open() || !isAttachedToWindow()) return
+        if (heldShortcut >= 0 && heldShortcut < browser.tray.size) {
+            if (home.tool >= 0 || browser.moving()) return
+            consumedHold = true
+            home.focusTray(heldShortcut)
+            home.panels.organize()
+            return
+        }
+        if (browser.inTray()) {
+            home.focusTray(-1)
+        }
+        if (home.tool >= 0) {
+            home.toolbar(-1)
+        }
+        if (
+            heldIndex < 0 ||
+                heldIndex >= browser.items.size ||
+                home.panels.open() ||
+                !isAttachedToWindow()
+        )
+            return
+        browser.go(heldIndex)
+        home.changed()
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        if (browser.sortable() && browser.items.size > 1) {
+            dragging = true
+            grabX = x(browser.cursor)
+            grabY = y(browser.cursor)
+            home.arrange()
+        } else {
+            home.panels.organize()
+        }
+        heldIndex = -1
+    }
+
+    private fun turnPage() {
+        val pager =
+            pager
+                ?: Pager(browser.pages(), browser.cursor / browser.capacity(), logicalWidth).also {
+                    pager = it
+                }
+        pager.dragBy(touch.stepX)
+        if (pager.offset() != 0f) {
+            val next = pager.relative((if (pager.offset() < 0) 1 else -1))
+            if (preview != next) {
+                home.art.previewPage(browser, next)
+                preview = next
+            }
+        }
+        arriving = false
+        if (touch.ended) {
+            val target = pager.finish(touch.cancelled, touch.speedX, touch.time)
+            val step = target - browser.cursor / browser.capacity()
+            if (step != 0) {
+                committing = true
+                home.page(step)
+                committing = false
+            }
+        }
+        invalidate()
+    }
+
+    private fun pullMenu() {
+        val back = browser.inTray() || home.tool >= 0 || browser.moving() || !browser.overview()
+        pull.drag(
+            touch.stepY,
+            (if (browser.moving()) 0f else -logicalHeight),
+            (if (back) logicalHeight else 0f),
+        )
+        if (touch.ended) {
+            val dy = pull.position
+            pull.settle(0f, touch.time)
+            if (!touch.cancelled) {
+                if (dy > 115) {
+                    home.back()
+                } else if (dy < -115) {
+                    home.panels.menu()
+                }
+            }
+        }
+        invalidate()
+    }
+
+    private fun reorder(x: Float, y: Float) {
+        val index = indexAt(x, y)
+        if (!touch.cancelled && index >= 0 && index != browser.cursor) {
+            browser.go(index)
+            home.changed()
+        }
+        if (touch.ended) {
+            dragging = false
+            translateFocus(0f, 0f)
+            val stationary = abs(touch.dx) < 27 && abs(touch.dy) < 27
+            home.drop(!touch.cancelled && index >= 0 && !stationary)
+            if (!touch.cancelled && stationary) {
+                home.panels.organize()
+            }
+        } else {
+            translateFocus(
+                grabX + touch.dx - this.x(browser.cursor),
+                grabY + touch.dy - this.y(browser.cursor),
+            )
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (home.panels.open() || !browser.loaded()) {
+            removeCallbacks(hold)
+            touch.stop()
+            return true
+        }
+        if (!touch.read(this, event, logicalWidth, logicalHeight)) return true
+        val x = event.x * logicalWidth / width
+        val y = event.y * logicalHeight / height
+        if (touch.down) {
+            consumedHold = false
+            preview = -1
+            caught = pager?.grab() == true
+            if (pull.grab()) {
+                caught = true
+            }
+            heldShortcut = if (home.tool < 0 && !browser.moving()) tray.hit(x, y) else -1
+            heldIndex = indexAt(x, y)
+            if (!caught && (heldIndex >= 0 || heldShortcut >= 0) && !browser.moving()) {
+                postDelayed(hold, TouchDrag.HOLD_MS.toLong())
+            }
+            return true
+        }
+        if (touch.ended || touch.horizontal || touch.vertical) {
+            removeCallbacks(hold)
+        }
+        if (consumedHold) return true
+        if (dragging) {
+            reorder(x, y)
+            return true
+        }
+        if (touch.horizontal || (caught && (pager?.offset() ?: 0f) != 0f)) {
+            if (pull.position != 0f) {
+                pull.settle(0f, touch.time)
+            }
+            turnPage()
+            return true
+        }
+        if (touch.vertical || caught) {
+            pullMenu()
+            return true
+        }
+        if (!touch.ended || touch.cancelled) return true
+        if (y > logicalHeight - 133) {
+            if (home.tool >= 0) {
+                home.toolbar(-1)
+            } else if (browser.moving()) {
+                if (x < logicalWidth / 2) {
+                    home.drop(false)
+                } else {
+                    home.drop(true)
+                }
+            } else if (browser.tray.isEmpty()) {
+                if (abs(x - logicalWidth / 2) < 68 && browser.selected() != null) {
+                    home.panels.organize()
+                }
+            } else {
+                val hit = tray.hit(x, y)
+                if (hit >= 0 && hit == heldShortcut) {
+                    home.focusTray(hit)
+                    home.launch()
+                } else if (browser.inTray()) {
+                    home.focusTray(-1)
+                }
+            }
+        } else if (y < 132) {
+            if (browser.moving()) {
+                home.back()
+                return true
+            }
+            home.shortcut(toolAt(x))
+        } else {
+            val hit = indexAt(x, y)
+            if (hit >= 0 && hit == heldIndex) {
+                home.pick(hit)
+            }
+        }
+        return true
+    }
+
+    companion object {
+        private val SYMBOLS: Array<String> =
+            arrayOf(
+                "gear-six-fill",
+                "heart-fill",
+                "clock-counter-clockwise-bold",
+                "game-controller-fill",
+                "magnifying-glass-bold",
+                "squares-four-fill",
+                "dots-nine-bold",
+            )
+        private val NIGHT_ICONS: IntArray =
+            intArrayOf(
+                0xff9ab6d7.toInt(),
+                0xffff617d.toInt(),
+                0xffffb136.toInt(),
+                0xff49e7ab.toInt(),
+                0xff62c2ff.toInt(),
+                0xffb28cff.toInt(),
+                0xff9ab6d7.toInt(),
+            )
+        private val TINTS: IntArray =
+            intArrayOf(
+                0xff6885a1.toInt(),
+                0xffff4164.toInt(),
+                0xfff49a0d.toInt(),
+                0xff14ba86.toInt(),
+                0xff1497f6.toInt(),
+                0xff9964f5.toInt(),
+                0xff6885a1.toInt(),
+            )
+        private val TOOLS: Array<String> =
+            arrayOf(
+                "Menu",
+                "Favorites",
+                "Recently played",
+                "All games",
+                "Search",
+                "Apps",
+                "Smaller tiles",
+            )
+    }
+}

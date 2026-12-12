@@ -1,0 +1,605 @@
+package town.aly.luma
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.*
+import android.graphics.Paint.Align.*
+import android.os.SystemClock
+import android.view.*
+import android.widget.FrameLayout
+
+/** Artwork stays still at rest. Publish a complete scene in a single frame. */
+class Hero : SurfaceView, SurfaceHolder.Callback, Choreographer.FrameCallback {
+    private val home: Home
+    private val colors: Palette
+    private val draw: Studio
+    private val wide: Boolean
+    private val w: Float
+    private val h: Float
+    val frame: FrameLayout
+    private val touchLayer: Hero.TouchLayer
+    private var transitionStart = 0L
+    private var lastSwap = 0L
+    private var shown = false
+    private var zooming = false
+    private var strip = 0
+    @Volatile private var previous: Hero.Snapshot? = null
+    private var overlay: SurfaceControl? = null
+    private var layer: Surface? = null
+    private var transaction: SurfaceControl.Transaction? = null
+    private val vsync: Choreographer = Choreographer.getInstance()
+    @Volatile private var live = false
+    @Volatile private var pending: Hero.Snapshot? = null
+    @Volatile private var visible: Entry? = null
+
+    constructor(context: Context, home: Home, wide: Boolean) : super(context) {
+        this.home = home
+        colors = home.palette
+        this.wide = wide
+        draw = Studio(context)
+        w = if (wide) 1920f else 1280f
+        h = if (wide) 1080f else 960f
+        frame = FrameLayout(context)
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
+        frame.addView(this)
+        touchLayer = TouchLayer(context)
+        frame.addView(touchLayer)
+        getHolder().addCallback(this)
+    }
+
+    // Keep the artwork and labels in one snapshot, never a new title over the previous game.
+    private inner class Snapshot {
+        val item: Entry? = home.browser.highlighted()
+        val scene: Artwork.Scene? = home.art.current
+        val tile: Bitmap? = if (item == null) null else home.art.tile(item)
+        val paper: Bitmap? = if (wide) home.art.wideWallpaper else home.art.wallpaper
+        val online: Boolean = home.online
+        val subtitle: String = home.subtitle
+        val clock: String = home.clock
+        val date: String = home.date
+        val progress: String = home.progress
+        val earned: Int = home.achievements.total()
+        val collection: String =
+            if (
+                item != null &&
+                    (home.browser.shelf.custom(home.browser.tab) || (home.browser.tab == "search"))
+            )
+                home.browser.title()
+            else ""
+        val battery: Int = home.battery
+        val empty: String = if (!home.browser.loaded()) "Opening library…" else home.browser.title()
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        live = true
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        strip = (height * ((if (wide) 116 else 106)) / h).toInt()
+        if (overlay != null) {
+            releaseOverlay()
+        }
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            try {
+                val overlay =
+                    SurfaceControl.Builder()
+                        .setName("Luma artwork")
+                        .setParent(getSurfaceControl())
+                        .setBufferSize(width, height - strip)
+                        .setFormat(PixelFormat.RGB_565)
+                        .setOpaque(true)
+                        .setHidden(true)
+                        .build()
+                this.overlay = overlay
+                layer = Surface(overlay)
+                val transaction = SurfaceControl.Transaction()
+                this.transaction = transaction
+                transaction.setLayer(overlay, 5).setPosition(overlay, 0f, strip.toFloat()).apply()
+            } catch (failure: RuntimeException) {
+                android.util.Log.w("Luma", "Direct artwork transitions unavailable", failure)
+                releaseOverlay()
+            }
+        }
+        bind()
+    }
+
+    private fun releaseOverlay() {
+        vsync.removeFrameCallback(this)
+        previous = null
+        zooming = false
+        shown = zooming
+        overlay?.let { surface ->
+            transaction?.let {
+                it.reparent(surface, null).apply()
+                it.close()
+            }
+            transaction = null
+            surface.release()
+            overlay = null
+        }
+        layer?.let { old ->
+            layer = null
+            if (home.loader.isShutdown()) {
+                old.release()
+            } else {
+                home.loader.execute(old::release)
+            }
+        }
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        live = false
+        pending = null
+        visible = null
+        releaseOverlay()
+    }
+
+    override fun doFrame(nanos: Long) {
+        if (!live) return
+        val overlay = overlay ?: return
+        val transaction = transaction ?: return
+        val t = Motion.progress(nanos / 1000000 - transitionStart, 374)
+        val zoom = .039f * (1 - t) * (1 - t) * (1 - t)
+        transaction
+            .setPosition(overlay, -width * zoom * .5f, strip.toFloat())
+            .setScale(overlay, 1 + zoom, 1 + zoom)
+            .apply()
+        zooming = t < 1
+        if (zooming) {
+            vsync.postFrameCallback(this)
+        }
+    }
+
+    private fun present(snapshot: Hero.Snapshot) {
+        if (!live || snapshot !== pending) return
+        val now = SystemClock.uptimeMillis()
+        val animate =
+            !touchLayer.active &&
+                visible !== snapshot.item &&
+                now - lastSwap > 290 &&
+                ValueAnimator.areAnimatorsEnabled()
+        val changed = visible !== snapshot.item
+        if (changed) {
+            lastSwap = now
+        }
+        visible = snapshot.item
+        refreshPreview()
+        val overlay = overlay
+        if (overlay == null || (shown && (!changed || (!animate && !zooming)))) return
+        vsync.removeFrameCallback(this)
+        if (!shown) {
+            transaction?.setVisibility(overlay, true)
+        }
+        shown = true
+        transitionStart = if (animate) now else now - 400
+        doFrame(now * 1000000)
+    }
+
+    private fun statusChanged(data: Hero.Snapshot): Boolean {
+        val previous = this.previous
+        return previous == null ||
+            previous.paper !== data.paper ||
+            previous.progress != data.progress ||
+            previous.earned != data.earned ||
+            previous.battery != data.battery ||
+            previous.clock != data.clock ||
+            previous.online != data.online ||
+            previous.collection != data.collection
+    }
+
+    fun bind() {
+        if (!live) return
+        val snapshot = Snapshot()
+        val item = snapshot.item
+        if (
+            item != null &&
+                (item.hero != null || item.logo != null) &&
+                (snapshot.scene == null || snapshot.scene.item !== item)
+        ) {
+            pending = null
+            return
+        }
+        pending = snapshot
+        val target = layer
+        val height = strip
+        home.loader.execute({
+            if (!live || snapshot !== pending) return@execute
+            val holder = getHolder()
+            if (statusChanged(snapshot) || target == null) {
+                val c = holder.lockCanvas()
+                if (c == null) return@execute
+                try {
+                    if (target != null) {
+                        c.clipRect(0, 0, c.width, height)
+                    }
+                    c.scale(c.width / w, c.height / h)
+                    c.drawColor(colors.canvas)
+                    draw.bitmap(c, snapshot.paper, 0f, 0f, w, h, true)
+                    status(c, snapshot)
+                    if (target == null) {
+                        content(c, snapshot)
+                    }
+                } finally {
+                    holder.unlockCanvasAndPost(c)
+                }
+                previous = snapshot
+            }
+            if (target != null) {
+                var canvas: Canvas
+                try {
+                    canvas = target.lockCanvas(null)
+                } catch (failure: RuntimeException) {
+                    home.main.post({
+                        if (live && layer === target) {
+                            releaseOverlay()
+                            bind()
+                        }
+                    })
+                    return@execute
+                }
+                try {
+                    canvas.translate(0f, (-height).toFloat())
+                    canvas.scale(canvas.width / w, (canvas.height + height) / h)
+                    canvas.drawColor(colors.canvas)
+                    draw.bitmap(canvas, snapshot.paper, 0f, 0f, w, h, true)
+                    content(canvas, snapshot)
+                } finally {
+                    target.unlockCanvasAndPost(canvas)
+                }
+            }
+            home.main.post({ present(snapshot) })
+        })
+    }
+
+    private fun content(c: Canvas, data: Hero.Snapshot) {
+        content(c, draw, data.item, data.scene, data.tile, data.subtitle, data.empty)
+    }
+
+    private fun content(
+        c: Canvas,
+        draw: Studio,
+        item: Entry?,
+        scene: Artwork.Scene?,
+        tile: Bitmap?,
+        subtitle: String,
+        empty: String,
+    ) {
+        if (item == null) {
+            draw.fit(c, empty, w / 2, h * .52f, 68f, w - 160, colors.ink, CENTER)
+            return
+        }
+        if (item.folder()) {
+            if (scene != null && scene.backdrop != null) {
+                c.drawBitmap(scene.backdrop, 0f, if (wide) 178f else 169f, null)
+            } else {
+                draw.glyphs.draw(c, "folder-open-fill", w / 2, h * .40f, 288f, 0xff4398f4.toInt())
+            }
+            val size = if (wide) 84f else 70f
+            val baseline = if (wide) 804f else 724f
+            val name = item.title
+            val extent = minOf(w - 230, draw.measure(name, size, draw.bold))
+            val start = (w - extent - size * 1.25f) / 2
+            if (scene != null && scene.backdrop != null) {
+                draw.glyphs.draw(
+                    c,
+                    "folder-open",
+                    start + size * .5f,
+                    baseline - size * .35f,
+                    size * 1.08f,
+                    colors.color(0xff4c83af.toInt(), 0xff72bcf7.toInt()),
+                )
+                draw.fit(c, name, start + size * 1.25f, baseline, size, extent, colors.ink, LEFT)
+            } else {
+                draw.fit(c, name, w / 2, baseline, size, extent, colors.ink, CENTER)
+            }
+            draw.label(
+                c,
+                subtitle,
+                w / 2,
+                if (wide) 892f else 807f,
+                if (wide) 43f else 38f,
+                colors.muted,
+                draw.regular,
+                CENTER,
+            )
+            return
+        }
+        if (scene != null && scene.backdrop != null) {
+            scene.drawPoster(c, draw, colors, wide)
+        } else if (scene != null && scene.logo != null) {
+            draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
+        } else {
+            draw.bitmap(c, tile, w / 2 - 218, h * .52f - 218, w / 2 + 218, h * .52f + 218, false)
+        }
+    }
+
+    private fun status(c: Canvas, data: Hero.Snapshot) {
+        val y = if (wide) 70f else 60f
+        val blue = if (data.online) colors.blue else colors.muted
+        draw.glyphs.draw(c, "wifi-high-bold", 82f, y, 53f, blue)
+        draw.label(
+            c,
+            (if (data.online) "Internet" else "Offline"),
+            123f,
+            y + 14,
+            40f,
+            blue,
+            draw.bold,
+            LEFT,
+        )
+        val count =
+            if (data.progress.isEmpty()) (data.earned).toString()
+            else data.progress.replace(" earned", "")
+        if (data.progress.isNotEmpty() || data.earned > 0) {
+            draw.glyphs.draw(c, "trophy-fill", 339f, y, 50f, 0xffffac0a.toInt())
+            draw.label(c, count, 380f, y + 14, 40f, colors.ink, draw.bold, LEFT)
+        }
+        if (data.collection.isNotEmpty() && wide) {
+            draw.fit(c, data.collection, w / 2, y + 13, 39f, 630f, colors.muted, CENTER)
+        }
+        draw.label(c, data.clock, w - 164, y + 14, 40f, colors.ink, draw.bold, RIGHT)
+        draw.label(c, data.date, w - 399, y + 14, 40f, colors.ink, draw.regular, RIGHT)
+        draw.edge(c, w - 126, y - 18, w - 63, y + 18, 10f, colors.muted, 3f)
+        draw.box(c, w - 59, y - 7, w - 54, y + 7, 3f, colors.muted)
+        draw.box(
+            c,
+            w - 120,
+            y - 12,
+            w - 120 + data.battery * .51f,
+            y + 12,
+            5f,
+            (if (data.battery < 15) 0xffff5963.toInt() else 0xff26b5ed.toInt()),
+        )
+    }
+
+    fun controlsChanged() {
+        touchLayer.access.changed()
+    }
+
+    fun selectionChanged() {
+        if (!touchLayer.committing) {
+            touchLayer.reset()
+        }
+    }
+
+    fun refreshPreview() {
+        if (touchLayer.active) {
+            touchLayer.invalidate()
+        }
+    }
+
+    // The static artwork surface stays intact. Only touch motion draws these cached scenes on
+    // the hardware canvas, without blocking the main thread on a Surface buffer or a decode.
+    private inner class TouchLayer : View {
+        private val painter: Studio
+        private val touch = TouchDrag()
+        private val pull = Slide(0f)
+        private var pager: Pager? = null
+        var active = false
+        var committing = false
+        private var held = false
+        private var caught = false
+        private var entries: MutableList<Entry>? = null
+        private var tray = false
+        val access: CanvasAccess
+
+        constructor(context: Context) : super(context) {
+            painter = Studio(context)
+            access = CanvasAccess(this, w, h, ::describe)
+        }
+
+        override fun getAccessibilityNodeProvider(): CanvasAccess = access
+
+        override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+            access.hover(event) || super.dispatchHoverEvent(event)
+
+        private fun describe(out: CanvasAccess) {
+            val b = home.browser
+            if (home.panels.open() || !b.loaded() || b.moving()) return
+            val top = if (wide) 128f else 114f
+            out.add("home", "Home", 0f, 0f, w / 2, top, { home.tab(Shelf.HOME) })
+                .extra("Menu", home.panels::menu)
+            val total = if (home.progress.isEmpty()) home.achievements.total() else 0
+            out.add(
+                "settings",
+                "Settings, " +
+                    home.date +
+                    ", " +
+                    home.clock +
+                    ", battery " +
+                    home.battery +
+                    " percent, " +
+                    ((if (home.online) "online" else "offline")) +
+                    ((if (total > 0) ", " + total + " achievements on account" else "")),
+                w / 2,
+                0f,
+                w,
+                top,
+                home.panels::settings,
+            )
+            val item = b.highlighted()
+            if (item == null) {
+                out.add("empty", b.title(), 0f, top, w, h, null)
+                return
+            }
+            var label = CanvasAccess.label(item)
+            if (home.progress.isNotEmpty()) {
+                label += ", " + home.progress.replace(" / ", " of ")
+            }
+            val action =
+                if (item.folder()) "Open "
+                else (if (item.rom == null) "App info for " else "Game details for ")
+            val artwork = out.add("art/" + item.key, action + label, 0f, top, w, h, home::details)
+            if (item.hero != null && item.logo != null) {
+                artwork.hold((if (item.hideLogo) "Show logo" else "Hide logo"), home::toggleLogo)
+            }
+            val titles = if (b.inTray()) b.tray else b.items
+            if (titles.size > 1) {
+                out.pages({ step ->
+                    if (b.inTray()) {
+                        home.focusTray(Math.floorMod(b.quick + step, titles.size))
+                    } else {
+                        home.tool = -1
+                        b.go(Math.floorMod(b.cursor + step, titles.size))
+                        home.changed()
+                    }
+                })
+            }
+        }
+
+        fun reset() {
+            touch.stop()
+            held = false
+            pager = null
+            entries = null
+            pull.grab()
+            pull.position = 0f
+            if (active) {
+                active = false
+                invalidate()
+            }
+        }
+
+        override fun onDraw(c: Canvas) {
+            if (!active) return
+            val enabled = ValueAnimator.areAnimatorsEnabled()
+            val pager = pager
+            val entries = entries
+            var moving = pull.animate(drawingTime, enabled)
+            if (pager != null) {
+                moving = moving or pager.animate(drawingTime, enabled)
+            }
+            if (!moving && !held && visible === home.browser.highlighted()) {
+                reset()
+                return
+            }
+            if (moving) {
+                postInvalidateOnAnimation()
+            }
+            c.scale(width / w, height / h)
+            val top = if (wide) 116f else 106f
+            c.clipRect(0f, top, w, h)
+            val paper = if (wide) home.art.wideWallpaper else home.art.wallpaper
+            if (paper == null) {
+                c.drawColor(colors.canvas)
+            } else {
+                painter.bitmap(c, paper, 0f, 0f, w, h, true)
+            }
+            if (pull.position != 0f) {
+                painter.pullHint(c, colors, w, top, h, pull.position, "Library")
+                c.translate(0f, pull.position)
+            }
+            if (pager == null || entries == null) {
+                scene(c, home.browser.highlighted(), 0f)
+            } else {
+                val dx = pager.offset()
+                scene(c, entries[pager.page()], dx)
+                if (dx != 0f) {
+                    val step = if (dx < 0) 1 else -1
+                    scene(c, entries[pager.relative(step)], dx + step * w)
+                }
+            }
+        }
+
+        private fun scene(c: Canvas, item: Entry?, dx: Float) {
+            c.save()
+            c.translate(dx, 0f)
+            c.clipRect(0f, 0f, w, h)
+            if (item == null) {
+                painter.fit(
+                    c,
+                    home.browser.title(),
+                    w / 2,
+                    h * .52f,
+                    68f,
+                    w - 160,
+                    colors.ink,
+                    CENTER,
+                )
+            } else {
+                val subtitle =
+                    if (item.folder())
+                        item.count.toString() + ((if (item.count == 1) " title" else " titles"))
+                    else ""
+                content(c, painter, item, home.art.preview(item), home.art.tile(item), subtitle, "")
+            }
+            c.restore()
+        }
+
+        private fun swipe() {
+            val b = home.browser
+            val pager =
+                pager
+                    ?: run {
+                        tray = b.inTray()
+                        val items = if (tray) b.tray else b.items
+                        if (items.size < 2) return
+                        entries = items
+                        Pager(items.size, if (tray) b.quick else b.cursor, w).also { pager = it }
+                    }
+            pager.dragBy(touch.stepX)
+            if (touch.ended) {
+                val target = pager.finish(touch.cancelled, touch.speedX, touch.time)
+                if (target != ((if (tray) b.quick else b.cursor))) {
+                    committing = true
+                    if (tray) {
+                        home.focusTray(target)
+                    } else {
+                        home.tool = -1
+                        b.go(target)
+                        home.changed()
+                    }
+                    committing = false
+                }
+            }
+            active = true
+            invalidate()
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (home.panels.open() || home.browser.moving() || !home.browser.loaded()) {
+                reset()
+                return true
+            }
+            if (!touch.read(this, event, w, h)) return true
+            held = !touch.ended
+            if (touch.down) {
+                caught = pager?.grab() == true
+                if (pull.grab()) {
+                    caught = true
+                }
+                return true
+            }
+            if (touch.horizontal || (caught && pager != null)) {
+                if (pull.position != 0f) {
+                    pull.settle(0f, touch.time)
+                }
+                swipe()
+            } else if (touch.vertical || caught) {
+                pull.drag(touch.stepY, -h, 0f)
+                active = true
+                if (touch.ended) {
+                    pull.settle(0f, touch.time)
+                    if (!touch.cancelled && pull.position < -115) {
+                        home.panels.menu()
+                    }
+                }
+                invalidate()
+            } else if (
+                touch.ended &&
+                    !touch.cancelled &&
+                    visible != null &&
+                    visible === home.browser.highlighted()
+            ) {
+                if (touch.time - event.downTime > 550) {
+                    home.toggleLogo()
+                } else if (touch.startY < ((if (wide) 128 else 114))) {
+                    home.tab((if (touch.startX < w / 2) Shelf.HOME else "settings"))
+                } else {
+                    home.details()
+                }
+            }
+            return true
+        }
+    }
+}

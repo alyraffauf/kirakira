@@ -17,9 +17,7 @@ done < kotlin.lock
 
 compile_app() {
   local output=$1
-  local files=(src/town/aly/luma/*.kt src/town/aly/luma/*.java)
   java -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -jvm-target 17 -no-stdlib -no-reflect -classpath "$platform:$stdlib" \
-    -d "$output" "${files[@]}"
-  javac --release 17 -encoding UTF-8 -cp "$output:$platform:$stdlib" -d "$output" src/town/aly/luma/*.java
+    -d "$output" src/town/aly/luma/*.kt
 }
