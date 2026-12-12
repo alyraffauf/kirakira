@@ -86,6 +86,17 @@ object HashTest {
             val sharedRaw = temp.resolve("shared.nds")
             Files.write(sharedRaw, shared)
             RomHash.compute(Fixtures.DS, sharedRaw.toFile())
+
+            // Declared cartridge length shorter than the stream must fail rather than return a prefix digest.
+            try {
+                RomHash.read(
+                    Fixtures.ADVANCE,
+                    java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4)),
+                    3L,
+                    MessageDigest.getInstance("MD5"),
+                )
+                throw AssertionError("Expected IOException for trailing bytes beyond declared size")
+            } catch (_: java.io.IOException) {}
         } finally {
             temp.toFile().deleteRecursively()
         }

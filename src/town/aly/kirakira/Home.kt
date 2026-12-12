@@ -775,7 +775,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             GameCompanion.close(this)
             message(
                 "Could not start " +
-                    (if (item.app == null) requireNotNull(item.system).playerName(item)
+                    (if (item.app == null) Players.playerName(this, item)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
@@ -783,7 +783,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             GameCompanion.close(this)
             message(
                 "Could not start " +
-                    (if (item.app == null) requireNotNull(item.system).playerName(item)
+                    (if (item.app == null) Players.playerName(this, item)
                     else item.title) +
                     ". Check the app and folder permissions."
             )

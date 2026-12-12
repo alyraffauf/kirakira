@@ -74,8 +74,8 @@ internal constructor(
         return matches.firstOrNull(installed) ?: matches.first()
     }
 
-    fun playerName(game: Entry): String {
-        val command = player(game) ?: return "Check the emulator in ES-DE"
+    fun playerName(game: Entry, installed: (Command) -> Boolean = { true }): String {
+        val command = player(game, installed) ?: return "Check the emulator in ES-DE"
         return if (command.launcher == "%EMULATOR_RETROARCH%") "RetroArch  ·  " + command.label
         else command.label.removeSuffix(" (Standalone)")
     }

@@ -161,5 +161,65 @@ object ScanTest {
         if (bomCue.title != "Outer Title") {
             throw AssertionError("Expected Outer Title with unnormalized root & nested tag guard, got ${bomCue.title}")
         }
+
+        // Nested <label> inside <alternativeEmulator> must not override the direct label, and
+        // filesystem-identical aliases (Unicode folding or symlinks) must dedup, propagate
+        // hidden metadata, and collapse under playlist references.
+        val aliasRoot = Files.createTempDirectory("kirakira-scan-alias")
+        try {
+            val aliasPsx = Files.createDirectories(aliasRoot.resolve("roms/psx"))
+            val strasse = Files.createFile(aliasPsx.resolve("Straße.bin"))
+            val upperStrasse = aliasPsx.resolve("STRASSE.bin")
+            val sameUnicode =
+                try {
+                    Files.isSameFile(strasse, upperStrasse)
+                } catch (_: java.io.IOException) {
+                    false
+                }
+            if (!sameUnicode) {
+                Files.createSymbolicLink(upperStrasse, strasse.fileName)
+            }
+            val hiddenOrig = Files.createFile(aliasPsx.resolve("σ.bin"))
+            val hiddenAlias = aliasPsx.resolve("ς.bin")
+            val sameSigma =
+                try {
+                    Files.isSameFile(hiddenOrig, hiddenAlias)
+                } catch (_: java.io.IOException) {
+                    false
+                }
+            if (!sameSigma) {
+                Files.createSymbolicLink(hiddenAlias, hiddenOrig.fileName)
+            }
+            aliasPsx.resolve("Pack.m3u").toFile().writeText("STRASSE.bin\n")
+            val aliasList = Files.createDirectories(aliasRoot.resolve("ES-DE/gamelists/psx"))
+            aliasList.resolve("gamelist.xml").toFile().writeText(
+                """
+                <alternativeEmulator>
+                  <label>DuckStation</label>
+                  <extra><label>Hijack</label></extra>
+                </alternativeEmulator>
+                <gameList>
+                  <game><path>./STRASSE.bin</path><name>Alias</name></game>
+                  <game><path>./ς.bin</path><hidden>true</hidden></game>
+                </gameList>
+                """
+            )
+            val aliasLib =
+                Library(
+                    aliasRoot.resolve("roms").toFile(),
+                    aliasRoot.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    catalog,
+                )
+            check(aliasLib.games.map { it.key } == listOf("psx/Pack.m3u")) {
+                "Expected Unicode/inode aliases to collapse and hide, got ${aliasLib.games.map { it.key }}"
+            }
+            check(checkNotNull(aliasLib.games[0].system).preferred == "DuckStation") {
+                "Nested alternativeEmulator label hijacked preferred: ${aliasLib.games[0].system?.preferred}"
+            }
+        } finally {
+            aliasRoot.toFile().deleteRecursively()
+        }
     }
 }

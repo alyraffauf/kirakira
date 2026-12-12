@@ -45,7 +45,7 @@ object RomHash {
         }
     }
 
-    private fun read(system: Platform, input: InputStream, size: Long, digest: MessageDigest) {
+    internal fun read(system: Platform, input: InputStream, size: Long, digest: MessageDigest) {
         if (system.folder == "nds") {
             readDs(input, size, digest)
             return
@@ -91,6 +91,7 @@ object RomHash {
             digest.update(block, start, count - start)
             remaining -= count
         }
+        if (stream.read() != -1) throw IOException("Trailing cartridge data")
     }
 
     // Hash the header, both CPU programs, and icon block in that order, regardless of file order.
@@ -107,17 +108,17 @@ object RomHash {
         digest.update(raw, 0, 0x160)
         val offsets: IntArray =
             intArrayOf(header.getInt(0x20), header.getInt(0x30), header.getInt(0x68))
-        val a = header.getInt(0x2c)
-        val b = header.getInt(0x3c)
-        if (a < 0 || b < 0 || a + b.toLong() > 16 * 1024 * 1024)
+        val arm9Size = header.getInt(0x2c)
+        val arm7Size = header.getInt(0x3c)
+        if (arm9Size < 0 || arm7Size < 0 || arm9Size + arm7Size.toLong() > 16 * 1024 * 1024)
             throw IOException("Invalid DS header")
-        val parts: Array<ByteArray> = arrayOf(ByteArray(a), ByteArray(b), ByteArray(0xa00))
-        var at = 512
+        val parts: Array<ByteArray> = arrayOf(ByteArray(arm9Size), ByteArray(arm7Size), ByteArray(0xa00))
+        var streamOffset = 512
         var eof = false
         for (index in offsets.indices.sortedWith(compareBy({ offsets[it] }, { parts[it].size }))) {
             val offset = offsets[index]
             if (index == 2 && offset == 0) continue
-            if (offset < at || offset > 512 * 1024 * 1024) throw IOException("Invalid DS layout")
+            if (offset < streamOffset || offset > 512 * 1024 * 1024) throw IOException("Invalid DS layout")
             if (eof) {
                 if (index != 2) throw EOFException()
                 continue
@@ -126,10 +127,10 @@ object RomHash {
                 if (index != 2) throw EOFException()
             }
             try {
-                while (at < offset) {
-                    val skipped = stream.skipBytes(offset - at)
+                while (streamOffset < offset) {
+                    val skipped = stream.skipBytes(offset - streamOffset)
                     if (skipped <= 0) throw EOFException()
-                    at += skipped
+                    streamOffset += skipped
                 }
                 stream.readFully(parts[index])
             } catch (e: EOFException) {
@@ -137,7 +138,7 @@ object RomHash {
                 if (index != 2) throw e
                 eof = true
             }
-            at = offset + parts[index].size
+            streamOffset = offset + parts[index].size
         }
         for (part in parts) {
             digest.update(part)

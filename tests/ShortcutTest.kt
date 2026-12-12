@@ -33,6 +33,7 @@ object ShortcutTest {
         }
         val installed = pc.player(game("desktop")) { it.launcher == "%EMULATOR_OTHER%" }
         check(installed?.label == "Other variant")
+        check(pc.playerName(game("desktop")) { it.launcher == "%EMULATOR_OTHER%" } == "Other variant")
         check(pc.player(game("steam"))?.launcher == "%EMULATOR_GAMENATIVE%")
         pc.preferred = "Cmod"
         check(pc.playerName(game("gog")) == "GOG")

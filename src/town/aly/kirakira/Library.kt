@@ -7,6 +7,7 @@ import android.os.storage.*
 import android.util.*
 import java.io.*
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.text.Normalizer
 import java.util.*
 import java.util.concurrent.*
@@ -88,11 +89,19 @@ class Library {
                 val folder = File(directory, system.directory.substringAfter('/', ""))
                 readGames(folder, system, prefs, parsers, out)
             }
-            if (definitions.isEmpty() && gameList(directory.name) != null) {
-                // An exported collection may outlive its custom system definition.
-                val id = directory.name
-                val system = Platform(id, id, id, "", emptyMap(), catalog)
-                readGames(directory, system, prefs, parsers, out)
+            if (definitions.isEmpty() && !catalog.systems.containsKey(directory.name)) {
+                val list = gameList(directory.name)
+                if (
+                    list != null &&
+                        catalog.systems.keys.none { other ->
+                            gameList(other)?.let { sameFile(list, it) } == true
+                        }
+                ) {
+                    // An exported collection may outlive its custom system definition.
+                    val id = directory.name
+                    val system = Platform(id, id, id, "", emptyMap(), catalog)
+                    readGames(directory, system, prefs, parsers, out)
+                }
             }
             return out
         }
@@ -136,6 +145,13 @@ class Library {
             .lowercase(Locale.ROOT)
     }
 
+    private fun fileIdentity(file: File): Any? =
+        try {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).fileKey()
+        } catch (_: IOException) {
+            null
+        }
+
     private fun sameFile(a: File, b: File): Boolean =
         a == b ||
             try {
@@ -155,12 +171,15 @@ class Library {
         // Unicode normalization from listFiles(); collapse identical files and keep their metadata.
         val files = linkedSetOf<File>()
         val byKey = hashMapOf<String, MutableList<File>>()
+        val byId = hashMapOf<Any, File>()
+        val idByFile = hashMapOf<File, Any>()
         val base = directory.toPath()
         val listedOnly = system.commands.isEmpty()
 
         fun register(file: File, fromMetadata: Boolean) {
             val key = foldKey(base, file)
-            val existing = byKey[key]?.firstOrNull { sameFile(it, file) }
+            val id = fileIdentity(file)
+            val existing = id?.let(byId::get) ?: byKey[key]?.firstOrNull { sameFile(it, file) }
             if (existing != null) {
                 if (fromMetadata && existing != file) {
                     val record = metadata[file]
@@ -172,6 +191,10 @@ class Library {
             }
             files.add(file)
             byKey.getOrPut(key) { ArrayList(1) }.add(file)
+            if (id != null) {
+                byId[id] = file
+                idByFile[file] = id
+            }
         }
 
         if (!listedOnly) {
@@ -185,6 +208,7 @@ class Library {
             if (listedOnly || system.playable(file.name)) register(file, true)
         }
         val discs = hashSetOf<File>()
+        val discIds = hashSetOf<Any>()
         val discKeys = hashMapOf<String, MutableList<File>>()
 
         fun hideReferenced(owner: File, target: String) {
@@ -196,6 +220,7 @@ class Library {
                 }
             if (sameFile(ref, owner)) return
             if (discs.add(ref)) {
+                fileIdentity(ref)?.let(discIds::add)
                 discKeys.getOrPut(foldKey(base, ref)) { ArrayList(1) }.add(ref)
             }
         }
@@ -229,6 +254,7 @@ class Library {
         if (discs.isEmpty()) return files.toList()
         return files.filterNot { candidate ->
             candidate in discs ||
+                idByFile[candidate]?.let(discIds::contains) == true ||
                 discKeys[foldKey(base, candidate)]?.any { sameFile(it, candidate) } == true
         }
     }
@@ -385,7 +411,7 @@ class Library {
             if (parser.depth == 2) {
                 if (parser.name == "gameList") return
                 alternative = parser.name == "alternativeEmulator"
-            } else if (alternative && parser.name == "label") {
+            } else if (alternative && parser.depth == 3 && parser.name == "label") {
                 system.preferred = parser.nextText().trim()
             }
         }

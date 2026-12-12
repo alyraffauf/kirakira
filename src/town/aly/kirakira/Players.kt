@@ -13,6 +13,21 @@ import java.io.IOException
 
 /** Translate supported ES-DE Android tokens into an explicit Intent. Never run shell commands. */
 object Players {
+    private fun resolve(pm: PackageManager, system: Platform, command: Platform.Command): ComponentName? {
+        val key = command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
+        return system.catalog.packages[key]
+            .orEmpty()
+            .asSequence()
+            .mapNotNull(ComponentName::unflattenFromString)
+            .firstOrNull { available(pm, it) }
+    }
+
+    fun playerName(context: Context, game: Entry): String {
+        val system = game.system ?: return "Check the emulator in ES-DE"
+        val pm = context.packageManager
+        return system.playerName(game) { resolve(pm, system, it) != null }
+    }
+
     fun intent(context: Context, game: Entry): Intent {
         game.app?.let {
             return Intent.makeMainActivity(it.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -21,23 +36,15 @@ object Players {
         val system = requireNotNull(game.system)
         if (!file.isFile) throw IOException("Check the SD card and rescan the library")
         val pm = context.packageManager
-        fun resolve(command: Platform.Command): ComponentName? {
-            val key = command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
-            return system.catalog.packages[key]
-                .orEmpty()
-                .asSequence()
-                .mapNotNull(ComponentName::unflattenFromString)
-                .firstOrNull { available(pm, it) }
-        }
         val command =
-            system.player(game) { resolve(it) != null }
+            system.player(game) { resolve(pm, system, it) != null }
                 ?: throw IOException("Check the emulator selection in ES-DE")
         if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") {
             return pm.getLaunchIntentForPackage(readShortcut(file).substringBefore('/'))
                 ?: throw IOException("This app is not installed")
         }
         val target =
-            resolve(command)
+            resolve(pm, system, command)
                 ?: throw IOException("Install " + command.label + " or change the emulator in ES-DE")
         val pkg = target.packageName
         val intent =

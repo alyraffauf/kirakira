@@ -117,6 +117,49 @@ object CatalogTest {
         check(trail.directory == "trail")
         check(trail.commands.keys == setOf("Real")) { "Blank command kept: ${trail.commands.keys}" }
         check(!edgeCatalog.systems.containsKey("hijack")) { "Nested name hijacked system id" }
+
+        // Remapping a configured system ID to another folder must not spawn a duplicate fallback scan.
+        val remapCatalog = Fixtures.catalog()
+        load(
+            remapCatalog,
+            """
+            <systemList>
+              <system>
+                <name>gba</name>
+                <fullname>Game Boy Advance</fullname>
+                <path>%ROMPATH%/alt</path>
+                <extension>.gba</extension>
+                <command label="mGBA">%EMULATOR_RETROARCH% %ROM%</command>
+              </system>
+            </systemList>
+            """,
+        )
+        val remapRoot = Files.createTempDirectory("kirakira-remap")
+        try {
+            val altDir = Files.createDirectories(remapRoot.resolve("roms/alt"))
+            val gbaDir = Files.createDirectories(remapRoot.resolve("roms/gba"))
+            Files.createFile(altDir.resolve("Game.gba"))
+            Files.createFile(gbaDir.resolve("Game.gba"))
+            val remapList = Files.createDirectories(remapRoot.resolve("ES-DE/gamelists/gba"))
+            remapList.resolve("gamelist.xml").toFile().writeText(
+                "<gameList><game><path>./Game.gba</path><name>Remapped</name></game></gameList>"
+            )
+            val remapLib =
+                Library(
+                    remapRoot.resolve("roms").toFile(),
+                    remapRoot.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    remapCatalog,
+                )
+            check(remapLib.games.size == 1) {
+                "Expected single remapped game, got ${remapLib.games.map { it.key to it.rom }}"
+            }
+            check(remapLib.games[0].rom == altDir.resolve("Game.gba").toFile())
+            check(checkNotNull(remapLib.games[0].system).player(remapLib.games[0]) != null)
+        } finally {
+            remapRoot.toFile().deleteRecursively()
+        }
         println("Custom systems, emulator overrides, playlists and split storage passed")
     }
 }
