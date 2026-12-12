@@ -10,8 +10,10 @@ import javax.crypto.spec.GCMParameterSpec
 
 class Account(context: Context) {
     private val prefs = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+    @Volatile private var cachedUsername: String? = null
 
-    fun username(): String = prefs.getString("name", "").orEmpty()
+    fun username(): String =
+        cachedUsername ?: prefs.getString("name", "").orEmpty().also { cachedUsername = it }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore")
@@ -35,6 +37,7 @@ class Account(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encoded = cipher.doFinal(value.toByteArray())
+        cachedUsername = username
         prefs
             .edit()
             .putString("name", username)
@@ -54,6 +57,7 @@ class Account(context: Context) {
     }
 
     fun clear() {
+        cachedUsername = ""
         prefs.edit().clear().apply()
     }
 
