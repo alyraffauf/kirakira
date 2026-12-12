@@ -4,8 +4,11 @@ import android.content.*
 import android.net.Uri
 import android.util.Log
 import java.io.*
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.security.MessageDigest
+import java.security.NoSuchAlgorithmException
 import java.util.*
 import java.util.concurrent.*
 import javax.net.ssl.HttpsURLConnection
@@ -19,6 +22,8 @@ class Achievements(private val home: Home) {
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     @Volatile private var generation = 0
     private var busy = false
+    private var pendingRefresh = false
+    private var pendingManual = false
     private var nextRequest = 0L
     var status = accountStatus()
         private set
@@ -31,6 +36,8 @@ class Achievements(private val home: Home) {
     fun total(): Int = if (account.username().isEmpty()) 0 else earned.getInt("total", 0)
 
     data class Score(val earned: Int, val total: Int)
+
+    internal data class RomStamp(val key: String, val length: Long, val modified: Long)
 
     fun score(e: Entry?): Score? {
         if (e?.rom == null || account.username().isEmpty()) return null
@@ -60,6 +67,8 @@ class Achievements(private val home: Home) {
                     change.apply()
                     earned.edit().clear().apply()
                     busy = false
+                    pendingRefresh = false
+                    pendingManual = false
                     status = accountStatus()
                     home.updateProgress()
                     refresh(true)
@@ -67,6 +76,8 @@ class Achievements(private val home: Home) {
             } catch (_: Exception) {
                 publish(ticket) {
                     busy = false
+                    pendingRefresh = false
+                    pendingManual = false
                     status = accountStatus()
                     home.message("Could not save account. Check both fields.")
                 }
@@ -77,6 +88,8 @@ class Achievements(private val home: Home) {
     fun disconnect() {
         generation++
         busy = false
+        pendingRefresh = false
+        pendingManual = false
         account.clear()
         earned.edit().clear().apply()
         status = accountStatus()
@@ -84,9 +97,14 @@ class Achievements(private val home: Home) {
     }
 
     fun refresh(manual: Boolean) {
-        if (account.username().isEmpty() || !home.browser.loaded() || busy) return
+        if (account.username().isEmpty() || !home.browser.loaded()) return
+        if (busy) {
+            pendingRefresh = true
+            if (manual) pendingManual = true
+            return
+        }
         val library = home.browser.library
-        val fingerprint = libraryFingerprint(library.games)
+        val fingerprint = library.fingerprint.ifEmpty { libraryFingerprint(library.games) }
         if (
             !manual &&
                 isFresh(System.currentTimeMillis(), earned.getLong("time", 0L)) &&
@@ -107,7 +125,7 @@ class Achievements(private val home: Home) {
                     if (ticket != generation) return@execute
                     val platform = system.system ?: continue
                     if (platform.consoleId == 0) continue
-                    matched += match(platform, library.games)
+                    matched += match(platform, library.games, forceRehash = manual)
                     publish(ticket, home::updateProgress)
                 }
                 if (ticket != generation) return@execute
@@ -130,46 +148,40 @@ class Achievements(private val home: Home) {
                 if (manual) {
                     home.message(result)
                 }
+                if (pendingRefresh) {
+                    val runManual = pendingManual
+                    pendingRefresh = false
+                    pendingManual = false
+                    refresh(runManual)
+                }
             }
         }
     }
 
     private fun syncProgress(ticket: Int): Int {
-        val seen = linkedMapOf<Int, Int>()
-        var offset = 0
-        while (ticket == generation) {
-            val response = JSONObject(request("GetUserCompletionProgress", "c=500&o=" + offset))
-            val games = response.getJSONArray("Results")
-            collectCompletionPage(games, seen)
-            offset += games.length()
-            if (games.length() == 0 || offset >= response.getInt("Total")) break
-        }
+        val (seen, totalAwarded) =
+            fetchCompletionProgress(
+                fetchPage = { offset ->
+                    JSONObject(request("GetUserCompletionProgress", "c=500&o=" + offset))
+                },
+                shouldContinue = { ticket == generation },
+            )
+        if (ticket != generation) return 0
         val updates = earned.edit().clear()
-        var totalAwarded = 0
         for ((gameId, awarded) in seen) {
             updates.putInt("game/$gameId", awarded)
-            totalAwarded += awarded
         }
         updates.putInt("total", totalAwarded)
         publish(ticket) { updates.apply() }
         return seen.size
     }
 
-    private fun match(system: Platform, games: List<Entry>): Int {
+    private fun match(system: Platform, games: List<Entry>, forceRehash: Boolean): Int {
         val local = hashMapOf<String, MutableList<Entry>>()
         for (item in games) {
             if (item.system !== system || item.rom == null) continue
             if (Thread.interrupted()) throw InterruptedException()
-            val stamp = item.key + "/" + item.rom.length() + "/" + item.rom.lastModified()
-            var hash: String? = hashes.getString(stamp, null)
-            if (hash == null) {
-                try {
-                    hash = RomHash.compute(system, item.rom)
-                } catch (_: IOException) {
-                    continue
-                }
-                hashes.edit().putString(stamp, hash).apply()
-            }
+            val hash = resolveRomHash(system, item.key, item.rom, hashes, forceRehash) ?: continue
             local.getOrPut(hash) { ArrayList() }.add(item)
         }
         val save = ids.edit()
@@ -304,22 +316,110 @@ class Achievements(private val home: Home) {
     companion object {
         private const val WEEK: Long = 7L * 86400000
         private const val FRESH_MS: Long = 300_000L
+        private const val MAX_PAGES = 200
+        private val HEX = "0123456789abcdef".toCharArray()
 
         internal data class BadgeList(val text: String, val awarded: Int, val total: Int)
 
         internal fun isFresh(now: Long, last: Long): Boolean = (now - last) in 0 until FRESH_MS
 
-        internal fun libraryFingerprint(games: List<Entry>): String {
-            var hash = 1125899906842597L
-            for (g in games) {
-                hash = hash * 31L + g.key.hashCode()
-                val rom = g.rom
-                if (rom != null) {
-                    hash = hash * 31L + rom.length()
-                    hash = hash * 31L + rom.lastModified()
+        internal fun libraryFingerprint(games: List<Entry>): String =
+            fingerprint(
+                games.map { game ->
+                    val rom = game.rom
+                    RomStamp(game.key, rom?.length() ?: -1L, rom?.lastModified() ?: -1L)
+                }
+            )
+
+        internal fun fingerprint(stamps: List<RomStamp>): String {
+            val digest =
+                try {
+                    MessageDigest.getInstance("SHA-256")
+                } catch (impossible: NoSuchAlgorithmException) {
+                    throw AssertionError(impossible)
+                }
+            val sorted =
+                stamps.sortedWith(compareBy<RomStamp>({ it.key }, { it.length }, { it.modified }))
+            val buf = ByteBuffer.allocate(8)
+            buf.putInt(0, sorted.size)
+            digest.update(buf.array(), 0, 4)
+            for (stamp in sorted) {
+                val keyBytes = stamp.key.toByteArray(StandardCharsets.UTF_8)
+                buf.putInt(0, keyBytes.size)
+                digest.update(buf.array(), 0, 4)
+                digest.update(keyBytes)
+                buf.putLong(0, stamp.length)
+                digest.update(buf.array(), 0, 8)
+                buf.putLong(0, stamp.modified)
+                digest.update(buf.array(), 0, 8)
+            }
+            val out = StringBuilder(64)
+            for (b in digest.digest()) {
+                val v = b.toInt() and 0xff
+                out.append(HEX[v ushr 4])
+                out.append(HEX[v and 0x0f])
+            }
+            return out.toString()
+        }
+
+        internal fun resolveRomHash(
+            system: Platform,
+            key: String,
+            rom: File,
+            hashes: SharedPreferences,
+            forceRehash: Boolean,
+        ): String? {
+            val stamp = key + "/" + rom.length() + "/" + rom.lastModified()
+            var hash = if (forceRehash) null else hashes.getString(stamp, null)
+            if (hash == null) {
+                hash =
+                    try {
+                        RomHash.compute(system, rom)
+                    } catch (_: IOException) {
+                        if (forceRehash) hashes.edit().remove(stamp).apply()
+                        return null
+                    }
+                hashes.edit().putString(stamp, hash).apply()
+            }
+            return hash
+        }
+
+        internal fun fetchCompletionProgress(
+            fetchPage: (offset: Long) -> JSONObject,
+            shouldContinue: () -> Boolean = { true },
+        ): Pair<LinkedHashMap<Int, Int>, Int> {
+            val seen = linkedMapOf<Int, Int>()
+            var offset = 0L
+            var pages = 0
+            while (true) {
+                if (!shouldContinue()) throw InterruptedException()
+                val response = fetchPage(offset)
+                val total = response.getInt("Total")
+                if (total < 0) throw IOException("Invalid RetroAchievements total")
+                val games = response.getJSONArray("Results")
+                if (games.length() == 0) {
+                    if (offset < total.toLong()) {
+                        throw IOException("Incomplete RetroAchievements progress")
+                    }
+                    break
+                }
+                collectCompletionPage(games, seen)
+                offset += games.length().toLong()
+                if (offset >= total.toLong()) break
+                pages++
+                if (pages >= MAX_PAGES) {
+                    throw IOException("Too many RetroAchievements progress pages")
                 }
             }
-            return "${games.size}:$hash"
+            var totalAwarded = 0L
+            for ((_, awarded) in seen) {
+                if (awarded < 0) throw IOException("Invalid achievement count")
+                totalAwarded += awarded.toLong()
+                if (totalAwarded > Int.MAX_VALUE.toLong()) {
+                    throw IOException("Achievement total overflow")
+                }
+            }
+            return seen to totalAwarded.toInt()
         }
 
         internal fun collectCompletionPage(games: JSONArray, seen: MutableMap<Int, Int>) {

@@ -18,6 +18,8 @@ class Library {
     val apps = mutableListOf<Entry>()
     val systems = mutableListOf<Entry>()
     val warnings = mutableListOf<String>()
+    var fingerprint: String = ""
+        private set
     private val roots: List<File>
 
     constructor() {
@@ -112,6 +114,7 @@ class Library {
                 systems.addAll(result.systems)
                 warnings.addAll(result.warnings)
             }
+            fingerprint = Achievements.libraryFingerprint(games)
             return
         }
         val pool = Executors.newFixedThreadPool(minOf(4, directories.size))
@@ -126,6 +129,7 @@ class Library {
         } finally {
             pool.shutdownNow()
         }
+        fingerprint = Achievements.libraryFingerprint(games)
     }
 
     private fun gameList(id: String) =
