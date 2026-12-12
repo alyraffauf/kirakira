@@ -1,0 +1,43 @@
+package town.aly.luma
+
+import java.io.File
+
+object ShortcutTest {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val catalog = Fixtures.catalog()
+        val commands =
+            linkedMapOf(
+                "Cmod" to "%EMULATOR_CMOD% %EXTRA_shortcut_path%=%ROM%",
+                "Other variant" to "%EMULATOR_OTHER% %EXTRA_shortcut_path%=%ROM%",
+            )
+        for (source in listOf("STEAM", "EPIC", "AMAZON", "GOG", "CUSTOM_GAME")) {
+            commands[source] =
+                "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME " +
+                    "%EXTRA_game_source%=$source %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+        }
+        val pc = Platform("custom", "Computer", "custom", "", commands, catalog)
+        fun game(extension: String, choice: String = "") =
+            Entry(pc, File("Example.$extension"), mapOf("altemulator" to choice))
+        for ((ext, source) in
+            mapOf(
+                "steam" to "STEAM",
+                "steamappid" to "STEAM",
+                "Epic" to "EPIC",
+                "amazon" to "AMAZON",
+                "gog" to "GOG",
+                "PCGAME" to "CUSTOM_GAME",
+                "desktop" to "Cmod",
+            )) {
+            check(pc.playerName(game(ext)) == source)
+        }
+        check(pc.player(game("desktop")) { "%EMULATOR_OTHER%" in it }?.key == "Other variant")
+        pc.preferred = "Cmod"
+        check(pc.playerName(game("gog")) == "GOG")
+        check(pc.playerName(game("desktop")) == "Cmod")
+        check(pc.playerName(game("desktop", "Other variant")) == "Other variant")
+        check(pc.player(game("steam", "Uninstalled")) == null)
+        check(pc.player(game("steam")) { false }?.key == "STEAM")
+        println("Mixed PC storefronts, desktop shortcuts and player overrides passed")
+    }
+}

@@ -20,21 +20,25 @@ object Players {
         val file = game.rom ?: throw IOException("Select a game or app")
         val system = requireNotNull(game.system)
         if (!file.isFile) throw IOException("Check the SD card and rescan the library")
-        val command =
-            system.player(game) ?: throw IOException("Check the emulator selection in ES-DE")
-        val words = command.value.trim().split(Regex("\\s+"))
         val pm = context.packageManager
+        fun resolve(template: String): ComponentName? {
+            val key = template.substringBefore(' ').removePrefix("%EMULATOR_").removeSuffix("%")
+            return system.catalog.packages[key]
+                .orEmpty()
+                .asSequence()
+                .mapNotNull(ComponentName::unflattenFromString)
+                .firstOrNull { available(pm, it) }
+        }
+        val command =
+            system.player(game) { resolve(it) != null }
+                ?: throw IOException("Check the emulator selection in ES-DE")
+        val words = command.value.trim().split(Regex("\\s+"))
         if (words.first() == "%ANDROIDAPP%=%FILEINJECT%") {
             return pm.getLaunchIntentForPackage(readShortcut(file).substringBefore('/'))
                 ?: throw IOException("This app is not installed")
         }
-        val key = words.first().removePrefix("%EMULATOR_").removeSuffix("%")
         val target =
-            system.catalog.packages[key]
-                .orEmpty()
-                .asSequence()
-                .mapNotNull { ComponentName.unflattenFromString(it) }
-                .firstOrNull { available(pm, it) }
+            resolve(command.value)
                 ?: throw IOException("Install " + command.key + " or change the emulator in ES-DE")
         val pkg = target.packageName
         val intent =
