@@ -15,6 +15,7 @@ public final class PropertySuite {
         String selected = System.getenv("SUITE");
         Map<String, Suite> suites = new LinkedHashMap<>();
         suites.put("shelf", ShelfProperties::run);
+        suites.put("input", InputProperties::run);
         suites.put("navigation", NavigationProperties::run);
         suites.put("hash", HashProperties::run);
         suites.put("art", ArtProperties::run);
