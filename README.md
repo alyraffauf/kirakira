@@ -32,9 +32,11 @@ KiraKira runs on Android 13 or newer. On single-screen devices, KiraKira shows t
 
 ### Download from CI
 
-Open a green [Android CI run on main](https://github.com/alyraffauf/kirakira/actions/workflows/ci.yml?query=branch%3Amain), download the `kirakira-apk-<commit>` artifact (kept for 14 days), and install `kirakira.apk`.
+Open a green [Android CI run on main](https://github.com/alyraffauf/kirakira/actions/workflows/ci.yml?query=branch%3Amain), download **`kirakira-apk-<commit>`** (kept for 14 days), and install `kirakira.apk`. Skip `signing-input`, which contains the unsigned intermediate build.
 
-Each CI build uses a fresh signing key, so Android will not install one CI build over another or over a local build. Build locally if you want in-place updates that preserve settings.
+Starting with [4127eb3](https://github.com/alyraffauf/kirakira/commit/4127eb33d365f9c40e6d83e40dcb8b7dc9bd5412), `main` builds share a signing certificate. You can install updates over a matching KiraKira build and keep your settings.
+
+Older CI builds, `kirakira-preview-<commit>` artifacts, and local builds signed with a different key cannot switch to the main build in place. Uninstalling KiraKira clears its settings.
 
 ### Build locally
 
