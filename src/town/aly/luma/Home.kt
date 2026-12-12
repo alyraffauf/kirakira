@@ -51,7 +51,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var second: Presentation? = null
     var companion: GameCompanion? = null
     private lateinit var grid: Grid
-    private lateinit var hero: Hero
+    private var hero: Hero? = null
     private var swapped = false
     private var visible = false
     private var reading = false
@@ -81,10 +81,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         object : Runnable {
             override fun run() {
                 updateStatus()
-                if (::hero.isInitialized) {
-                    hero.controlsChanged()
-                    hero.bind()
-                }
+                hero?.controlsChanged()
+                hero?.bind()
                 main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000)
             }
         }
@@ -121,13 +119,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         grid.assetsReady()
-                        hero.refreshPreview()
+                        hero?.refreshPreview()
                     }
                     companion?.refresh()
                 },
                 {
                     if (visible) {
-                        hero.bind()
+                        hero?.bind()
                     }
                 },
             )
@@ -259,26 +257,29 @@ class Home : Activity(), DisplayManager.DisplayListener {
             presentation.window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         }
         val presentation = second
-        val wideGrid = swapped || second == null
-        val other = presentation?.context ?: this
-        grid = Grid(if (wideGrid) this else other, this, wideGrid)
-        hero = Hero(if (wideGrid) other else this, this, !wideGrid)
-        browser.resize(wideGrid, dense)
-        setContentView(if (wideGrid) grid else hero.frame)
-        immersive(window)
         if (presentation != null) {
-            presentation.setContentView(if (wideGrid) hero.frame else grid)
             try {
+                val other = presentation.context
+                grid = Grid(if (swapped) this else other, this, swapped)
+                val preview = Hero(if (swapped) other else this, this, !swapped)
+                hero = preview
+                browser.resize(swapped, dense)
+                setContentView(if (swapped) grid else preview.frame)
+                presentation.setContentView(if (swapped) preview.frame else grid)
                 presentation.show()
                 presentation.window?.let(::immersive)
-            } catch (e: WindowManager.InvalidDisplayException) {
+            } catch (_: WindowManager.InvalidDisplayException) {
                 second = null
-                browser.resize(true, dense)
-                grid = Grid(this, this, true)
-                setContentView(grid)
             }
         }
-        art.prepare(grid.panel, hero.panel)
+        if (second == null) {
+            hero = null
+            browser.resize(true, dense)
+            grid = Grid(this, this, true)
+            setContentView(grid)
+        }
+        immersive(window)
+        art.prepare(grid.panel, hero?.panel)
         changed()
     }
 
@@ -295,10 +296,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     private fun resizeIfNeeded() {
-        if (!visible || !::grid.isInitialized || !::hero.isInitialized) return
+        if (!visible || !::grid.isInitialized) return
+        val preview = hero
         if (
             grid.panel != PanelLayout.forWindow(grid.context, grid.panel.wide) ||
-                hero.panel != PanelLayout.forWindow(hero.context, hero.panel.wide)
+                preview != null &&
+                    preview.panel != PanelLayout.forWindow(preview.context, preview.panel.wide)
         ) {
             attach()
         }
@@ -378,13 +381,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
         companion?.refresh()
         if (!visible) return
         grid.assetsReady()
-        hero.bind()
+        hero?.bind()
     }
 
     fun updateProgress() {
         progress = achievements.progress(browser.highlighted())
         if (visible) {
-            hero.controlsChanged()
+            hero?.controlsChanged()
         }
         paint()
     }
@@ -397,11 +400,18 @@ class Home : Activity(), DisplayManager.DisplayListener {
         subtitle = ""
         // Changing display dimensions clears the previous page before the new tiles load.
         val next =
-            if (!browser.inTray() && item != null && (item.rom != null || item.folder()))
+            if (
+                hero != null &&
+                    !browser.inTray() &&
+                    item != null &&
+                    (item.rom != null || item.folder())
+            )
                 browser.predicted(stride)
             else null
-        hero.selectionChanged()
-        art.select(item, next, hero.panel)
+        hero?.let { preview ->
+            preview.selectionChanged()
+            art.select(item, next, preview.panel)
+        }
         if (item != null) {
             if (item.folder()) {
                 subtitle = item.count.toString() + if (item.count == 1) " title" else " titles"
@@ -441,7 +451,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun controlsChanged() {
         if (!visible) return
         grid.getAccessibilityNodeProvider().changed()
-        hero.controlsChanged()
+        hero?.controlsChanged()
     }
 
     fun toolbar(index: Int) {

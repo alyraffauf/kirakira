@@ -270,12 +270,17 @@ class Artwork(
     // Only allocate backdrops for the current arrangement. Returning from a game
     // recreates them off the UI thread. A late result cannot refill a stopped Home.
     private var backgroundGeneration = 0
-    private var arrangement: Pair<PanelLayout, PanelLayout>? = null
+    private var arrangement: Pair<PanelLayout, PanelLayout?>? = null
 
-    internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout) {
+    internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout?) {
         val screens = gridLayout to heroLayout
         if (closed || arrangement == screens) return
         icons.resize(HOME_ICONS)
+        if (heroLayout == null) {
+            releaseScenes()
+            panel = null
+            wallpaper = null
+        }
         arrangement = screens
         val generation = ++backgroundGeneration
         val needMaterials = glass == null
@@ -285,7 +290,7 @@ class Artwork(
             val lit = if (needMaterials) background.glass(true) else null
             val pool = if (needMaterials) background.halo() else null
             val grid = background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
-            val art = background.backdrop(heroLayout.widthPx, heroLayout.heightPx, true)
+            val art = heroLayout?.let { background.backdrop(it.widthPx, it.heightPx, true) }
             main.post {
                 if (closed || generation != backgroundGeneration) return@post
                 if (needMaterials) {
