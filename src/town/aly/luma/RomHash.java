@@ -100,17 +100,18 @@ final class RomHash {
             if (index == 2 && offset == 0) continue;
             if (offset < at || offset > 512 * 1024 * 1024)
                 throw new IOException("Invalid DS layout");
-            while (at < offset) {
-                int skipped = stream.skipBytes(offset - at);
-                if (skipped <= 0) throw new EOFException();
-                at += skipped;
-            }
             try {
+                while (at < offset) {
+                    int skipped = stream.skipBytes(offset - at);
+                    if (skipped <= 0) throw new EOFException();
+                    at += skipped;
+                }
                 stream.readFully(parts[index]);
             } catch (EOFException e) {
+                // A trimmed image may omit some or all of the optional icon. Zero-fill the rest.
                 if (index != 2) throw e;
             }
-            at += parts[index].length;
+            at = offset + parts[index].length;
         }
         for (byte[] part : parts) digest.update(part);
     }
