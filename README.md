@@ -1,26 +1,26 @@
 # Luma
 
-A native Android launcher for the **Retroid Pocket Duo Lite**. Browse your library on the lower screen while the upper screen shows the selected folder, game artwork or achievement progress. Press **Select** to swap them.
+A Kotlin launcher for dual-screen Android handhelds, including the **Retroid Pocket Duo Lite** and **AYN Thor**. Browse your library on the lower screen while the upper screen shows the selected folder, game artwork or achievement progress. Press **Select** to swap them.
 
 <p align="center">
   <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="Light Home on the Duo Lite. A Game Boy Color artwork carousel sits above the system folders, pinned game and app tray."></a>
-  <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="Dark game library on the Duo Lite. Castlevania Aria of Sorrow artwork and achievement progress sit above a Game Boy Advance cover grid."></a>
+  <a href="docs/screenshots/thor.webp"><img src="docs/screenshots/thor.webp" width="48%" alt="Dark Home on the AYN Thor. Game Boy Advance artwork sits above the first page of systems and the shortcut tray."></a>
 </p>
 
-<p align="center"><em>Home in Light mode and the Game Boy Advance library in Dark mode. Both pairs were captured on a Duo Lite. Open either pair at full resolution.</em></p>
+<p align="center"><em>Home on the Duo Lite in Light mode and on the Thor in Dark mode. Each pair shows both screens at their original proportions.</em></p>
 
 [Install](#install) · [Controls](#controls) · [User guide](docs/guide.md) · [Device measurements](BENCHMARKS.md) · [Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
 
 ## Make it yours
 
 - **Arrange Home.** Pin a game beside its system, mix games and apps in a folder, or pick separate artwork for a folder’s tile and banner. Your eight-slot tray stays with you across pages.
-- **Keep your library.** Luma reads ES-DE metadata, favorites and artwork. Local changes to your layout, favorites and history stay in Luma. Your ROMs and saves stay where they are.
+- **Keep your library.** Luma discovers systems and players from ES-DE and reads its metadata, favorites and artwork. [Browse a game library](docs/screenshots/library.webp) or [set up PC shortcuts](docs/guide.md#pc-games). Local changes to your layout, favorites and history stay in Luma. Your ROMs and saves stay where they are.
 - **Use both screens in a game.** Launch a single-screen game to put the timer, achievements, shortcuts and app drawer below it. Open an app on the lower screen or blank it with the moon. Dual-screen games keep both displays.
 - **Choose a look.** Follow Android or choose Light or Dark. Pick a mint glow or corner marks for focus. The in-game companion always stays dark.
 
 ## Install
 
-Luma requires Android 13 or newer. It runs at each panel’s native resolution and falls back to a single grid on devices with one display. Testing used a Duo Lite running Android 15.
+Luma requires Android 13 or newer. It uses each panel’s native resolution. With one display, Luma automatically shows the grid and tray there. Press **X** for game details. The separate artwork view and in-game companion need a second display.
 
 Build with JDK 21, Android SDK Platform 35, Build Tools 35.0.0, platform tools, Bash and `zip`. Set `ANDROID_HOME` to your SDK directory. The build targets JVM 17 and runs the Android SDK tools directly. The first run uses `curl` and `shasum` to cache the Kotlin compiler and standard library pinned in [kotlin.lock](kotlin.lock). Later builds can run offline.
 
@@ -32,8 +32,8 @@ adb install -r build/luma.apk
 adb shell am start --display 0 -n town.aly.luma/.Home
 ```
 
-1. Put games directly in their system folders, such as `ROMs/roms/gba/`. Luma checks removable storage first, then internal storage. Install the [emulators and cores](docs/guide.md#library-and-launching) you use.
-2. Grant **All files access** when prompted. After a sync, choose **Start → Settings → Rescan library**. ES-DE lists and artwork come from `ES-DE/gamelists/` and `ES-DE/downloaded_media/` on internal storage.
+1. Keep games in their ES-DE system folders, such as `ROMs/roms/gba/`. Luma checks removable storage first, then internal storage. Install the [emulators and cores](docs/guide.md#library-and-launching) you use.
+2. Grant **All files access** when prompted. After a sync, choose **Start → Settings → Rescan library**. ES-DE lists and artwork come from `ES-DE/gamelists/` and `ES-DE/downloaded_media/` on the card or internal storage.
 3. To use Luma as your launcher, choose **Start → Settings → Choose Home app → Luma**. The same menu switches back to your previous launcher.
 4. Optionally [connect RetroAchievements](docs/guide.md#retroachievements) on the device. Luma matches games locally and displays progress. Your emulator handles unlocks.
 
@@ -54,11 +54,11 @@ At a row’s edge, **Right** keeps the same row on the next page. At the end of 
 
 **Touch** a tile to preview it, tap again to open it, or hold for options. Swipe across the grid to turn pages or across the artwork to browse one title at a time. Tap the artwork for details.
 
-**Screen readers** can navigate individual tiles, toolbar buttons, shortcuts and companion controls. Use **Preview** to change the artwork without starting a game. The Duo Lite checks use Android UiAutomation. Spoken TalkBack output still needs verification. See [screen-reader actions](docs/guide.md#screen-readers) and [what’s been verified](tests/README.md#screen-readers-on-the-duo).
+**Screen readers** can navigate individual tiles, toolbar buttons, shortcuts and companion controls. Use **Preview** to change the artwork without starting a game. The device tests use Android UiAutomation. Spoken TalkBack output still needs verification. See [screen-reader actions](docs/guide.md#screen-readers) and [what’s been verified](tests/README.md#screen-reader-checks).
 
 ## Development
 
-Run `./test.sh` for regression and property tests. The first run downloads checksum-pinned test dependencies using `curl` and `shasum`. The [testing guide](tests/README.md) covers replaying a seed, running checks on both displays and testing the companion.
+The app, regression tests, property suites and Android test client are written in Kotlin. Run `./test.sh` for host checks. The first run downloads checksum-pinned test dependencies using `curl` and `shasum`. The [testing guide](tests/README.md) covers replaying a seed, running checks on both displays and testing the companion.
 
 See [design notes](DESIGN.md) for the rendering approach and [frame pacing](BENCHMARKS.md) for measurements and commands. Luma draws the grid and artwork independently and stops scheduling animation frames at rest.
 

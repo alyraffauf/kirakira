@@ -25,9 +25,11 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 | `hash` | Synthesize cartridges with header, byte order and block boundary variations. Compare raw and ZIP digests with the expected logical bytes. Each of three file-heavy properties gets one tenth of the budget, between 1 and 200 examples. |
 | `scan` | Exhaust all 96 combinations of two ROM metadata states, XML record ordering and cover source types. Include a nested namesake, save files and a hidden file. This suite ignores the random seed and budget. |
 
-## Screen readers on the Duo
+The host regressions also check mixed PC shortcuts, custom system discovery, playlist handling, panel geometry and every packaged system portrait. The geometry checks exercise both panel roles at multiple widths and heights. They check the math behind gesture and accessibility positions. They cannot confirm Android display routing.
 
-The host build compiles the Android test client. Run it separately on a Duo with Luma installed, USB debugging authorized and `ANDROID_SERIAL` set. Each run installs a temporary test APK, reads Luma's controls through Android UiAutomation and uninstalls the client on exit. It leaves existing accessibility services enabled. Use an Apps collection with at least two pages and at least two tiles on the current page.
+## Screen reader checks
+
+The host build compiles the Android test client. Run it separately on a dual-screen handheld with Luma installed, USB debugging authorized and `ANDROID_SERIAL` set. Each run installs a temporary test APK, reads Luma's controls through Android UiAutomation and uninstalls the client on exit. It leaves existing accessibility services enabled. Use an Apps collection with at least two pages and at least two tiles on the current page.
 
 1. Start on the Luma Home grid with no dialog open. Run `./tests/device/run.sh home`. It focuses and previews an app, checks that its artwork changed on the other display, pages away and rejects the old tile's action. It scrolls back and returns Home. Repeat after swapping screens with Select.
 2. Open a single-screen app such as Clock from Luma. With the companion visible and awake, run `./tests/device/run.sh companion`. It pages through the drawer, opens and cancels a favorite prompt, checks that the brightness slider advertises a range and an adjustment action, and blanks and wakes the lower screen. It does not adjust brightness or save a favorite.
@@ -35,13 +37,13 @@ The host build compiles the Android test client. Run it separately on a Duo with
 
 The client checks the controls presented to accessibility services. Listening to TalkBack and checking its behavior across displays are separate manual checks.
 
-## Navigation on the Duo
+## Navigation on the handheld
 
 Run `./test.sh --unit` to check system order, short pages, drag distances at both display widths and interrupted animations. On the Duo, try both the D-pad and the left stick at the end of a lower row. Check the same row on the next page, continue across a system boundary and reverse direction. Repeat with a pinned game between systems on Home.
 
 Hold a partial swipe on the grid and then on the artwork. Reverse direction before releasing, then catch a settling page. The content should stay under the finger. Repeat after swapping displays. Hold a tile, drag it over another tile and cancel to check that the original order returns.
 
-## Favorites and focus on the Duo
+## Favorites and focus
 
 1. Press Y on a game, an app and a tray shortcut. Check that the first action adds or removes the heart. Hold a tile to reach the same action by touch. Folders have no heart.
 2. Add an app from the tray while Favorites is empty. Verify the heart on the grid and tray after a rescan and a restart. Remove the last favorite with the tray focused. The pin and tray position should survive.
@@ -49,7 +51,7 @@ Hold a partial swipe on the grid and then on the artwork. Reverse direction befo
 4. With a single-screen test app running, hold a shortcut in the companion and in its drawer. Verify the prompt leaves controller focus on the top screen. Tap outside, then confirm an edit. Cancelled or scrolling gestures must never launch the target.
 5. Catch a settling horizontal swipe with a short downward pull in the drawer. The icons should settle completely. Repeat a caught swipe across a page boundary, then cancel with a second finger. Verify the original page stays selected.
 
-## Companion on the Duo
+## Companion
 
 Run `./test.sh --unit` for the launch policy, shortcut routing and timer boundaries. To check Android's display and controller behavior, use a single-screen game with no unsaved session.
 

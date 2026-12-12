@@ -6,7 +6,7 @@
 
 Open **Luma** from the Android app drawer. To make it the default launcher, choose **Start → Settings → Choose Home app → Luma**. Use the same menu to switch back to Cocoon.
 
-The upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
+With one display, the grid and tray fill the available screen. Press **X** on a game for details. With two displays, the upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
 Use **Y → Move** on Home or inside a personal folder. Move the tile with the D-pad, press **A** to place it or **B** to undo. Touch users can hold a tile and drag it. Names, positions and artwork choices survive a restart. If a game temporarily goes missing, its pin becomes visible again at its saved position when the same file returns. Removing a shortcut or a personal folder leaves games, applications and saves alone.
 
@@ -66,17 +66,21 @@ On the grid, move accessibility focus to a game, app or folder. Focus alone leav
 
 **Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. When a menu is open, the controls underneath it disappear from accessibility navigation.
 
-On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. Luma exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../tests/README.md#screen-readers-on-the-duo) for coverage.
+On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. Luma exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../tests/README.md#screen-reader-checks) for coverage.
 
 ## Library and launching
 
-Grant **All files access** when prompted. Luma reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. Games must be directly inside their system folders. Hidden ES-DE entries and non-game extensions are excluded. Use **Start → Settings → Rescan library** after a sync.
+Grant **All files access** when prompted. Luma reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. The original folder spelling is preserved, including `roms/roms`. Luma checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Rescan library** after a sync.
 
 On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.luma MANAGE_EXTERNAL_STORAGE allow`.
 
-Luma reads ES-DE game lists from internal `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
+Luma reads system definitions and Android player rules from the installed ES-DE app, then applies `ES-DE/custom_systems/es_systems.xml` and `es_find_rules.xml` when present. A system appears when the scan finds visible games. The available artwork never limits which systems appear. A system without a matching portrait uses a folder. Without ES-DE, Luma has [offline profiles](../assets/standalone.json) and can still display exported game lists. Launching a game needs a compatible player definition.
+
+Luma checks the ROM volume first, then internal storage. It reads ES-DE game lists from `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
 
 ES-DE supplies metadata and initial favorites. Luma keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
+
+These are examples from the Duo Lite library. Players depend on the local configuration.
 
 | Folder | Player | Tested game launch |
 | --- | --- | --- |
@@ -89,7 +93,16 @@ ES-DE supplies metadata and initial favorites. Luma keeps its own favorites, his
 | snes | RetroArch AArch64 with Snes9x | Chrono Trigger |
 | nes | RetroArch AArch64 with Nestopia | No titles on the test device |
 
-The launch intents in [Players.java](../src/town/aly/luma/Players.java) target the installed apps directly. Azahar RF and Joey64 need their existing Android folder grants. RetroArch uses its installed cores and configuration. ES-DE emulator overrides are not imported.
+[Players.kt](../src/town/aly/luma/Players.kt) translates supported Android commands into explicit app launches. Luma honors per-game emulator choices and system preferences. Some emulators need access to their system folder. A player that requests a ROM provider receives temporary read access to the selected game. RetroArch uses its installed cores and configuration. Luma does not run shell commands from ES-DE files.
+
+### PC games
+
+Install and configure the game in its Android player first. Keep the shortcut in the system directory specified by ES-DE, then rescan. Luma reads the shortcut and launches the player. The player manages the game installation, account and saves.
+
+- **GameNative** uses a numeric game ID in a shortcut such as `steam/Hades.steam`. For systems with the corresponding GameNative commands, Luma matches Steam, GOG, Epic, Amazon and custom game IDs to the correct source.
+- **Winlator** uses a `.desktop` shortcut exported by the player. In a mixed Windows folder, Luma passes the shortcut path to a compatible installed player. Choose a specific variant in ES-DE if several are installed.
+
+During development on the Thor, Hades reached its title screen through GameNative. Android then stopped Luma under memory pressure. The updated artwork cache still needs a repeat of that run. Winlator routing has host test coverage only.
 
 ## RetroAchievements
 

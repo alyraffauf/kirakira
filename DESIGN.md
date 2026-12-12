@@ -1,4 +1,4 @@
-# Luma on the Duo Lite
+# Luma on dual-screen handhelds
 
 Use the supplied 3DS Home Menu reference for proportions and where the eye goes first. The player's two thumbs arrive at the lower grid, where a mint reflection and short underline mark the selected tile. Keep the top bright enough that artwork on the two panels feels like one composition.
 
@@ -23,6 +23,8 @@ The early gallery used a single edge-to-edge poster above a titled dark grid. It
 ```
 
 Center the preview, selection and tray on the physical hinge. Keep navigation tools near the hinge. Center the pinned shortcuts in a small translucent tray below the grid. Show a shortcut name only when focused. Reserve button hints for placing a tile. Touch, a D-pad and the left stick should all reach them. Keep the tile positions stable when moving across pages. Let covers fill the grid inside a folder. Use the top screen for artwork, game logos and achievement progress. A folder symbol identifies a collection. Put the platform alongside the selected game title, where it disambiguates games with the same name. Put longer descriptions behind X.
+
+Use the current window bounds for each panel. Fit both axes with one scale, distribute additional height between rows and center the controls when extra width is available. Apply the same transform to touch and accessibility bounds. Render game posters at the artwork window’s pixel dimensions. When there is only one screen, keep the grid and skip the artwork surface.
 
 ## Visual language
 
