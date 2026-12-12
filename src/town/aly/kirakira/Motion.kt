@@ -4,10 +4,16 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** All curves start at zero and land exactly at one. No per-frame allocations. */
 object Motion {
+    const val ARTWORK_MS = 374
+
     fun progress(elapsed: Long, duration: Int): Float =
         (elapsed / duration.toFloat()).coerceIn(0f, 1f)
+
+    fun artworkZoom(elapsed: Long): Float {
+        val remaining = 1 - progress(elapsed, ARTWORK_MS)
+        return .039f * remaining * remaining * remaining * remaining
+    }
 
     fun spring(t: Float, bounce: Float): Float {
         val v = t - 1

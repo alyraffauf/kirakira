@@ -154,9 +154,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         if (!live) return
         val overlay = overlay ?: return
         val transaction = transaction ?: return
-        val t = Motion.progress(nanos / 1000000 - transitionStart, 374)
-        val u = 1 - t
-        val zoom = .039f * u * u * u * u
+        val zoom = Motion.artworkZoom(nanos / 1000000 - transitionStart)
         transaction
             .setPosition(
                 overlay,
@@ -165,7 +163,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             )
             .setScale(overlay, 1 + zoom, 1 + zoom)
             .apply()
-        zooming = t < 1
+        zooming = zoom > 0f
         if (zooming) {
             vsync.postFrameCallback(this)
         }
@@ -192,7 +190,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             transaction?.setVisibility(overlay, true)
         }
         shown = true
-        transitionStart = if (animate) now else now - 400
+        transitionStart = if (animate) now else now - Motion.ARTWORK_MS
         doFrame(now * 1000000)
     }
 

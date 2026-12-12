@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import java.util.*
 import java.util.regex.*
 import java.util.zip.*
+import town.aly.kirakira.Palette.Theme
 
 object LibraryTest {
     private lateinit var temp: Path
@@ -244,10 +245,23 @@ object LibraryTest {
                 check(Motion.peak(t) >= 0 && Motion.peak(t) <= 1, "pulse bounds")
             }
         }
-        check(
-            Motion.wave(80f, 50f, 80f, 50f) == 0f && Motion.wave(1920f, 1080f, 0f, 0f) <= 80,
-            "reveal delay",
-        )
+        fun delay(dx: Int, dy: Int) = Motion.wave(120f + dx, 224f + dy, 120f, 224f)
+        check(delay(0, 0) == 0f && delay(0, 160) > 0f, "reveal starts at the opened folder")
+        check(delay(300, 400) == delay(-500, 0), "equidistant tiles arrive together")
+        var previous = 0f
+        for (distance in 1..3840) {
+            val next = delay(distance, 0)
+            check(next in previous..80f, "folder delay $next ms at distance $distance")
+            previous = next
+        }
+        var zoom = Motion.artworkZoom(0)
+        check(zoom == .039f && Motion.artworkZoom(-1) == zoom, "initial artwork enlargement")
+        for (ms in 1L until 374L) {
+            val next = Motion.artworkZoom(ms)
+            check(next > 0f && next < zoom, "artwork zoom $next at $ms ms")
+            zoom = next
+        }
+        check(Motion.artworkZoom(374) == 0f && Motion.artworkZoom(1_000) == 0f, "zoom at rest")
     }
 
     private fun appearanceTests() {
@@ -263,29 +277,28 @@ object LibraryTest {
             )
         }
         check(
-            Palette.Theme.lightThemes().size == 5 && Palette.Theme.darkThemes().size == 5,
+            Theme.lightThemes().size == 5 && Theme.darkThemes().size == 5,
             "theme engine light and dark theme counts",
         )
-        for (theme in Palette.Theme.entries) {
+        for (theme in Theme.entries) {
             val p = Palette(theme)
             check(p.dark == theme.dark, "theme dark flag for " + theme.name)
             check(
                 p.toolbar.size == 7 && p.backdropRamp.size == 4 && p.backdropWashes.size == 4,
                 "theme token shapes for " + theme.name,
             )
-            check(
-                Palette.Theme.byName(theme.name, if (theme.dark) Palette.Theme.KIRAKIRA_DARK else Palette.Theme.KIRAKIRA_LIGHT) == theme,
-                "theme lookup for " + theme.name,
-            )
         }
-        check(
-            Palette.Theme.byName("MADOROMI_HARU_NIGHT", Palette.Theme.KIRAKIRA_LIGHT) == Palette.Theme.KIRAKIRA_LIGHT,
-            "light lookup rejects dark theme",
-        )
-        check(
-            Palette.Theme.byName("MADOROMI_HARU_DAY", Palette.Theme.KIRAKIRA_DARK) == Palette.Theme.KIRAKIRA_DARK,
-            "dark lookup rejects light theme",
-        )
+        for (fallback in listOf(Theme.KIRAKIRA_LIGHT, Theme.KIRAKIRA_DARK)) {
+            val choices = if (fallback.dark) Theme.darkThemes() else Theme.lightThemes()
+            check(Theme.byName(null, fallback) == fallback, "missing theme")
+            check(Theme.byName("removed", fallback) == fallback, "unknown theme")
+            for (theme in Theme.entries) {
+                val allowed = theme.dark == fallback.dark
+                check((theme in choices) == allowed, "$theme in wrong theme menu")
+                val expected = if (allowed) theme else fallback
+                check(Theme.byName(theme.name, fallback) == expected, "restore $theme for $fallback")
+            }
+        }
         // Menu icons are loaded by asset name. The Android linker cannot catch a missing one.
         val menus = File("src/town/aly/kirakira/Panels.kt").readText()
         val icon =
