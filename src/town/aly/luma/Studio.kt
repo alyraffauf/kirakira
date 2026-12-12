@@ -77,8 +77,117 @@ class Studio(context: Context) {
     }
 
     fun heart(c: Canvas, x: Float, y: Float, r: Float, colors: Palette) {
-        c.drawCircle(x, y, r, fill(colors.color(0xf4ffffff.toInt(), 0xf4202430.toInt())))
-        glyphs.draw(c, "heart-fill", x, y, r * 1.45f, 0xfff63960.toInt())
+        // Soft cushion shadow + porcelain charm ring + glossy berry-rose heart.
+        c.drawCircle(x, y + r * .16f, r * 1.06f, fill(colors.color(0x28344c68, 0x6202060e)))
+        c.drawCircle(x, y, r * 1.04f, fill(colors.color(0xf8fffcff.toInt(), 0xf4222838.toInt())))
+        c.drawCircle(
+            x,
+            y,
+            r * 1.01f,
+            stroke(colors.color(0xffffd4e2.toInt(), 0x58ff95b6), maxOf(1.6f, r * .12f)),
+        )
+        glyphs.draw(c, "heart-fill", x, y + r * .05f, r * 1.46f, 0xffff4574.toInt())
+        // Tiny jelly specular dot on the upper-left heart lobe.
+        c.drawCircle(x - r * .24f, y - r * .20f, maxOf(1.8f, r * .15f), fill(0xd8ffffff.toInt()))
+    }
+
+    /** Zero-allocation four-point Luma star sparkle. */
+    fun sparkle(c: Canvas, x: Float, y: Float, r: Float, color: Int, rotation: Float = 0f) {
+        if (r < .8f) return
+        val waist = r * .24f
+        path.rewind()
+        path.moveTo(0f, -r)
+        path.quadTo(waist * .55f, -waist * .55f, r, 0f)
+        path.quadTo(waist * .55f, waist * .55f, 0f, r)
+        path.quadTo(-waist * .55f, waist * .55f, -r, 0f)
+        path.quadTo(-waist * .55f, -waist * .55f, 0f, -r)
+        path.close()
+        c.save()
+        c.translate(x, y)
+        if (rotation != 0f) {
+            c.rotate(rotation)
+        }
+        c.drawPath(path, fill(color))
+        // Crisp bright starlight core.
+        val coreAlpha = (((color ushr 24) * 210) / 255).coerceIn(0, 255)
+        c.drawCircle(0f, 0f, r * .22f, fill((coreAlpha shl 24) or 0x00ffffff))
+        c.restore()
+    }
+
+    /** Glossy jelly-bean indicator pill with soft bloom and crisp top specular strip. */
+    fun jellyPill(
+        c: Canvas,
+        l: Float,
+        t: Float,
+        r: Float,
+        b: Float,
+        color: Int,
+        glow: Int,
+    ) {
+        val h = b - t
+        val rad = h * .5f
+        box(c, l - 7f, t - 4f, r + 7f, b + 4f, rad + 4f, glow)
+        box(c, l, t, r, b, rad, color)
+        if (r - l > h * 1.15f) {
+            box(
+                c,
+                l + rad * .65f,
+                t + h * .16f,
+                r - rad * .65f,
+                t + h * .44f,
+                h * .14f,
+                0x88ffffff.toInt(),
+            )
+        }
+    }
+
+    /** Harmonized pastel accent per console family (bg, border, ink). Zero allocations. */
+    fun systemPillColors(id: String, dark: Boolean): IntArray {
+        val family =
+            when (id.lowercase()) {
+                "n3ds",
+                "3ds",
+                "nes",
+                "famicom",
+                "fds",
+                "snes",
+                "snesna",
+                "switch",
+                "virtualboy" -> 0
+                "gba",
+                "gbc",
+                "gc",
+                "gamecube",
+                "wonderswan",
+                "wonderswancolor",
+                "pokemini" -> 1
+                "gb",
+                "n64",
+                "xbox",
+                "xbox360",
+                "pico8",
+                "tic80" -> 2
+                "nds",
+                "ds",
+                "wii",
+                "wiiu",
+                "psx",
+                "ps2",
+                "ps3",
+                "ps4",
+                "psp",
+                "psvita",
+                "dreamcast",
+                "genesis",
+                "megadrive",
+                "saturn",
+                "gamegear",
+                "mastersystem",
+                "segacd",
+                "sega32x" -> 3
+                else -> 4
+            }
+        return (if (dark) PILL_DARK else PILL_LIGHT)[family]
     }
 
     fun center(c: Canvas, value: String, x: Float, y: Float, size: Float, color: Int) {
@@ -157,7 +266,7 @@ class Studio(context: Context) {
                     0f,
                     128f,
                     if (colors.dark)
-                        intArrayOf(0xb8141c2c.toInt(), 0xa00d121f.toInt(), 0x8e090c15.toInt())
+                        intArrayOf(0xd60e1014.toInt(), 0xc20a0b0e.toInt(), 0xb0060709.toInt())
                     else intArrayOf(0xb8ffffff.toInt(), 0x9ef7faff.toInt(), 0x8aeef4fc.toInt()),
                     floatArrayOf(0f, .55f, 1f),
                     Shader.TileMode.CLAMP,
@@ -169,7 +278,7 @@ class Studio(context: Context) {
         c.drawRect(0f, 0f, width, 128f, pen)
         pen.shader = null
         c.drawRect(0f, 127f, width, 130f, fill(colors.hairline))
-        c.drawRect(0f, 124.5f, width, 127f, fill(colors.color(0xf0ffffff.toInt(), 0x24d4e8ff)))
+        c.drawRect(0f, 124.5f, width, 127f, fill(colors.color(0xf0ffffff.toInt(), 0x1cffffff)))
     }
 
     fun icon(
@@ -202,7 +311,7 @@ class Studio(context: Context) {
         c.scale(size / 244f, size / 244f)
         path.rewind()
         rect.set(0f, 0f, 244f, 244f)
-        path.addRoundRect(rect, 48f, 48f, Path.Direction.CW)
+        path.addRoundRect(rect, 54f, 54f, Path.Direction.CW)
         c.save()
         c.clipPath(path)
         if (cover != null) {
@@ -212,13 +321,24 @@ class Studio(context: Context) {
                     cover.width <= 1.23f * cover.height &&
                     cover.height < 1.2f * cover.width
             if (!square && e.rom != null) {
-                c.drawColor(palette.color(0xffedf0f4.toInt(), 0xff222a39.toInt()))
+                c.drawColor(palette.color(0xfff1f4fa.toInt(), 0xff16181e.toInt()))
             }
             bitmap(c, cover, 0f, 0f, 244f, 244f, square)
         } else {
-            c.drawColor(palette.color(0xff6b7c91.toInt(), 0xff344158.toInt()))
-            glyphs.draw(c, "game-controller", 122f, 91f, 79f, WHITE)
-            fit(c, e.title, 122f, 171f, 26f, 204f, WHITE, Paint.Align.CENTER)
+            // Boutique pastel cartridge card when a game has no cover artwork.
+            val idx = Math.floorMod(e.title.hashCode(), CARTRIDGE_LIGHT.size)
+            val pair = (if (palette.dark) CARTRIDGE_DARK else CARTRIDGE_LIGHT)[idx]
+            pen.shader = LinearGradient(0f, 0f, 244f, 244f, pair[0], pair[1], Shader.TileMode.CLAMP)
+            pen.color = Color.WHITE
+            pen.style = Paint.Style.FILL
+            c.drawRect(0f, 0f, 244f, 244f, pen)
+            pen.shader = null
+            // Soft milky crown sheen + tiny Luma sparkle accent.
+            c.drawCircle(52f, 44f, 92f, fill(palette.color(0x32ffffff, 0x16ffffff)))
+            sparkle(c, 184f, 62f, 13f, palette.color(0xccffffff.toInt(), 0x99ffffff.toInt()), 12f)
+            sparkle(c, 64f, 70f, 7.5f, palette.color(0x99ffffff.toInt(), 0x70ffffff), -8f)
+            glyphs.draw(c, "game-controller-fill", 122f, 94f, 82f, WHITE)
+            fit(c, e.title, 122f, 174f, 26f, 200f, WHITE, Paint.Align.CENTER)
         }
         c.restore()
         b.prepareToDraw()
@@ -229,6 +349,39 @@ class Studio(context: Context) {
         const val MINT = 0xff19dcad.toInt()
         const val INK = 0xff283241.toInt()
         const val WHITE = 0xfff7fcff.toInt()
+
+        private val PILL_LIGHT =
+            arrayOf(
+                intArrayOf(0x28ff5c8a, 0x54ff88ab, 0xffa43056.toInt()),
+                intArrayOf(0x288d6cf5, 0x54ab92ff, 0xff5a3ea8.toInt()),
+                intArrayOf(0x2612c29d, 0x504ce0c2, 0xff0d7664.toInt()),
+                intArrayOf(0x261890f0, 0x5060bcff, 0xff1a63a6.toInt()),
+                intArrayOf(0x28eb9420, 0x50ffc062, 0xff92560c.toInt()),
+            )
+        private val PILL_DARK =
+            arrayOf(
+                intArrayOf(0x3aff7ca2, 0x5effacc7, 0xffffc4d8.toInt()),
+                intArrayOf(0x3ab094ff, 0x5ecdbaff, 0xffdcd0ff.toInt()),
+                intArrayOf(0x3644ebc4, 0x5884ffe2, 0xffa2ffea.toInt()),
+                intArrayOf(0x3864bfff, 0x5c9cdcff, 0xffc0e6ff.toInt()),
+                intArrayOf(0x38ffb864, 0x5affd69a, 0xffffe2b4.toInt()),
+            )
+        private val CARTRIDGE_LIGHT =
+            arrayOf(
+                intArrayOf(0xff6bc8e8.toInt(), 0xff539ee0.toInt()),
+                intArrayOf(0xff59d6b8.toInt(), 0xff3ab2a6.toInt()),
+                intArrayOf(0xffa48ff4.toInt(), 0xff7e72de.toInt()),
+                intArrayOf(0xfff58ca9.toInt(), 0xffe06b95.toInt()),
+                intArrayOf(0xfff4b06b.toInt(), 0xffe48b63.toInt()),
+            )
+        private val CARTRIDGE_DARK =
+            arrayOf(
+                intArrayOf(0xff385778.toInt(), 0xff283c59.toInt()),
+                intArrayOf(0xff2b5e63.toInt(), 0xff1f434c.toInt()),
+                intArrayOf(0xff4c4378.toInt(), 0xff342e59.toInt()),
+                intArrayOf(0xff6b3e5a.toInt(), 0xff4b2c43.toInt()),
+                intArrayOf(0xff684e3b.toInt(), 0xff48362a.toInt()),
+            )
 
         @Volatile private var cachedFaces: Array<Typeface>? = null
 
