@@ -10,6 +10,8 @@ class Browser {
     val items = mutableListOf<Entry>()
     val tray = mutableListOf<Entry>()
     var quick = -1
+    private val gamesBySystem = IdentityHashMap<Platform, MutableList<Entry>>()
+    private var gamesIndexed = false
 
     fun inTray(): Boolean = quick >= 0 && quick < tray.size
 
@@ -76,8 +78,13 @@ class Browser {
 
     fun rebuild() {
         index.clear()
+        gamesBySystem.clear()
+        gamesIndexed = true
         for (game in library.games) {
             index.put(game.key, game)
+            game.system?.let { platform ->
+                gamesBySystem.getOrPut(platform) { ArrayList() }.add(game)
+            }
         }
         for (app in library.apps) {
             index.put(app.key, app)
@@ -124,9 +131,13 @@ class Browser {
     fun contents(folder: String): MutableList<Entry> {
         val result = shelf.resolve(folder, index)
         val entry = index[folder]
-        if (entry != null && entry.system != null) {
-            for (e in library.games) {
-                if (e.system === entry.system && !result.contains(e)) {
+        val platform = entry?.system
+        if (platform != null) {
+            val seen = if (result.isEmpty()) null else HashSet(result)
+            val candidates =
+                if (gamesIndexed) gamesBySystem[platform].orEmpty() else library.games
+            for (e in candidates) {
+                if (e.system === platform && (seen == null || seen.add(e))) {
                     result.add(e)
                 }
             }

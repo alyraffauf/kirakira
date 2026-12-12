@@ -11,7 +11,7 @@ internal constructor(
     val catalog: SystemCatalog,
 ) {
     private val extensions =
-        formats.lowercase().split(Regex("\\s+")).map { it.removePrefix(".") }.toSet()
+        formats.lowercase().split(WHITESPACE).map { it.removePrefix(".") }.toSet()
     private val profile = catalog.profiles[folder]
     val consoleId = profile?.optInt("achievements") ?: 0
     val dual = profile?.optBoolean("dual") == true
@@ -66,5 +66,9 @@ internal constructor(
         val command = player(game) ?: return "Check the emulator in ES-DE"
         return if (command.value.startsWith("%EMULATOR_RETROARCH%")) "RetroArch  ·  " + command.key
         else command.key.removeSuffix(" (Standalone)")
+    }
+
+    companion object {
+        private val WHITESPACE = Regex("\\s+")
     }
 }
