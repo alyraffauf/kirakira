@@ -301,12 +301,17 @@ final class Artwork {
         }
     }
 
-    void loadApps(List<Entry> apps, int start, int end) {
+    // Decode the current page first, then both neighbors before a finger can expose them.
+    void loadApps(List<Entry> apps, AppPages pages) {
         visibleTiles.clear();
-        for (int i = start; i < end; i++) {
-            Entry app = apps.get(i);
-            visibleTiles.add(app);
-            loadTile(app);
+        for (int n = 0; n < Math.min(3, pages.pages); n++) {
+            int start = pages.relative(n == 2 ? -1 : n) * AppPages.SIZE;
+            int end = Math.min(apps.size(), start + AppPages.SIZE);
+            for (int i = start; i < end; i++) {
+                Entry app = apps.get(i);
+                visibleTiles.add(app);
+                loadTile(app);
+            }
         }
     }
 

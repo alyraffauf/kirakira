@@ -2,7 +2,7 @@
 
 [![Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml/badge.svg)](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
 
-Luma 0.5.0 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
+Luma 0.5.1 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
 
 ## Set up Home
 
@@ -25,7 +25,7 @@ Under **Start → Settings → Appearance**, choose **System** to follow Android
 Launch a single-screen game or app from Luma to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
 
 - Tap the **trophy** to browse a matched game's RetroAchievements. Luma checks progress about once a minute while the companion is visible. The emulator handles unlocks.
-- Tap **Apps** or swipe up to browse all the apps in Luma's drawer. Swipe sideways or tap the arrows to turn a page. Swipe down or tap the back arrow to return.
+- Tap **Apps** or swipe up to browse all the apps in Luma's drawer. Drag sideways to peek at the next page. Release past halfway or flick to turn the page. You can also tap the arrows. Swipe down or tap the back arrow to return.
 - Tap an app in the **drawer** or **tray** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
 - Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in Luma. Press **A** when you want to switch. A pinned folder opens in Luma.
 - Tap the **house** to return to Luma.

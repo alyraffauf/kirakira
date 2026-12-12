@@ -223,7 +223,7 @@ final class CompanionView extends View {
         float x = e.getX() * 1280 / getWidth(), y = e.getY() * 960 / getHeight();
         int action = e.getActionMasked();
         if (drawer != null) {
-            drawer.touch(action, x, y, tray);
+            drawer.touch(e, x, y, tray);
             return true;
         }
         switch (action) {
