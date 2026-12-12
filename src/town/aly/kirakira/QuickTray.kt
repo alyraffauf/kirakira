@@ -19,9 +19,23 @@ class QuickTray(
     private val glass = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pillClip = Path()
 
     init {
+        glow.shader =
+            RadialGradient(
+                0f,
+                0f,
+                76f,
+                intArrayOf(
+                    Palette.withAlpha(colors.accent, if (colors.dark) 148 else 102),
+                    Palette.withAlpha(colors.accent, if (colors.dark) 76 else 52),
+                    Palette.withAlpha(colors.accent, 0),
+                ),
+                floatArrayOf(0f, .52f, 1f),
+                CLAMP,
+            )
         glass.setShader(
             LinearGradient(
                 0f,
@@ -135,68 +149,35 @@ class QuickTray(
         c.save()
         c.clipPath(pillClip)
         c.drawRect(middle - radius, y - 56, middle + radius, y - 4, sheen)
+
+        val t = Motion.spring(progress, 0f)
+        val active = focused in 0 until count
+        val moving = active && previous in 0 until count && previous != focused && t < 1f
+        if (active) {
+            // Glide between neighbors. Wrapping must never highlight the slots in between.
+            if (moving && abs(focused - previous) == 1) {
+                highlight(c, x(previous) + (focused - previous) * step * t, 1f)
+            } else {
+                if (moving) highlight(c, x(previous), 1f - t)
+                highlight(c, x(focused), t)
+            }
+        }
         c.restore()
         c.drawRoundRect(middle - radius, y - 56, middle + radius, y + 56, 56f, 56f, rim)
-
-        val spring = Motion.spring(progress, 1.32f)
-        val wobble = Motion.wobble(progress)
-        val hasGlide = focused in 0 until count && previous in 0 until count && previous != focused
-        if (focused in 0 until count) {
-            val targetX = x(focused)
-            val fromX = if (hasGlide) x(previous) else targetX
-            val glideX = fromX + (targetX - fromX) * spring
-            val barHalf = 15f + (if (hasGlide) 13f * Motion.peak(progress) else 0f)
-            // Flowing mint bloom + glossy jelly underline pill gliding between tray slots.
-            draw.bitmap(
-                c,
-                home.art.halo,
-                glideX - 68,
-                y - 14 * spring - 68,
-                glideX + 68,
-                y - 14 * spring + 68,
-                false,
-            )
-            draw.jellyPill(
-                c,
-                glideX - barHalf,
-                y + 42.5f,
-                glideX + barHalf,
-                y + 50.5f,
-                colors.accent,
-                colors.accentGlow,
-            )
-        }
-        val settle = 1f - Motion.smooth(minOf(1f, progress * 1.45f))
-        val hopDir =
-            if (hasGlide) (if (focused > previous) 1f else -1f)
-            else if ((focused and 1) == 0) 1f else -1f
         for (i in 0 until count) {
             val entry = browser.tray[i]
-            val picked = i == focused
-            val departing = hasGlide && i == previous && settle > 0.01f
-            val t = if (picked) spring else if (departing) settle else 0f
-            val press = if (i == pressed) .91f else 1f
+            val lift =
+                when {
+                    i == focused -> t
+                    moving && i == previous -> 1f - t
+                    else -> 0f
+                }
             val x = x(i)
-            val cy = y - 14 * t
-            val r = (37 + 10.5f * t) * press
-            c.save()
-            if (picked && wobble != 0f) {
-                c.translate(x, cy)
-                c.rotate(hopDir * 2.6f * wobble)
-                c.scale(1f + .055f * wobble, 1f - .05f * wobble)
-                c.translate(-x, -cy)
-            }
+            val cy = if (home.glow) y - 5f * lift else y
+            val r = (37f + 2f * lift) * if (i == pressed) .91f else 1f
             if (entry.folder()) {
                 val edge = 1.25f * r
-                draw.bitmap(
-                    c,
-                    if (picked) home.art.litGlass else base,
-                    x - edge,
-                    cy - edge,
-                    x + edge,
-                    cy + edge,
-                    false,
-                )
+                draw.bitmap(c, base, x - edge, cy - edge, x + edge, cy + edge, false)
             }
             val icon = home.art.tile(entry)
             if (icon != null) {
@@ -204,30 +185,24 @@ class QuickTray(
             } else {
                 draw.box(c, x - r, cy - r, x + r, cy + r, 21f, colors.tile)
             }
-            if (entry.favorite) {
-                draw.heart(c, x + r - 5, cy - r + 6, 14f, colors)
-            }
-            c.restore()
-            // Twin tiny KiraKira sparkles twinkle as a tray charm pops up.
-            if (picked && progress > 0f && progress < 1f) {
-                val s = Motion.peak(progress)
-                draw.sparkle(
-                    c,
-                    x + r * .95f,
-                    cy - r * .92f,
-                    12f * s,
-                    colors.starGold,
-                    18f * progress,
-                )
-                draw.sparkle(
-                    c,
-                    x - r * .95f,
-                    cy - r * .68f,
-                    9.5f * s,
-                    colors.accent,
-                    -16f * progress,
-                )
-            }
+            if (entry.favorite) draw.heart(c, x + r - 11f, cy - r + 11f, 11.5f, colors)
         }
+    }
+
+    private fun highlight(c: Canvas, x: Float, amount: Float) {
+        if (amount <= 0f) return
+        val alpha = (amount * 255).toInt()
+        val ink = Palette.withAlpha(colors.accentInk, alpha)
+        if (!home.glow) {
+            draw.brackets(c, colors, x, y, 43f, ink)
+            return
+        }
+        glow.alpha = alpha
+        c.save()
+        c.translate(x, y + 30f)
+        c.scale(1f, 1.28f)
+        c.drawCircle(0f, 0f, 76f, glow)
+        c.restore()
+        draw.box(c, x - 13f, y + 39f, x + 13f, y + 44f, 2.5f, ink)
     }
 }

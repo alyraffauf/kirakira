@@ -61,13 +61,13 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private var committing = false
     private var grabX = 0f
     private var grabY = 0f
-    private val corners = Path()
     private val focus: View
     private var oldStart = -1
     private var oldTab = ""
     private var prevCursor = -1
     private var prevQuick = -1
     private var oldQuick = -1
+    private var trayStarted = 0L
     private var toolFromX = -1f
     private var toolStarted = 0L
     private var cachedTitleItem: Entry? = null
@@ -200,8 +200,11 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             !jump && !committing && !dragging && !browser.inTray() && home.tool < 0
         prevCursor = if (samePageMove && oldCursor != browser.cursor) oldCursor else -1
         oldCursor = browser.cursor
-        prevQuick = if (browser.inTray() && oldQuick >= 0 && oldQuick != browser.quick) oldQuick else -1
-        oldQuick = browser.quick
+        if (oldQuick != browser.quick) {
+            prevQuick = oldQuick
+            oldQuick = browser.quick
+            trayStarted = now
+        }
         fromX = if (jump) x else fromX + (toX - fromX) * fraction
         fromY = if (jump) y else fromY + (toY - fromY) * fraction
         toX = x
@@ -551,8 +554,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 if (browser.moving()) Palette.withAlpha(colors.blue, 0x3a) else colors.accentGlow,
             )
         } else {
-            brackets(
+            draw.brackets(
                 c,
+                colors,
                 x,
                 y,
                 half,
@@ -567,27 +571,6 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (shine < 1 || arriving) {
             focus.postInvalidateOnAnimation()
         }
-    }
-
-    private fun brackets(c: Canvas, x: Float, y: Float, r: Float, tint: Int) {
-        corners.rewind()
-        val rad = r * .32f
-        val arm = r * .49f
-        corners.moveTo(-r + arm, -r)
-        corners.lineTo(-r + rad, -r)
-        corners.quadTo(-r, -r, -r, -r + rad)
-        corners.lineTo(-r, -r + arm)
-        c.save()
-        c.translate(x, y)
-        for (i in 0 until 4) {
-            c.drawPath(
-                corners,
-                draw.stroke(colors.color(0x80ffffff.toInt(), 0x4012182c), r * .127f),
-            )
-            c.drawPath(corners, draw.stroke(tint, r * .088f))
-            c.rotate(90f)
-        }
-        c.restore()
     }
 
     private fun toolX(i: Int): Float {
@@ -662,7 +645,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                     2.2f,
                 )
             } else {
-                brackets(c, gx, 64f, 51f, colors.accent)
+                draw.brackets(c, colors, gx, 64f, 51f, colors.accent)
             }
             if (t > 0f && t < 1f) {
                 val s = Motion.peak(t)
@@ -1083,7 +1066,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (browser.inTray()) {
             val fraction =
                 if (android.animation.ValueAnimator.areAnimatorsEnabled())
-                    Motion.progress(drawingTime - started, 235)
+                    Motion.progress(drawingTime - trayStarted, 170)
                 else 1f
             tray.render(c, fraction, prevQuick, heldShortcut)
             if (fraction < 1) {

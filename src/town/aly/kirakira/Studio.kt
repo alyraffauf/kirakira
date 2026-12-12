@@ -76,6 +76,27 @@ class Studio(context: Context) {
         c.drawText(value, x, y, text)
     }
 
+    fun brackets(c: Canvas, colors: Palette, x: Float, y: Float, r: Float, tint: Int) {
+        path.rewind()
+        val rad = r * .32f
+        val arm = r * .49f
+        path.moveTo(-r + arm, -r)
+        path.lineTo(-r + rad, -r)
+        path.quadTo(-r, -r, -r, -r + rad)
+        path.lineTo(-r, -r + arm)
+        c.save()
+        c.translate(x, y)
+        val shadow = colors.color(0x80ffffff.toInt(), 0x4012182c)
+        val alpha = (shadow ushr 24) * (tint ushr 24) / 255
+        val outline = Palette.withAlpha(shadow, alpha)
+        for (i in 0 until 4) {
+            c.drawPath(path, stroke(outline, r * .127f))
+            c.drawPath(path, stroke(tint, r * .088f))
+            c.rotate(90f)
+        }
+        c.restore()
+    }
+
     fun heart(c: Canvas, x: Float, y: Float, r: Float, colors: Palette) {
         // Soft cushion shadow + porcelain charm ring + glossy berry-rose heart.
         c.drawCircle(x, y + r * .16f, r * 1.06f, fill(colors.color(0x28344c68, 0x6202060e)))
