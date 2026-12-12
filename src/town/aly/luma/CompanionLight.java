@@ -84,7 +84,7 @@ final class CompanionLight {
                     if (!dragging && levels.linked()) {
                         levels.follow(primary());
                         apply();
-                        activity.refresh();
+                        activity.controlsChanged();
                     }
                 }
             };
@@ -156,6 +156,6 @@ final class CompanionLight {
         levels.link(false, 0);
         Toast.makeText(activity, "Only the lower screen could be adjusted.", Toast.LENGTH_SHORT)
                 .show();
-        activity.refresh();
+        activity.controlsChanged();
     }
 }

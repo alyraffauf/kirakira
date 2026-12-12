@@ -127,6 +127,7 @@ public final class Companion extends Activity {
         if (view == null) return;
         visible = true;
         light.start();
+        controlsChanged();
         Home.immersive(getWindow());
         tick.run();
     }
@@ -145,6 +146,10 @@ public final class Companion extends Activity {
         handler.removeCallbacksAndMessages(null);
         if (home != null && home.companion == this) home.companion = null;
         super.onDestroy();
+    }
+
+    void controlsChanged() {
+        if (view != null) view.controlsChanged();
     }
 
     void refresh() {
@@ -167,6 +172,7 @@ public final class Companion extends Activity {
                                     badges = result;
                                     nextCheck = SystemClock.uptimeMillis() + 60_000;
                                     loading = false;
+                                    if (changed) controlsChanged();
                                     if (changed && list != null)
                                         list.setText(Panels.badgeLabels(result, view.colors));
                                     refresh();
@@ -254,6 +260,10 @@ public final class Companion extends Activity {
     // The controller stays with the running game, including while this prompt is open.
     private AlertDialog favoritePrompt;
 
+    boolean promptOpen() {
+        return favoritePrompt != null;
+    }
+
     void askFavorite(Entry entry) {
         if (entry.folder()) return;
         AlertDialog prompt =
@@ -278,9 +288,11 @@ public final class Companion extends Activity {
         prompt.setOnDismissListener(
                 d -> {
                     favoritePrompt = null;
+                    controlsChanged();
                     if (visible) light.touch(true);
                 });
         prompt.show();
+        controlsChanged();
         Panels.decorate(prompt, view.colors, view.draw);
         prompt.getWindow().setLayout(Math.min(view.getWidth() - 80, 940), -2);
     }

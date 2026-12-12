@@ -2,6 +2,7 @@ package town.aly.luma;
 
 /** The slider is the awake level. Dimming and blanking never write to Android's setting. */
 final class ScreenLevels {
+    static final int MIN_PERCENT = 2;
     private float level;
     private boolean linked;
     private final boolean autoDim;
@@ -48,7 +49,7 @@ final class ScreenLevels {
     /** Only deliberate slider movement can request a change to the primary display. */
     int slide(float value) {
         idle = false;
-        level = Math.max(.02f, Math.min(1f, value));
+        level = Math.max(MIN_PERCENT / 100f, Math.min(1f, value));
         if (!linked) return -1;
         int brightness = 1 + Math.round(level * 254);
         level = primaryLevel(brightness);

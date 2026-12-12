@@ -14,6 +14,7 @@ final class CompanionView extends View {
     final Studio draw;
     final Palette colors;
     private final QuickTray tray;
+    private final CanvasAccess access;
     private final Paint shade = new Paint();
     Bitmap banner, cover, field, glass;
     AppDrawer drawer;
@@ -28,7 +29,7 @@ final class CompanionView extends View {
     private final Runnable hideSlider =
             () -> {
                 slider = false;
-                invalidate();
+                controlsChanged();
             };
 
     private enum Target {
@@ -74,7 +75,133 @@ final class CompanionView extends View {
                         },
                         new float[] {0, .20f, .33f, .73f, 1},
                         Shader.TileMode.CLAMP));
-        setContentDescription("Companion for " + item.title);
+        access = new CanvasAccess(this, 1280, 960, this::describe);
+    }
+
+    @Override
+    public CanvasAccess getAccessibilityNodeProvider() {
+        return access;
+    }
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        return access.hover(event) || super.dispatchHoverEvent(event);
+    }
+
+    void controlsChanged() {
+        access.changed();
+        invalidate();
+    }
+
+    private void describe(CanvasAccess out) {
+        if (activity.promptOpen()) return;
+        if (activity.sleeping()) {
+            out.add("wake", "Wake lower screen", 0, 0, 1280, 960, () -> activate(Target.WAKE));
+            return;
+        }
+        if (badgesOpen) {
+            out.add("title", item.title + " achievements", 0, 0, 1060, 145, null);
+            out.add(
+                    "close",
+                    "Close achievements",
+                    1060,
+                    0,
+                    1280,
+                    145,
+                    () -> activate(Target.CLOSE));
+            return;
+        }
+        if (drawer != null) drawer.describe(out);
+        else {
+            out.add("home", "Home", 0, 0, 211, 135, () -> activate(Target.HOME));
+            if (slider) {
+                ScreenLevels levels = activity.light.levels;
+                out.add(
+                        "link",
+                        levels.linked()
+                                ? "Both screens, unlink brightness"
+                                : "Lower screen, link brightness",
+                        211,
+                        0,
+                        478,
+                        135,
+                        () -> activate(Target.LINK));
+                out.add(
+                                "level",
+                                levels.linked()
+                                        ? "Brightness of both screens"
+                                        : "Lower screen brightness",
+                                478,
+                                0,
+                                893,
+                                135,
+                                null)
+                        .slider(
+                                ScreenLevels.MIN_PERCENT,
+                                Math.round(levels.level() * 100),
+                                value -> {
+                                    activity.light.touch(false);
+                                    activity.light.slide(value / 100f);
+                                    activity.light.finishSlide();
+                                    activity.light.touch(true);
+                                    controlsChanged();
+                                });
+            } else out.add("apps", "Apps", 211, 0, 478, 135, () -> activate(Target.APPS));
+            out.add(
+                    "sun",
+                    slider ? "Hide brightness" : "Brightness",
+                    893,
+                    0,
+                    1069,
+                    135,
+                    () -> activate(Target.SUN));
+            out.add("moon", "Blank lower screen", 1069, 0, 1280, 135, () -> activate(Target.MOON));
+            String playing = "Playing " + CanvasAccess.label(item);
+            out.add("playing", playing, 0, 135, 1280, 673, null)
+                    .liveLabel(
+                            () ->
+                                    playing
+                                            + ", elapsed "
+                                            + PlaySession.elapsed(
+                                                    SystemClock.uptimeMillis() - activity.started));
+            Achievements.Score score = home.achievements.score(item);
+            if (score != null)
+                out.add(
+                        "achievements",
+                        "Achievements, " + score.earned() + " of " + score.total() + " earned",
+                        0,
+                        673,
+                        1280,
+                        790,
+                        () -> activate(Target.TROPHY));
+        }
+        for (int i = 0; i < home.browser.tray.size(); i++) {
+            float x = tray.x(i);
+            shortcut(
+                    out,
+                    home.browser.tray.get(i),
+                    true,
+                    x - tray.step / 2,
+                    tray.y - 69,
+                    x + tray.step / 2,
+                    tray.y + 69);
+        }
+    }
+
+    void shortcut(CanvasAccess out, Entry entry, boolean pin, float l, float t, float r, float b) {
+        CanvasAccess.Control control =
+                out.add(
+                        (pin ? "pin/" : "app/") + entry.key,
+                        (pin ? "Tray, " : "") + CanvasAccess.label(entry),
+                        l,
+                        t,
+                        r,
+                        b,
+                        () -> open(entry));
+        if (!entry.folder())
+            control.hold(
+                    entry.favorite ? "Remove from favorites" : "Add to favorites",
+                    () -> activity.askFavorite(entry));
     }
 
     @Override
@@ -231,6 +358,10 @@ final class CompanionView extends View {
             }
             return;
         }
+        open(entry);
+    }
+
+    private void open(Entry entry) {
         if (drawer != null) closeDrawer();
         activity.shortcut(entry);
     }
@@ -238,11 +369,11 @@ final class CompanionView extends View {
     private void openDrawer() {
         slider = false;
         drawer = new AppDrawer(this, activity);
-        drawerY.settle(0, drag.time);
+        drawerY.settle(0, SystemClock.uptimeMillis());
     }
 
     void dismissDrawer() {
-        drawerY.settle(drawerHeight, drag.time);
+        drawerY.settle(drawerHeight, SystemClock.uptimeMillis());
         invalidate();
     }
 
@@ -252,7 +383,30 @@ final class CompanionView extends View {
         drawer = null;
         home.art.loadTile(item);
         for (Entry entry : home.browser.tray) home.art.loadTile(entry);
-        invalidate();
+        controlsChanged();
+    }
+
+    private void activate(Target target) {
+        removeCallbacks(hideSlider);
+        // Accessibility actions bypass the activity's touch dispatcher.
+        activity.light.touch(true);
+        switch (target) {
+            case WAKE, MOON -> {
+                slider = false;
+                activity.toggleBlack();
+            }
+            case HOME -> activity.goHome(null);
+            case APPS -> openDrawer();
+            case LINK -> activity.light.toggle();
+            case TROPHY, CLOSE -> {
+                slider = false;
+                activity.toggleBadges();
+            }
+            case SUN -> slider = !slider;
+            case NONE -> slider = false;
+            default -> {}
+        }
+        controlsChanged();
     }
 
     @Override
@@ -286,6 +440,7 @@ final class CompanionView extends View {
                 drawerY.settle(open ? 0 : drawerHeight, drag.time);
                 pulling = false;
                 down = Target.NONE;
+                access.changed();
             }
             invalidate();
             return true;
@@ -303,7 +458,8 @@ final class CompanionView extends View {
             case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (down == Target.SLIDER) activity.light.finishSlide();
                 down = Target.NONE;
-                if (slider) postDelayed(hideSlider, 4000);
+                if (slider && !access.exploring()) postDelayed(hideSlider, 4000);
+                access.changed();
                 return true;
             }
         }
@@ -312,31 +468,18 @@ final class CompanionView extends View {
             invalidate();
         }
         if (action == MotionEvent.ACTION_UP) {
-            if (down == Target.SLIDER) activity.light.finishSlide();
-            else if (!drag.horizontal && !drag.vertical && down == hit(x, y)) {
-                switch (down) {
-                    case WAKE, MOON -> {
-                        slider = false;
-                        activity.toggleBlack();
-                    }
-                    case HOME -> activity.goHome(null);
-                    case APPS -> openDrawer();
-                    case LINK -> activity.light.toggle();
-                    case TROPHY, CLOSE -> {
-                        slider = false;
-                        activity.toggleBadges();
-                    }
-                    case PIN -> {
-                        slider = false;
-                        if (pin >= 0 && pin == tray.hit(x, y)) pick(home.browser.tray.get(pin));
-                    }
-                    case SUN -> slider = !slider;
-                    case NONE -> slider = false;
-                    default -> {}
-                }
+            if (down == Target.SLIDER) {
+                activity.light.finishSlide();
+                access.changed();
+            } else if (!drag.horizontal && !drag.vertical && down == hit(x, y)) {
+                if (down == Target.PIN) {
+                    slider = false;
+                    if (pin >= 0 && pin == tray.hit(x, y)) pick(home.browser.tray.get(pin));
+                    access.changed();
+                } else activate(down);
             }
             down = Target.NONE;
-            if (slider) postDelayed(hideSlider, 4000);
+            if (slider && !access.exploring()) postDelayed(hideSlider, 4000);
             invalidate();
         }
         return true;

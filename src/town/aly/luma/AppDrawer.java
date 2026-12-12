@@ -6,7 +6,7 @@ import android.graphics.Paint;
 
 import java.util.List;
 
-/** A touch-only Apps page. The upper activity retains the controller while it is open. */
+/** The lower Apps page. The upper activity retains the controller while it is open. */
 final class AppDrawer {
     private final CompanionView view;
     private final Companion activity;
@@ -28,6 +28,30 @@ final class AppDrawer {
         activity.home.art.loadApps(apps, pages);
     }
 
+    void describe(CanvasAccess out) {
+        out.add("back", "Close apps", 0, 0, 200, 130, view::dismissDrawer);
+        if (apps.isEmpty()) out.add("empty", "No apps available", 0, 130, 1280, 680, null);
+        for (int i = pages.start(); i < pages.end(); i++) {
+            float x = AppPages.x(i), y = AppPages.y(i);
+            view.shortcut(out, apps.get(i), false, x - 110, y - 106, x + 110, y + 141);
+        }
+        if (pages.pages <= 1) return;
+        out.pages(this::turn);
+        String position = ", page " + (pages.page() + 1) + " of " + pages.pages;
+        out.add("previous", "Previous page" + position, 0, 685, 210, 810, () -> turn(-1));
+        out.add("next", "Next page" + position, 1070, 685, 1280, 810, () -> turn(1));
+    }
+
+    private void turn(int direction) {
+        pages.settle(direction, android.os.SystemClock.uptimeMillis());
+        pageChanged();
+    }
+
+    private void pageChanged() {
+        activity.home.art.loadApps(apps, pages);
+        view.controlsChanged();
+    }
+
     void render(Canvas c) {
         draw.hinge(c, 1280, colors);
         draw.glyphs.draw(c, "arrow-left-bold", 100, 64, 62, 0xff9ab6d7);
@@ -36,7 +60,9 @@ final class AppDrawer {
         if (apps.isEmpty()) draw.center(c, "No apps available", 640, 444, 44, colors.muted);
         boolean enabled = ValueAnimator.areAnimatorsEnabled();
         long now = view.getDrawingTime();
+        int before = pages.page();
         if (pages.animate(now, enabled)) view.postInvalidateOnAnimation();
+        if (before != pages.page()) pageChanged();
 
         float dx = pages.offset();
         int neighbor = dx < 0 ? 1 : -1;
@@ -101,8 +127,8 @@ final class AppDrawer {
             else tap(x, y, tray, drag.time);
             pressed = -1;
         }
-        if (page != pages.page()) activity.home.art.loadApps(apps, pages);
-        view.invalidate();
+        if (page != pages.page()) pageChanged();
+        else view.invalidate();
     }
 
     private void tap(float x, float y, QuickTray tray, long now) {
