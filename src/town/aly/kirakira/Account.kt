@@ -16,7 +16,9 @@ class Account(context: Context) {
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore")
         store.load(null)
-        if (store.containsAlias(ALIAS)) return store.getKey(ALIAS, null) as SecretKey
+        if (store.containsAlias(ALIAS)) {
+            (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        }
         val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
