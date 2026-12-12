@@ -111,7 +111,7 @@ object ArtProperties {
         val order = games(masks)
         val tile = choice(order, t)
         val banner = choice(order, h)
-        val system = Entry("gba", "GBA", Fixtures.ADVANCE, null)
+        val system = Entry("gba", "GBA", Fixtures.ADVANCE)
         FolderArt.select(system, order, tile, banner)
         check(system, order, tile, banner)
         FolderArt.select(system, order, null, null)
@@ -120,7 +120,7 @@ object ArtProperties {
         b.shelf.names.put(ID, "Art")
         b.shelf.add(Shelf.HOME, ID)
         b.shelf.add(Shelf.TRAY, ID)
-        val folder = Entry(ID, "Art", null, null)
+        val folder = Entry(ID, "Art")
         b.index.put(ID, folder)
         for (e in order) {
             b.shelf.add(ID, e.key)

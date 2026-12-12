@@ -9,7 +9,6 @@ import java.io.*
 import java.util.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 class Artwork(
     context: Context,
@@ -30,6 +29,8 @@ class Artwork(
         private val clipPath: Path?
         private val refs = AtomicInteger(1)
         @Volatile var hardwareDrawn = false
+
+        val usesTile: Boolean get() = backdrop == null && logo == null
 
         fun posterBounds(): RectF? = bounds
 
@@ -163,6 +164,7 @@ class Artwork(
                     ?: Bitmap.createBitmap(posterW, posterH, Bitmap.Config.ARGB_8888)
             val image: Bitmap
             try {
+                if (source.hasAlpha()) scratch.eraseColor(palette.canvas)
                 val c = Canvas(scratch)
                 c.scale(panel.scale, panel.scale)
                 c.translate(tx - frame.left, ty - frame.top)
@@ -486,16 +488,7 @@ class Artwork(
     private val context = context.applicationContext
     private val lowRam = isLowRam(this.context)
     private val main = Handler(Looper.getMainLooper())
-    private val tiles =
-        ThreadPoolExecutor(
-            1,
-            1,
-            0L,
-            TimeUnit.MILLISECONDS,
-            LinkedBlockingQueue(),
-            workerThreads("KiraKira-Tiles"),
-        )
-    private var tileGeneration = 0
+    private val tiles = Executors.newSingleThreadExecutor(workerThreads("KiraKira-Tiles"))
     private val scenes =
         ThreadPoolExecutor(
             2,
@@ -505,7 +498,7 @@ class Artwork(
             PriorityBlockingQueue(),
             workerThreads("KiraKira-Scenes"),
         )
-    private val sequence = AtomicLong(0)
+    private var sequence = 0L
     private val cache: LruCache<Entry, Scene> =
         object : LruCache<Entry, Scene>((if (lowRam) 14 else 18) * 1024 * 1024) {
             override fun sizeOf(e: Entry, scene: Scene): Int = scene.size()
@@ -521,16 +514,14 @@ class Artwork(
                 }
             }
         }
-    private val icons: LruCache<Entry, Bitmap> = LruCache(if (lowRam) 36 else 48)
+    private val icons = TileCache<Bitmap>(lowRam, ::decodeTile)
     private val scratchPool = ArrayDeque<Bitmap>(2)
     private val trimScratch = Runnable { clearScratchPool() }
-    private val pending: MutableSet<Entry> = HashSet()
-    private val visibleTiles: MutableSet<Entry> = HashSet()
     private val studio = Studio(this.context)
     private val material = Porcelain(palette)
-    @Volatile private var wanted: Entry? = null
-    @Volatile private var predicted: Entry? = null
-    @Volatile private var neighbor: Entry? = null
+    private var wanted: Entry? = null
+    private var predicted: Entry? = null
+    private var neighbor: Entry? = null
     @Volatile private var closed = false
     @Volatile var wallpaperHardwareDrawn = false
     var wallpaper: Bitmap? = null
@@ -590,13 +581,12 @@ class Artwork(
 
     // Only allocate backdrops for the current arrangement. Returning from a game
     // recreates them off the UI thread. A late result cannot refill a stopped Home.
-    private var backgroundGeneration = 0
-    private var arrangement: Pair<PanelLayout, PanelLayout?>? = null
+    @Volatile private var backgroundGeneration = 0
+    @Volatile private var arrangement: Pair<PanelLayout, PanelLayout?>? = null
 
     internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout?) {
         val screens = gridLayout to heroLayout
         if (closed || arrangement == screens) return
-        icons.resize(if (lowRam) 44 else 64)
         if (heroLayout == null) {
             releaseScenes()
             panel = null
@@ -611,7 +601,7 @@ class Artwork(
         scenes.execute(
             PriorityJob(
                 0,
-                sequence.incrementAndGet(),
+                ++sequence,
                 {
                     if (closed || generation != backgroundGeneration) return@PriorityJob
                     val background = Porcelain(palette)
@@ -640,15 +630,6 @@ class Artwork(
         )
     }
 
-    fun closeDrawer() {
-        if (arrangement != null) return
-        ++tileGeneration
-        tiles.queue.clear()
-        pending.clear()
-        visibleTiles.clear()
-        icons.resize(Shelf.TRAY_SIZE + 2)
-    }
-
     fun stopHome(keepCompanion: Boolean = false) {
         ++backgroundGeneration
         arrangement = null
@@ -662,14 +643,7 @@ class Artwork(
             glass = null
         }
         releaseScenes()
-        closeDrawer()
-    }
-
-    fun trimMemory(keepCompanion: Boolean) {
-        stopHome(keepCompanion)
-        if (!keepCompanion) {
-            icons.evictAll()
-        }
+        if (!keepCompanion) icons.clear()
     }
 
     private fun changed() {
@@ -678,76 +652,39 @@ class Artwork(
         }
     }
 
-    fun tile(item: Entry): Bitmap? = icons.get(item)
+    fun tile(item: Entry): Bitmap? = icons[item]
 
-    fun loadPage(browser: Browser, stride: Int) {
-        val targetCache = (browser.capacity() * 2 + 12).coerceIn(32, if (lowRam) 44 else 64)
-        if (icons.maxSize() != targetCache) {
-            icons.resize(targetCache)
-        }
-        visibleTiles.clear()
-        for (shortcut in browser.tray) {
-            visibleTiles.add(shortcut)
-            loadTile(shortcut)
-        }
-        val count = browser.items.size
-        val start = browser.start()
-        val size = browser.capacity()
-        for (i in start until minOf(count, start + size)) {
-            val game = browser.items[i]
-            visibleTiles.add(game)
-            loadTile(game)
-        }
-        // Spread texture uploads over several moves before crossing a page boundary.
-        if (count <= size) return
-        val step = if (stride < 0) -1 else 1
-        for (i in 1..size) {
-            val index = Math.floorMod(browser.cursor + step * i, count)
-            val game = browser.items[index]
-            if (!visibleTiles.contains(game)) {
-                loadTile(game)
-            }
-        }
+    fun loadPage(browser: Browser, stride: Int) = icons.loadPage(browser, stride)
+
+    fun warmFolder(games: List<Entry>, start: Int, size: Int) = icons.warmFolder(games, start, size)
+
+    fun previewPage(browser: Browser, anchor: Int, neighbor: Int) =
+        icons.previewPage(browser, anchor, neighbor)
+
+    fun finishPreview() = icons.finishPreview(TileCache.Preview.GRID)
+
+    fun finishHeroPreview() {
+        if (neighbor == null) return
+        neighbor = null
+        cancelUnusedScenes()
+        icons.finishPreview(TileCache.Preview.HERO)
     }
 
-    fun previewPage(browser: Browser, page: Int) {
-        val start = page * browser.capacity()
-        val end = minOf(browser.items.size, start + browser.capacity())
-        for (i in start until end) {
-            val entry = browser.items[i]
-            visibleTiles.add(entry)
-            loadTile(entry)
-        }
-    }
+    fun loadCompanion(item: Entry, tray: List<Entry>) = icons.loadCompanion(item, tray)
 
-    // Decode the current page first, then both neighbors before a finger can expose them.
-    fun loadApps(apps: List<Entry>, pages: AppPages) {
-        icons.resize(3 * AppPages.SIZE + Shelf.TRAY_SIZE + 1)
-        visibleTiles.clear()
-        for (n in 0 until minOf(3, pages.pages)) {
-            val start = pages.relative(if (n == 2) -1 else n) * AppPages.SIZE
-            val end = minOf(apps.size, start + AppPages.SIZE)
-            for (i in start until end) {
-                val app = apps[i]
-                visibleTiles.add(app)
-                loadTile(app)
-            }
-        }
-    }
+    fun loadApps(apps: List<Entry>, pages: AppPages) = icons.loadApps(apps, pages)
 
-    fun loadTile(item: Entry) {
-        if (closed || icons.get(item) != null || !pending.add(item)) return
-        val generation = tileGeneration
+    private fun decodeTile(item: Entry) {
+        if (closed) return
         val wideGrid = arrangement?.first?.wide == true
         tiles.execute {
-            if (closed || generation != tileGeneration) return@execute
             var cover: Bitmap? =
                 if (item.app != null) null
                 else if (item.folder()) decodeCover(item.cover, 178, 167, false)
                 else decode(item.cover, 244, false)
             if (item.app != null) {
                 try {
-                    val drawable = context.packageManager.getActivityIcon(item.app)
+                    val drawable = context.packageManager.getActivityIcon(item.app.component)
                     val appBitmap = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
                     drawable.setBounds(0, 0, 224, 224)
                     drawable.draw(Canvas(appBitmap))
@@ -764,17 +701,11 @@ class Artwork(
                     cover?.recycle()
                 }
             main.post {
-                if (closed || generation != tileGeneration) {
+                if (closed || !icons.complete(item, icon)) {
                     icon.recycle()
-                    return@post
-                }
-                pending.remove(item)
-                icons.put(item, icon)
-                if (wanted != null && item === wanted && current == null) {
+                } else if (item === wanted && current?.usesTile != false) {
                     changed()
-                } else if (
-                    arrangement == null || item === neighbor || visibleTiles.contains(item)
-                ) {
+                } else if (icons.isVisible(item)) {
                     pageChanged()
                 }
             }
@@ -788,14 +719,11 @@ class Artwork(
     private val loading = hashMapOf<Entry, Runnable>()
 
     fun preview(entry: Entry): Scene? {
-        val active = current
-        if (entry === wanted && active != null) {
-            active.hardwareDrawn = true
-            return active
-        }
+        if (entry === wanted) return current?.also { it.hardwareDrawn = true }
         if (entry !== neighbor) {
             neighbor = entry
-            loadTile(entry)
+            cancelUnusedScenes()
+            icons.previewItem(entry)
             preload(entry, 1)
         }
         return cache.get(entry)?.also { it.hardwareDrawn = true }
@@ -820,16 +748,20 @@ class Artwork(
         wanted = item
         neighbor = null
         predicted = next
-        loading.entries.removeIf { pair ->
-            pair.key !== item && pair.key !== next && scenes.remove(pair.value)
-        }
+        cancelUnusedScenes()
         setCurrent(if (item == null) null else cache.get(item))
         preload(item, 0)
         preload(next, 2)
     }
 
     private fun isStillNeeded(item: Entry): Boolean =
-        !closed && (item === wanted || item === predicted || item === neighbor)
+        item === wanted || item === predicted || item === neighbor
+
+    // Only cancel jobs that are still queued. If the user comes back to an in-flight
+    // decode, the main-thread completion will see the renewed selection.
+    private fun cancelUnusedScenes() {
+        loading.entries.removeIf { !isStillNeeded(it.key) && scenes.remove(it.value) }
+    }
 
     private fun preload(item: Entry?, priority: Int) {
         if (
@@ -846,31 +778,19 @@ class Artwork(
         job =
             PriorityJob(
                 priority,
-                sequence.incrementAndGet(),
+                ++sequence,
                 {
-                    if (!isStillNeeded(item)) {
-                        main.post { loading.remove(item, job) }
-                        return@PriorityJob
-                    }
                     val ready =
                         Scene(item, layout, hideLogo, palette, ::acquireScratch, ::releaseScratch)
-                    if (!isStillNeeded(item)) {
-                        ready.dispose()
-                        main.post { loading.remove(item, job) }
-                        return@PriorityJob
-                    }
                     main.post {
                         if (!loading.remove(item, job) || !isStillNeeded(item)) {
                             ready.dispose()
                             return@post
                         }
+                        if (item === wanted) setCurrent(ready)
                         cache.put(item, ready)
-                        if (item === wanted) {
-                            setCurrent(ready)
-                            sceneReady()
-                        } else if (item === neighbor) {
-                            pageChanged()
-                        }
+                        if (item === wanted) sceneReady()
+                        else if (item === neighbor) pageChanged()
                     }
                 },
             )
@@ -886,7 +806,6 @@ class Artwork(
         wanted = null
         neighbor = null
         predicted = null
-        visibleTiles.clear()
     }
 
     fun close() {
@@ -895,7 +814,6 @@ class Artwork(
         scenes.shutdownNow()
         tiles.shutdownNow()
         stopHome(false)
-        icons.evictAll()
     }
 
     companion object {
@@ -918,62 +836,38 @@ class Artwork(
             )
         }
 
-        fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? {
-            if (file == null) return null
-            try {
-                return ImageDecoder.decodeBitmap(
-                    ImageDecoder.createSource(file),
-                    { decoder, info, _ ->
-                        val w = info.size.width
-                        val h = info.size.height
-                        if (maxOf(w, h) > max) {
-                            val scale = max.toFloat() / maxOf(w, h)
-                            decoder.setTargetSize(
-                                maxOf(1, Math.round(w * scale)),
-                                maxOf(1, Math.round(h * scale)),
-                            )
-                        }
-                        if (lowRam) {
-                            decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
-                        }
-                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
-                    },
-                )
-            } catch (_: IOException) {
-                return null
-            } catch (_: RuntimeException) {
-                return null
-            }
-        }
+        fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? =
+            decode(file, lowRam) { width, height -> max.toFloat() / maxOf(width, height) }
 
-        /** Decode at the minimum size needed to center-crop into targetW x targetH without upscaling. */
-        fun decodeCover(file: File?, targetW: Int, targetH: Int, lowRam: Boolean = false): Bitmap? {
+        fun decodeCover(file: File?, targetW: Int, targetH: Int, lowRam: Boolean = false): Bitmap? =
+            decode(file, lowRam) { width, height ->
+                maxOf(targetW.toFloat() / width, targetH.toFloat() / height)
+            }
+
+        private inline fun decode(
+            file: File?,
+            lowRam: Boolean,
+            crossinline scaleFor: (Int, Int) -> Float,
+        ): Bitmap? {
             if (file == null) return null
-            try {
-                return ImageDecoder.decodeBitmap(
-                    ImageDecoder.createSource(file),
-                    { decoder, info, _ ->
-                        val w = info.size.width
-                        val h = info.size.height
-                        if (w > 0 && h > 0) {
-                            val scale = maxOf(targetW.toFloat() / w, targetH.toFloat() / h)
-                            if (scale < 1f) {
-                                decoder.setTargetSize(
-                                    maxOf(1, Math.round(w * scale)),
-                                    maxOf(1, Math.round(h * scale)),
-                                )
-                            }
-                        }
-                        if (lowRam) {
-                            decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
-                        }
-                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
-                    },
-                )
+            return try {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                    val width = info.size.width
+                    val height = info.size.height
+                    val scale = scaleFor(width, height)
+                    if (scale < 1f) {
+                        decoder.setTargetSize(
+                            maxOf(1, Math.round(width * scale)),
+                            maxOf(1, Math.round(height * scale)),
+                        )
+                    }
+                    if (lowRam) decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+                }
             } catch (_: IOException) {
-                return null
+                null
             } catch (_: RuntimeException) {
-                return null
+                null
             }
         }
     }

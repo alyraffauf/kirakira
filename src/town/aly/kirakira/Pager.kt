@@ -3,26 +3,26 @@ package town.aly.kirakira
 import kotlin.math.abs
 
 /** Wraparound pages in logical display pixels. Offset always refers to the current anchor. */
-open class Pager(val pages: Int, private var page: Int, val width: Float) {
+open class Pager(val pages: Int, page: Int, val width: Float) {
+    var selectedPage = page
+        private set
     private var crossed = 0
-    private var destination = 0
     private var offset = 0f
     private var releaseOffset = 0f
     private var released = 0L
     private var duration = 0
 
-    fun page(): Int = page
+    fun page(): Int = relative(0)
 
-    fun relative(step: Int): Int = if (pages <= 1) 0 else Math.floorMod(page + step, pages)
+    fun relative(step: Int): Int =
+        if (pages <= 1) 0 else Math.floorMod(selectedPage + crossed + step, pages)
 
     fun offset(): Float = offset
 
     // Change which page we measure from without moving anything on screen.
     private fun anchor(step: Int) {
-        if (move(step)) {
-            offset += step * width
-            crossed += step
-        }
+        offset += step * width
+        crossed += step
     }
 
     fun grab(): Boolean {
@@ -30,7 +30,7 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
         if (abs(offset) > width / 2) {
             anchor(if (offset < 0) 1 else -1)
         }
-        return offset != 0f
+        return offset != 0f || crossed != 0
     }
 
     fun dragBy(dx: Float) {
@@ -39,21 +39,10 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
         if (abs(offset) >= width) anchor(-(offset / width).toInt())
     }
 
-    // Repeated cancellations can leave several screens to travel. The renderer only
-    // draws the anchor and one neighbor. Keep the full distance in releaseOffset.
-    private fun anchorReturn() {
-        if (abs(offset) > width) anchor(-(offset / width).toInt())
-    }
-
     // Dragging past an edge changes the drawing anchor, not the start of this gesture.
     fun finish(cancelled: Boolean, velocity: Float, now: Long): Int {
-        if (!cancelled) {
-            release(velocity, now)
-            return page
-        }
-        settle(-crossed, now)
-        anchorReturn()
-        return destination
+        if (cancelled) settle(0, now) else release(velocity, now)
+        return selectedPage
     }
 
     fun release(velocity: Float, now: Long) {
@@ -61,28 +50,32 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
         // but a reversal toward the starting page must not advance from stale distance.
         val flick = abs(velocity) >= 900 && abs(offset) >= 32
         val advance = if (flick) velocity * offset > 0 else abs(offset) >= width / 2
-        settle(if (advance) (if (offset < 0) 1 else -1) else 0, now)
+        val step = if (!advance) 0 else if (offset < 0) 1 else -1
+        settle(crossed + step, now)
     }
 
+    // Commands compose from the requested page even while an earlier turn is still drawing.
     fun settle(step: Int, now: Long) {
-        if (step != 0) {
-            anchor(step)
-        }
-        destination = page
-        crossed = 0
+        if (!move(step)) return
         released = now
-        releaseOffset = offset
-        duration = if (offset == 0f) 0 else 110 + Math.round(abs(offset) * 150 / width)
+        releaseOffset = offset + (step - crossed) * width
+        duration = if (releaseOffset == 0f) 0 else 110 + Math.round(abs(releaseOffset) * 150 / width)
+        drawFromSelection(releaseOffset)
+    }
+
+    // Repeated cancellations can span several screens. Draw only the anchor and its neighbor
+    // while retaining the full distance in releaseOffset.
+    private fun drawFromSelection(distance: Float) {
+        crossed = 0
+        offset = distance
+        if (abs(offset) > width) anchor(-(offset / width).toInt())
     }
 
     fun animate(now: Long, enabled: Boolean): Boolean {
         if (duration == 0) return false
         val t = if (enabled) Motion.progress(now - released, duration) else 1f
         val remaining = 1 - t
-        offset = releaseOffset * remaining * remaining * remaining
-        page = destination
-        crossed = 0
-        anchorReturn()
+        drawFromSelection(releaseOffset * remaining * remaining * remaining)
         if (t == 1f) {
             duration = 0
         }
@@ -91,7 +84,7 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
 
     fun move(direction: Int): Boolean {
         if (pages <= 1) return false
-        page = relative(direction)
+        selectedPage = Math.floorMod(selectedPage + direction, pages)
         return true
     }
 }

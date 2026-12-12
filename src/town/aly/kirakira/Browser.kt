@@ -5,13 +5,21 @@ import kotlin.math.abs
 
 /** Home and each folder have independent positions. A move is a preview until confirmed. */
 class Browser {
+    // ES-DE identifiers cannot contain a colon. Keep raw system keys distinct from UI routes.
+    companion object {
+        const val APPS = ":apps"
+        const val ALL = ":all"
+        const val RECENT = ":recent"
+        const val FAVORITES = ":favorites"
+        const val SEARCH = ":search"
+    }
+
     val positions = hashMapOf<String, Int>()
     val index = linkedMapOf<String, Entry>()
     val items = mutableListOf<Entry>()
     val tray = mutableListOf<Entry>()
     var quick = -1
     private val gamesBySystem = IdentityHashMap<Platform, MutableList<Entry>>()
-    private var gamesIndexed = false
 
     fun inTray(): Boolean = quick >= 0 && quick < tray.size
 
@@ -27,6 +35,7 @@ class Browser {
         (cursor / columns + 1) * columns >= minOf(items.size, start() + capacity())
 
     lateinit var library: Library
+        private set
 
     fun loaded() = ::library.isInitialized
 
@@ -67,19 +76,19 @@ class Browser {
     fun title(): String {
         return when (tab) {
             Shelf.HOME -> "Library"
-            "apps" -> "Apps"
-            "all" -> "All games"
-            "recent" -> "Recently played"
-            "favorite" -> "Favorites"
-            "search" -> "“" + query + "”"
+            APPS -> "Apps"
+            ALL -> "All games"
+            RECENT -> "Recently played"
+            FAVORITES -> "Favorites"
+            SEARCH -> "“" + query + "”"
             else -> (if (isFolder()) index.getValue(tab).title else "Games")
         }
     }
 
-    fun rebuild() {
+    fun rebuild(library: Library = this.library) {
+        this.library = library
         index.clear()
         gamesBySystem.clear()
-        gamesIndexed = true
         for (game in library.games) {
             index.put(game.key, game)
             game.system?.let { platform ->
@@ -96,13 +105,12 @@ class Browser {
                     system.key,
                     shelf.names.getOrDefault(system.key, system.title),
                     system.system,
-                    null,
                 )
             index.put(folder.key, folder)
         }
         for (id in shelf.names.keys) {
             if (shelf.custom(id)) {
-                index.put(id, Entry(id, shelf.names.getValue(id), null, null))
+                index.put(id, Entry(id, shelf.names.getValue(id)))
             }
         }
         shelf.initializeTray(library.apps)
@@ -128,21 +136,14 @@ class Browser {
         return result
     }
 
-    fun contents(folder: String): MutableList<Entry> {
-        val result = shelf.resolve(folder, index)
-        val entry = index[folder]
-        val platform = entry?.system
-        if (platform != null) {
-            val seen = if (result.isEmpty()) null else HashSet(result)
-            val candidates =
-                if (gamesIndexed) gamesBySystem[platform].orEmpty() else library.games
-            for (e in candidates) {
-                if (e.system === platform && (seen == null || seen.add(e))) {
-                    result.add(e)
-                }
-            }
-        }
-        return result
+    fun contents(folder: String): List<Entry> {
+        val pins = shelf.resolve(folder, index)
+        val platform = index[folder]?.system ?: return pins
+        val games = gamesBySystem[platform].orEmpty()
+        if (pins.isEmpty()) return games
+        val pinned = pins.toHashSet()
+        games.filterTo(pins) { it !in pinned }
+        return pins
     }
 
     fun open(target: String) {
@@ -155,17 +156,17 @@ class Browser {
         items.clear()
         when (target) {
             Shelf.HOME -> items.addAll(shelf.resolve(Shelf.HOME, index))
-            "apps" -> items.addAll(library.apps)
-            "all" -> items.addAll(library.games)
-            "favorite" -> {
+            APPS -> items.addAll(library.apps)
+            ALL -> items.addAll(library.games)
+            FAVORITES -> {
                 library.games.filterTo(items) { it.favorite }
                 library.apps.filterTo(items) { it.favorite }
             }
-            "recent" -> {
+            RECENT -> {
                 library.games.filterTo(items) { it.lastPlayed > 0 }
                 items.sortByDescending { it.lastPlayed }
             }
-            "search" -> {
+            SEARCH -> {
                 val term = query.lowercase(Locale.ROOT)
                 for (e in library.games) {
                     if (e.title.lowercase(Locale.ROOT).contains(term)) {
@@ -182,7 +183,7 @@ class Browser {
                 }
             }
         }
-        if (tab == "all" || tab == "favorite" || tab == "search") {
+        if (tab == ALL || tab == FAVORITES || tab == SEARCH) {
             items.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         }
         cursor = maxOf(0, minOf(items.size - 1, positions.getOrDefault(tab, 0)))
@@ -202,7 +203,7 @@ class Browser {
 
     fun search(text: String) {
         query = text.trim { Character.isWhitespace(it) }
-        open(if (query.isEmpty()) "all" else "search")
+        open(if (query.isEmpty()) ALL else SEARCH)
         cursor = 0
     }
 
@@ -227,7 +228,7 @@ class Browser {
             shelf.reorder(tab, items)
             if (shelf.custom(tab)) {
                 // Artwork caches use Entry identity. Leave the previous snapshot intact.
-                val folder = Entry(tab, shelf.names.getValue(tab), null, null)
+                val folder = Entry(tab, shelf.names.getValue(tab))
                 updateFolder(folder, items)
                 index.put(tab, folder)
                 refreshTray()
@@ -291,32 +292,32 @@ class Browser {
         return Target(folder, if (step > 0) left else minOf(left + columns - 1, last))
     }
 
+    private fun destination(delta: Int): Target {
+        if (abs(delta) == 1) return horizontal(delta)
+        if (!overview() || abs(delta) != columns)
+            return Target(tab, (cursor + delta).coerceIn(items.indices))
+
+        // Home centers short rows. Choose the nearest tile, breaking ties to the right.
+        val start = cursor / columns * columns
+        val next = start + delta
+        if (next !in items.indices) return Target(tab, cursor)
+        val currentSize = minOf(items.size - start, columns)
+        val nextSize = minOf(items.size - next, columns)
+        val column = cursor - start + Math.round((nextSize - currentSize) / 2f)
+        return Target(tab, next + column.coerceIn(0, nextSize - 1))
+    }
+
     fun predicted(stride: Int): Entry? {
-        if (items.isEmpty()) return null
-        if (abs(stride) != 1) return items[Math.floorMod(cursor + stride, items.size)]
-        val target = horizontal(stride)
+        if (items.isEmpty() || moving()) return selected()
+        val target = destination(stride)
         val entries = if (target.tab == tab) items else contents(target.tab)
         return entries[target.index]
     }
 
     fun move(delta: Int) {
         if (items.isEmpty()) return
-        if (abs(delta) == 1) {
-            val target = horizontal(delta)
-            if (tab != target.tab) {
-                open(target.tab)
-            }
-            go(target.index)
-        } else if (overview() && abs(delta) == columns) {
-            val startRow = cursor / columns * columns
-            val dest = startRow + delta
-            if (dest < 0 || dest >= items.size) return
-            val fromSize = minOf(items.size - startRow, columns)
-            val toSize = minOf(items.size - dest, columns)
-            val target = cursor - startRow + Math.round((toSize - fromSize) / 2f)
-            go(dest + minOf(toSize - 1, maxOf(0, target)))
-        } else {
-            go(minOf(items.size - 1, maxOf(0, cursor + delta)))
-        }
+        val target = destination(delta)
+        if (tab != target.tab) open(target.tab)
+        go(target.index)
     }
 }

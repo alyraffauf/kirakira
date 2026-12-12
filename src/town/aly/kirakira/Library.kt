@@ -6,7 +6,6 @@ import android.os.Environment
 import android.os.storage.*
 import android.util.*
 import java.io.*
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.text.Normalizer
 import java.util.*
@@ -77,16 +76,23 @@ class Library {
                 ?.filter { it.isDirectory && SystemCatalog.validId(it.name) }
                 ?.sortedBy { it.name }
                 .orEmpty()
-        val configured = catalog.systems.values.groupBy { it.directory.substringBefore('/') }
+        val configured = catalog.systems.values.groupBy { it.topDirectory.lowercase() }
         fun scanDirectory(directory: File): SystemScan {
             val out = SystemScan()
-            val definitions = configured[directory.name]
-            if (definitions != null) {
-                for (system in definitions) readGames(root, system, prefs, parsers, out)
-            } else if (gameList(directory.name) != null) {
+            // Match case aliases only if the volume agrees, and keep the on-disk spelling for SAF.
+            val definitions =
+                configured[directory.name.lowercase()].orEmpty().filter {
+                    sameFile(directory, File(root, it.topDirectory))
+                }
+            for (system in definitions) {
+                val folder = File(directory, system.directory.substringAfter('/', ""))
+                readGames(folder, system, prefs, parsers, out)
+            }
+            if (definitions.isEmpty() && gameList(directory.name) != null) {
                 // An exported collection may outlive its custom system definition.
                 val id = directory.name
-                readGames(root, Platform(id, id, id, "", emptyMap(), catalog), prefs, parsers, out)
+                val system = Platform(id, id, id, "", emptyMap(), catalog)
+                readGames(directory, system, prefs, parsers, out)
             }
             return out
         }
@@ -229,13 +235,12 @@ class Library {
     private fun File.anyHidden() = path.split(File.separatorChar).any { it.startsWith('.') }
 
     private fun readGames(
-        root: File,
+        directory: File,
         system: Platform,
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
         out: SystemScan,
     ) {
-        val directory = File(root, system.directory)
         if (!directory.isDirectory) return
         val metadata = parse(system, directory, parsers, out.warnings)
         val files = candidates(directory, system, metadata, out.warnings)
@@ -278,7 +283,7 @@ class Library {
         if (entries.isEmpty()) return
         entries.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         out.games.addAll(entries)
-        out.systems.add(Entry(system.folder, system.title, system, null))
+        out.systems.add(Entry(system.folder, system.title, system))
     }
 
     private fun artwork(
@@ -324,85 +329,76 @@ class Library {
         val records: MutableMap<File, Map<String, String>> = HashMap()
         val file = gameList(system.folder) ?: return records
         try {
-            // Stream the gamelist without copying the entire file into large Java Strings.
-            // ES-DE writes alternativeEmulator as a sibling of gameList, outside the XML root.
-            BufferedInputStream(FileInputStream(file), 16384).use { stream ->
-                val header = ByteArray(4096)
-                stream.mark(header.size)
-                val read = stream.read(header)
-                if (read <= 0) throw IOException("Missing gameList")
-                val head = String(header, 0, read, StandardCharsets.UTF_8)
-                val startChar = head.indexOf("<gameList")
-                if (startChar >= 0) {
-                    val prefixText = head.substring(0, startChar)
-                    val startByte = prefixText.toByteArray(StandardCharsets.UTF_8).size.toLong()
-                    stream.reset()
-                    var skipped = 0L
-                    while (skipped < startByte) {
-                        val n = stream.skip(startByte - skipped)
-                        if (n <= 0) break
-                        skipped += n
-                    }
-                    parseAlternativeEmulator(system, prefixText, parsers)
-                    parseGameList(directory, parsers, stream, null, records)
-                } else {
-                    val xml = String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
-                    val start = xml.indexOf("<gameList")
-                    if (start < 0) throw IOException("Missing gameList")
-                    parseAlternativeEmulator(system, xml.substring(0, start), parsers)
-                    parseGameList(
-                        directory,
-                        parsers,
-                        null,
-                        StringReader(xml.substring(start)),
-                        records,
-                    )
-                }
+            file.inputStream().buffered().use { stream ->
+                val parser = parsers()
+                parser.setInput(wrapGameList(stream), "UTF-8")
+                readGameListHeader(parser, system)
+                parseGameList(directory, parser, records)
             }
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             scanWarnings.add("Check the ES-DE game list for " + system.title)
-        } catch (e: XmlPullParserException) {
+        } catch (_: XmlPullParserException) {
             scanWarnings.add("Check the ES-DE game list for " + system.title)
         }
         return records
     }
 
-    private fun parseAlternativeEmulator(
-        system: Platform,
-        prefix: String,
-        parsers: () -> XmlPullParser,
-    ) {
-        val alt = prefix.indexOf("<alternativeEmulator")
-        if (alt < 0) return
-        val choice = parsers()
-        choice.setInput(StringReader(prefix.substring(alt)))
-        while (choice.next() != XmlPullParser.END_DOCUMENT) {
-            if (choice.eventType == XmlPullParser.START_TAG && choice.name == "label") {
-                system.preferred = choice.nextText().trim()
-                break
+    // ES-DE emits alternativeEmulator and gameList as sibling roots. Wrap both for the XML
+    // parser, stripping the optional UTF-8 BOM and declaration that must precede any root.
+    private fun wrapGameList(stream: BufferedInputStream): InputStream {
+        stream.mark(3)
+        if (stream.read() != 0xef || stream.read() != 0xbb || stream.read() != 0xbf) stream.reset()
+        stream.skipXmlWhitespace()
+        stream.mark(5)
+        if ("<?xml".all { stream.read() == it.code }) {
+            while (true) {
+                when (stream.read()) {
+                    -1 -> throw IOException("Unterminated XML declaration")
+                    '>'.code -> break
+                }
+            }
+            stream.skipXmlWhitespace()
+        } else {
+            stream.reset()
+        }
+        val parts = listOf("<esde>".byteInputStream(), stream, "</esde>".byteInputStream())
+        return SequenceInputStream(Collections.enumeration(parts))
+    }
+
+    // The pull parser would otherwise accumulate a long padded prefix as a single text token.
+    private fun BufferedInputStream.skipXmlWhitespace() {
+        do {
+            mark(1)
+        } while (read().toChar().isWhitespace())
+        reset()
+    }
+
+    private fun readGameListHeader(parser: XmlPullParser, system: Platform) {
+        var alternative = false
+        while (parser.next() != XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType != XmlPullParser.START_TAG) continue
+            if (parser.depth == 2) {
+                if (parser.name == "gameList") return
+                alternative = parser.name == "alternativeEmulator"
+            } else if (alternative && parser.name == "label") {
+                system.preferred = parser.nextText().trim()
             }
         }
+        throw IOException("Missing gameList")
     }
 
     private fun parseGameList(
         directory: File,
-        parsers: () -> XmlPullParser,
-        stream: InputStream?,
-        reader: Reader?,
+        parser: XmlPullParser,
         records: MutableMap<File, Map<String, String>>,
     ) {
-        val parser = parsers()
-        if (stream != null) {
-            parser.setInput(stream, "UTF-8")
-        } else {
-            parser.setInput(reader)
-        }
         val basePath = directory.toPath()
         var game: MutableMap<String, String>? = null
         var romPath: String? = null
         var event = parser.next()
         while (event != XmlPullParser.END_DOCUMENT) {
             val tag = parser.name
+            if (event == XmlPullParser.END_TAG && parser.depth == 2) break
             if (event == XmlPullParser.START_TAG && "game" == tag) {
                 game = HashMap(6)
                 romPath = null
@@ -437,8 +433,8 @@ class Library {
             packages.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))) {
             val activity = info.activityInfo
             if (!activity.exported || activity.packageName == context.packageName) continue
-            val name = ComponentName(activity.packageName, activity.name)
-            val app = Entry(name.flattenToString(), info.loadLabel(packages).toString(), null, name)
+            val app =
+                Entry.app(activity.packageName, activity.name, info.loadLabel(packages).toString())
             readPreferences(app, prefs)
             apps.add(app)
         }

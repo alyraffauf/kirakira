@@ -8,6 +8,8 @@ object CompanionTest {
             verifyPages(count)
         }
         verifySwipes()
+        rapidPageCommands()
+        pressRequiresOriginalEntry()
         for (setting in 1..255) {
             verifyLight(setting)
         }
@@ -15,6 +17,36 @@ object CompanionTest {
             "Companion app pages, swipes, touch targets, linking, blanking and idle levels" +
                 " passed"
         )
+    }
+
+    private fun pressRequiresOriginalEntry() {
+        val clock = Entry.app("example.clock", "Clock", "Clock")
+        val apps = mutableListOf(clock)
+        val press = checkNotNull(PressedEntry.capture(apps, 0))
+        check(press.indexIn(apps) == 0)
+        check(press.indexIn(listOf(clock)) == -1) { "Grid press followed the item into the tray" }
+        apps[0] = Entry.app("example.calendar", "Calendar", "Calendar")
+        check(press.indexIn(apps) == -1) { "App replaced while pressed" }
+        apps.clear()
+        check(press.indexIn(apps) == -1)
+    }
+
+    private fun rapidPageCommands() {
+        val pages = AppPages(40)
+        pages.settle(1, 0L)
+        pages.animate(32L, true)
+        pages.settle(1, 32L)
+        pages.animate(64L, true)
+        check(pages.start() == 20) { "Accessibility must describe the requested page during a turn" }
+        pages.settle(-1, 64L)
+        pages.animate(1000L, true)
+        check(pages.page() == 1 && pages.offset() == 0f) { "Next, next, previous must advance once" }
+
+        pages.settle(1, 1000L)
+        check(pages.grab()) { "Catching a turn before its first frame must consume the tap" }
+        pages.finish(true, 0f, 1001L)
+        pages.animate(2000L, true)
+        check(pages.page() == 2) { "Cancelling the catch must restore the requested page" }
     }
 
     private fun verifyPages(count: Int) {

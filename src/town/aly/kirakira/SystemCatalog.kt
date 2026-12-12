@@ -111,7 +111,7 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
                 "path" -> path = xml.nextText().trim()
                 "command" -> {
                     val label = xml.getAttributeValue(null, "label") ?: "Default"
-                    commands[label] = xml.nextText().trim()
+                    commands[label] = xml.nextText()
                 }
             }
         }

@@ -251,11 +251,11 @@ class Panels(private val home: Home) {
         choices(
             "Menu",
             mutableListOf(
-                Choice("game-controller", "All games", { home.tab("all") }),
-                Choice("heart", "Favorites", { home.tab("favorite") }),
-                Choice("clock-counter-clockwise", "Recently played", { home.tab("recent") }),
+                Choice("game-controller", "All games", { home.tab(Browser.ALL) }),
+                Choice("heart", "Favorites", { home.tab(Browser.FAVORITES) }),
+                Choice("clock-counter-clockwise", "Recently played", { home.tab(Browser.RECENT) }),
                 Choice("magnifying-glass", "Search games", ::search),
-                Choice("squares-four", "Apps", { home.tab("apps") }),
+                Choice("squares-four", "Apps", { home.tab(Browser.APPS) }),
                 Choice("folder-simple-plus", "New folder", { nameFolder(null, null) }),
                 Choice("gear-six", "Settings", ::settings),
             ),
@@ -340,13 +340,13 @@ class Panels(private val home: Home) {
                 Choice(
                     "sparkle-duotone",
                     "Light theme · " + home.lightTheme.label,
-                    ::lightThemes,
+                    { themes(home.lightTheme) },
                     tint = home.lightTheme.swatch,
                 ),
                 Choice(
                     "moon-stars-duotone",
                     "Dark theme · " + home.darkTheme.label,
-                    ::darkThemes,
+                    { themes(home.darkTheme) },
                     tint = home.darkTheme.swatch,
                 ),
                 Choice("sparkle-duotone", "Glow focus", { home.focusStyle(true) }, home.glow),
@@ -360,30 +360,17 @@ class Panels(private val home: Home) {
         )
     }
 
-    private fun lightThemes() {
+    private fun themes(selected: Palette.Theme) {
+        val dark = selected.dark
+        val options = if (dark) Palette.Theme.darkThemes() else Palette.Theme.lightThemes()
         choices(
-            "Light theme",
-            Palette.Theme.lightThemes().map { theme ->
+            if (dark) "Dark theme" else "Light theme",
+            options.map { theme ->
                 Choice(
-                    "sparkle-duotone",
+                    if (dark) "moon-stars-duotone" else "sparkle-duotone",
                     theme.label,
-                    { home.lightTheme(theme) },
-                    home.lightTheme == theme,
-                    theme.swatch,
-                )
-            },
-        )
-    }
-
-    private fun darkThemes() {
-        choices(
-            "Dark theme",
-            Palette.Theme.darkThemes().map { theme ->
-                Choice(
-                    "moon-stars-duotone",
-                    theme.label,
-                    { home.darkTheme(theme) },
-                    home.darkTheme == theme,
+                    { home.selectTheme(theme) },
+                    selected == theme,
                     theme.swatch,
                 )
             },

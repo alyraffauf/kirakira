@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** A separate page cursor keeps the companion from changing Home's selection. */
 class AppPages(private val count: Int) : Pager((count + SIZE - 1) / SIZE, 0, WIDTH.toFloat()) {
-    fun start(): Int = page() * SIZE
+    fun start(): Int = selectedPage * SIZE
 
     fun end(): Int = minOf(count, start() + SIZE)
 

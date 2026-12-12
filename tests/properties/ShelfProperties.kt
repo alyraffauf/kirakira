@@ -71,7 +71,7 @@ object ShelfProperties {
                 catalog.add(Entry(Fixtures.ADVANCE, File("game " + i + ".gba"), emptyMap()))
             }
             val id = browser.shelf.create(title)
-            folder = Entry(id, title, null, null)
+            folder = Entry(id, title)
             browser.shelf.add(id, catalog[0].key)
             browser.shelf.covers.put(id, catalog[0].key)
             browser.shelf.banners.put(id, catalog[0].key)
@@ -144,7 +144,7 @@ object ShelfProperties {
             ShelfStore.save(prefs, browser.shelf)
             browser.shelf = ShelfStore.read(prefs)
             browser.shelf.initializeTray(
-                listOf(Entry("com.android.chrome/Main", "Chrome", null, null))
+                listOf(Entry.app("com.android.chrome", "com.android.chrome.Main", "Chrome"))
             )
         }
 

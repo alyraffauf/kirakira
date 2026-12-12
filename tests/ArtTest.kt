@@ -15,7 +15,7 @@ object ArtTest {
         val id = b.shelf.create("Favorites")
         val first = game("A")
         val second = game("B")
-        val original = Entry(id, "Favorites", null, null)
+        val original = Entry(id, "Favorites")
         for (e in listOf(first, second)) {
             b.index.put(e.key, e)
             b.shelf.add(id, e.key)

@@ -50,7 +50,9 @@ object CatalogTest {
         lists
             .resolve("gamelist.xml")
             .writeText(
-                """
+                """<?xml version="1.0" encoding="UTF-8"?>
+            <!-- This document contains a <gameList> after the emulator choice. -->
+            ${" ".repeat(8192)}
             <alternativeEmulator><label>Other</label></alternativeEmulator>
             <gameList>
             <game><path>./Twin.disc</path><name>One</name><altemulator>Standard</altemulator></game>

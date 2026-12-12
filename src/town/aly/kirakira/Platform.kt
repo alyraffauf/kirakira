@@ -7,9 +7,11 @@ internal constructor(
     val title: String,
     val directory: String,
     formats: String,
-    val commands: Map<String, String>,
+    templates: Map<String, String>,
     val catalog: SystemCatalog,
 ) {
+    val topDirectory = directory.substringBefore('/')
+    val commands = templates.mapValues { (label, template) -> Command(label, template) }
     private val extensions =
         formats.lowercase().split(WHITESPACE).map { it.removePrefix(".") }.toSet()
     private val profile = catalog.profiles[folder]
@@ -27,23 +29,32 @@ internal constructor(
         return ext.isNotEmpty() && ext in extensions
     }
 
-    // A single ES-DE folder can mix storefront IDs with desktop shortcuts. Only
-    // infer a player when the system actually declares these Android contracts.
-    private val shortcuts =
-        commands.entries.groupBy { (_, command) ->
-            when {
-                "%EXTRA_shortcut_path%=%ROM%" in command -> "DESKTOP"
-                "%EXTRA_game_source%=" in command ->
-                    command.substringAfter("%EXTRA_game_source%=").substringBefore(' ')
-                else -> null
-            }
-        }
+    class Command(val label: String, template: String) {
+        val launcher: String
+        val arguments: List<String>
+        val shortcutSource: String?
 
-    fun player(game: Entry, installed: (String) -> Boolean = { true }): Map.Entry<String, String>? {
+        init {
+            val words = template.trim().split(WHITESPACE)
+            launcher = words.first()
+            arguments = words.drop(1)
+            shortcutSource =
+                if ("%EXTRA_shortcut_path%=%ROM%" in arguments) "DESKTOP"
+                else
+                    arguments.firstOrNull { it.startsWith("%EXTRA_game_source%=") }
+                        ?.substringAfter('=')
+        }
+    }
+
+    // A single ES-DE folder can mix storefront IDs with desktop shortcuts.
+    private val shortcuts = commands.values.groupBy { it.shortcutSource }
+
+    fun player(game: Entry, installed: (Command) -> Boolean = { true }): Command? {
         val override = game.field("altemulator")
-        if (override.isNotBlank()) return commands.entries.find { it.key == override }
-        val preferredPlayer = commands.entries.find { it.key == preferred }
-        if (!preferred.isNullOrBlank() && preferredPlayer == null) return null
+        if (override.isNotBlank()) return commands[override]
+        val preference = preferred
+        val preferredPlayer =
+            if (preference.isNullOrBlank()) null else commands[preference] ?: return null
         val source =
             when (val ext = game.rom?.extension?.uppercase()) {
                 "STEAMAPPID" -> "STEAM"
@@ -51,21 +62,21 @@ internal constructor(
                 else -> ext
             }
         val matches = source?.let(shortcuts::get)
-        if (matches.isNullOrEmpty()) return preferredPlayer ?: commands.entries.firstOrNull()
+        if (matches.isNullOrEmpty()) return preferredPlayer ?: commands.values.firstOrNull()
         // Retain explicit system choices, including third-party players with other intent formats.
         if (
             preferredPlayer != null &&
-                (preferredPlayer in matches || preferredPlayer in shortcuts[null].orEmpty())
+                (preferredPlayer.shortcutSource == null || preferredPlayer in matches)
         ) {
             return preferredPlayer
         }
-        return matches.firstOrNull { installed(it.value) } ?: matches.first()
+        return matches.firstOrNull(installed) ?: matches.first()
     }
 
     fun playerName(game: Entry): String {
         val command = player(game) ?: return "Check the emulator in ES-DE"
-        return if (command.value.startsWith("%EMULATOR_RETROARCH%")) "RetroArch  ·  " + command.key
-        else command.key.removeSuffix(" (Standalone)")
+        return if (command.launcher == "%EMULATOR_RETROARCH%") "RetroArch  ·  " + command.label
+        else command.label.removeSuffix(" (Standalone)")
     }
 
     companion object {

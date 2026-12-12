@@ -17,42 +17,26 @@ class Achievements(private val home: Home) {
     private val hashes = home.getSharedPreferences("hashes", Context.MODE_PRIVATE)
     private val earned = home.getSharedPreferences("earned", Context.MODE_PRIVATE)
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
-    private val scoreCache = ConcurrentHashMap<String, Any>()
-    @Volatile private var cachedTotal: Int = -1
     @Volatile private var generation = 0
     private var busy = false
     private var nextRequest = 0L
-    var status =
-        if (account.username().isEmpty()) "Connect RetroAchievements"
-        else "RetroAchievements  ·  " + account.username()
+    var status = accountStatus()
         private set
 
-    fun total(): Int {
-        if (account.username().isEmpty()) return 0
-        val cached = cachedTotal
-        if (cached >= 0) return cached
-        return earned.getInt("total", 0).also { cachedTotal = it }
+    private fun accountStatus(): String {
+        val user = account.username()
+        return if (user.isEmpty()) "Connect RetroAchievements" else "RetroAchievements  ·  $user"
     }
+
+    fun total(): Int = if (account.username().isEmpty()) 0 else earned.getInt("total", 0)
 
     data class Score(val earned: Int, val total: Int)
 
-    private fun invalidateCache() {
-        cachedTotal = -1
-        scoreCache.clear()
-    }
-
     fun score(e: Entry?): Score? {
-        if (e == null || e.rom == null || account.username().isEmpty()) return null
-        val cached = scoreCache[e.key]
-        if (cached != null) return if (cached === NONE) null else cached as Score
+        if (e?.rom == null || account.username().isEmpty()) return null
         val id = ids.getInt(e.key, 0)
-        if (id == 0) {
-            scoreCache[e.key] = NONE
-            return null
-        }
-        return Score(earned.getInt("game/" + id, 0), ids.getInt("total/" + id, 0)).also {
-            scoreCache[e.key] = it
-        }
+        if (id == 0) return null
+        return Score(earned.getInt("game/$id", 0), ids.getInt("total/$id", 0))
     }
 
     fun progress(e: Entry?): String {
@@ -60,20 +44,32 @@ class Achievements(private val home: Home) {
         return if (score == null) "" else "${score.earned} / ${score.total} earned"
     }
 
+    // Account changes and progress writes share the main thread with disconnect().
+    private fun publish(ticket: Int, action: () -> Unit) {
+        home.main.post { if (ticket == generation) action() }
+    }
+
     fun connect(user: String, key: String) {
         val ticket = ++generation
-        busy = false
+        busy = true
         worker.execute {
             try {
-                account.save(user, key)
-                home.main.post {
-                    if (ticket != generation) return@post
+                val change = account.prepareSave(user, key)
+                publish(ticket) {
+                    generation++
+                    change.apply()
                     earned.edit().clear().apply()
-                    invalidateCache()
+                    busy = false
+                    status = accountStatus()
+                    home.updateProgress()
                     refresh(true)
                 }
             } catch (_: Exception) {
-                home.main.post { home.message("Could not save account. Check both fields.") }
+                publish(ticket) {
+                    busy = false
+                    status = accountStatus()
+                    home.message("Could not save account. Check both fields.")
+                }
             }
         }
     }
@@ -83,8 +79,7 @@ class Achievements(private val home: Home) {
         busy = false
         account.clear()
         earned.edit().clear().apply()
-        invalidateCache()
-        status = "Connect RetroAchievements"
+        status = accountStatus()
         home.updateProgress()
     }
 
@@ -111,7 +106,7 @@ class Achievements(private val home: Home) {
                     val platform = system.system ?: continue
                     if (platform.consoleId == 0) continue
                     matched += match(platform, library.games)
-                    home.main.post(home::updateProgress)
+                    publish(ticket, home::updateProgress)
                 }
                 ids.edit().putInt("count", library.games.size).apply()
                 message = "RetroAchievements  ·  " + matched + " matched  ·  " + total + " played"
@@ -119,8 +114,7 @@ class Achievements(private val home: Home) {
                 message = error(failure)
             }
             val result = message
-            home.main.post {
-                if (ticket != generation) return@post
+            publish(ticket) {
                 busy = false
                 status = result
                 Log.i("KiraKira", result)
@@ -147,10 +141,8 @@ class Achievements(private val home: Home) {
             offset += games.length()
             if (games.length() == 0 || offset >= response.getInt("Total")) break
         }
-        if (ticket == generation) {
-            updates.putInt("total", count).putLong("time", System.currentTimeMillis()).apply()
-            invalidateCache()
-        }
+        updates.putInt("total", count).putLong("time", System.currentTimeMillis())
+        publish(ticket) { updates.apply() }
         return offset
     }
 
@@ -195,7 +187,6 @@ class Achievements(private val home: Home) {
             }
         }
         save.apply()
-        invalidateCache()
         Log.i("KiraKira", system.label + " matched " + matched + " sets")
         return matched
     }
@@ -222,7 +213,6 @@ class Achievements(private val home: Home) {
         }
         val ticket = generation
         worker.execute {
-            var text: String
             try {
                 val response = JSONObject(request("GetGameInfoAndUserProgress", "g=" + id))
                 val badges = response.getJSONObject("Achievements")
@@ -242,29 +232,21 @@ class Achievements(private val home: Home) {
                     )
                 }
                 rows.sortWith(compareBy({ !it.startsWith("✓") }, { it }))
-                text = rows.joinToString("\n\n")
-                if (ticket == generation) {
-                    val awarded = response.getInt("NumAwardedToUser")
-                    val before = earned.getInt("game/" + id, 0)
-                    earned
-                        .edit()
-                        .putInt("game/" + id, awarded)
+                val text = rows.joinToString("\n\n")
+                val awarded = response.getInt("NumAwardedToUser")
+                val total = response.optInt("NumAchievements", badges.length())
+                publish(ticket) {
+                    val before = earned.getInt("game/$id", 0)
+                    earned.edit()
+                        .putInt("game/$id", awarded)
                         .putInt("total", maxOf(0, earned.getInt("total", 0) + awarded - before))
                         .apply()
-                    ids.edit()
-                        .putInt("total/" + id, response.optInt("NumAchievements", badges.length()))
-                        .apply()
-                    invalidateCache()
-                }
-            } catch (failure: Exception) {
-                text = error(failure)
-            }
-            val result = text
-            home.main.post {
-                if (ticket == generation) {
-                    callback(result)
+                    ids.edit().putInt("total/$id", total).apply()
+                    callback(text)
                     home.updateProgress()
                 }
+            } catch (failure: Exception) {
+                publish(ticket) { callback(error(failure)) }
             }
         }
     }
@@ -319,7 +301,6 @@ class Achievements(private val home: Home) {
 
     companion object {
         private const val WEEK: Long = 7L * 86400000
-        private val NONE = Any()
 
         private fun error(failure: Exception): String {
             if (failure is Denied)

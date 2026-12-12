@@ -92,9 +92,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val size = if (dense) (if (wide) 36 else 18) else if (wide) 21 else 10
         val position = browser.positions.getOrDefault(entry.key, 0)
         val start = position / size * size
-        for (i in start until minOf(games.size, start + size)) {
-            art.loadTile(games[i])
-        }
+        art.warmFolder(games, start, size)
     }
     private val tick: Runnable =
         object : Runnable {
@@ -175,17 +173,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
         main.post(::refreshAppearance)
     }
 
-    fun lightTheme(theme: Palette.Theme) {
-        if (theme.dark) return
-        lightTheme = theme
-        prefs.edit().putString("lightTheme", theme.name).apply()
-        main.post(::refreshAppearance)
-    }
-
-    fun darkTheme(theme: Palette.Theme) {
-        if (!theme.dark) return
-        darkTheme = theme
-        prefs.edit().putString("darkTheme", theme.name).apply()
+    fun selectTheme(theme: Palette.Theme) {
+        if (theme.dark) darkTheme = theme else lightTheme = theme
+        val key = if (theme.dark) "darkTheme" else "lightTheme"
+        prefs.edit().putString(key, theme.name).apply()
         main.post(::refreshAppearance)
     }
 
@@ -250,9 +241,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 val key =
                     if (!browser.loaded()) prefs.getString("homeFocus", "").orEmpty()
                     else browser.selected()?.key.orEmpty()
-                browser.library = library
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
-                browser.rebuild()
+                browser.rebuild(library)
                 // Replay only edits made while the worker was scanning.
                 for (id in pendingEdits) {
                     val entry = browser.index[id]
@@ -383,6 +373,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (browser.moving()) {
             browser.finishMove(false)
         }
+        grid.cancelGesture()
         visible = false
         remember()
         main.removeCallbacks(tick)
@@ -391,17 +382,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         second?.dismiss()
         second = null
         art.stopHome(companion != null)
-        companion?.let {
-            art.loadTile(it.item)
-            browser.tray.forEach(art::loadTile)
-        }
+        companion?.let { art.loadCompanion(it.item, browser.tray) }
         super.onStop()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!visible && ::art.isInitialized && level >= TRIM_MEMORY_BACKGROUND) {
-            art.trimMemory(companion != null)
+            art.stopHome(companion != null)
         }
     }
 
@@ -482,11 +470,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
             preview.selectionChanged()
             art.select(item, next, preview.panel)
         }
-        if (item != null) {
-            if (item.folder()) {
-                subtitle = item.count.toString() + if (item.count == 1) " title" else " titles"
-            }
-            art.loadTile(item)
+        if (item != null && item.folder()) {
+            subtitle = item.count.toString() + if (item.count == 1) " title" else " titles"
         }
         art.loadPage(browser, stride)
         main.removeCallbacks(warmFolder)
@@ -522,6 +507,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun controlsChanged() {
         if (!visible) return
+        if (panels.open()) grid.cancelGesture()
         grid.getAccessibilityNodeProvider().changed()
         hero?.controlsChanged()
     }
@@ -547,11 +533,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     back()
                 }
             }
-            1 -> tab("favorite")
-            2 -> tab("recent")
-            3 -> tab("all")
+            1 -> tab(Browser.FAVORITES)
+            2 -> tab(Browser.RECENT)
+            3 -> tab(Browser.ALL)
             4 -> panels.search()
-            5 -> tab("apps")
+            5 -> tab(Browser.APPS)
             6 -> {
                 dense = !dense
                 prefs.edit().putBoolean("dense", dense).apply()
@@ -563,14 +549,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun tab(name: String) {
         toolbar(-1)
         if (!browser.loaded() || browser.moving()) return
-        if (name == "settings") {
-            panels.settings()
-        } else if (name == "search") {
-            panels.search()
-        } else {
-            browser.open(name)
-            changed()
-        }
+        browser.open(name)
+        changed()
     }
 
     fun updateShelf(tab: String, key: String) {
@@ -711,7 +691,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (reading) {
             pendingEdits.add(item.key)
         }
-        browser.refreshCollection("favorite")
+        browser.refreshCollection(Browser.FAVORITES)
         changed()
     }
 
@@ -730,7 +710,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         val item = browser.highlighted()
         if (item == null) return
-        if (item.rom == null && item.app == null) {
+        if (item.folder()) {
             tab(item.key)
             return
         }
@@ -751,8 +731,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
             startActivity(intent, options.toBundle())
             if (item.rom != null) {
                 item.lastPlayed = System.currentTimeMillis()
-                if (browser.tab == "recent") {
-                    browser.refreshCollection("recent")
+                if (browser.tab == Browser.RECENT) {
+                    browser.refreshCollection(Browser.RECENT)
                     changed()
                 }
                 prefs.edit().putLong("play/" + item.key, item.lastPlayed).apply()
@@ -845,9 +825,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
             KEYCODE_BUTTON_START,
             KEYCODE_MENU -> panels.menu()
             KEYCODE_BUTTON_SELECT -> swap()
-            KEYCODE_BUTTON_THUMBL -> tab("apps")
+            KEYCODE_BUTTON_THUMBL -> tab(Browser.APPS)
             KEYCODE_BUTTON_THUMBR,
-            KEYCODE_SEARCH -> tab("search")
+            KEYCODE_SEARCH -> if (!browser.moving()) panels.search()
             else -> {
                 return super.dispatchKeyEvent(event)
             }

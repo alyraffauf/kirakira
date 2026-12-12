@@ -13,8 +13,8 @@ object ShortcutTest {
             )
         for (source in listOf("STEAM", "EPIC", "AMAZON", "GOG", "CUSTOM_GAME")) {
             commands[source] =
-                "%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME " +
-                    "%EXTRA_game_source%=$source %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
+                "%EMULATOR_GAMENATIVE%\t%ACTION%=app.gamenative.LAUNCH_GAME " +
+                    "%EXTRA_game_source%=$source\n  %EXTRAINTEGER_app_id%=%INJECT%=%ROM%"
         }
         val pc = Platform("custom", "Computer", "custom", "", commands, catalog)
         fun game(extension: String, choice: String = "") =
@@ -31,13 +31,15 @@ object ShortcutTest {
             )) {
             check(pc.playerName(game(ext)) == source)
         }
-        check(pc.player(game("desktop")) { "%EMULATOR_OTHER%" in it }?.key == "Other variant")
+        val installed = pc.player(game("desktop")) { it.launcher == "%EMULATOR_OTHER%" }
+        check(installed?.label == "Other variant")
+        check(pc.player(game("steam"))?.launcher == "%EMULATOR_GAMENATIVE%")
         pc.preferred = "Cmod"
         check(pc.playerName(game("gog")) == "GOG")
         check(pc.playerName(game("desktop")) == "Cmod")
         check(pc.playerName(game("desktop", "Other variant")) == "Other variant")
         check(pc.player(game("steam", "Uninstalled")) == null)
-        check(pc.player(game("steam")) { false }?.key == "STEAM")
+        check(pc.player(game("steam")) { false }?.label == "STEAM")
         println("Mixed PC storefronts, desktop shortcuts and player overrides passed")
     }
 }

@@ -5,8 +5,32 @@ import kotlin.io.path.writeText
 import org.kxml2.io.KXmlParser
 
 object ScanTest {
+    private fun matchConfiguredDirectoryByIdentity() {
+        val root = Files.createTempDirectory("case")
+        val uppercase = Files.createDirectories(root.resolve("roms/GBA"))
+        val configured = root.resolve("roms/gba")
+        Files.createFile(uppercase.resolve("Upper.gba"))
+        val expected =
+            if (Files.isDirectory(configured)) uppercase.resolve("Upper.gba")
+            else Files.createFile(Files.createDirectory(configured).resolve("Lower.gba"))
+
+        val library =
+            Library(
+                root.resolve("roms").toFile(),
+                root.toFile(),
+                Preferences.create(),
+                ::KXmlParser,
+                Fixtures.catalog(),
+            )
+        val game = library.games.single()
+        check(game.rom == expected.toFile())
+        check(game.key == "gba/" + expected.fileName)
+        check(checkNotNull(game.system).player(game) != null)
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        matchConfiguredDirectoryByIdentity()
         val root = Files.createTempDirectory("library")
         val games = Files.createDirectories(root.resolve("roms/gba"))
         Files.createFile(games.resolve("Twin.gba"))

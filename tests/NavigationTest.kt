@@ -10,13 +10,15 @@ object NavigationTest {
                 systems(wide, dense)
             }
         }
+        systemNamesAreIndependentOfCollections()
         val search = Browser()
-        search.library = Library()
-        search.library.games.add(Entry(Fixtures.ADVANCE, File("Only.gba"), emptyMap()))
+        val library = Library()
+        library.games.add(Entry(Fixtures.ADVANCE, File("Only.gba"), emptyMap()))
+        search.rebuild(library)
         search.search(" missing ")
         check(search.items.isEmpty() && (search.query == "missing"))
         search.search("  ")
-        check((search.tab == "all") && (search.items == search.library.games))
+        check((search.tab == Browser.ALL) && (search.items == search.library.games))
         // Exercise every displacement in both orientations and check the first held
         // frame after grabbing an in-flight animation.
         for (width in intArrayOf(1280, 1920)) {
@@ -85,28 +87,55 @@ object NavigationTest {
         check(pager.page() == committed && pager.offset() == 0f)
     }
 
+    private fun systemNamesAreIndependentOfCollections() {
+        val catalog = Fixtures.catalog()
+        val library = Library()
+        val ids = listOf("systems", "tray", "all", "apps", "favorite", "recent", "search", "settings")
+        for (id in ids) {
+            val system = Platform(id, "$id games", id, ".rom", emptyMap(), catalog)
+            library.systems.add(Entry(id, system.title, system))
+            library.games.add(Entry(system, File("Only.rom"), emptyMap()))
+        }
+        val app = Entry.app("test.app", "test.app.Main", "Clock")
+        library.apps.add(app)
+        val browser = Browser()
+        browser.shelf.add(Shelf.TRAY, app.key)
+        browser.rebuild(library)
+        browser.open(Shelf.HOME)
+        check(browser.items.map { it.key } == ids)
+        for (game in library.games) {
+            val system = checkNotNull(game.system)
+            browser.open(system.folder)
+            check(browser.items == listOf(game) && browser.title() == system.title)
+        }
+        browser.open(Browser.APPS)
+        check(browser.items == listOf(app) && !browser.isFolder())
+        browser.open(Browser.ALL)
+        check(browser.items.size == ids.size && !browser.isFolder())
+    }
+
     private fun systems(wide: Boolean, dense: Boolean) {
         val b = Browser()
-        b.library = Library()
+        val library = Library()
         b.tab = "gba"
         b.resize(wide, dense)
         val page = b.capacity()
         val columns = b.columns
         for (platform in listOf(Fixtures.DS, Fixtures.ADVANCE, Fixtures.N64, Fixtures.COLOR)) {
-            b.library.systems.add(Entry(platform.folder, platform.title, platform, null))
+            library.systems.add(Entry(platform.folder, platform.title, platform))
             val size = (if (platform == Fixtures.N64) 3 else page * 2)
             for (i in 0 until size) {
-                b.library.games.add(Entry(platform, File("test" + i), emptyMap()))
+                library.games.add(Entry(platform, File("test" + i), emptyMap()))
             }
         }
         // Home layout deliberately differs from platform order and includes non-systems.
         b.shelf.add(Shelf.HOME, "gba")
-        b.shelf.add(Shelf.HOME, b.library.games[0].key)
+        b.shelf.add(Shelf.HOME, library.games[0].key)
         b.shelf.create("Collection")
         b.shelf.add(Shelf.HOME, "missing")
         b.shelf.add(Shelf.HOME, "gbc")
         b.shelf.add(Shelf.HOME, "n64")
-        b.rebuild()
+        b.rebuild(library)
         for (row in 0 until b.rows) {
             b.open("gba")
             val left = columns * row

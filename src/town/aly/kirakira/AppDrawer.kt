@@ -15,9 +15,8 @@ class AppDrawer(
     private val pages = AppPages(apps.size)
     private val draw = view.draw
     private val colors = view.colors
-    private var downX = 0f
-    private var downY = 0f
-    private var pressed = -1
+    private var backPressed = false
+    private var pressed: PressedEntry? = null
     private var caught = false
 
     init {
@@ -36,7 +35,7 @@ class AppDrawer(
         }
         if (pages.pages <= 1) return
         out.pages(::turn)
-        val position = ", page " + (pages.page() + 1) + " of " + pages.pages
+        val position = ", page " + (pages.selectedPage + 1) + " of " + pages.pages
         out.add(
             "previous",
             "Previous page" + position,
@@ -114,7 +113,7 @@ class AppDrawer(
                 colors,
                 x,
                 y,
-                if (pressed == i) 77f else 85f,
+                if (pressed?.indexIn(apps) == i) 77f else 85f,
             )
             if (app.favorite) {
                 draw.heart(c, x + 73, y - 71, 19f, colors)
@@ -166,14 +165,17 @@ class AppDrawer(
 
     fun touch(drag: TouchDrag, x: Float, y: Float, tray: QuickTray) {
         val page = pages.page()
+        val selected = pages.selectedPage
         if (drag.down) {
-            downX = x
-            downY = y
+            backPressed = x < 200 && y < 130
             caught = pages.grab()
-            pressed = if (caught) -1 else pages.hit(x, y - extra / 2)
+            pressed =
+                if (caught) null
+                else PressedEntry.capture(apps, pages.hit(x, y - extra / 2))
+                    ?: PressedEntry.capture(activity.home.browser.tray, tray.hit(x, y))
         }
         if (drag.horizontal || drag.vertical) {
-            pressed = -1
+            pressed = null
         }
         if (drag.horizontal) {
             pages.dragBy(drag.stepX)
@@ -183,13 +185,13 @@ class AppDrawer(
             if (drag.cancelled || drag.horizontal || drag.vertical) {
                 pages.finish(drag.cancelled || drag.vertical, drag.speedX, drag.time)
             } else if (caught) {
-                pages.settle(0, drag.time)
+                pages.release(0f, drag.time)
             } else {
                 tap(x, y, tray, drag.time)
             }
-            pressed = -1
+            pressed = null
         }
-        if (page != pages.page()) {
+        if (page != pages.page() || selected != pages.selectedPage) {
             pageChanged()
         } else {
             view.invalidate()
@@ -198,11 +200,12 @@ class AppDrawer(
 
     private fun tap(x: Float, y: Float, tray: QuickTray, now: Long) {
         val pin = tray.hit(x, y)
-        if (downY < 130 && y < 130 && downX < 200 && x < 200) {
+        val app = pages.hit(x, y - extra / 2)
+        if (backPressed && y < 130 && x < 200) {
             view.dismissDrawer()
-        } else if (pressed >= 0 && pressed == pages.hit(x, y - extra / 2)) {
-            view.pick(apps[pressed])
-        } else if (pin >= 0 && pin == tray.hit(downX, downY)) {
+        } else if (app >= 0 && app == pressed?.indexIn(apps)) {
+            view.pick(apps[app])
+        } else if (pin >= 0 && pin == pressed?.indexIn(activity.home.browser.tray)) {
             view.pick(activity.home.browser.tray[pin])
         } else if (y > 685 + extra && y < 810 + extra && (x < 210 || x > 1070)) {
             pages.settle(if (x < 640) -1 else 1, now)

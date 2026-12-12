@@ -23,7 +23,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     private var shown = false
     private var zooming = false
     private var strip = 0
-    @Volatile private var previous: StatusKey? = null
+    @Volatile private var previous: Status? = null
     private var overlay: SurfaceControl? = null
     private var layer: Surface? = null
     private var transaction: SurfaceControl.Transaction? = null
@@ -43,12 +43,13 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         getHolder().addCallback(this)
     }
 
-    private class StatusKey(
+    private data class Status(
         val paper: Bitmap?,
         val progress: String,
         val earned: Int,
         val battery: Int,
         val clock: String,
+        val date: String,
         val online: Boolean,
         val collection: String,
     )
@@ -58,21 +59,22 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val item: Entry? = home.browser.highlighted()
         val scene: Artwork.Scene? = home.art.current?.takeIf { it.retain() }
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
-        val paper: Bitmap? = home.art.wallpaper
-        val online: Boolean = home.online
         val subtitle: String = home.subtitle
-        val clock: String = home.clock
-        val date: String = home.date
-        val progress: String = home.progress
-        val earned: Int = home.achievements.total()
-        val collection: String =
-            if (
-                item != null &&
-                    (home.browser.shelf.custom(home.browser.tab) || home.browser.tab == "search")
-            )
-                home.browser.title()
-            else ""
-        val battery: Int = home.battery
+        val status = Status(
+            paper = home.art.wallpaper,
+            progress = home.progress,
+            earned = home.achievements.total(),
+            battery = home.battery,
+            clock = home.clock,
+            date = home.date,
+            online = home.online,
+            collection =
+                if (
+                    item != null &&
+                        (home.browser.shelf.custom(home.browser.tab) || home.browser.tab == Browser.SEARCH)
+                ) home.browser.title()
+                else "",
+        )
         val empty: String = if (!home.browser.loaded()) "Opening library…" else home.browser.title()
         private var released = false
 
@@ -82,8 +84,6 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 scene?.release()
             }
         }
-
-        fun statusKey() = StatusKey(paper, progress, earned, battery, clock, online, collection)
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -194,18 +194,6 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         doFrame(now * 1000000)
     }
 
-    private fun statusChanged(data: Snapshot): Boolean {
-        val previous = this.previous
-        return previous == null ||
-            previous.paper !== data.paper ||
-            previous.progress != data.progress ||
-            previous.earned != data.earned ||
-            previous.battery != data.battery ||
-            previous.clock != data.clock ||
-            previous.online != data.online ||
-            previous.collection != data.collection
-    }
-
     fun bind() {
         if (!live) return
         val snapshot = Snapshot()
@@ -230,7 +218,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             try {
                 if (!live || snapshot !== pending) return@execute
                 val holder = getHolder()
-                if (statusChanged(snapshot) || target == null) {
+                if (snapshot.status != previous || target == null) {
                     val c = holder.lockCanvas()
                     if (c == null) return@execute
                     try {
@@ -238,19 +226,19 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                             c.clipRect(0, 0, c.width, height)
                         }
                         c.scale(c.width / w, c.height / h)
-                        if (snapshot.paper == null) {
+                        if (snapshot.status.paper == null) {
                             c.drawColor(colors.canvas)
                         } else {
-                            draw.bitmap(c, snapshot.paper, 0f, 0f, w, h, true)
+                            draw.bitmap(c, snapshot.status.paper, 0f, 0f, w, h, true)
                         }
-                        status(c, snapshot)
+                        status(c, snapshot.status)
                         if (target == null) {
                             content(c, snapshot)
                         }
                     } finally {
                         holder.unlockCanvasAndPost(c)
                     }
-                    previous = snapshot.statusKey()
+                    previous = snapshot.status
                 }
                 if (target != null) {
                     var canvas: Canvas
@@ -282,7 +270,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     private fun drawOverlayBackdrop(c: Canvas, data: Snapshot) {
-        val paper = data.paper
+        val paper = data.status.paper
         if (paper == null) {
             c.drawColor(colors.canvas)
             return
@@ -385,16 +373,16 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             }
             return
         }
-        if (scene != null && scene.backdrop != null) {
-            scene.drawPoster(c, draw, colors, wide)
-        } else if (scene != null && scene.logo != null) {
-            draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
-        } else {
-            draw.bitmap(c, tile, w / 2 - 218, h * .52f - 218, w / 2 + 218, h * .52f + 218, false)
+        when {
+            scene == null || scene.usesTile ->
+                draw.bitmap(c, tile, w / 2 - 218, h * .52f - 218, w / 2 + 218, h * .52f + 218, false)
+            scene.logo != null ->
+                draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
+            else -> scene.drawPoster(c, draw, colors, wide)
         }
     }
 
-    private fun status(c: Canvas, data: Snapshot) {
+    private fun status(c: Canvas, data: Status) {
         val y = if (wide) 70f else 60f
         val pillH = 33f
         val pillBg = colors.statusPillBg
@@ -572,6 +560,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             pull.grab()
             pull.position = 0f
             if (active) {
+                home.art.finishHeroPreview()
                 active = false
                 invalidate()
             }
@@ -712,7 +701,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 if (touch.time - event.downTime > 550) {
                     home.toggleLogo()
                 } else if (touch.startY < (if (wide) 128 else 114)) {
-                    home.tab(if (touch.startX < w / 2) Shelf.HOME else "settings")
+                    if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.panels.settings()
                 } else {
                     home.details()
                 }

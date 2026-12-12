@@ -31,8 +31,6 @@ object CollectionProperties {
             .checkAssert(CollectionProperties::replay)
     }
 
-    // The last two entries stand in for Android app rows. Their ComponentNames are
-    // only available on-device. This model checks collection membership by key.
     private fun scan(prefs: android.content.SharedPreferences): Library {
         val l = Library()
         for (i in 0 until 8) {
@@ -47,7 +45,7 @@ object CollectionProperties {
                     )
                 l.games.add(item)
             } else {
-                item = Entry("app." + i + "/Main", title, null, null)
+                item = Entry.app("app.$i", "app.$i.Main", title)
                 l.apps.add(item)
             }
             Library.readPreferences(item, prefs)
@@ -58,15 +56,13 @@ object CollectionProperties {
     private fun replay(steps: List<Step>) {
         val prefs = Preferences.create()
         val b = Browser()
-        b.library = scan(prefs)
-        val catalog = ArrayList<Entry>(b.library.games)
-        catalog.addAll(b.library.apps)
-        val keys = catalog.map { it.key }
+        val library = scan(prefs)
+        val keys = (library.games + library.apps).map { it.key }
         for (key in keys) {
             b.shelf.add(Shelf.TRAY, key)
         }
-        b.rebuild()
-        b.open("favorite")
+        b.rebuild(library)
+        b.open(Browser.FAVORITES)
         val hearts: MutableSet<Int> = TreeSet(Comparator.reverseOrder())
         hearts.add(2)
         val recents = ArrayList<Int>()
@@ -84,7 +80,7 @@ object CollectionProperties {
                     }
                     e.favorite = !e.favorite
                     prefs.edit().putBoolean("star/" + e.key, e.favorite).apply()
-                    b.refreshCollection("favorite")
+                    b.refreshCollection(Browser.FAVORITES)
                     edit = true
                 }
                 Action.PLAY -> {
@@ -94,12 +90,11 @@ object CollectionProperties {
                     val game = b.index.getValue(keys[played])
                     game.lastPlayed = ++clock
                     prefs.edit().putLong("play/" + game.key, clock).apply()
-                    b.refreshCollection("recent")
+                    b.refreshCollection(Browser.RECENT)
                     edit = true
                 }
                 Action.RESCAN -> {
-                    b.library = scan(prefs)
-                    b.rebuild()
+                    b.rebuild(scan(prefs))
                     b.open(b.tab)
                     if (grid != null) {
                         b.focus(grid.key)
@@ -112,10 +107,10 @@ object CollectionProperties {
                         b.go(i % b.items.size)
                     }
                 }
-                Action.VIEW_FAVORITES -> b.open("favorite")
-                Action.VIEW_RECENT -> b.open("recent")
+                Action.VIEW_FAVORITES -> b.open(Browser.FAVORITES)
+                Action.VIEW_RECENT -> b.open(Browser.RECENT)
             }
-            val expected = (if ((b.tab == "recent")) recents else hearts)
+            val expected = if (b.tab == Browser.RECENT) recents else hearts
             check((expected.stream().map(keys::get).toList() == b.items.map { it.key }))
             check((b.tray.map { it.key } == keys))
             check(b.cursor >= 0 && b.cursor < maxOf(1, b.items.size))

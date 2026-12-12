@@ -13,18 +13,16 @@ import java.io.IOException
 
 /** Translate supported ES-DE Android tokens into an explicit Intent. Never run shell commands. */
 object Players {
-    private val WHITESPACE = Regex("\\s+")
-
     fun intent(context: Context, game: Entry): Intent {
         game.app?.let {
-            return Intent.makeMainActivity(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return Intent.makeMainActivity(it.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val file = game.rom ?: throw IOException("Select a game or app")
         val system = requireNotNull(game.system)
         if (!file.isFile) throw IOException("Check the SD card and rescan the library")
         val pm = context.packageManager
-        fun resolve(template: String): ComponentName? {
-            val key = template.substringBefore(' ').removePrefix("%EMULATOR_").removeSuffix("%")
+        fun resolve(command: Platform.Command): ComponentName? {
+            val key = command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
             return system.catalog.packages[key]
                 .orEmpty()
                 .asSequence()
@@ -34,14 +32,13 @@ object Players {
         val command =
             system.player(game) { resolve(it) != null }
                 ?: throw IOException("Check the emulator selection in ES-DE")
-        val words = command.value.trim().split(WHITESPACE)
-        if (words.first() == "%ANDROIDAPP%=%FILEINJECT%") {
+        if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") {
             return pm.getLaunchIntentForPackage(readShortcut(file).substringBefore('/'))
                 ?: throw IOException("This app is not installed")
         }
         val target =
-            resolve(command.value)
-                ?: throw IOException("Install " + command.key + " or change the emulator in ES-DE")
+            resolve(command)
+                ?: throw IOException("Install " + command.label + " or change the emulator in ES-DE")
         val pkg = target.packageName
         val intent =
             Intent(Intent.ACTION_VIEW)
@@ -74,12 +71,12 @@ object Players {
                             )
                             .replace("%BASENAME%", Entry.stem(file))
                     if ('%' in result || ".." in result.split('/'))
-                        throw IOException("Unsupported ES-DE argument for " + command.key)
+                        throw IOException("Unsupported ES-DE argument for " + command.label)
                     result
                 }
             }
 
-        for (word in words.drop(1)) {
+        for (word in command.arguments) {
             // Keep running emulators and their current tasks intact.
             if (word == "%ACTIVITY_CLEAR_TOP%" || word == "%ACTIVITY_CLEAR_TASK%") continue
             val parameter = word.substringBefore('=').trim('%')
@@ -98,7 +95,7 @@ object Players {
                         parameter.substringAfter('_'),
                         argument.toIntOrNull() ?: throw IOException("Invalid numeric game ID"),
                     )
-                else -> throw IOException("Unsupported ES-DE command for " + command.key)
+                else -> throw IOException("Unsupported ES-DE command for " + command.label)
             }
         }
         return intent

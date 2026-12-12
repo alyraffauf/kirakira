@@ -7,6 +7,7 @@ import android.os.*
 import android.view.*
 import android.widget.*
 import java.lang.ref.WeakReference
+import kotlin.math.roundToInt
 import town.aly.kirakira.Companion as GameCompanion
 
 /** Independent task on the second display. The game keeps the primary display and controller. */
@@ -55,10 +56,7 @@ class Companion : Activity() {
     private fun showArt() {
         view = CompanionView(this)
         root.addView(view)
-        home.art.loadTile(item)
-        for (entry in home.browser.tray) {
-            home.art.loadTile(entry)
-        }
+        home.art.loadCompanion(item, home.browser.tray)
         if (home.palette.dark) {
             view.field = home.art.field
             view.glass = home.art.glass
@@ -158,8 +156,6 @@ class Companion : Activity() {
                             loading = false
                             if (changed) {
                                 controlsChanged()
-                            }
-                            if (changed) {
                                 list?.setText(Panels.badgeLabels(result, view.colors))
                             }
                             refresh()
@@ -202,6 +198,8 @@ class Companion : Activity() {
         return consumed
     }
 
+    private fun px(units: Int) = (units * view.panel.scale).roundToInt()
+
     fun toggleBadges() {
         if (list != null) {
             root.removeViewAt(1)
@@ -211,18 +209,16 @@ class Companion : Activity() {
             val list = TextView(this)
             this.list = list
             list.typeface = view.draw.regular
-            list.setTextSize(
-                android.util.TypedValue.COMPLEX_UNIT_PX,
-                34 * resources.displayMetrics.widthPixels / 1280f,
-            )
+            list.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 34 * view.panel.scale)
             list.setTextColor(view.colors.muted)
-            list.setLineSpacing(4f, 1.12f)
+            list.setLineSpacing(4 * view.panel.scale, 1.12f)
             list.text =
                 badges?.let { Panels.badgeLabels(it, view.colors) } ?: "Loading achievements…"
             scroll.addView(list)
-            val lp = FrameLayout.LayoutParams(-1, -1)
-            lp.setMargins(68, 155, 68, 46)
-            root.addView(scroll, lp)
+            val margins = FrameLayout.LayoutParams(-1, -1)
+            val side = ((view.panel.inset + 68) * view.panel.scale).roundToInt()
+            margins.setMargins(side, px(155), side, px(46))
+            root.addView(scroll, margins)
         }
         view.badgesOpen = list != null
         view.invalidate()
@@ -233,7 +229,7 @@ class Companion : Activity() {
             if (target.folder()) {
                 home.browser.open(target.key)
             } else {
-                home.browser.open(if (target.app == null) "all" else "apps")
+                home.browser.open(if (target.app == null) Browser.ALL else Browser.APPS)
                 home.browser.focus(target.key)
             }
         }
@@ -263,7 +259,6 @@ class Companion : Activity() {
     fun askFavorite(entry: Entry) {
         if (entry.folder() || promptOpen() || !visible) return
         val scale = view.panel.scale
-        fun px(units: Int) = (units * scale).toInt()
         val colors = view.colors
         val type = view.draw
         val overlay =
@@ -341,11 +336,10 @@ class Companion : Activity() {
     private var openingApp = false
 
     fun shortcut(entry: Entry) {
-        val target = if (entry.app == null) null else entry.app.packageName
         when (
             PlaySession.shortcut(
                 intent.getStringExtra("running"),
-                target,
+                entry.app?.packageName,
                 home.prefs.getBoolean("dual/" + entry.key, false),
             )
         ) {
@@ -355,7 +349,8 @@ class Companion : Activity() {
             PlaySession.Destination.LOWER -> {
                 try {
                     val intent =
-                        Intent.makeMainActivity(entry.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        Intent.makeMainActivity(requireNotNull(entry.app).component)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     openingApp = true
                     startActivity(intent, options(display.displayId))
                 } catch (e: ActivityNotFoundException) {

@@ -6,6 +6,22 @@ import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.abs
 
+/** A rescan or collection change can replace the tile under a stationary finger. */
+internal class PressedEntry private constructor(
+    private val entries: List<Entry>,
+    private val index: Int,
+) {
+    private val item = entries[index]
+
+    fun indexIn(current: List<Entry>): Int =
+        if (entries === current && current.getOrNull(index) === item) index else -1
+
+    companion object {
+        fun capture(entries: List<Entry>, index: Int): PressedEntry? =
+            if (index in entries.indices) PressedEntry(entries, index) else null
+    }
+}
+
 /** Axis lock, distances and release velocity all use the drawing canvas's coordinate space. */
 class TouchDrag {
     private var tracker: VelocityTracker? = null

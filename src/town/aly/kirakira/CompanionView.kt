@@ -52,7 +52,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     private var down: Target = Target.NONE
-    private var pin = -1
+    private var pressedPin: PressedEntry? = null
 
     init {
         home = activity.home
@@ -452,15 +452,12 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         invalidate()
     }
 
-    fun closeDrawer() {
-        home.art.closeDrawer()
+    private fun closeDrawer() {
         drawerY.grab()
         drawerY.position = drawerHeight
         drawer = null
-        home.art.loadTile(item)
-        for (entry in home.browser.tray) {
-            home.art.loadTile(entry)
-        }
+        activity.light.touch(true)
+        home.art.loadCompanion(item, home.browser.tray)
         controlsChanged()
     }
 
@@ -496,6 +493,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (action == MotionEvent.ACTION_DOWN && x !in 0f..1280f && !activity.sleeping())
             return false
         if (!drag.read(this, e, panel.width, panel.height)) return true
+        val tapped = pressedPin
+        if (drag.ended || drag.horizontal || drag.vertical) pressedPin = null
         if (drag.down) {
             wasOpen = drawer != null && drawerY.position < drawerHeight / 2f
             pulling = drawerY.grab()
@@ -542,7 +541,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(hideSlider)
                 down = hit(x, y)
-                pin = tray.hit(x, y)
+                pressedPin = PressedEntry.capture(home.browser.tray, tray.hit(x, y))
             }
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -568,7 +567,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             } else if (!drag.horizontal && !drag.vertical && down === hit(x, y)) {
                 if (down === Target.PIN) {
                     slider = false
-                    if (pin >= 0 && pin == tray.hit(x, y)) {
+                    val pin = tray.hit(x, y)
+                    if (pin >= 0 && pin == tapped?.indexIn(home.browser.tray)) {
                         pick(home.browser.tray[pin])
                     }
                     access.changed()

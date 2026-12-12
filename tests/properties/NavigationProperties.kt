@@ -69,7 +69,7 @@ object NavigationProperties {
             this.id = id
             val initial = mutableListOf<Entry>()
             if ((id == Shelf.HOME)) {
-                initial.add(Entry(FOLDER, "Collection", null, null))
+                initial.add(Entry(FOLDER, "Collection"))
             } else {
                 browser.shelf.names.put(id, "Collection")
             }
@@ -223,8 +223,11 @@ object NavigationProperties {
                 Action.UP,
                 Action.DOWN -> {
                     val direction = (if (action == Action.UP) -1 else 1)
-                    browser.move(direction * layout.columns)
+                    val stride = direction * layout.columns
+                    val predicted = browser.predicted(stride)
+                    browser.move(stride)
                     tab.cursor = layout.vertical(tab, direction)
+                    equal("vertical preview", predicted, browser.selected())
                 }
                 Action.PREVIOUS,
                 Action.NEXT -> {

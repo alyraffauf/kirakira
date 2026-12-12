@@ -97,7 +97,7 @@ object LibraryTest {
     }
 
     private fun shelfTests() {
-        val gba = Entry("gba", "Game Boy Advance", Fixtures.ADVANCE, null)
+        val gba = Entry("gba", "Game Boy Advance", Fixtures.ADVANCE)
         val a = example(1)
         val b = example(2)
         val s = Shelf()
@@ -166,7 +166,7 @@ object LibraryTest {
             grid.capacity() == 18 && grid.pages() == 1 && grid.selected() === before[0],
             "density preserves selection",
         )
-        grid.tab = "apps"
+        grid.tab = Browser.APPS
         grid.resize(true, true)
         grid.beginMove()
         check(!grid.moving() && grid.capacity() == 36, "app directory is read only")
@@ -174,9 +174,9 @@ object LibraryTest {
 
     private fun trayTests() {
         val grid = Browser()
-        val daisy = Entry("com.pokedaisy.app/.LibraryActivity", "PokéDaisy", null, null)
-        val chrome = Entry("com.android.chrome/.Main", "Chrome", null, null)
-        val other = Entry("com.android.chrome.beta/.Main", "Beta", null, null)
+        val daisy = Entry.app("com.pokedaisy.app", "com.pokedaisy.app.LibraryActivity", "PokéDaisy")
+        val chrome = Entry.app("com.android.chrome", "com.android.chrome.Main", "Chrome")
+        val other = Entry.app("com.android.chrome.beta", "com.android.chrome.beta.Main", "Beta")
         val apps = listOf(daisy, other, chrome)
         grid.shelf.initializeTray(apps)
         val pins = grid.shelf.order(Shelf.TRAY)
@@ -280,6 +280,19 @@ object LibraryTest {
             Theme.lightThemes().size == 5 && Theme.darkThemes().size == 5,
             "theme engine light and dark theme counts",
         )
+        // The four stops include the individual seasons’ color and intensity overrides.
+        fun checkLitRamp(theme: Theme, vararg colors: Long) {
+            val ramp = Palette(theme).litRamp
+            check(ramp.contentEquals(IntArray(colors.size) { colors[it].toInt() }), "lit ramp for $theme")
+        }
+        checkLitRamp(Theme.MADOROMI_HARU_DAY, 0xfffffafd, 0xfff1d7e9, 0xffebb6d4, 0xffe0cad8)
+        checkLitRamp(Theme.MADOROMI_NATSU_DAY, 0xfff5fcff, 0xffc8e5ed, 0xff9ed2e0, 0xffb8d4e6)
+        checkLitRamp(Theme.MADOROMI_AKI_DAY, 0xfffffaf6, 0xfff3d8cf, 0xffeebeb2, 0xfff2d6aa)
+        checkLitRamp(Theme.MADOROMI_FUYU_DAY, 0xfff8f9ff, 0xffd8ddf0, 0xffbec6e8, 0xffcfc3e8)
+        checkLitRamp(Theme.MADOROMI_HARU_NIGHT, 0xff7f5770, 0xff58374a, 0xff764660, 0xff9e5b7c)
+        checkLitRamp(Theme.MADOROMI_NATSU_NIGHT, 0xff386d7c, 0xff1d4955, 0xff236070, 0xff388092)
+        checkLitRamp(Theme.MADOROMI_AKI_NIGHT, 0xff7f6031, 0xff563c16, 0xff745117, 0xff976819)
+        checkLitRamp(Theme.MADOROMI_FUYU_NIGHT, 0xff646686, 0xff42425d, 0xff58587a, 0xff6e6e98)
         for (theme in Theme.entries) {
             val p = Palette(theme)
             check(p.dark == theme.dark, "theme dark flag for " + theme.name)

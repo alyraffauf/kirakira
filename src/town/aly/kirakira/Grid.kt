@@ -24,7 +24,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private var row = 0f
     private var tile = 0f
     private var firstY = 0f
-    private var heldIndex = -1
+    private var pressed: PressedEntry? = null
+    private val heldIndex get() = pressed?.indexIn(browser.items) ?: -1
+    private val heldShortcut get() = pressed?.indexIn(browser.tray) ?: -1
     private var dragging = false
     private var fromX = 0f
     private var fromY = 0f
@@ -54,9 +56,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val touch = TouchDrag()
     private val pull = Slide(0f)
     private var pager: Pager? = null
-    private var caught = false
+    private var caughtPage = false
+    private var caughtPull = false
     private var committing = false
-    private var preview = -1
     private var grabX = 0f
     private var grabY = 0f
     private val corners = Path()
@@ -172,12 +174,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     fun selected() {
-        if (!committing && !dragging) {
-            pager = null
-            pull.grab()
-            pull.position = 0f
-            translateFocus(0f, 0f)
-        }
+        if (!committing && !(dragging && browser.moving())) cancelGesture()
         val oldTile = tile
         geometry()
         val folder = oldTab != browser.tab
@@ -229,24 +226,29 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private var oldCursor = -1
 
+    private fun toolProgress(now: Long): Float =
+        if (android.animation.ValueAnimator.areAnimatorsEnabled())
+            Motion.progress(now - toolStarted, TOOL_DURATION_MS)
+        else 1f
+
+    private fun toolPosition(index: Int, spring: Float): Float {
+        val target = toolX(index)
+        return if (toolFromX >= 0f) toolFromX + (target - toolFromX) * spring else target
+    }
+
     fun toolbarMoved(from: Int, to: Int) {
+        if (!committing && from != to) cancelGesture()
         if (to < 0) {
             toolFromX = -1f
             return
         }
         val now = SystemClock.uptimeMillis()
         if (from >= 0 && from != to) {
-            val prevX = toolX(from)
-            val current =
-                if (toolFromX >= 0f) {
-                    val t = Motion.progress(now - toolStarted, 155)
-                    toolFromX + (prevX - toolFromX) * Motion.spring(t, 1.05f)
-                } else prevX
-            toolFromX = current
+            toolFromX = toolPosition(from, Motion.spring(toolProgress(now), TOOL_BOUNCE))
             toolStarted = now
         } else {
             toolFromX = toolX(to)
-            toolStarted = now - 200
+            toolStarted = now - TOOL_DURATION_MS
         }
     }
 
@@ -278,8 +280,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             postInvalidateOnAnimation()
         }
         val pager = pager
-        if (pager != null && pager.animate(now, enabled)) {
-            postInvalidateOnAnimation()
+        if (pager != null) {
+            if (pager.animate(now, enabled)) postInvalidateOnAnimation()
+            else if (touch.ended) finishPreview()
         }
         val dx = if (pager == null) 0f else pager.offset()
         val dy = pull.position
@@ -289,14 +292,14 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             draw.pullHint(c, colors, logicalWidth, 130f, logicalHeight - 146, dy, backHint())
             c.translate(0f, dy)
         }
-        if (pager == null) {
-            page(c, browser.start(), 0f)
-        } else {
+        if (pager != null && dx != 0f) {
+            val step = if (dx < 0) 1 else -1
+            val next = pager.relative(step)
+            home.art.previewPage(browser, pager.page(), next)
             page(c, pager.page() * browser.capacity(), dx)
-            if (dx != 0f) {
-                val step = if (dx < 0) 1 else -1
-                page(c, pager.relative(step) * browser.capacity(), dx + step * logicalWidth)
-            }
+            page(c, next * browser.capacity(), dx + step * logicalWidth)
+        } else {
+            page(c, if (pager == null) browser.start() else pager.page() * browser.capacity(), 0f)
         }
         // The focus child normally draws separately from the grid. A vertical pull must clip
         // the tile, its halo and its caption together, between the fixed toolbar and tray.
@@ -324,12 +327,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun emptyHint(): String {
         return when (browser.tab) {
-            "favorite" -> "Hold a game or app, or press Y → Add to favorites"
-            "systems",
-            "all" -> "Check file access in Settings → Rescan library"
-            "apps" -> "No apps available"
-            "recent" -> "Games you open will appear here"
-            "search" -> "No games found"
+            Browser.FAVORITES -> "Hold a game or app, or press Y → Add to favorites"
+            Shelf.HOME,
+            Browser.ALL -> "Check file access in Settings → Rescan library"
+            Browser.APPS -> "No apps available"
+            Browser.RECENT -> "Games you open will appear here"
+            Browser.SEARCH -> "No games found"
             else -> "Press Y on a game or app to add it here"
         }
     }
@@ -610,24 +613,17 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         }
         for (i in 0 until 7) {
             val x = toolX(i)
-            var name = SYMBOLS[i]
-            if (i == 0 && !browser.overview()) {
-                name = "arrow-left-bold"
-            }
-            if (i == 6 && home.dense) {
-                name = "grid-four-fill"
-            }
             if (i == 0 || i == 6) {
                 val edge = if (i == 0) (x + toolX(1)) * .5f else (x + toolX(5)) * .5f
                 c.drawRect(edge - 1, 32f, edge + 1, 96f, draw.fill(colors.hairline))
             }
             val current =
                 when (i) {
-                    1 -> browser.tab == "favorite"
-                    2 -> browser.tab == "recent"
-                    3 -> browser.tab == "all"
-                    4 -> browser.tab == "search"
-                    5 -> browser.tab == "apps"
+                    1 -> browser.tab == Browser.FAVORITES
+                    2 -> browser.tab == Browser.RECENT
+                    3 -> browser.tab == Browser.ALL
+                    4 -> browser.tab == Browser.SEARCH
+                    5 -> browser.tab == Browser.APPS
                     else -> false
                 }
             if (current) {
@@ -643,19 +639,11 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 )
             }
         }
-        // Smoothly glide the bouncy toolbar focus capsule across the 7 icons.
         var toolBounce = 0f
         if (home.tool >= 0) {
-            val targetX = toolX(home.tool)
-            val t =
-                if (android.animation.ValueAnimator.areAnimatorsEnabled())
-                    Motion.progress(drawingTime - toolStarted, 185)
-                else 1f
-            val spring = Motion.spring(t, 1.25f)
-            toolBounce = spring
-            val gx =
-                if (toolFromX >= 0f) toolFromX + (targetX - toolFromX) * spring
-                else targetX
+            val t = toolProgress(drawingTime)
+            toolBounce = Motion.spring(t, TOOL_BOUNCE)
+            val gx = toolPosition(home.tool, toolBounce)
             if (t < 1f) {
                 postInvalidateOnAnimation()
             }
@@ -1142,34 +1130,50 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         return index
     }
 
-    private var heldShortcut = -1
-    private var consumedHold = false
     private val hold: Runnable = Runnable { longPress() }
 
+    private fun clearPress() {
+        if (pressed == null) return
+        removeCallbacks(hold)
+        pressed = null
+        focus.invalidate()
+        invalidate()
+    }
+
+    private fun finishPreview() {
+        if (pager == null) return
+        pager = null
+        home.art.finishPreview()
+    }
+
+    fun cancelGesture() {
+        touch.stop()
+        clearPress()
+        finishPreview()
+        pull.grab()
+        pull.position = 0f
+        translateFocus(0f, 0f)
+        if (dragging) {
+            dragging = false
+            if (browser.moving()) home.drop(false)
+        }
+        invalidate()
+    }
+
     private fun longPress() {
-        if (home.panels.open() || !isAttachedToWindow()) return
-        if (heldShortcut >= 0 && heldShortcut < browser.tray.size) {
-            if (home.tool >= 0 || browser.moving()) return
-            consumedHold = true
-            home.focusTray(heldShortcut)
+        if (home.panels.open() || !isAttachedToWindow() || browser.moving()) return
+        val shortcut = heldShortcut
+        val index = heldIndex
+        clearPress()
+        if (shortcut >= 0 && home.tool < 0) {
+            home.focusTray(shortcut)
             home.panels.organize()
             return
         }
-        if (browser.inTray()) {
-            home.focusTray(-1)
-        }
-        if (home.tool >= 0) {
-            home.toolbar(-1)
-        }
-        if (
-            heldIndex < 0 ||
-                heldIndex >= browser.items.size ||
-                home.panels.open() ||
-                !isAttachedToWindow()
-        )
-            return
-        browser.go(heldIndex)
-        home.changed()
+        if (index < 0) return
+        home.tool = -1
+        browser.quick = -1
+        browser.go(index)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (browser.sortable() && browser.items.size > 1) {
             dragging = true
@@ -1177,9 +1181,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             grabY = y(browser.cursor)
             home.arrange()
         } else {
+            home.changed()
             home.panels.organize()
         }
-        heldIndex = -1
     }
 
     private fun turnPage() {
@@ -1189,13 +1193,6 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                     pager = it
                 }
         pager.dragBy(touch.stepX)
-        if (pager.offset() != 0f) {
-            val next = pager.relative(if (pager.offset() < 0) 1 else -1)
-            if (preview != next) {
-                home.art.previewPage(browser, next)
-                preview = next
-            }
-        }
         arriving = false
         if (touch.ended) {
             val target = pager.finish(touch.cancelled, touch.speedX, touch.time)
@@ -1254,78 +1251,48 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (home.panels.open() || !browser.loaded()) {
-            removeCallbacks(hold)
-            touch.stop()
+            cancelGesture()
             return true
         }
         if (!touch.read(this, event, logicalWidth, logicalHeight)) return true
         val x = event.x * logicalWidth / width
         val y = event.y * logicalHeight / height
         if (touch.down) {
-            consumedHold = false
-            preview = -1
-            caught = pager?.grab() == true
-            if (pull.grab()) {
-                caught = true
-            }
-            heldShortcut = if (home.tool < 0 && !browser.moving()) tray.hit(x, y) else -1
-            heldIndex = indexAt(x, y)
-            if (heldIndex >= 0 || heldShortcut >= 0) {
+            clearPress()
+            caughtPage = pager?.grab() == true
+            caughtPull = pull.grab()
+            if (caughtPage || caughtPull) return true
+            val shortcut = if (home.tool < 0 && !browser.moving()) tray.hit(x, y) else -1
+            pressed =
+                if (shortcut >= 0) PressedEntry.capture(browser.tray, shortcut)
+                else PressedEntry.capture(browser.items, indexAt(x, y))
+            if (pressed != null) {
                 invalidate()
                 if (heldIndex == browser.cursor) {
                     focus.invalidate()
                 }
-            }
-            if (!caught && (heldIndex >= 0 || heldShortcut >= 0) && !browser.moving()) {
-                postDelayed(hold, TouchDrag.HOLD_MS.toLong())
+                if (!browser.moving()) postDelayed(hold, TouchDrag.HOLD_MS.toLong())
             }
             return true
         }
-        if (touch.ended || touch.horizontal || touch.vertical) {
-            removeCallbacks(hold)
-        }
-        if (touch.horizontal || touch.vertical) {
-            if (heldIndex >= 0 || heldShortcut >= 0) {
-                heldIndex = -1
-                heldShortcut = -1
-                invalidate()
-                focus.invalidate()
-            }
-        }
-        if (consumedHold) {
-            if (touch.ended) {
-                heldIndex = -1
-                heldShortcut = -1
-                invalidate()
-                focus.invalidate()
-            }
-            return true
-        }
+        val tapped = pressed
+        if (touch.ended || touch.horizontal || touch.vertical) clearPress()
         if (dragging) {
             reorder(x, y)
             return true
         }
-        if (touch.horizontal || caught && pager?.offset() ?: 0f != 0f) {
+        if (touch.horizontal || caughtPage) {
             if (pull.position != 0f) {
                 pull.settle(0f, touch.time)
             }
             turnPage()
             return true
         }
-        if (touch.vertical || caught) {
+        if (touch.vertical || caughtPull) {
             pullMenu()
             return true
         }
-        if (!touch.ended) return true
-        val tappedIndex = heldIndex
-        val tappedShortcut = heldShortcut
-        if (heldIndex >= 0 || heldShortcut >= 0) {
-            heldIndex = -1
-            heldShortcut = -1
-            invalidate()
-            focus.invalidate()
-        }
-        if (touch.cancelled) return true
+        if (!touch.ended || touch.cancelled) return true
         if (y > logicalHeight - 133) {
             if (home.tool >= 0) {
                 home.toolbar(-1)
@@ -1341,7 +1308,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 }
             } else {
                 val hit = tray.hit(x, y)
-                if (hit >= 0 && hit == tappedShortcut) {
+                if (hit >= 0 && hit == tapped?.indexIn(browser.tray)) {
                     home.focusTray(hit)
                     home.launch()
                 } else if (browser.inTray()) {
@@ -1356,7 +1323,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             home.shortcut(toolAt(x))
         } else {
             val hit = indexAt(x, y)
-            if (hit >= 0 && hit == tappedIndex) {
+            if (hit >= 0 && hit == tapped?.indexIn(browser.items)) {
                 home.pick(hit)
             }
         }
@@ -1364,6 +1331,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     companion object {
+        private const val TOOL_DURATION_MS = 185
+        private const val TOOL_BOUNCE = 1.25f
+
         private val SYMBOLS: Array<String> =
             arrayOf(
                 "gear-six-fill",

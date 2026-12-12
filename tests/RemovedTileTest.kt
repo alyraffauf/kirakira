@@ -5,7 +5,7 @@ import java.io.File
 object RemovedTileTest {
     @JvmStatic
     fun main(args: Array<String>) {
-        val system = Entry("gba", "Game Boy Advance", Fixtures.ADVANCE, null)
+        val system = Entry("gba", "Game Boy Advance", Fixtures.ADVANCE)
         val local = Entry(Fixtures.ADVANCE, File("Local.gba"), emptyMap())
         local.hero = File("local.png")
         val shortcut = Entry(Fixtures.DS, File("Other.nds"), emptyMap())

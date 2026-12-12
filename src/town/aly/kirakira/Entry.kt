@@ -2,14 +2,17 @@ package town.aly.kirakira
 
 import android.content.ComponentName
 import java.io.File
-import java.util.*
 
 class Entry {
+    data class App(val packageName: String, val className: String) {
+        val component: ComponentName get() = ComponentName(packageName, className)
+    }
+
     val key: String
     val title: String
     val system: Platform?
     val rom: File?
-    val app: ComponentName?
+    val app: App?
     val metadata: Map<String, String>
     var cover: File? = null
     var hero: File? = null
@@ -18,10 +21,9 @@ class Entry {
     var favorite = false
     var hideLogo = false
     var count = 0
+    var lastPlayed = 0L
 
     fun folder(): Boolean = app == null && rom == null
-
-    var lastPlayed = 0L
 
     constructor(
         system: Platform,
@@ -37,7 +39,9 @@ class Entry {
         app = null
     }
 
-    constructor(key: String, title: String, system: Platform?, app: ComponentName?) {
+    constructor(key: String, title: String, system: Platform? = null) : this(key, title, system, null)
+
+    private constructor(key: String, title: String, system: Platform?, app: App?) {
         this.key = key
         this.title = title
         this.system = system
@@ -54,6 +58,9 @@ class Entry {
     }
 
     companion object {
+        fun app(packageName: String, className: String, title: String): Entry =
+            Entry("$packageName/$className", title, null, App(packageName, className))
+
         fun stem(file: File): String {
             val name = file.name
             val dot = name.lastIndexOf('.')

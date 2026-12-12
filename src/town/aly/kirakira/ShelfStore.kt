@@ -1,11 +1,27 @@
 package town.aly.kirakira
 
 import android.content.SharedPreferences
-import java.util.*
 import org.json.*
 
 object ShelfStore {
     private const val KEY = "shelf.v1"
+
+    // Keep the v1 names for the built-in rows. A colon cannot occur in an ES-DE system ID.
+    private fun decodeRow(name: String) =
+        when (name) {
+            "systems" -> Shelf.HOME
+            "tray" -> Shelf.TRAY
+            "system:systems", "system:tray" -> name.substringAfter(':')
+            else -> name
+        }
+
+    private fun encodeRow(id: String) =
+        when (id) {
+            Shelf.HOME -> "systems"
+            Shelf.TRAY -> "tray"
+            "systems", "tray" -> "system:$id"
+            else -> id
+        }
 
     fun read(prefs: SharedPreferences): Shelf {
         val result = Shelf()
@@ -13,19 +29,14 @@ object ShelfStore {
         if (raw == null) return result
         try {
             val store = JSONObject(raw)
-            val names = store.getJSONObject("names")
-            for (id in names.keys()) {
-                result.names.put(id, names.getString(id))
-            }
+            readMap(store.getJSONObject("names"), result.names)
             readMap(store.optJSONObject("covers"), result.covers)
             readMap(store.optJSONObject("banners"), result.banners)
             val rows = store.getJSONObject("rows")
-            for (id in rows.keys()) {
-                result.order(id)
-                val keys = rows.getJSONArray(id)
-                for (j in 0 until keys.length()) {
-                    result.add(id, keys.getString(j))
-                }
+            for (name in rows.keys()) {
+                val keys = rows.getJSONArray(name)
+                val entries = (0 until keys.length()).asSequence().map(keys::getString)
+                result.restoreOrder(decodeRow(name), entries)
             }
         } catch (e: JSONException) {
             prefs.edit().putString(KEY + ".backup", raw).apply()
@@ -46,7 +57,7 @@ object ShelfStore {
             JSONObject(
                 mapOf(
                     "names" to shelf.names,
-                    "rows" to shelf.rows,
+                    "rows" to shelf.rows.mapKeys { (id, _) -> encodeRow(id) },
                     "covers" to shelf.covers,
                     "banners" to shelf.banners,
                 )

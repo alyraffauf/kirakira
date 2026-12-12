@@ -78,8 +78,8 @@ class Palette(val theme: Theme) {
     val toolbar: IntArray
 
     init {
-        when (theme) {
-            Theme.KIRAKIRA_LIGHT -> {
+        when {
+            theme == Theme.KIRAKIRA_LIGHT -> {
                 ink = 0xff283241.toInt()
                 muted = 0xff52647b.toInt()
                 canvas = 0xffe5e9f0.toInt()
@@ -141,7 +141,7 @@ class Palette(val theme: Theme) {
                         0xff6885a1.toInt(),
                     )
             }
-            Theme.KIRAKIRA_DARK -> {
+            theme == Theme.KIRAKIRA_DARK -> {
                 ink = 0xfff5f6f8.toInt()
                 muted = 0xffa6acb8.toInt()
                 canvas = 0xff08090c.toInt()
@@ -204,688 +204,451 @@ class Palette(val theme: Theme) {
                     )
             }
             // Madoromi (微睡) seasonal fountain-pen ink palettes from madoromi.moonwit.ch
-            Theme.MADOROMI_HARU_DAY -> {
-                val kami = 0xfff6eff8.toInt()
-                val hyoshi = 0xffece5ef.toInt()
-                val chitsu = 0xffe2dbe5.toInt()
-                val nijimi = 0xffd9ccdd.toInt()
-                val sumi = 0xff584a5c.toInt()
-                val usuzumi = 0xff77697c.toInt()
-                val nadeshiko = 0xffd64891.toInt()
-                val sakura = 0xffaa6e89.toInt()
-                val fuji = 0xff6928bd.toInt()
-                val sora = 0xff008bae.toInt()
-                val yamabuki = 0xffbda343.toInt()
-                val tokiwa = 0xff009162.toInt()
-                val ai = 0xff1955bf.toInt()
-                val akane = 0xffee3244.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = hyoshi
-                tile = kami
-                panel = withAlpha(kami, 0xfb)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, nadeshiko, .22f)
-                blue = ai
-                accent = nadeshiko
-                accentGlow = withAlpha(nadeshiko, 0x2c)
-                accentSoft = fuji
-                starGold = yamabuki
-                accentInk = 0xffa82c6d.toInt()
-                backdropRamp = intArrayOf(0xfffbf7fc.toInt(), kami, chitsu, hyoshi)
-                backdropWashes =
-                    intArrayOf(
-                        withAlpha(nadeshiko, 0x28),
-                        withAlpha(fuji, 0x1e),
-                        withAlpha(yamabuki, 0x24),
-                        withAlpha(sakura, 0x2a),
-                    )
+            !dark -> {
+                accent = theme.swatch
+                val tileTop: Int
+                val hingeTop: Int
+                val litTop: Int
+                val litStrength: Float
+                val litEdge: Int
+                when (theme) {
+                    Theme.MADOROMI_HARU_DAY -> {
+                        ink = 0xff584a5c.toInt()
+                        muted = 0xff77697c.toInt()
+                        canvas = 0xffece5ef.toInt()
+                        tile = 0xfff6eff8.toInt()
+                        buttonPrimary = 0xffd9ccdd.toInt()
+                        buttonSecondary = 0xffe2dbe5.toInt()
+                        blue = 0xff1955bf.toInt()
+                        accentSoft = 0xff6928bd.toInt()
+                        starGold = 0xffbda343.toInt()
+                        accentInk = 0xffa82c6d.toInt()
+                        tileTop = 0xfffdfaff.toInt()
+                        hingeTop = 0xfffcf8fd.toInt()
+                        litTop = 0xfffffafd.toInt()
+                        litStrength = .34f
+                        val sakura = 0xffaa6e89.toInt()
+                        litEdge = blend(tile, sakura, .28f)
+                        backdropRamp = intArrayOf(0xfffbf7fc.toInt(), tile, buttonSecondary, canvas)
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accent, 0x28),
+                                withAlpha(accentSoft, 0x1e),
+                                withAlpha(starGold, 0x24),
+                                withAlpha(sakura, 0x2a),
+                            )
+                        topStars =
+                            intArrayOf(
+                                0x8cffffff.toInt(),
+                                withAlpha(accent, 0x5c),
+                                withAlpha(starGold, 0x58),
+                                withAlpha(accentSoft, 0x44),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                0x90ffffff.toInt(),
+                                withAlpha(accent, 0x52),
+                                withAlpha(starGold, 0x4e),
+                                withAlpha(accentSoft, 0x3e),
+                            )
+                        toolbar =
+                            intArrayOf(
+                                muted,
+                                0xffee3244.toInt(),
+                                starGold,
+                                0xff009162.toInt(),
+                                0xff008bae.toInt(),
+                                accentSoft,
+                                muted,
+                            )
+                    }
+                    Theme.MADOROMI_NATSU_DAY -> {
+                        ink = 0xff3b545e.toInt()
+                        muted = 0xff57717a.toInt()
+                        canvas = 0xffddeaf0.toInt()
+                        tile = 0xffe9f4f8.toInt()
+                        buttonPrimary = 0xffbed6df.toInt()
+                        buttonSecondary = 0xffd3e1e6.toInt()
+                        blue = 0xff2e79b6.toInt()
+                        accentSoft = 0xffce37a6.toInt()
+                        starGold = 0xffe3940b.toInt()
+                        accentInk = 0xff006b88.toInt()
+                        tileTop = 0xfff7fcfe.toInt()
+                        hingeTop = 0xfff6fbfd.toInt()
+                        litTop = 0xfff5fcff.toInt()
+                        litStrength = .32f
+                        litEdge = blend(tile, blue, .26f)
+                        val tokiwa = 0xff028e7f.toInt()
+                        backdropRamp = intArrayOf(0xfff4fafc.toInt(), tile, buttonSecondary, canvas)
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accent, 0x2a),
+                                withAlpha(blue, 0x22),
+                                withAlpha(starGold, 0x20),
+                                withAlpha(tokiwa, 0x24),
+                            )
+                        topStars =
+                            intArrayOf(
+                                0x8cffffff.toInt(),
+                                withAlpha(accent, 0x5c),
+                                withAlpha(starGold, 0x56),
+                                withAlpha(accentSoft, 0x48),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                0x90ffffff.toInt(),
+                                withAlpha(accent, 0x52),
+                                withAlpha(starGold, 0x4c),
+                                withAlpha(accentSoft, 0x40),
+                            )
+                        toolbar =
+                            intArrayOf(muted, 0xffd64891.toInt(), starGold, tokiwa, blue, 0xff6526b9.toInt(), muted)
+                    }
+                    Theme.MADOROMI_AKI_DAY -> {
+                        ink = 0xff5d4c3c.toInt()
+                        muted = 0xff7d6b5a.toInt()
+                        canvas = 0xfff0e6dd.toInt()
+                        tile = 0xfff8f0e9.toInt()
+                        buttonPrimary = 0xffdfcebf.toInt()
+                        buttonSecondary = 0xffe6dcd3.toInt()
+                        blue = 0xff2973b0.toInt()
+                        accentSoft = 0xffc63368.toInt()
+                        starGold = 0xffe3940b.toInt()
+                        accentInk = 0xffa83220.toInt()
+                        tileTop = 0xfffffbf7.toInt()
+                        hingeTop = 0xfffdf9f4.toInt()
+                        litTop = 0xfffffaf6.toInt()
+                        litStrength = .30f
+                        litEdge = blend(tile, starGold, .28f)
+                        backdropRamp = intArrayOf(0xfffdf8f3.toInt(), tile, buttonSecondary, canvas)
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(starGold, 0x2a),
+                                withAlpha(accent, 0x22),
+                                withAlpha(accentSoft, 0x20),
+                                withAlpha(0xffd9a46c.toInt(), 0x28),
+                            )
+                        topStars =
+                            intArrayOf(
+                                0x8cffffff.toInt(),
+                                withAlpha(accent, 0x58),
+                                withAlpha(starGold, 0x60),
+                                withAlpha(accentSoft, 0x48),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                0x90ffffff.toInt(),
+                                withAlpha(accent, 0x50),
+                                withAlpha(starGold, 0x56),
+                                withAlpha(accentSoft, 0x40),
+                            )
+                        toolbar =
+                            intArrayOf(
+                                muted,
+                                0xffd80638.toInt(),
+                                starGold,
+                                0xff008b57.toInt(),
+                                blue,
+                                0xff581ca7.toInt(),
+                                muted,
+                            )
+                    }
+                    Theme.MADOROMI_FUYU_DAY -> {
+                        ink = 0xff4a4e63.toInt()
+                        muted = 0xff696d83.toInt()
+                        canvas = 0xffe5e7f3.toInt()
+                        tile = 0xfff0f1f8.toInt()
+                        buttonPrimary = 0xffccd0e4.toInt()
+                        buttonSecondary = 0xffdbdde9.toInt()
+                        blue = 0xff2678af.toInt()
+                        accentSoft = 0xffe1376f.toInt()
+                        starGold = 0xffe3940b.toInt()
+                        accentInk = 0xff344aa0.toInt()
+                        tileTop = 0xfffafbff.toInt()
+                        hingeTop = 0xfff8f9fd.toInt()
+                        litTop = 0xfff8f9ff.toInt()
+                        litStrength = .30f
+                        val fuji = 0xff5e21b0.toInt()
+                        litEdge = blend(tile, fuji, .22f)
+                        backdropRamp = intArrayOf(0xfff7f8fc.toInt(), tile, buttonSecondary, canvas)
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accent, 0x24),
+                                withAlpha(fuji, 0x1c),
+                                withAlpha(blue, 0x24),
+                                withAlpha(accentSoft, 0x1c),
+                            )
+                        topStars =
+                            intArrayOf(
+                                0x8cffffff.toInt(),
+                                withAlpha(accent, 0x56),
+                                withAlpha(accentSoft, 0x4c),
+                                withAlpha(blue, 0x52),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                0x90ffffff.toInt(),
+                                withAlpha(accent, 0x4e),
+                                withAlpha(accentSoft, 0x44),
+                                withAlpha(blue, 0x48),
+                            )
+                        toolbar =
+                            intArrayOf(muted, accentSoft, starGold, 0xff028e7f.toInt(), blue, fuji, muted)
+                    }
+                    else -> error("Expected a Madoromi day theme")
+                }
+                val autumn = theme == Theme.MADOROMI_AKI_DAY
+                val cool = theme == Theme.MADOROMI_NATSU_DAY || theme == Theme.MADOROMI_FUYU_DAY
+                val white = 0xffffffff.toInt()
+                panel = withAlpha(tile, 0xfb)
+                hairline = withAlpha(ink, 0x2c)
+                selection = blend(tile, accent, .22f)
+                accentGlow = withAlpha(accent, 0x2c)
                 tileRamp =
                     intArrayOf(
-                        0xfffdfaff.toInt(),
-                        withAlpha(kami, 0xdc),
-                        withAlpha(hyoshi, 0x76),
-                        withAlpha(0xffffffff.toInt(), 0xe8),
+                        tileTop,
+                        withAlpha(tile, 0xdc),
+                        withAlpha(canvas, 0x76),
+                        withAlpha(white, 0xe8),
                     )
                 litRamp =
                     intArrayOf(
-                        0xfffffafd.toInt(),
-                        blend(kami, nadeshiko, .14f),
-                        blend(kami, nadeshiko, .34f),
-                        blend(kami, sakura, .28f),
+                        litTop,
+                        blend(tile, accent, .14f),
+                        blend(tile, accent, litStrength),
+                        litEdge,
                     )
-                litBounce = withAlpha(nadeshiko, 0x48)
-                haloOuter = withAlpha(nadeshiko, 0x52)
-                haloOuterShadow = withAlpha(nadeshiko, 0x86)
-                haloCore = blend(nadeshiko, 0xffffffff.toInt(), .18f)
-                haloCoreShadow = withAlpha(nadeshiko, 0xa4)
+                litBounce = withAlpha(accent, if (theme == Theme.MADOROMI_FUYU_DAY) 0x46 else 0x48)
+                haloOuter = withAlpha(accent, 0x52)
+                haloOuterShadow = withAlpha(accent, 0x86)
+                haloCore = blend(accent, white, if (cool) .22f else .18f)
+                haloCoreShadow = withAlpha(accent, 0xa4)
                 hingeRamp =
                     intArrayOf(
-                        withAlpha(0xfffcf8fd.toInt(), 0xc4),
-                        withAlpha(kami, 0xa8),
-                        withAlpha(hyoshi, 0x94),
+                        withAlpha(hingeTop, 0xc4),
+                        withAlpha(tile, 0xa8),
+                        withAlpha(canvas, 0x94),
                     )
                 trayRamp =
                     intArrayOf(
-                        withAlpha(0xfffdfaff.toInt(), 0xf2),
-                        withAlpha(kami, 0xac),
-                        withAlpha(chitsu, 0xd8),
+                        withAlpha(tileTop, 0xf2),
+                        withAlpha(tile, 0xac),
+                        withAlpha(buttonSecondary, 0xd8),
                     )
-                statusPillBg = withAlpha(blend(0xffffffff.toInt(), nadeshiko, .10f), 0xe6)
-                statusPillRim = withAlpha(nadeshiko, 0x48)
-                buttonPrimary = nijimi
-                buttonSecondary = chitsu
-                buttonFocus = blend(kami, nadeshiko, .36f)
-                buttonPress = blend(kami, nadeshiko, .28f)
-                topStars =
-                    intArrayOf(
-                        0x8cffffff.toInt(),
-                        withAlpha(nadeshiko, 0x5c),
-                        withAlpha(yamabuki, 0x58),
-                        withAlpha(fuji, 0x44),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        0x90ffffff.toInt(),
-                        withAlpha(nadeshiko, 0x52),
-                        withAlpha(yamabuki, 0x4e),
-                        withAlpha(fuji, 0x3e),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, sora, fuji, usuzumi)
+                statusPillBg = withAlpha(blend(white, accent, if (autumn) .09f else .10f), 0xe6)
+                statusPillRim = withAlpha(accent, 0x48)
+                buttonFocus = blend(tile, accent, if (autumn) .34f else .36f)
+                buttonPress = blend(tile, accent, if (autumn) .26f else .28f)
             }
-            Theme.MADOROMI_NATSU_DAY -> {
-                val kami = 0xffe9f4f8.toInt()
-                val hyoshi = 0xffddeaf0.toInt()
-                val chitsu = 0xffd3e1e6.toInt()
-                val nijimi = 0xffbed6df.toInt()
-                val sumi = 0xff3b545e.toInt()
-                val usuzumi = 0xff57717a.toInt()
-                val sora = 0xff008bae.toInt()
-                val ruri = 0xff2e79b6.toInt()
-                val fuji = 0xff6526b9.toInt()
-                val nadeshiko = 0xffce37a6.toInt()
-                val yamabuki = 0xffe3940b.toInt()
-                val tokiwa = 0xff028e7f.toInt()
-                val akane = 0xffd64891.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = hyoshi
-                tile = kami
-                panel = withAlpha(kami, 0xfb)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, sora, .22f)
-                blue = ruri
-                accent = sora
-                accentGlow = withAlpha(sora, 0x2c)
-                accentSoft = nadeshiko
-                starGold = yamabuki
-                accentInk = 0xff006b88.toInt()
-                backdropRamp = intArrayOf(0xfff4fafc.toInt(), kami, chitsu, hyoshi)
-                backdropWashes =
-                    intArrayOf(
-                        withAlpha(sora, 0x2a),
-                        withAlpha(ruri, 0x22),
-                        withAlpha(yamabuki, 0x20),
-                        withAlpha(tokiwa, 0x24),
-                    )
+            else -> {
+                accent = theme.swatch
+                val cover: Int
+                val tint: Int
+                when (theme) {
+                    Theme.MADOROMI_HARU_NIGHT -> {
+                        ink = 0xffe1d1e7.toInt()
+                        muted = 0xffb7a8bd.toInt()
+                        canvas = 0xff160f18.toInt()
+                        tile = 0xff241c26.toInt()
+                        buttonPrimary = 0xff4e4352.toInt()
+                        buttonSecondary = 0xff392e3c.toInt()
+                        blue = 0xff88d9eb.toInt()
+                        accentSoft = 0xffddb3ff.toInt()
+                        starGold = 0xffffc849.toInt()
+                        cover = 0xff1c151f.toInt()
+                        tint = 0xfffe8dc0.toInt()
+                        backdropRamp = intArrayOf(cover, tile, canvas, 0xff100b12.toInt())
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accentSoft, 0x16),
+                                withAlpha(tint, 0x14),
+                                0,
+                                0,
+                            )
+                        topStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x3c),
+                                withAlpha(starGold, 0x32),
+                                withAlpha(accent, 0x36),
+                                withAlpha(accentSoft, 0x30),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x34),
+                                withAlpha(starGold, 0x2c),
+                                withAlpha(accent, 0x30),
+                                withAlpha(accentSoft, 0x28),
+                            )
+                        toolbar =
+                            intArrayOf(
+                                muted,
+                                0xffffa2b5.toInt(),
+                                starGold,
+                                0xff7bd6b6.toInt(),
+                                blue,
+                                accentSoft,
+                                muted,
+                            )
+                    }
+                    Theme.MADOROMI_NATSU_NIGHT -> {
+                        ink = 0xffc0dde8.toInt()
+                        muted = 0xff97b3be.toInt()
+                        canvas = 0xff091317.toInt()
+                        tile = 0xff132227.toInt()
+                        buttonPrimary = 0xff374b53.toInt()
+                        buttonSecondary = 0xff23363d.toInt()
+                        blue = accent
+                        accentSoft = 0xffffbde2.toInt()
+                        starGold = 0xffeec307.toInt()
+                        cover = 0xff0e1a1f.toInt()
+                        tint = 0xff3ec7e8.toInt()
+                        val fuji = 0xffaea8ff.toInt()
+                        backdropRamp = intArrayOf(cover, tile, canvas, 0xff060c0f.toInt())
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accent, 0x16),
+                                withAlpha(fuji, 0x12),
+                                0,
+                                0,
+                            )
+                        topStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x3c),
+                                withAlpha(starGold, 0x32),
+                                withAlpha(accent, 0x36),
+                                withAlpha(accentSoft, 0x30),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x34),
+                                withAlpha(starGold, 0x2c),
+                                withAlpha(accent, 0x30),
+                                withAlpha(accentSoft, 0x28),
+                            )
+                        toolbar =
+                            intArrayOf(muted, 0xfffaa7ca.toInt(), starGold, 0xff6cd2cc.toInt(), accent, fuji, muted)
+                    }
+                    Theme.MADOROMI_AKI_NIGHT -> {
+                        ink = 0xffe8d3c1.toInt()
+                        muted = 0xffbeaa98.toInt()
+                        canvas = 0xff181008.toInt()
+                        tile = 0xff271d14.toInt()
+                        buttonPrimary = 0xff534538.toInt()
+                        buttonSecondary = 0xff3d3024.toInt()
+                        blue = 0xff5ac6f1.toInt()
+                        accentSoft = 0xffff9b8f.toInt()
+                        starGold = accent
+                        cover = 0xff20160e.toInt()
+                        tint = accent
+                        val fuji = 0xffd3a1ff.toInt()
+                        backdropRamp = intArrayOf(cover, tile, canvas, 0xff120b05.toInt())
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accent, 0x16),
+                                withAlpha(accentSoft, 0x14),
+                                0,
+                                0,
+                            )
+                        topStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x3c),
+                                withAlpha(accent, 0x38),
+                                withAlpha(accentSoft, 0x32),
+                                withAlpha(fuji, 0x2c),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x34),
+                                withAlpha(accent, 0x32),
+                                withAlpha(accentSoft, 0x2c),
+                                withAlpha(fuji, 0x26),
+                            )
+                        toolbar =
+                            intArrayOf(muted, 0xffff9cb5.toInt(), accent, 0xff58c59f.toInt(), blue, fuji, muted)
+                    }
+                    Theme.MADOROMI_FUYU_NIGHT -> {
+                        ink = 0xffd2d6eb.toInt()
+                        muted = 0xffa8adc4.toInt()
+                        canvas = 0xff0f111b.toInt()
+                        tile = 0xff1c1e2a.toInt()
+                        buttonPrimary = 0xff434757.toInt()
+                        buttonSecondary = 0xff2f3241.toInt()
+                        blue = 0xff78d5fc.toInt()
+                        accentSoft = 0xffffbee1.toInt()
+                        starGold = 0xffecba09.toInt()
+                        cover = 0xff151722.toInt()
+                        tint = accent
+                        val ruri = 0xff8ac3ff.toInt()
+                        backdropRamp = intArrayOf(cover, tile, canvas, 0xff0a0c14.toInt())
+                        backdropWashes =
+                            intArrayOf(
+                                withAlpha(accent, 0x18),
+                                withAlpha(ruri, 0x14),
+                                0,
+                                0,
+                            )
+                        topStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x3c),
+                                withAlpha(accent, 0x36),
+                                withAlpha(accentSoft, 0x30),
+                                withAlpha(ruri, 0x32),
+                            )
+                        bottomStars =
+                            intArrayOf(
+                                withAlpha(ink, 0x34),
+                                withAlpha(accent, 0x30),
+                                withAlpha(accentSoft, 0x28),
+                                withAlpha(ruri, 0x2c),
+                            )
+                        toolbar =
+                            intArrayOf(muted, 0xffffa3d0.toInt(), starGold, 0xff5eccc5.toInt(), blue, accent, muted)
+                    }
+                    else -> error("Expected a Madoromi night theme")
+                }
+                val autumn = theme == Theme.MADOROMI_AKI_NIGHT
+                val spring = theme == Theme.MADOROMI_HARU_NIGHT
+                val glow = if (spring) tint else accent
+                panel = withAlpha(cover, 0xfc)
+                hairline = withAlpha(ink, 0x2c)
+                selection = blend(tile, tint, if (autumn) .28f else .30f)
+                accentGlow = withAlpha(glow, if (theme == Theme.MADOROMI_FUYU_NIGHT) 0x42 else 0x40)
+                accentInk = accent
                 tileRamp =
                     intArrayOf(
-                        0xfff7fcfe.toInt(),
-                        withAlpha(kami, 0xdc),
-                        withAlpha(hyoshi, 0x76),
-                        withAlpha(0xffffffff.toInt(), 0xe8),
+                        buttonPrimary,
+                        withAlpha(buttonSecondary, 0xfc),
+                        withAlpha(tile, 0xfa),
+                        withAlpha(cover, 0xf9),
                     )
                 litRamp =
                     intArrayOf(
-                        0xfff5fcff.toInt(),
-                        blend(kami, sora, .14f),
-                        blend(kami, sora, .32f),
-                        blend(kami, ruri, .26f),
+                        blend(buttonPrimary, tint, if (autumn) .26f else .28f),
+                        blend(tile, tint, if (autumn) .22f else .24f),
+                        blend(tile, tint, if (autumn) .36f else .38f),
+                        blend(tile, glow, if (spring) .56f else .52f),
                     )
-                litBounce = withAlpha(sora, 0x48)
-                haloOuter = withAlpha(sora, 0x52)
-                haloOuterShadow = withAlpha(sora, 0x86)
-                haloCore = blend(sora, 0xffffffff.toInt(), .22f)
-                haloCoreShadow = withAlpha(sora, 0xa4)
+                litBounce = withAlpha(glow, 0x5c)
+                haloOuter = withAlpha(tint, if (autumn) 0x6c else 0x6e)
+                haloOuterShadow = withAlpha(tint, if (autumn) 0xb4 else 0xb8)
+                haloCore = accent
+                haloCoreShadow = withAlpha(glow, if (autumn) 0xd0 else 0xd4)
                 hingeRamp =
                     intArrayOf(
-                        withAlpha(0xfff6fbfd.toInt(), 0xc4),
-                        withAlpha(kami, 0xa8),
-                        withAlpha(hyoshi, 0x94),
+                        withAlpha(tile, 0xd8),
+                        withAlpha(cover, 0xc4),
+                        withAlpha(canvas, 0xb4),
                     )
                 trayRamp =
                     intArrayOf(
-                        withAlpha(0xfff7fcfe.toInt(), 0xf2),
-                        withAlpha(kami, 0xac),
-                        withAlpha(chitsu, 0xd8),
+                        withAlpha(buttonSecondary, 0xe4),
+                        withAlpha(tile, 0xee),
+                        withAlpha(cover, 0xf4),
                     )
-                statusPillBg = withAlpha(blend(0xffffffff.toInt(), sora, .10f), 0xe6)
-                statusPillRim = withAlpha(sora, 0x48)
-                buttonPrimary = nijimi
-                buttonSecondary = chitsu
-                buttonFocus = blend(kami, sora, .36f)
-                buttonPress = blend(kami, sora, .28f)
-                topStars =
-                    intArrayOf(
-                        0x8cffffff.toInt(),
-                        withAlpha(sora, 0x5c),
-                        withAlpha(yamabuki, 0x56),
-                        withAlpha(nadeshiko, 0x48),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        0x90ffffff.toInt(),
-                        withAlpha(sora, 0x52),
-                        withAlpha(yamabuki, 0x4c),
-                        withAlpha(nadeshiko, 0x40),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, ruri, fuji, usuzumi)
-            }
-            Theme.MADOROMI_AKI_DAY -> {
-                val kami = 0xfff8f0e9.toInt()
-                val hyoshi = 0xfff0e6dd.toInt()
-                val chitsu = 0xffe6dcd3.toInt()
-                val nijimi = 0xffdfcebf.toInt()
-                val sumi = 0xff5d4c3c.toInt()
-                val usuzumi = 0xff7d6b5a.toInt()
-                val kaki = 0xffd84a32.toInt()
-                val nadeshiko = 0xffc63368.toInt()
-                val yamabuki = 0xffe3940b.toInt()
-                val fuji = 0xff581ca7.toInt()
-                val ruri = 0xff2973b0.toInt()
-                val tokiwa = 0xff008b57.toInt()
-                val akane = 0xffd80638.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = hyoshi
-                tile = kami
-                panel = withAlpha(kami, 0xfb)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, kaki, .22f)
-                blue = ruri
-                accent = kaki
-                accentGlow = withAlpha(kaki, 0x2c)
-                accentSoft = nadeshiko
-                starGold = yamabuki
-                accentInk = 0xffa83220.toInt()
-                backdropRamp = intArrayOf(0xfffdf8f3.toInt(), kami, chitsu, hyoshi)
-                backdropWashes =
-                    intArrayOf(
-                        withAlpha(yamabuki, 0x2a),
-                        withAlpha(kaki, 0x22),
-                        withAlpha(nadeshiko, 0x20),
-                        withAlpha(0xffd9a46c.toInt(), 0x28),
-                    )
-                tileRamp =
-                    intArrayOf(
-                        0xfffffbf7.toInt(),
-                        withAlpha(kami, 0xdc),
-                        withAlpha(hyoshi, 0x76),
-                        withAlpha(0xffffffff.toInt(), 0xe8),
-                    )
-                litRamp =
-                    intArrayOf(
-                        0xfffffaf6.toInt(),
-                        blend(kami, kaki, .14f),
-                        blend(kami, kaki, .30f),
-                        blend(kami, yamabuki, .28f),
-                    )
-                litBounce = withAlpha(kaki, 0x48)
-                haloOuter = withAlpha(kaki, 0x52)
-                haloOuterShadow = withAlpha(kaki, 0x86)
-                haloCore = blend(kaki, 0xffffffff.toInt(), .18f)
-                haloCoreShadow = withAlpha(kaki, 0xa4)
-                hingeRamp =
-                    intArrayOf(
-                        withAlpha(0xfffdf9f4.toInt(), 0xc4),
-                        withAlpha(kami, 0xa8),
-                        withAlpha(hyoshi, 0x94),
-                    )
-                trayRamp =
-                    intArrayOf(
-                        withAlpha(0xfffffbf7.toInt(), 0xf2),
-                        withAlpha(kami, 0xac),
-                        withAlpha(chitsu, 0xd8),
-                    )
-                statusPillBg = withAlpha(blend(0xffffffff.toInt(), kaki, .09f), 0xe6)
-                statusPillRim = withAlpha(kaki, 0x48)
-                buttonPrimary = nijimi
-                buttonSecondary = chitsu
-                buttonFocus = blend(kami, kaki, .34f)
-                buttonPress = blend(kami, kaki, .26f)
-                topStars =
-                    intArrayOf(
-                        0x8cffffff.toInt(),
-                        withAlpha(kaki, 0x58),
-                        withAlpha(yamabuki, 0x60),
-                        withAlpha(nadeshiko, 0x48),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        0x90ffffff.toInt(),
-                        withAlpha(kaki, 0x50),
-                        withAlpha(yamabuki, 0x56),
-                        withAlpha(nadeshiko, 0x40),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, ruri, fuji, usuzumi)
-            }
-            Theme.MADOROMI_FUYU_DAY -> {
-                val kami = 0xfff0f1f8.toInt()
-                val hyoshi = 0xffe5e7f3.toInt()
-                val chitsu = 0xffdbdde9.toInt()
-                val nijimi = 0xffccd0e4.toInt()
-                val sumi = 0xff4a4e63.toInt()
-                val usuzumi = 0xff696d83.toInt()
-                val ai = 0xff4a63c3.toInt()
-                val fuji = 0xff5e21b0.toInt()
-                val akane = 0xffe1376f.toInt()
-                val sora = 0xff2678af.toInt()
-                val tokiwa = 0xff028e7f.toInt()
-                val yamabuki = 0xffe3940b.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = hyoshi
-                tile = kami
-                panel = withAlpha(kami, 0xfb)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, ai, .22f)
-                blue = sora
-                accent = ai
-                accentGlow = withAlpha(ai, 0x2c)
-                accentSoft = akane
-                starGold = yamabuki
-                accentInk = 0xff344aa0.toInt()
-                backdropRamp = intArrayOf(0xfff7f8fc.toInt(), kami, chitsu, hyoshi)
-                backdropWashes =
-                    intArrayOf(
-                        withAlpha(ai, 0x24),
-                        withAlpha(fuji, 0x1c),
-                        withAlpha(sora, 0x24),
-                        withAlpha(akane, 0x1c),
-                    )
-                tileRamp =
-                    intArrayOf(
-                        0xfffafbff.toInt(),
-                        withAlpha(kami, 0xdc),
-                        withAlpha(hyoshi, 0x76),
-                        withAlpha(0xffffffff.toInt(), 0xe8),
-                    )
-                litRamp =
-                    intArrayOf(
-                        0xfff8f9ff.toInt(),
-                        blend(kami, ai, .14f),
-                        blend(kami, ai, .30f),
-                        blend(kami, fuji, .22f),
-                    )
-                litBounce = withAlpha(ai, 0x46)
-                haloOuter = withAlpha(ai, 0x52)
-                haloOuterShadow = withAlpha(ai, 0x86)
-                haloCore = blend(ai, 0xffffffff.toInt(), .22f)
-                haloCoreShadow = withAlpha(ai, 0xa4)
-                hingeRamp =
-                    intArrayOf(
-                        withAlpha(0xfff8f9fd.toInt(), 0xc4),
-                        withAlpha(kami, 0xa8),
-                        withAlpha(hyoshi, 0x94),
-                    )
-                trayRamp =
-                    intArrayOf(
-                        withAlpha(0xfffafbff.toInt(), 0xf2),
-                        withAlpha(kami, 0xac),
-                        withAlpha(chitsu, 0xd8),
-                    )
-                statusPillBg = withAlpha(blend(0xffffffff.toInt(), ai, .10f), 0xe6)
-                statusPillRim = withAlpha(ai, 0x48)
-                buttonPrimary = nijimi
-                buttonSecondary = chitsu
-                buttonFocus = blend(kami, ai, .36f)
-                buttonPress = blend(kami, ai, .28f)
-                topStars =
-                    intArrayOf(
-                        0x8cffffff.toInt(),
-                        withAlpha(ai, 0x56),
-                        withAlpha(akane, 0x4c),
-                        withAlpha(sora, 0x52),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        0x90ffffff.toInt(),
-                        withAlpha(ai, 0x4e),
-                        withAlpha(akane, 0x44),
-                        withAlpha(sora, 0x48),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, sora, fuji, usuzumi)
-            }
-            Theme.MADOROMI_HARU_NIGHT -> {
-                val kami = 0xff241c26.toInt()
-                val hyoshi = 0xff1c151f.toInt()
-                val chitsu = 0xff160f18.toInt()
-                val nijimi0 = 0xff392e3c.toInt()
-                val nijimi1 = 0xff4e4352.toInt()
-                val sumi = 0xffe1d1e7.toInt()
-                val usuzumi = 0xffb7a8bd.toInt()
-                val nadeshiko = 0xffffadda.toInt()
-                val botan = 0xfffe8dc0.toInt()
-                val fuji = 0xffddb3ff.toInt()
-                val sora = 0xff88d9eb.toInt()
-                val yamabuki = 0xffffc849.toInt()
-                val tokiwa = 0xff7bd6b6.toInt()
-                val akane = 0xffffa2b5.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = chitsu
-                tile = kami
-                panel = withAlpha(hyoshi, 0xfc)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, botan, .30f)
-                blue = sora
-                accent = nadeshiko
-                accentGlow = withAlpha(botan, 0x40)
-                accentSoft = fuji
-                starGold = yamabuki
-                accentInk = nadeshiko
-                backdropRamp = intArrayOf(hyoshi, kami, chitsu, 0xff100b12.toInt())
-                backdropWashes = intArrayOf(withAlpha(fuji, 0x16), withAlpha(botan, 0x14), 0, 0)
-                tileRamp =
-                    intArrayOf(
-                        nijimi1,
-                        withAlpha(nijimi0, 0xfc),
-                        withAlpha(kami, 0xfa),
-                        withAlpha(hyoshi, 0xf9),
-                    )
-                litRamp =
-                    intArrayOf(
-                        blend(nijimi1, botan, .28f),
-                        blend(kami, botan, .24f),
-                        blend(kami, botan, .38f),
-                        blend(kami, botan, .56f),
-                    )
-                litBounce = withAlpha(botan, 0x5c)
-                haloOuter = withAlpha(botan, 0x6e)
-                haloOuterShadow = withAlpha(botan, 0xb8)
-                haloCore = nadeshiko
-                haloCoreShadow = withAlpha(botan, 0xd4)
-                hingeRamp =
-                    intArrayOf(
-                        withAlpha(kami, 0xd8),
-                        withAlpha(hyoshi, 0xc4),
-                        withAlpha(chitsu, 0xb4),
-                    )
-                trayRamp =
-                    intArrayOf(
-                        withAlpha(nijimi0, 0xe4),
-                        withAlpha(kami, 0xee),
-                        withAlpha(hyoshi, 0xf4),
-                    )
-                statusPillBg = withAlpha(blend(nijimi0, botan, .14f), 0xc8)
-                statusPillRim = withAlpha(nadeshiko, 0x4c)
-                buttonPrimary = nijimi1
-                buttonSecondary = nijimi0
-                buttonFocus = blend(kami, botan, .44f)
-                buttonPress = blend(kami, botan, .34f)
-                topStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x3c),
-                        withAlpha(yamabuki, 0x32),
-                        withAlpha(nadeshiko, 0x36),
-                        withAlpha(fuji, 0x30),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x34),
-                        withAlpha(yamabuki, 0x2c),
-                        withAlpha(nadeshiko, 0x30),
-                        withAlpha(fuji, 0x28),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, sora, fuji, usuzumi)
-            }
-            Theme.MADOROMI_NATSU_NIGHT -> {
-                val kami = 0xff132227.toInt()
-                val hyoshi = 0xff0e1a1f.toInt()
-                val chitsu = 0xff091317.toInt()
-                val nijimi0 = 0xff23363d.toInt()
-                val nijimi1 = 0xff374b53.toInt()
-                val sumi = 0xffc0dde8.toInt()
-                val usuzumi = 0xff97b3be.toInt()
-                val sora = 0xff5cd7f5.toInt()
-                val ruri = 0xff3ec7e8.toInt()
-                val fuji = 0xffaea8ff.toInt()
-                val sakura = 0xffffbde2.toInt()
-                val yamabuki = 0xffeec307.toInt()
-                val tokiwa = 0xff6cd2cc.toInt()
-                val akane = 0xfffaa7ca.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = chitsu
-                tile = kami
-                panel = withAlpha(hyoshi, 0xfc)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, ruri, .30f)
-                blue = sora
-                accent = sora
-                accentGlow = withAlpha(sora, 0x40)
-                accentSoft = sakura
-                starGold = yamabuki
-                accentInk = sora
-                backdropRamp = intArrayOf(hyoshi, kami, chitsu, 0xff060c0f.toInt())
-                backdropWashes = intArrayOf(withAlpha(sora, 0x16), withAlpha(fuji, 0x12), 0, 0)
-                tileRamp =
-                    intArrayOf(
-                        nijimi1,
-                        withAlpha(nijimi0, 0xfc),
-                        withAlpha(kami, 0xfa),
-                        withAlpha(hyoshi, 0xf9),
-                    )
-                litRamp =
-                    intArrayOf(
-                        blend(nijimi1, ruri, .28f),
-                        blend(kami, ruri, .24f),
-                        blend(kami, ruri, .38f),
-                        blend(kami, sora, .52f),
-                    )
-                litBounce = withAlpha(sora, 0x5c)
-                haloOuter = withAlpha(ruri, 0x6e)
-                haloOuterShadow = withAlpha(ruri, 0xb8)
-                haloCore = sora
-                haloCoreShadow = withAlpha(sora, 0xd4)
-                hingeRamp =
-                    intArrayOf(
-                        withAlpha(kami, 0xd8),
-                        withAlpha(hyoshi, 0xc4),
-                        withAlpha(chitsu, 0xb4),
-                    )
-                trayRamp =
-                    intArrayOf(
-                        withAlpha(nijimi0, 0xe4),
-                        withAlpha(kami, 0xee),
-                        withAlpha(hyoshi, 0xf4),
-                    )
-                statusPillBg = withAlpha(blend(nijimi0, ruri, .14f), 0xc8)
-                statusPillRim = withAlpha(sora, 0x4c)
-                buttonPrimary = nijimi1
-                buttonSecondary = nijimi0
-                buttonFocus = blend(kami, ruri, .44f)
-                buttonPress = blend(kami, ruri, .34f)
-                topStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x3c),
-                        withAlpha(yamabuki, 0x32),
-                        withAlpha(sora, 0x36),
-                        withAlpha(sakura, 0x30),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x34),
-                        withAlpha(yamabuki, 0x2c),
-                        withAlpha(sora, 0x30),
-                        withAlpha(sakura, 0x28),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, sora, fuji, usuzumi)
-            }
-            Theme.MADOROMI_AKI_NIGHT -> {
-                val kami = 0xff271d14.toInt()
-                val hyoshi = 0xff20160e.toInt()
-                val chitsu = 0xff181008.toInt()
-                val nijimi0 = 0xff3d3024.toInt()
-                val nijimi1 = 0xff534538.toInt()
-                val sumi = 0xffe8d3c1.toInt()
-                val usuzumi = 0xffbeaa98.toInt()
-                val yamabuki = 0xffffae1e.toInt()
-                val kaki = 0xffff9b8f.toInt()
-                val fuji = 0xffd3a1ff.toInt()
-                val sora = 0xff5ac6f1.toInt()
-                val tokiwa = 0xff58c59f.toInt()
-                val akane = 0xffff9cb5.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = chitsu
-                tile = kami
-                panel = withAlpha(hyoshi, 0xfc)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, yamabuki, .28f)
-                blue = sora
-                accent = yamabuki
-                accentGlow = withAlpha(yamabuki, 0x40)
-                accentSoft = kaki
-                starGold = yamabuki
-                accentInk = yamabuki
-                backdropRamp = intArrayOf(hyoshi, kami, chitsu, 0xff120b05.toInt())
-                backdropWashes = intArrayOf(withAlpha(yamabuki, 0x16), withAlpha(kaki, 0x14), 0, 0)
-                tileRamp =
-                    intArrayOf(
-                        nijimi1,
-                        withAlpha(nijimi0, 0xfc),
-                        withAlpha(kami, 0xfa),
-                        withAlpha(hyoshi, 0xf9),
-                    )
-                litRamp =
-                    intArrayOf(
-                        blend(nijimi1, yamabuki, .26f),
-                        blend(kami, yamabuki, .22f),
-                        blend(kami, yamabuki, .36f),
-                        blend(kami, yamabuki, .52f),
-                    )
-                litBounce = withAlpha(yamabuki, 0x5c)
-                haloOuter = withAlpha(yamabuki, 0x6c)
-                haloOuterShadow = withAlpha(yamabuki, 0xb4)
-                haloCore = yamabuki
-                haloCoreShadow = withAlpha(yamabuki, 0xd0)
-                hingeRamp =
-                    intArrayOf(
-                        withAlpha(kami, 0xd8),
-                        withAlpha(hyoshi, 0xc4),
-                        withAlpha(chitsu, 0xb4),
-                    )
-                trayRamp =
-                    intArrayOf(
-                        withAlpha(nijimi0, 0xe4),
-                        withAlpha(kami, 0xee),
-                        withAlpha(hyoshi, 0xf4),
-                    )
-                statusPillBg = withAlpha(blend(nijimi0, yamabuki, .14f), 0xc8)
-                statusPillRim = withAlpha(yamabuki, 0x4c)
-                buttonPrimary = nijimi1
-                buttonSecondary = nijimi0
-                buttonFocus = blend(kami, yamabuki, .42f)
-                buttonPress = blend(kami, yamabuki, .32f)
-                topStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x3c),
-                        withAlpha(yamabuki, 0x38),
-                        withAlpha(kaki, 0x32),
-                        withAlpha(fuji, 0x2c),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x34),
-                        withAlpha(yamabuki, 0x32),
-                        withAlpha(kaki, 0x2c),
-                        withAlpha(fuji, 0x26),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, sora, fuji, usuzumi)
-            }
-            Theme.MADOROMI_FUYU_NIGHT -> {
-                val kami = 0xff1c1e2a.toInt()
-                val hyoshi = 0xff151722.toInt()
-                val chitsu = 0xff0f111b.toInt()
-                val nijimi0 = 0xff2f3241.toInt()
-                val nijimi1 = 0xff434757.toInt()
-                val sumi = 0xffd2d6eb.toInt()
-                val usuzumi = 0xffa8adc4.toInt()
-                val fuji = 0xffbbb8ff.toInt()
-                val ruri = 0xff8ac3ff.toInt()
-                val sora = 0xff78d5fc.toInt()
-                val sakura = 0xffffbee1.toInt()
-                val yamabuki = 0xffecba09.toInt()
-                val tokiwa = 0xff5eccc5.toInt()
-                val akane = 0xffffa3d0.toInt()
-                ink = sumi
-                muted = usuzumi
-                canvas = chitsu
-                tile = kami
-                panel = withAlpha(hyoshi, 0xfc)
-                hairline = withAlpha(sumi, 0x2c)
-                selection = blend(kami, fuji, .30f)
-                blue = sora
-                accent = fuji
-                accentGlow = withAlpha(fuji, 0x42)
-                accentSoft = sakura
-                starGold = yamabuki
-                accentInk = fuji
-                backdropRamp = intArrayOf(hyoshi, kami, chitsu, 0xff0a0c14.toInt())
-                backdropWashes = intArrayOf(withAlpha(fuji, 0x18), withAlpha(ruri, 0x14), 0, 0)
-                tileRamp =
-                    intArrayOf(
-                        nijimi1,
-                        withAlpha(nijimi0, 0xfc),
-                        withAlpha(kami, 0xfa),
-                        withAlpha(hyoshi, 0xf9),
-                    )
-                litRamp =
-                    intArrayOf(
-                        blend(nijimi1, fuji, .28f),
-                        blend(kami, fuji, .24f),
-                        blend(kami, fuji, .38f),
-                        blend(kami, fuji, .52f),
-                    )
-                litBounce = withAlpha(fuji, 0x5c)
-                haloOuter = withAlpha(fuji, 0x6e)
-                haloOuterShadow = withAlpha(fuji, 0xb8)
-                haloCore = fuji
-                haloCoreShadow = withAlpha(fuji, 0xd4)
-                hingeRamp =
-                    intArrayOf(
-                        withAlpha(kami, 0xd8),
-                        withAlpha(hyoshi, 0xc4),
-                        withAlpha(chitsu, 0xb4),
-                    )
-                trayRamp =
-                    intArrayOf(
-                        withAlpha(nijimi0, 0xe4),
-                        withAlpha(kami, 0xee),
-                        withAlpha(hyoshi, 0xf4),
-                    )
-                statusPillBg = withAlpha(blend(nijimi0, fuji, .14f), 0xc8)
-                statusPillRim = withAlpha(fuji, 0x4c)
-                buttonPrimary = nijimi1
-                buttonSecondary = nijimi0
-                buttonFocus = blend(kami, fuji, .44f)
-                buttonPress = blend(kami, fuji, .34f)
-                topStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x3c),
-                        withAlpha(fuji, 0x36),
-                        withAlpha(sakura, 0x30),
-                        withAlpha(ruri, 0x32),
-                    )
-                bottomStars =
-                    intArrayOf(
-                        withAlpha(sumi, 0x34),
-                        withAlpha(fuji, 0x30),
-                        withAlpha(sakura, 0x28),
-                        withAlpha(ruri, 0x2c),
-                    )
-                toolbar = intArrayOf(usuzumi, akane, yamabuki, tokiwa, sora, fuji, usuzumi)
+                statusPillBg = withAlpha(blend(buttonSecondary, tint, .14f), 0xc8)
+                statusPillRim = withAlpha(accent, 0x4c)
+                buttonFocus = blend(tile, tint, if (autumn) .42f else .44f)
+                buttonPress = blend(tile, tint, if (autumn) .32f else .34f)
             }
         }
     }

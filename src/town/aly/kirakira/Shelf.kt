@@ -26,6 +26,11 @@ class Shelf {
         return rows.getOrPut(folder) { ArrayList() }
     }
 
+    internal fun restoreOrder(folder: String, keys: Sequence<String>) {
+        val unique = keys.distinct()
+        rows[folder] = (if (folder == TRAY) unique.take(TRAY_SIZE) else unique).toMutableList()
+    }
+
     fun includeSystems(systems: List<Entry>) {
         for (e in systems) {
             add(HOME, e.key)
@@ -90,8 +95,8 @@ class Shelf {
     }
 
     companion object {
-        const val HOME = "systems"
-        const val TRAY = "tray"
+        const val HOME = ":home"
+        const val TRAY = ":tray"
         const val TRAY_SIZE = 8
         private val STARTERS =
             listOf(
