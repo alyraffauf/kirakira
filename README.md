@@ -22,6 +22,14 @@ A Kotlin launcher for dual-screen Android handhelds, including the **Retroid Poc
 
 Luma requires Android 13 or newer. It uses each panel’s native resolution. With one display, Luma automatically shows the grid and tray there. Press **X** for game details. The separate artwork view and in-game companion need a second display.
 
+### Download a test build
+
+Open a successful [Android CI run on main](https://github.com/alyraffauf/luma/actions/workflows/ci.yml?query=branch%3Amain), download `luma-apk-<commit>` under **Artifacts**, and extract `luma.apk`. Each artifact is available for 14 days.
+
+Each CI run generates a fresh signing key. Android will reject an in-place update over a local build or another CI run. To keep your settings across updates, build locally with the same signing key each time.
+
+### Build locally
+
 Build with JDK 21, Android SDK Platform 35, Build Tools 35.0.0, platform tools, Bash and `zip`. Set `ANDROID_HOME` to your SDK directory. The build targets JVM 17 and runs the Android SDK tools directly. The first run uses `curl` and `shasum` to cache the Kotlin compiler and standard library pinned in [kotlin.lock](kotlin.lock). Later builds can run offline.
 
 ```sh
@@ -32,12 +40,14 @@ adb install -r build/luma.apk
 adb shell am start --display 0 -n town.aly.luma/.Home
 ```
 
+The first build creates a local signing key at `~/.android/luma-dev.keystore`. Keep it private and reuse it for in-place upgrades. No games, scraped artwork or emulators are bundled.
+
+### Set up Luma
+
 1. Keep games in their ES-DE system folders, such as `ROMs/roms/gba/`. Luma checks removable storage first, then internal storage. Install the [emulators and cores](docs/guide.md#library-and-launching) you use.
 2. Grant **All files access** when prompted. After a sync, choose **Start → Settings → Rescan library**. ES-DE lists and artwork come from `ES-DE/gamelists/` and `ES-DE/downloaded_media/` on the card or internal storage.
 3. To use Luma as your launcher, choose **Start → Settings → Choose Home app → Luma**. The same menu switches back to your previous launcher.
 4. Optionally [connect RetroAchievements](docs/guide.md#retroachievements) on the device. Luma matches games locally and displays progress. Your emulator handles unlocks.
-
-The first build creates a local signing key at `~/.android/luma-dev.keystore`. Keep it private and reuse it for in-place upgrades. No games, scraped artwork or emulators are bundled.
 
 ## Controls
 

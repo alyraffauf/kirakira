@@ -44,5 +44,13 @@ jobs:
           path: build/failure-*.log
           if-no-files-found: ignore
           retention-days: 14
-      - name: Build and verify local APK
+      - name: Build and verify APK
         run: ./build.sh
+      - name: Upload verified APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: luma-apk-${{ github.sha }}
+          path: build/luma.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
