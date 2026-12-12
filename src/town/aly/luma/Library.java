@@ -67,9 +67,10 @@ final class Library {
 
     private void readGames(
             File root, Platform system, SharedPreferences prefs, Supplier<XmlPullParser> parsers) {
-        File[] files = new File(root, system.folder).listFiles();
+        File directory = new File(root, system.folder);
+        File[] files = directory.listFiles();
         if (files == null) return;
-        Map<String, Map<String, String>> metadata = parse(system, parsers);
+        Map<File, Map<String, String>> metadata = parse(system, directory, parsers);
         File primary = new File(es, "downloaded_media/" + system.folder);
         File fallback = new File(internal, "Cocoon/downloaded_media/" + system.folder);
         Map<String, File> covers = artwork(primary, "covers", "miximages", "3dboxes");
@@ -85,7 +86,7 @@ final class Library {
             if (!system.playable(file.getName()) || !file.isFile()) continue;
             String name = Entry.stem(file);
             Entry item =
-                    new Entry(system, file, metadata.getOrDefault(name, Collections.emptyMap()));
+                    new Entry(system, file, metadata.getOrDefault(file, Collections.emptyMap()));
             if ("true".equals(item.field("hidden"))) continue;
             item.cover = covers.get(name);
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false);
@@ -123,9 +124,9 @@ final class Library {
         }
     }
 
-    private Map<String, Map<String, String>> parse(
-            Platform system, Supplier<XmlPullParser> parsers) {
-        Map<String, Map<String, String>> records = new HashMap<>();
+    private Map<File, Map<String, String>> parse(
+            Platform system, File directory, Supplier<XmlPullParser> parsers) {
+        Map<File, Map<String, String>> records = new HashMap<>();
         File file = new File(es, "gamelists/" + system.folder + "/gamelist.xml");
         if (!file.isFile()) return records;
         try {
@@ -145,8 +146,10 @@ final class Library {
                     String text = parser.nextText().trim();
                     if (!text.isEmpty()) game.put(tag, text);
                 } else if (event == XmlPullParser.END_TAG && "game".equals(tag) && game != null) {
-                    if (game.containsKey("path"))
-                        records.put(Entry.stem(new File(game.get("path"))), game);
+                    // A hidden ZIP or a game in a subfolder must not mask a different ROM.
+                    String path = game.get("path");
+                    if (path != null && path.indexOf('\0') < 0)
+                        records.put(directory.toPath().resolve(path).normalize().toFile(), game);
                     game = null;
                 }
             }

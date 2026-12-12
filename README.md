@@ -38,7 +38,7 @@ Tap a tile to select it and tap again to open it. Swipe sideways to turn a page,
 
 Grant **All files access** when prompted. Luma reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. Games must be directly inside their system folders. Hidden ES-DE entries and non-game extensions are excluded. Use **Start → Settings → Rescan library** after a sync.
 
-Luma reads ES-DE game lists from internal `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches files by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
+Luma reads ES-DE game lists from internal `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
 
 ES-DE supplies metadata and initial favorites. Luma keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
 
