@@ -164,11 +164,11 @@ The client checks Android accessibility actions and bounds. Spoken labels, focus
 
 ### Publish a release
 
-1. Set `android:versionName` in [AndroidManifest.xml](AndroidManifest.xml) to the release version and increment `android:versionCode` for each update. Push the commit to `main`.
-2. To rehearse, run [Release APK](https://github.com/alyraffauf/kirakira/actions/workflows/release.yml) manually on `main` with the candidate tag, such as `v0.6.0`. This checks the signed APK and saves a workflow artifact without creating a tag or release.
-3. To publish, push a new `vMAJOR.MINOR.PATCH` tag on the tested commit. For example, if `HEAD` is the tested commit for 0.6.0, run `git tag -a v0.6.0 -m "KiraKira 0.6.0"` followed by `git push origin refs/tags/v0.6.0`.
+1. Increase both `android:versionName` and `android:versionCode` in [AndroidManifest.xml](AndroidManifest.xml). Add a matching heading such as `## 0.7.0` to [CHANGELOG.md](CHANGELOG.md). Write the changes players will see in Obtainium and on GitHub. Push to `main`.
+2. To rehearse, run [Release APK](https://github.com/alyraffauf/kirakira/actions/workflows/release.yml) manually on `main` with the candidate tag, such as `v0.7.0`. Review the notes in the run summary and test the signed APK from the artifact. This creates no tag or release.
+3. To publish, push a new `vMAJOR.MINOR.PATCH` tag on the tested commit. For example, if `HEAD` is the tested commit for 0.7.0, run `git tag -a v0.7.0 -m "KiraKira 0.7.0"` followed by `git push origin refs/tags/v0.7.0`.
 
-The workflow waits for Android CI on that exact commit, checks the signing certificate, package name, and version, then publishes the same APK with its SHA-256 checksum in the release notes. Tag within the 14-day CI artifact window. If the artifact expires, rerun Android CI for the same commit before retrying.
+The workflow checks the signed APK from Android CI for that exact commit. It verifies the signing certificate, package ID and tag, and requires both versions to advance beyond the latest stable APK. Each release publishes only `kirakira.apk`, with its checksum in the notes. Tag within the 14-day CI artifact window. If the artifact expires, rerun Android CI for the same commit before retrying.
 
 ## License
 

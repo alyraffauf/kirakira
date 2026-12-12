@@ -22,6 +22,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check version progression and release notes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 -B .github/test_release.py
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=HEAD^; fi
+          git show "$BASE:AndroidManifest.xml" > "$RUNNER_TEMP/previous.xml"
+          python3 .github/release.py "$RUNNER_TEMP/previous.xml" AndroidManifest.xml
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
