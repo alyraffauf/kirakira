@@ -266,7 +266,7 @@ class Achievements(private val home: Home) {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 10000
         connection.readTimeout = 20000
-        connection.setRequestProperty("User-Agent", "Luma/0.5 (Android handheld frontend)")
+        connection.setRequestProperty("User-Agent", "Luma/0.6 (Android handheld frontend)")
         try {
             val code = connection.responseCode
             if (code == 401 || code == 403 || code == 400 || code == 404) throw Denied()
