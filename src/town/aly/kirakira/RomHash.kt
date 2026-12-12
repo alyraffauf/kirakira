@@ -19,7 +19,7 @@ object RomHash {
                     var rom: ZipEntry? = null
                     while (entries.hasMoreElements()) {
                         val entry = entries.nextElement()
-                        val name = File(entry.name).getName()
+                        val name = entry.name.replace('\\', '/').substringAfterLast('/')
                         if (
                             entry.isDirectory() ||
                                 !system.playable(name) ||
@@ -47,7 +47,7 @@ object RomHash {
 
     private fun read(system: Platform, input: InputStream, size: Long, digest: MessageDigest) {
         if (system.folder == "nds") {
-            readDs(input, digest)
+            readDs(input, size, digest)
             return
         }
         if (size <= 0 || size > LIMIT) throw IOException("Invalid cartridge length")
@@ -94,13 +94,15 @@ object RomHash {
     }
 
     // Hash the header, both CPU programs, and icon block in that order, regardless of file order.
-    private fun readDs(input: InputStream, digest: MessageDigest) {
+    private fun readDs(input: InputStream, size: Long, digest: MessageDigest) {
         val stream = DataInputStream(input)
         val raw: ByteArray = ByteArray(512)
         stream.readFully(raw)
         val header = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        var base = 0L
         if (header.getInt(0) == 0xea00002e.toInt() && header.getInt(0xb0) == 0x00964644) {
             stream.readFully(raw)
+            base = 512L
         }
         digest.update(raw, 0, 0x160)
         val offsets: IntArray =
@@ -111,10 +113,18 @@ object RomHash {
             throw IOException("Invalid DS header")
         val parts: Array<ByteArray> = arrayOf(ByteArray(a), ByteArray(b), ByteArray(0xa00))
         var at = 512
-        for (index in offsets.indices.sortedBy { offsets[it] }) {
+        var eof = false
+        for (index in offsets.indices.sortedWith(compareBy({ offsets[it] }, { parts[it].size }))) {
             val offset = offsets[index]
             if (index == 2 && offset == 0) continue
             if (offset < at || offset > 512 * 1024 * 1024) throw IOException("Invalid DS layout")
+            if (eof) {
+                if (index != 2) throw EOFException()
+                continue
+            }
+            if (size >= 0L && base + offset.toLong() + parts[index].size > size) {
+                if (index != 2) throw EOFException()
+            }
             try {
                 while (at < offset) {
                     val skipped = stream.skipBytes(offset - at)
@@ -125,6 +135,7 @@ object RomHash {
             } catch (e: EOFException) {
                 // A trimmed image may omit some or all of the optional icon. Zero-fill the rest.
                 if (index != 2) throw e
+                eof = true
             }
             at = offset + parts[index].size
         }
