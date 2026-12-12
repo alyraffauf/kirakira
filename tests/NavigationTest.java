@@ -11,6 +11,14 @@ public final class NavigationTest {
                 systems(wide, dense);
             }
         }
+        Browser search = new Browser();
+        search.library = new Library(null, new File("."), null, null);
+        search.library.games.add(new Entry(Platform.ADVANCE, new File("Only.gba"), Map.of()));
+        search.search(" missing ");
+        assert search.items.isEmpty() && search.query.equals("missing");
+        search.search("  ");
+        assert search.tab.equals("all") && search.items.equals(search.library.games);
+
         // Exercise every displacement in both orientations and check the first held
         // frame after grabbing an in-flight animation.
         for (int width : new int[] {1280, 1920}) {

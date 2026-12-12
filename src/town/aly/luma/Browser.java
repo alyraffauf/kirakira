@@ -168,6 +168,12 @@ final class Browser {
         cursor = Math.max(0, Math.min(items.size() - 1, positions.getOrDefault(tab, 0)));
     }
 
+    void search(String text) {
+        query = text.strip();
+        open(query.isEmpty() ? "all" : "search");
+        cursor = 0;
+    }
+
     void focus(String key) {
         for (int i = 0; i < items.size(); i++)
             if (items.get(i).key.equals(key)) {

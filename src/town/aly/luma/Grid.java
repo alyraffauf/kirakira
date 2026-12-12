@@ -248,7 +248,8 @@ final class Grid extends android.widget.FrameLayout {
             String hint =
                     switch (browser.tab) {
                         case "favorite" -> "Press Y on a game to add it here";
-                        case "systems" -> "Open the menu to check storage access";
+                        case "systems", "all" -> "Check file access in Settings → Rescan library";
+                        case "apps" -> "No apps available";
                         case "recent" -> "Games you open will appear here";
                         case "search" -> "No games found";
                         default -> "Press Y on a game or app to add it here";
@@ -603,6 +604,7 @@ final class Grid extends android.widget.FrameLayout {
     private void longPress() {
         if (home.panels.open() || !isAttachedToWindow()) return;
         if (heldShortcut >= 0 && heldShortcut < browser.tray.size()) {
+            if (home.tool >= 0 || browser.moving()) return;
             consumedHold = true;
             home.focusTray(heldShortcut);
             home.panels.organize();
@@ -698,7 +700,7 @@ final class Grid extends android.widget.FrameLayout {
             preview = -1;
             caught = pager != null && pager.grab();
             if (pull.grab()) caught = true;
-            heldShortcut = tray.hit(x, y);
+            heldShortcut = home.tool < 0 && !browser.moving() ? tray.hit(x, y) : -1;
             heldIndex = indexAt(x, y);
             if (!caught && (heldIndex >= 0 || heldShortcut >= 0) && !browser.moving())
                 postDelayed(hold, 420);
@@ -721,7 +723,8 @@ final class Grid extends android.widget.FrameLayout {
         }
         if (!touch.ended || touch.cancelled) return true;
         if (y > height - 133) {
-            if (browser.moving()) {
+            if (home.tool >= 0) home.toolbar(-1);
+            else if (browser.moving()) {
                 if (x < width / 2) home.drop(false);
                 else home.drop(true);
             } else if (browser.tray.isEmpty()) {

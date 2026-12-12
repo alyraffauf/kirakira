@@ -452,12 +452,11 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
     }
 
     void pick(int index) {
-        if (browser.inTray()) {
+        if (browser.inTray() || tool >= 0) {
             browser.go(index);
             focusTray(-1);
             return;
         }
-        if (tool >= 0) toolbar(-1);
         if (index < 0 || index >= browser.items.size()) return;
         if (browser.moving()) {
             browser.go(index);
@@ -638,7 +637,9 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
             case KEYCODE_BACK, KEYCODE_ESCAPE, KEYCODE_BUTTON_B -> back();
             case KEYCODE_BUTTON_L1, KEYCODE_BUTTON_L2 -> page(-1);
             case KEYCODE_BUTTON_R1, KEYCODE_BUTTON_R2 -> page(1);
-            case KEYCODE_BUTTON_X -> details();
+            case KEYCODE_BUTTON_X -> {
+                if (tool < 0) details();
+            }
             case KEYCODE_BUTTON_Y -> panels.organize();
             case KEYCODE_BUTTON_START, KEYCODE_MENU -> panels.menu();
             case KEYCODE_BUTTON_SELECT -> swap();

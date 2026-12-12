@@ -368,7 +368,7 @@ final class Panels {
 
     void organize() {
         Browser b = home.browser;
-        if (b.moving()) return;
+        if (b.moving() || home.tool >= 0) return;
         Entry item = b.highlighted();
         if (item == null) {
             menu();
@@ -575,9 +575,7 @@ final class Panels {
                                 .setPositiveButton(
                                         "Search",
                                         (d, b) -> {
-                                            home.browser.query = query.getText().toString().trim();
-                                            home.browser.open("search");
-                                            home.browser.cursor = 0;
+                                            home.browser.search(query.getText().toString());
                                             home.changed();
                                         })
                                 .setNegativeButton("Cancel", null));
