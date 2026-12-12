@@ -30,11 +30,15 @@ Browse your library on the lower display while the upper display shows folder ca
 
 KiraKira runs on Android 13 or newer. On single-screen devices, KiraKira shows the grid and tray on the main display and opens game details on **X**.
 
-### Download from CI
+### Download an APK
+
+Each [GitHub Release](https://github.com/alyraffauf/kirakira/releases) includes a signed **`kirakira.apk`** under **Assets**. Install it directly. Until the first release, use a development build below.
+
+### Download a development build
 
 Open a green [Android CI run on main](https://github.com/alyraffauf/kirakira/actions/workflows/ci.yml?query=branch%3Amain), download **`kirakira-apk-<commit>`** (kept for 14 days), and install `kirakira.apk`. Skip `signing-input`, which contains the unsigned intermediate build.
 
-Starting with [4127eb3](https://github.com/alyraffauf/kirakira/commit/4127eb33d365f9c40e6d83e40dcb8b7dc9bd5412), `main` builds share a signing certificate. You can install updates over a matching KiraKira build and keep your settings.
+Releases and `main` builds since [4127eb3](https://github.com/alyraffauf/kirakira/commit/4127eb33d365f9c40e6d83e40dcb8b7dc9bd5412) share a signing certificate. You can install updates over a matching KiraKira build and keep your settings.
 
 Older CI builds, `kirakira-preview-<commit>` artifacts, and local builds signed with a different key cannot switch to the main build in place. Uninstalling KiraKira clears its settings.
 
@@ -75,6 +79,14 @@ With **touch**, tap a tile to select it, tap again to open it, or hold for optio
 ## Development
 
 Run `./test.sh` to execute the unit tests and property suites. See [the testing guide](tests/README.md) for seed replay and dual-display device checks, [DESIGN.md](DESIGN.md) for the UI and rendering notes, and [BENCHMARKS.md](BENCHMARKS.md) for device measurements.
+
+### Publish a release
+
+1. Set `android:versionName` in [AndroidManifest.xml](AndroidManifest.xml) to the release version and increment `android:versionCode` for each update. Push the commit to `main`.
+2. To rehearse, run [Release APK](https://github.com/alyraffauf/kirakira/actions/workflows/release.yml) manually on `main` with the candidate tag, such as `v0.6.0`. This checks the signed APK and saves a workflow artifact without creating a tag or release.
+3. To publish, push a new `vMAJOR.MINOR.PATCH` tag on the tested commit. For example, if `HEAD` is the tested commit for 0.6.0, run `git tag -a v0.6.0 -m "KiraKira 0.6.0"` followed by `git push origin refs/tags/v0.6.0`.
+
+The workflow waits for Android CI on that exact commit, checks the signing certificate, package name, and version, then publishes the same APK with its SHA-256 checksum in the release notes. Tag within the 14-day CI artifact window. If the artifact expires, rerun Android CI for the same commit before retrying.
 
 ## License
 

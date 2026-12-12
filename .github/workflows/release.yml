@@ -1,0 +1,116 @@
+name: Release APK
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Candidate tag to test on main (e.g. v0.6.0). Never publishes.
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'alyraffauf/kirakira' &&
+      ((github.event_name == 'push' && github.event.created) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - name: Check release tag
+        run: |
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a release tag like v0.6.0"
+            exit 1
+          fi
+
+      # A tag and main can arrive in the same push. Wait for that exact commit.
+      - name: Download the signed APK from Android CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..80}; do
+            result=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml \
+              --branch main --commit "$GITHUB_SHA" --json event,status,conclusion,databaseId \
+              --jq 'map(select(.event == "push" or .event == "workflow_dispatch"))[0] |
+                if . == null then "missing"
+                elif .status != "completed" then "pending"
+                elif .conclusion == "success" then .databaseId
+                else .conclusion end')
+            if [[ "$result" =~ ^[0-9]+$ ]]; then
+              gh run download "$result" -R "$GITHUB_REPOSITORY" -n "kirakira-apk-$GITHUB_SHA"
+              exit 0
+            fi
+            if [[ "$result" != pending && ( "$result" != missing || "$attempt" -ge 5 ) ]]; then
+              echo "::error::Android CI on main for $GITHUB_SHA was $result"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::Timed out waiting for Android CI on main"
+          exit 1
+
+      - name: Verify signature, package and version
+        id: verify
+        run: |
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
+          "$tools/zipalign" -c 4 kirakira.apk
+          "$tools/apksigner" verify --print-certs kirakira.apk | tee "$RUNNER_TEMP/cert.txt"
+          expected=f3c0f1cd2c9bf542104fb52c0d4b1c52241404648f5b018ae10f5bfc8127408f
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/cert.txt"
+          package=$("$tools/aapt2" dump badging kirakira.apk | sed -n '1p')
+          echo "$package"
+          if [[ "$package" != "package: name='town.aly.kirakira' "*" versionName='${TAG#v}' "* ]]; then
+            echo "::error::Expected a KiraKira APK matching $TAG"
+            exit 1
+          fi
+          echo "sha256=$(sha256sum kirakira.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Save the verified APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: kirakira-${{ env.TAG }}
+          path: kirakira.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: prepare
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kirakira-${{ github.ref_name }}
+      - name: Publish kirakira.apk on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.prepare.outputs.sha256 }}
+        run: |
+          echo "$SHA256  kirakira.apk" | sha256sum -c -
+          # Accept lightweight and annotated tags, but never a moved or deleted tag.
+          git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
+            "$GITHUB_REF" "$GITHUB_REF^{}" | cut -f1 | grep -Fx "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" kirakira.apk -R "$GITHUB_REPOSITORY" \
+            --verify-tag --title "KiraKira $GITHUB_REF_NAME" --generate-notes \
+            --notes "Download **kirakira.apk** for Android 13 or newer. SHA-256 \`$SHA256\`"
