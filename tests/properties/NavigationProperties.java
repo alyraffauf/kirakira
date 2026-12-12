@@ -230,16 +230,16 @@ final class NavigationProperties {
         equal("tab", tab.id, browser.tab);
         equal("moving", tab.origin >= 0, browser.moving());
         equal("cursor", tab.cursor, browser.cursor);
-        if (!expected.equals(browser.items))
-            throw new AssertionError(
-                    "visible order: expected " + keys(expected) + ", found " + keys(browser.items));
-        Entry selected = expected.isEmpty() ? null : expected.get(tab.cursor);
+        // A committed move can replace the folder's artwork snapshot. Its key stays stable.
+        equal("visible size", expected.size(), browser.items.size());
+        for (int i = 0; i < expected.size(); i++) {
+            Entry item = browser.items.get(i);
+            equal("tile key", expected.get(i).key, item.key);
+            equal("current snapshot", browser.index.get(item.key), item);
+        }
+        Entry selected = expected.isEmpty() ? null : browser.items.get(tab.cursor);
         equal("selected", selected, browser.selected());
         equal("highlighted", selected, browser.highlighted());
-    }
-
-    private static List<String> keys(List<Entry> entries) {
-        return entries.stream().map(e -> e.key).toList();
     }
 
     private static void equal(String label, Object expected, Object actual) {
