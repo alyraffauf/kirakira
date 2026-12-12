@@ -260,6 +260,11 @@ public final class LibraryTest {
         icons.addAll(
                 List.of(
                         "caret-right-bold",
+                        "caret-left-bold",
+                        "link-bold",
+                        "link-break-bold",
+                        "squares-four-fill",
+                        "arrow-left-bold",
                         "timer-duotone",
                         "trophy-fill",
                         "moon-stars-duotone",

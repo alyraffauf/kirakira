@@ -295,7 +295,7 @@ final class Achievements {
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
-        connection.setRequestProperty("User-Agent", "Luma/0.4 (Android handheld frontend)");
+        connection.setRequestProperty("User-Agent", "Luma/0.5 (Android handheld frontend)");
         try {
             int code = connection.getResponseCode();
             if (code == 401 || code == 403 || code == 400 || code == 404) throw new Denied();

@@ -2,7 +2,7 @@
 
 [![Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml/badge.svg)](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
 
-Luma 0.4.0 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
+Luma 0.5.0 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
 
 ## Set up Home
 
@@ -22,13 +22,19 @@ Under **Start → Settings → Appearance**, choose **System** to follow Android
 
 ## In-game companion
 
-Launch a single-screen game or app from Luma to keep it on the upper screen and use the lower screen by touch. The companion shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
+Launch a single-screen game or app from Luma to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
 
 - Tap the **trophy** to browse a matched game's RetroAchievements. Luma checks progress about once a minute while the companion is visible. The emulator handles unlocks.
-- Tap the **sun** and drag to adjust brightness for this session on the lower screen. Tap the **moon** for a dim black screen. The panel stays powered and the first tap only wakes it.
-- Tap a **tray app** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
+- Tap **Apps** or swipe up to browse all the apps in Luma's drawer. Swipe sideways or tap the arrows to turn a page. Swipe down or tap the back arrow to return.
+- Tap an app in the **drawer** or **tray** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
 - Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in Luma. Press **A** when you want to switch. A pinned folder opens in Luma.
 - Tap the **house** to return to Luma.
+
+The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking leave the game and Home brightness alone.
+
+Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. Luma remembers whether you linked the screens.
+
+Use **Start → Settings → Companion** to change **Dim when idle** or **Link screen brightness**. Linking needs Android's **Modify system settings** access. Luma only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
 
 DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, choose **Start → Settings → Companion → Off**.
 

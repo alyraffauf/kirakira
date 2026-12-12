@@ -109,6 +109,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
                         this::paint,
                         () -> {
                             if (visible) grid.assetsReady();
+                            if (companion != null) companion.refresh();
                         },
                         () -> {
                             if (visible) hero.bind();
@@ -129,7 +130,11 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
 
     void refreshAppearance() {
         // Preserve an in-progress edit. The dialog dismissal callback applies a pending change.
-        if (isDestroyed() || palette == null || palette.dark == night() || panels.open()) return;
+        if (isDestroyed()
+                || companion != null
+                || palette == null
+                || palette.dark == night()
+                || panels.open()) return;
         prepareUi();
         if (visible) attach();
     }

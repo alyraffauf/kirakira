@@ -114,6 +114,30 @@ final class Studio {
         c.drawBitmap(b, null, rect, fill(WHITE));
     }
 
+    void hinge(Canvas c, float width, Palette colors) {
+        c.drawRect(0, 0, width, 128, fill(colors.color(0x9dffffff, 0x990b0e17)));
+        c.drawRect(0, 127, width, 130, fill(colors.hairline));
+        c.drawRect(0, 124, width, 127, fill(colors.color(0xe6ffffff, 0x13ffffff)));
+    }
+
+    void icon(
+            Canvas c,
+            Artwork art,
+            Entry item,
+            Bitmap base,
+            Palette colors,
+            float x,
+            float y,
+            float r) {
+        float s = r * 1.25f;
+        if (base != null) bitmap(c, base, x - s, y - s, x + s, y + s, false);
+        else box(c, x - r, y - r, x + r, y + r, r * .43f, colors.tile);
+        Bitmap b = art.tile(item);
+        float inset = item.folder() ? 0 : r * .068f;
+        if (b != null)
+            bitmap(c, b, x - r + inset, y - r + inset, x + r - inset, y + r - inset, false);
+    }
+
     Bitmap tile(Entry e, Bitmap cover, Palette palette) {
         Bitmap b = Bitmap.createBitmap(244, 244, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);

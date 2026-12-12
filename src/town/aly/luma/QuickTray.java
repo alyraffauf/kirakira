@@ -14,10 +14,14 @@ final class QuickTray {
     private final Paint glass = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     QuickTray(Home home, Studio draw, float width, float height) {
+        this(home, draw, width, height, home.palette);
+    }
+
+    QuickTray(Home home, Studio draw, float width, float height, Palette palette) {
         this.home = home;
         browser = home.browser;
         this.draw = draw;
-        colors = home.palette;
+        colors = palette;
         middle = width / 2;
         y = height - 76;
         step = width > 1400 ? 116 : 105;
@@ -49,10 +53,10 @@ final class QuickTray {
     }
 
     void render(Canvas c, float progress) {
-        render(c, progress, browser.quick);
+        render(c, progress, browser.quick, home.art.glass);
     }
 
-    void render(Canvas c, float progress, int focused) {
+    void render(Canvas c, float progress, int focused, Bitmap base) {
         int count = browser.tray.size();
         if (count == 0) {
             if (browser.selected() == null) return;
@@ -93,7 +97,7 @@ final class QuickTray {
                 float edge = 1.25f * r;
                 draw.bitmap(
                         c,
-                        picked ? home.art.litGlass : home.art.glass,
+                        picked ? home.art.litGlass : base,
                         x - edge,
                         cy - edge,
                         x + edge,

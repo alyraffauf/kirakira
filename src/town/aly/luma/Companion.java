@@ -2,7 +2,6 @@ package town.aly.luma;
 
 import android.app.*;
 import android.content.*;
-import android.content.res.Configuration;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
@@ -56,6 +55,7 @@ public final class Companion extends Activity {
     long started;
     private FrameLayout root;
     private CompanionView view;
+    CompanionLight light;
     private boolean visible, sleeping, loading;
     private long nextCheck;
     private String badges;
@@ -78,6 +78,7 @@ public final class Companion extends Activity {
         started = getIntent().getLongExtra("started", SystemClock.uptimeMillis());
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.BLACK));
+        light = new CompanionLight(this);
         root = new FrameLayout(this);
         setContentView(root);
         Home.immersive(getWindow());
@@ -85,29 +86,34 @@ public final class Companion extends Activity {
     }
 
     private void showArt() {
-        list = null;
-        root.removeAllViews();
-        float level =
-                view == null ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : view.level;
         view = new CompanionView(this);
-        view.level = level;
-        view.black = sleeping;
         root.addView(view);
         home.art.loadTile(item);
         for (Entry entry : home.browser.tray) home.art.loadTile(entry);
-        if (item.hero != null || item.cover != null) {
-            CompanionView target = view;
+        if (home.palette.dark) {
+            view.field = home.art.field;
+            view.glass = home.art.glass;
+        }
+        boolean needsField = view.field == null || view.glass == null;
+        if (item.hero != null || item.cover != null || needsField) {
             home.loader.execute(
                     () -> {
+                        Porcelain material = new Porcelain(view.colors);
+                        Bitmap field = needsField ? material.backdrop(1280, 960, false) : null;
+                        Bitmap glass = needsField ? material.glass(false) : null;
                         Bitmap banner = Artwork.decode(item.hero, 1280);
                         Bitmap cover = Artwork.decode(item.cover, 360);
                         if (banner != null) banner.prepareToDraw();
                         if (cover != null) cover.prepareToDraw();
                         handler.post(
                                 () -> {
-                                    if (!isDestroyed() && view == target) {
-                                        target.banner = banner;
-                                        target.cover = cover;
+                                    if (!isDestroyed() && !isFinishing()) {
+                                        if (needsField) {
+                                            view.field = field;
+                                            view.glass = glass;
+                                        }
+                                        view.banner = banner;
+                                        view.cover = cover;
                                         refresh();
                                     }
                                 });
@@ -116,16 +122,11 @@ public final class Companion extends Activity {
     }
 
     @Override
-    public void onConfigurationChanged(Configuration change) {
-        super.onConfigurationChanged(change);
-        if (root != null && home.appearance.night(change.uiMode) != view.colors.dark) showArt();
-    }
-
-    @Override
     public void onStart() {
         super.onStart();
         if (view == null) return;
         visible = true;
+        light.start();
         Home.immersive(getWindow());
         tick.run();
     }
@@ -133,6 +134,7 @@ public final class Companion extends Activity {
     @Override
     public void onStop() {
         visible = false;
+        if (light != null) light.stop();
         handler.removeCallbacks(tick);
         super.onStop();
     }
@@ -169,24 +171,36 @@ public final class Companion extends Activity {
                                     refresh();
                                 });
                     }
-                    if (list == null) refresh();
+                    if (!reading()) refresh();
                     handler.postDelayed(this, 1000 - Math.floorMod(now - started, 1000));
                 }
             };
 
     void toggleBlack() {
         sleeping = !sleeping;
-        view.black = sleeping;
-        brightness(sleeping ? 0.01f : view.level);
+        light.apply();
         handler.removeCallbacks(tick);
         if (!sleeping) tick.run();
         view.invalidate();
     }
 
-    void brightness(float value) {
-        WindowManager.LayoutParams attrs = getWindow().getAttributes();
-        attrs.screenBrightness = value;
-        getWindow().setAttributes(attrs);
+    boolean sleeping() {
+        return sleeping;
+    }
+
+    boolean reading() {
+        return list != null || view.drawer != null;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (light != null && action == MotionEvent.ACTION_DOWN) light.touch(false);
+        boolean consumed = super.dispatchTouchEvent(event);
+        if (light != null
+                && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL))
+            light.touch(true);
+        return consumed;
     }
 
     void toggleBadges() {

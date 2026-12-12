@@ -301,6 +301,15 @@ final class Artwork {
         }
     }
 
+    void loadApps(List<Entry> apps, int start, int end) {
+        visibleTiles.clear();
+        for (int i = start; i < end; i++) {
+            Entry app = apps.get(i);
+            visibleTiles.add(app);
+            loadTile(app);
+        }
+    }
+
     void loadTile(Entry item) {
         if (closed || icons.get(item) != null || !pending.add(item)) return;
         tiles.execute(

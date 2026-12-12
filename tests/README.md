@@ -28,11 +28,12 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 
 Run `./test.sh --unit` for the launch policy, shortcut routing and timer boundaries. To check Android's display and controller behavior, use a single-screen game with no unsaved session.
 
-1. Pin Settings to the tray temporarily. Launch the game and check that the companion shows its title. Tap the trophy on a matched game and scroll the list.
-2. Open Settings from the tray and press Back. The same game task should stay on the upper display. Check that `adb shell dumpsys input` reports the primary display as focused again.
-3. Adjust brightness and blank the lower screen. A tap on a shortcut should only wake it. The upper screen should keep its brightness and input focus.
-4. Tap PokéDaisy. Luma should select its tile without launching it. Open it deliberately and confirm that it has both screens.
-5. Return Home and restore the original tray.
+1. Set Home to Light. Launch the game and check that the companion shows its title. Tap the trophy on a matched game and scroll the list.
+2. Verify that Apps and the trophy list are dark. Swipe up from the artwork to open Apps, page through the drawer, open Settings and press Back. The same game task should stay on the upper display. Check that `adb shell dumpsys input` reports the primary display as focused again.
+3. Check the sun slider in Both and Lower modes. Only Both should move the upper screen. Restore the original brightness and link preference. After twelve idle seconds only the lower screen should dim. Check both values in `adb shell dumpsys display`.
+4. Blank the lower screen. A tap on a shortcut should only wake it. The upper screen should keep its brightness and input focus.
+5. Tap PokéDaisy. Luma should select its tile without launching it. Open it deliberately and confirm that it has both screens.
+6. Return Home and restore the original appearance. The companion's dimming should never affect Home.
 
 ## Investigation notes
 

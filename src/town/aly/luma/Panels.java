@@ -263,6 +263,7 @@ final class Panels {
 
     private void companion() {
         boolean enabled = home.prefs.getBoolean("companion", true);
+        boolean dim = home.prefs.getBoolean(CompanionLight.DIM, true);
         choices(
                 "Companion",
                 List.of(
@@ -275,7 +276,21 @@ final class Panels {
                                 "minus-circle",
                                 "Off",
                                 () -> home.prefs.edit().putBoolean("companion", false).apply(),
-                                !enabled)));
+                                !enabled),
+                        new Choice(
+                                "moon-stars-duotone",
+                                "Dim when idle",
+                                () ->
+                                        home.prefs
+                                                .edit()
+                                                .putBoolean(CompanionLight.DIM, !dim)
+                                                .apply(),
+                                dim),
+                        new Choice(
+                                "link-bold",
+                                "Link screen brightness",
+                                () -> CompanionLight.toggle(home),
+                                CompanionLight.linked(home))));
     }
 
     private void appearance() {

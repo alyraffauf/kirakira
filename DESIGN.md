@@ -40,6 +40,8 @@ Keep the top status bar still. Let the image settle from a 3.9 percent enlargeme
 
 ## Companion
 
-Keep the game on the upper screen and use the lower panel like an open game case. One uninterrupted illustration fades into the existing pearl or graphite palette. Place the cover beside the full title and set the system name in smaller Inter. Keep the timer, gold trophy and mint progress line in one row. Avoid competing panels or permanent lists of achievements. For Android apps, center the app icon on the launcher's quiet wallpaper. Keep the glass tray centered where the player's thumbs already expect it.
+Keep the game on the upper screen and use the lower panel like an open game case. One uninterrupted illustration fades to graphite. Keep all companion views dark even when Home uses the pearl palette. Place the cover beside the full title and set the system name in smaller Inter. Keep the timer, gold trophy and mint progress line in one row. Avoid competing panels or permanent lists of achievements. For Android apps, center a glass tile on the dark Home background. Keep the glass tray centered where the player's thumbs already expect it.
 
-Touch targets sit at the edges. The house returns to Luma, the sun adjusts the lower panel and the moon blanks it. A tap on the black screen only wakes it. Keep controller input on the game. Stop updating when hidden and give DS and 3DS software the whole display.
+Reuse Home's toolbar at the hinge, violet Apps symbol, glass tiles and tray position. The house returns to Luma. Apps or an upward swipe reveals two rows of five apps with their names. The drawer has its own page position. Keep the tray accessible and close the drawer after opening an app.
+
+The sun reveals the slider. Use a mint chain and the word Both when the screens are linked, a broken chain and Lower when independent. Start dim, brighten on touch, and dim after twelve idle seconds. Keep the drawer and trophies readable while open. The moon blanks the lower panel. A tap on the black screen only wakes it. Keep controller input on the game. Stop updating when hidden and give DS and 3DS software the whole display.

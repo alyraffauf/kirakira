@@ -4,7 +4,6 @@ import static android.graphics.Paint.Align.*;
 
 import android.graphics.*;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.view.*;
 
 /** Touch surface laid out in the native 1280 x 960 coordinate space. */
@@ -16,17 +15,24 @@ final class CompanionView extends View {
     final Palette colors;
     private final QuickTray tray;
     private final Paint shade = new Paint();
-    Bitmap banner, cover;
+    Bitmap banner, cover, field, glass;
+    AppDrawer drawer;
     private final Path clip = new Path();
-    boolean black, badgesOpen;
-    float level = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    boolean badgesOpen;
     private boolean slider;
-    private float defaultLevel, trophyLeft = Float.NaN;
+    private float trophyLeft = Float.NaN, downX, downY;
+    private final Runnable hideSlider =
+            () -> {
+                slider = false;
+                invalidate();
+            };
 
     private enum Target {
         NONE,
         WAKE,
         HOME,
+        APPS,
+        LINK,
         SUN,
         MOON,
         TROPHY,
@@ -43,60 +49,79 @@ final class CompanionView extends View {
         this.activity = activity;
         home = activity.home;
         item = activity.item;
-        colors = new Palette(home.appearance.night(getResources().getConfiguration().uiMode));
+        colors = new Palette(true);
         draw = new Studio(activity);
-        tray = new QuickTray(home, draw, 1280, 916);
+        tray = new QuickTray(home, draw, 1280, 960, colors);
         int base = colors.canvas;
         shade.setShader(
                 new LinearGradient(
                         0,
+                        130,
                         0,
-                        0,
-                        680,
+                        774,
                         new int[] {
-                            0x46061423,
+                            0x19061423,
                             0x00061423,
                             base & 0x00ffffff,
-                            (base & 0xffffff) | 0xb5000000,
+                            (base & 0xffffff) | 0xce000000,
                             base
                         },
-                        new float[] {0, .24f, .41f, .76f, 1},
+                        new float[] {0, .20f, .33f, .73f, 1},
                         Shader.TileMode.CLAMP));
         setContentDescription("Companion for " + item.title);
     }
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(black ? Color.BLACK : colors.canvas);
-        if (black) return;
+        c.drawColor(activity.sleeping() ? Color.BLACK : colors.canvas);
+        if (activity.sleeping()) return;
         c.save();
         c.scale(getWidth() / 1280f, getHeight() / 960f);
+        if (banner == null || drawer != null || badgesOpen)
+            draw.bitmap(c, field, 0, 0, 1280, 960, true);
         if (badgesOpen) {
-            draw.glyphs.draw(c, "trophy-fill", 92, 78, 53, 0xffffb634);
-            draw.fit(c, item.title, 146, 94, 45, 922, colors.ink, LEFT);
-            button(c, 1182, "x-bold", colors.ink);
+            draw.hinge(c, 1280, colors);
+            draw.glyphs.draw(c, "trophy-fill", 94, 64, 56, 0xffffb634);
+            draw.fit(c, item.title, 153, 79, 44, 926, colors.ink, LEFT);
+            draw.glyphs.draw(c, "x-bold", 1180, 64, 54, colors.muted);
         } else {
-            if (banner == null) draw.bitmap(c, home.art.wallpaper, 0, 0, 1280, 960, true);
-            if (item.rom != null && banner != null) game(c);
-            else app(c);
-            if (!home.browser.tray.isEmpty()) tray.render(c, 1, -1);
-            button(c, 96, "house-simple", colors.ink);
-            button(c, 1184, "moon-stars-duotone", colors.color(0xff6351af, 0xffc5b3ff));
-            if (slider) {
-                glass(c, 605, 34, 1124, 126, 46);
-                draw.glyphs.draw(c, "sun-duotone", 655, 80, 50, colors.ink);
-                draw.box(c, 716, 73, 1076, 87, 7, colors.hairline);
-                float x = 716 + 360 * (level < 0 ? defaultLevel : level);
-                draw.box(c, 716, 73, x, 87, 7, colors.color(0xff02a888, 0xff5ee9c4));
-                c.drawCircle(x, 80, 21, draw.fill(colors.ink));
-            } else button(c, 1068, "sun-duotone", colors.color(0xffaa5900, 0xffffc567));
+            if (drawer != null) drawer.render(c);
+            else {
+                if (item.rom != null && banner != null) game(c);
+                else app(c);
+                header(c);
+            }
+            if (!home.browser.tray.isEmpty()) tray.render(c, 1, -1, glass);
         }
         c.restore();
     }
 
-    private void button(Canvas c, float x, String name, int color) {
-        glass(c, x - 46, 34, x + 46, 126, 46);
-        draw.glyphs.draw(c, name, x, 80, 49, color);
+    private void header(Canvas c) {
+        draw.hinge(c, 1280, colors);
+        draw.glyphs.draw(c, "house-simple", 100, 64, 64, 0xff9ab6d7);
+        c.drawRect(210, 32, 212, 96, draw.fill(colors.hairline));
+        c.drawRect(1068, 32, 1070, 96, draw.fill(colors.hairline));
+        draw.glyphs.draw(c, "moon-stars-duotone", 1180, 64, 66, 0xffc5b3ff);
+        draw.glyphs.draw(c, "sun-duotone", 960, 64, 70, 0xffffc567);
+        if (!slider) {
+            draw.glyphs.draw(c, "squares-four-fill", 309, 64, 63, 0xffb28cff);
+            draw.label(c, "Apps", 362, 78, 40, colors.ink, draw.bold, LEFT);
+            return;
+        }
+        ScreenLevels levels = activity.light.levels;
+        boolean linked = levels.linked();
+        draw.glyphs.draw(
+                c,
+                linked ? "link-bold" : "link-break-bold",
+                292,
+                64,
+                54,
+                linked ? 0xff62ebc9 : colors.muted);
+        draw.label(c, linked ? "Both" : "Lower", 342, 77, 36, colors.ink, draw.bold, LEFT);
+        draw.box(c, 522, 57, 837, 71, 7, colors.hairline);
+        float x = 522 + 315 * levels.level();
+        draw.box(c, 522, 57, x, 71, 7, 0xff5ee9c4);
+        c.drawCircle(x, 64, 22, draw.fill(colors.ink));
     }
 
     private void glass(Canvas c, float l, float t, float r, float b, float radius) {
@@ -107,8 +132,8 @@ final class CompanionView extends View {
 
     private void game(Canvas c) {
         c.save();
-        c.clipRect(0, 0, 1280, 680);
-        draw.bitmap(c, banner, 0, 0, 1280, 680, true);
+        c.clipRect(0, 130, 1280, 774);
+        draw.bitmap(c, banner, 0, 130, 1280, 774, true);
         c.drawPaint(shade);
         c.restore();
         Bitmap tile = cover == null ? home.art.tile(item) : cover;
@@ -116,7 +141,7 @@ final class CompanionView extends View {
         if (tile != null) {
             float aspect = tile.getWidth() / (float) tile.getHeight();
             float w = Math.min(280, 212 * aspect), h = w / aspect;
-            float top = 590 - h / 2;
+            float top = 645 - h / 2;
             float radius = Math.min(w, h) * .12f;
             glass(c, 65, top - 6, 77 + w, top + h + 6, radius + 6);
             clip.rewind();
@@ -127,18 +152,15 @@ final class CompanionView extends View {
             c.restore();
             left = 111 + w;
         }
-        draw.label(c, item.system.title, left, 531, 34, colors.ink, draw.bold, LEFT);
-        draw.fit(c, item.title, left, 607, 61, 1210 - left, colors.ink, LEFT);
-        stats(c, left, 670);
+        draw.label(c, item.system.title, left, 586, 34, colors.ink, draw.bold, LEFT);
+        draw.fit(c, item.title, left, 662, 61, 1210 - left, colors.ink, LEFT);
+        stats(c, left, 725);
     }
 
     private void app(Canvas c) {
-        Bitmap tile = home.art.tile(item);
-        if (tile != null) {
-            draw.bitmap(c, tile, 504, 208, 776, 480, false);
-        }
-        draw.fit(c, item.title, 640, 594, 68, 1110, colors.ink, CENTER);
-        stats(c, 0, 678);
+        draw.icon(c, home.art, item, glass, colors, 640, 389, 143);
+        draw.fit(c, item.title, 640, 632, 66, 1110, colors.ink, CENTER);
+        stats(c, 0, 712);
     }
 
     private void stats(Canvas c, float x, float y) {
@@ -169,66 +191,92 @@ final class CompanionView extends View {
         draw.glyphs.draw(c, "caret-right-bold", r + 40, y, 30, colors.muted);
     }
 
-    private float displayLevel() {
-        var resolver = getContext().getContentResolver();
-        try {
-            int lower = Settings.System.getInt(resolver, "dual_screen_brightness_level", -1);
-            if (lower >= 0 && lower <= 100) return lower / 100f;
-        } catch (SecurityException ignored) {
-            // Some Android builds restrict access to vendor settings.
-        }
-        return Math.min(
-                1, Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 120) / 255f);
-    }
-
     private Target hit(float x, float y) {
-        if (black) return Target.WAKE;
-        if (badgesOpen) return y < 152 ? Target.CLOSE : Target.NONE;
-        if (y < 149) {
-            if (x < 165) return Target.HOME;
-            if (x > 1130) return Target.MOON;
-            if (slider && x >= 596) return x < 698 ? Target.SUN : Target.SLIDER;
-            if (!slider && x >= 1005) return Target.SUN;
+        if (activity.sleeping()) return Target.WAKE;
+        if (badgesOpen) return y < 145 && x > 1060 ? Target.CLOSE : Target.NONE;
+        if (y < 135) {
+            if (x < 211) return Target.HOME;
+            if (x > 1069) return Target.MOON;
+            if (x >= 893) return Target.SUN;
+            if (x < 478) return slider ? Target.LINK : Target.APPS;
+            if (slider) return Target.SLIDER;
         }
         if (tray.hit(x, y) >= 0) return Target.PIN;
-        if (y > 620 && y < 749 && x >= trophyLeft && x < trophyLeft + 620) return Target.TROPHY;
+        if (y > 673 && y < 790 && x >= trophyLeft && x < trophyLeft + 620) return Target.TROPHY;
         return Target.NONE;
+    }
+
+    private void openDrawer() {
+        slider = false;
+        drawer = new AppDrawer(this, activity);
+    }
+
+    void closeDrawer() {
+        drawer = null;
+        home.art.loadTile(item);
+        for (Entry entry : home.browser.tray) home.art.loadTile(entry);
+        invalidate();
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX() * 1280 / getWidth(), y = e.getY() * 960 / getHeight();
-        switch (e.getActionMasked()) {
+        int action = e.getActionMasked();
+        if (drawer != null) {
+            drawer.touch(action, x, y, tray);
+            return true;
+        }
+        switch (action) {
             case MotionEvent.ACTION_DOWN -> {
+                removeCallbacks(hideSlider);
+                downX = x;
+                downY = y;
                 down = hit(x, y);
                 pin = tray.hit(x, y);
             }
-            case MotionEvent.ACTION_CANCEL -> down = Target.NONE;
-            case MotionEvent.ACTION_UP -> {
-                if (down == hit(x, y)) {
-                    switch (down) {
-                        case WAKE, MOON -> activity.toggleBlack();
-                        case HOME -> activity.goHome(null);
-                        case TROPHY, CLOSE -> activity.toggleBadges();
-                        case PIN -> {
-                            if (pin >= 0 && pin == tray.hit(x, y))
-                                activity.shortcut(home.browser.tray.get(pin));
-                        }
-                        case SUN -> {
-                            slider = !slider;
-                            if (slider && level < 0) defaultLevel = displayLevel();
-                        }
-                        case NONE -> slider = false;
-                        default -> {}
-                    }
-                }
+            case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (down == Target.SLIDER) activity.light.finishSlide();
                 down = Target.NONE;
-                invalidate();
+                downY = 0;
+                if (slider) postDelayed(hideSlider, 4000);
+                return true;
             }
         }
         if (down == Target.SLIDER) {
-            level = Math.max(.02f, Math.min(1, (x - 716) / 360));
-            activity.brightness(level);
+            activity.light.slide((x - 522) / 315);
+            invalidate();
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            if (down == Target.SLIDER) activity.light.finishSlide();
+            else if (down != Target.WAKE
+                    && !badgesOpen
+                    && downY > 135
+                    && downY - y > Math.max(115, Math.abs(x - downX))) openDrawer();
+            else if (down == hit(x, y)) {
+                switch (down) {
+                    case WAKE, MOON -> {
+                        slider = false;
+                        activity.toggleBlack();
+                    }
+                    case HOME -> activity.goHome(null);
+                    case APPS -> openDrawer();
+                    case LINK -> activity.light.toggle();
+                    case TROPHY, CLOSE -> {
+                        slider = false;
+                        activity.toggleBadges();
+                    }
+                    case PIN -> {
+                        slider = false;
+                        if (pin >= 0 && pin == tray.hit(x, y))
+                            activity.shortcut(home.browser.tray.get(pin));
+                    }
+                    case SUN -> slider = !slider;
+                    case NONE -> slider = false;
+                    default -> {}
+                }
+            }
+            down = Target.NONE;
+            if (slider) postDelayed(hideSlider, 4000);
             invalidate();
         }
         return true;

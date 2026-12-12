@@ -338,9 +338,7 @@ final class Grid extends android.widget.FrameLayout {
     }
 
     private void header(Canvas c) {
-        c.drawRect(0, 0, width, 128, draw.fill(colors.color(0x9dffffff, 0x990b0e17)));
-        c.drawRect(0, 127, width, 130, draw.fill(colors.hairline));
-        c.drawRect(0, 124, width, 127, draw.fill(colors.color(0xe6ffffff, 0x13ffffff)));
+        draw.hinge(c, width, colors);
         if (browser.moving()) {
             draw.center(c, "Move", width / 2, 80, 48, colors.ink);
             return;
@@ -383,17 +381,11 @@ final class Grid extends android.widget.FrameLayout {
     private void game(Canvas c, int index, float zoom) {
         Entry item = browser.items.get(index);
         float x = x(index), y = y(index), r = tile * .5f * zoom;
-        float s = r * 1.25f;
         Bitmap base =
                 home.glow && home.tool < 0 && !browser.inTray() && index == browser.cursor
                         ? home.art.litGlass
                         : home.art.glass;
-        if (base != null) draw.bitmap(c, base, x - s, y - s, x + s, y + s, false);
-        else draw.box(c, x - r, y - r, x + r, y + r, r * .43f, colors.tile);
-        Bitmap b = home.art.tile(item);
-        float inset = item.folder() ? 0 : r * .068f;
-        if (b != null)
-            draw.bitmap(c, b, x - r + inset, y - r + inset, x + r - inset, y + r - inset, false);
+        draw.icon(c, home.art, item, base, colors, x, y, r);
         if (item.favorite && !browser.overview()) {
             c.drawCircle(
                     x + r - 12, y - r + 14, 19, draw.fill(colors.color(0xf4ffffff, 0xf4202430)));
