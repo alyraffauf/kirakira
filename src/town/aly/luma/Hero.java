@@ -9,6 +9,9 @@ import android.content.Context;
 import android.graphics.*;
 import android.os.SystemClock;
 import android.view.*;
+import android.widget.FrameLayout;
+
+import java.util.List;
 
 /** Artwork stays still at rest. Publish a complete scene in a single frame. */
 final class Hero extends SurfaceView
@@ -18,7 +21,8 @@ final class Hero extends SurfaceView
     private final Studio draw;
     private final boolean wide;
     private final float w, h;
-    private float downX, downY;
+    final FrameLayout frame;
+    private final TouchLayer touchLayer;
     private long transitionStart, lastSwap;
     private boolean shown, zooming;
     private int strip;
@@ -40,6 +44,10 @@ final class Hero extends SurfaceView
         w = wide ? 1920 : 1280;
         h = wide ? 1080 : 960;
 
+        frame = new FrameLayout(context);
+        frame.addView(this);
+        touchLayer = new TouchLayer(context);
+        frame.addView(touchLayer);
         getHolder().addCallback(this);
     }
 
@@ -141,12 +149,14 @@ final class Hero extends SurfaceView
         if (!live || snapshot != pending) return;
         long now = SystemClock.uptimeMillis();
         boolean animate =
-                visible != snapshot.item
+                !touchLayer.active
+                        && visible != snapshot.item
                         && now - lastSwap > 290
                         && ValueAnimator.areAnimatorsEnabled();
         boolean changed = visible != snapshot.item;
         if (changed) lastSwap = now;
         visible = snapshot.item;
+        refreshPreview();
         if (overlay == null || (shown && (!changed || (!animate && !zooming)))) return;
         vsync.removeFrameCallback(this);
         if (!shown) transaction.setVisibility(overlay, true);
@@ -228,10 +238,19 @@ final class Hero extends SurfaceView
     }
 
     private void content(Canvas c, Snapshot data) {
-        Entry item = data.item;
-        Artwork.Scene scene = data.scene;
+        content(c, draw, data.item, data.scene, data.tile, data.subtitle, data.empty);
+    }
+
+    private void content(
+            Canvas c,
+            Studio draw,
+            Entry item,
+            Artwork.Scene scene,
+            Bitmap tile,
+            String subtitle,
+            String empty) {
         if (item == null) {
-            draw.center(c, data.empty, w / 2, h * .52f, 68, colors.ink);
+            draw.center(c, empty, w / 2, h * .52f, 68, colors.ink);
             return;
         }
         if (item.folder()) {
@@ -255,7 +274,7 @@ final class Hero extends SurfaceView
             } else draw.fit(c, name, w / 2, baseline, size, extent, colors.ink, CENTER);
             draw.label(
                     c,
-                    data.subtitle,
+                    subtitle,
                     w / 2,
                     wide ? 892 : 807,
                     wide ? 43 : 38,
@@ -265,29 +284,10 @@ final class Hero extends SurfaceView
             return;
         }
         if (scene != null && scene.backdrop != null) {
-            float margin = wide ? 32 : 26;
-            float t = wide ? 128 : 114;
-            float radius = wide ? 59 : 46;
-            Path mask = new Path();
-            mask.addRoundRect(margin, t, w - margin, h - margin, radius, radius, Path.Direction.CW);
-            c.save();
-            c.clipPath(mask);
-            draw.bitmap(c, scene.backdrop, margin, t, w - margin, h - margin, true);
-            c.restore();
-            draw.edge(
-                    c,
-                    margin,
-                    t,
-                    w - margin,
-                    h - margin,
-                    radius,
-                    colors.color(0xddffffff, 0x36ffffff),
-                    3);
+            scene.drawPoster(c, draw, colors, wide);
         } else if (scene != null && scene.logo != null)
             draw.bitmap(c, scene.logo, 180, h * .23f, w - 180, h * .76f, false);
-        else
-            draw.bitmap(
-                    c, data.tile, w / 2 - 218, h * .52f - 218, w / 2 + 218, h * .52f + 218, false);
+        else draw.bitmap(c, tile, w / 2 - 218, h * .52f - 218, w / 2 + 218, h * .52f + 218, false);
     }
 
     private void status(Canvas c, Snapshot data) {
@@ -319,22 +319,157 @@ final class Hero extends SurfaceView
                 data.battery < 15 ? 0xffff5963 : 0xff26b5ed);
     }
 
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        if (home.panels.open() || home.browser.moving() || home.browser.library == null)
-            return true;
-        float x = event.getX() * w / getWidth(), y = event.getY() * h / getHeight();
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            downX = x;
-            downY = y;
-        } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            if (Math.abs(downX - x) > 110) home.move(x < downX ? 1 : -1);
-            else if (downY - y > 100) home.panels.menu();
-            else if (visible == null || visible != home.browser.highlighted()) return true;
-            else if (event.getEventTime() - event.getDownTime() > 550) home.toggleLogo();
-            else if (y < (wide ? 128 : 114)) home.tab(x < w / 2 ? Shelf.HOME : "settings");
-            else home.details();
+    void selectionChanged() {
+        if (!touchLayer.committing) touchLayer.reset();
+    }
+
+    void refreshPreview() {
+        if (touchLayer.active) touchLayer.invalidate();
+    }
+
+    // The static artwork surface stays intact. Only touch motion draws these cached scenes on
+    // the hardware canvas, without blocking the main thread on a Surface buffer or a decode.
+    private final class TouchLayer extends View {
+        private final Studio painter;
+        private final TouchDrag touch = new TouchDrag();
+        private final Slide pull = new Slide(0);
+        private Pager pager;
+        private boolean active, committing, held, caught;
+        private List<Entry> entries;
+        private boolean tray;
+
+        TouchLayer(Context context) {
+            super(context);
+            painter = new Studio(context);
         }
-        return true;
+
+        private void reset() {
+            touch.stop();
+            held = false;
+            pager = null;
+            entries = null;
+            pull.grab();
+            pull.position = 0;
+            if (active) {
+                active = false;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            if (!active) return;
+            boolean enabled = ValueAnimator.areAnimatorsEnabled();
+            boolean moving = pull.animate(getDrawingTime(), enabled);
+            if (pager != null) moving |= pager.animate(getDrawingTime(), enabled);
+            if (!moving && !held && visible == home.browser.highlighted()) {
+                reset();
+                return;
+            }
+            if (moving) postInvalidateOnAnimation();
+            c.scale(getWidth() / w, getHeight() / h);
+            float top = wide ? 116 : 106;
+            c.clipRect(0, top, w, h);
+            Bitmap paper = wide ? home.art.wideWallpaper : home.art.wallpaper;
+            if (paper == null) c.drawColor(colors.canvas);
+            else painter.bitmap(c, paper, 0, 0, w, h, true);
+            if (pull.position != 0) {
+                painter.pullHint(c, colors, w, top, h, pull.position, "Library");
+                c.translate(0, pull.position);
+            }
+            if (pager == null) scene(c, home.browser.highlighted(), 0);
+            else {
+                float dx = pager.offset();
+                scene(c, entries.get(pager.page()), dx);
+                if (dx != 0) {
+                    int step = dx < 0 ? 1 : -1;
+                    scene(c, entries.get(pager.relative(step)), dx + step * w);
+                }
+            }
+        }
+
+        private void scene(Canvas c, Entry item, float dx) {
+            c.save();
+            c.translate(dx, 0);
+            c.clipRect(0, 0, w, h);
+            if (item == null)
+                painter.center(c, home.browser.title(), w / 2, h * .52f, 68, colors.ink);
+            else {
+                String subtitle =
+                        item.folder() ? item.count + (item.count == 1 ? " title" : " titles") : "";
+                content(
+                        c,
+                        painter,
+                        item,
+                        home.art.preview(item),
+                        home.art.tile(item),
+                        subtitle,
+                        "");
+            }
+            c.restore();
+        }
+
+        private void swipe() {
+            Browser b = home.browser;
+            if (pager == null) {
+                tray = b.inTray();
+                entries = tray ? b.tray : b.items;
+                if (entries.size() < 2) return;
+                pager = new Pager(entries.size(), tray ? b.quick : b.cursor, w);
+            }
+            pager.dragBy(touch.stepX);
+            if (touch.ended) {
+                if (touch.cancelled) pager.settle(0, touch.time);
+                else pager.release(touch.speedX, touch.time);
+                if (pager.page() != (tray ? b.quick : b.cursor)) {
+                    committing = true;
+                    if (tray) home.focusTray(pager.page());
+                    else {
+                        home.tool = -1;
+                        b.go(pager.page());
+                        home.changed();
+                    }
+                    committing = false;
+                }
+            }
+            active = true;
+            invalidate();
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (home.panels.open() || home.browser.moving() || home.browser.library == null) {
+                reset();
+                return true;
+            }
+            if (!touch.read(this, event, w, h)) return true;
+            held = !touch.ended;
+            if (touch.down) {
+                caught = pager != null && pager.grab();
+                if (pull.grab()) caught = true;
+                return true;
+            }
+            if (touch.horizontal || (caught && pager != null)) {
+                if (pull.position != 0) pull.settle(0, touch.time);
+                swipe();
+            } else if (touch.vertical || caught) {
+                pull.drag(touch.stepY, -h, 0);
+                active = true;
+                if (touch.ended) {
+                    pull.settle(0, touch.time);
+                    if (!touch.cancelled && pull.position < -115) home.panels.menu();
+                }
+                invalidate();
+            } else if (touch.ended
+                    && !touch.cancelled
+                    && visible != null
+                    && visible == home.browser.highlighted()) {
+                if (touch.time - event.getDownTime() > 550) home.toggleLogo();
+                else if (touch.startY < (wide ? 128 : 114))
+                    home.tab(touch.startX < w / 2 ? Shelf.HOME : "settings");
+                else home.details();
+            }
+            return true;
+        }
     }
 }

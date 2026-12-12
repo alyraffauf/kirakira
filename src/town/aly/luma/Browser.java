@@ -207,10 +207,59 @@ final class Browser {
         go(Math.min(items.size() - 1, page * capacity() + cursor % capacity()));
     }
 
+    // Only built-in systems participate in the Home-order carousel. Crossing a page
+    // while arranging a personal folder must never move a pin out of that folder.
+    private String adjacentSystem(int step) {
+        Entry current = index.get(tab);
+        if (moving() || current == null || current.system == null) return tab;
+        List<String> home = shelf.order(Shelf.HOME);
+        int start = home.indexOf(tab);
+        if (start < 0) return tab;
+        for (int i = 1; i < home.size(); i++) {
+            Entry e = index.get(home.get(Math.floorMod(start + i * step, home.size())));
+            if (e != null && e.folder() && e.system != null && e.count > 0) return e.key;
+        }
+        return tab;
+    }
+
+    private record Target(String tab, int index) {}
+
+    private Target horizontal(int step) {
+        int next = cursor + step;
+        if (next >= 0 && next < items.size() && next / columns == cursor / columns)
+            return new Target(tab, next);
+
+        int page = cursor / capacity() + step;
+        int row = cursor % capacity() / columns;
+        String folder = tab;
+        int count = items.size();
+        if (page < 0 || page >= pages()) {
+            folder = adjacentSystem(step);
+            if (!tab.equals(folder)) count = index.get(folder).count;
+            page = step > 0 ? 0 : (count - 1) / capacity();
+        }
+        int first = page * capacity();
+        int last = Math.min(count, first + capacity()) - 1;
+        int line = Math.min(row, (last - first) / columns);
+        int left = first + line * columns;
+        return new Target(folder, step > 0 ? left : Math.min(left + columns - 1, last));
+    }
+
+    Entry predicted(int stride) {
+        if (items.isEmpty()) return null;
+        if (Math.abs(stride) != 1) return items.get(Math.floorMod(cursor + stride, items.size()));
+        Target target = horizontal(stride);
+        List<Entry> entries = target.tab.equals(tab) ? items : contents(target.tab);
+        return entries.get(target.index);
+    }
+
     void move(int delta) {
         if (items.isEmpty()) return;
-        if (Math.abs(delta) == 1) go(Math.floorMod(cursor + delta, items.size()));
-        else if (overview() && Math.abs(delta) == columns) {
+        if (Math.abs(delta) == 1) {
+            Target target = horizontal(delta);
+            if (!tab.equals(target.tab)) open(target.tab);
+            go(target.index);
+        } else if (overview() && Math.abs(delta) == columns) {
             int startRow = (cursor / columns) * columns;
             int dest = startRow + delta;
             if (dest < 0 || dest >= items.size()) return;

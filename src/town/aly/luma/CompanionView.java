@@ -20,7 +20,11 @@ final class CompanionView extends View {
     private final Path clip = new Path();
     boolean badgesOpen;
     private boolean slider;
-    private float trophyLeft = Float.NaN, downX, downY;
+    private float trophyLeft = Float.NaN;
+    private final TouchDrag drag = new TouchDrag();
+    private final Slide drawerY;
+    private final int drawerHeight;
+    private boolean pulling, wasOpen;
     private final Runnable hideSlider =
             () -> {
                 slider = false;
@@ -52,6 +56,8 @@ final class CompanionView extends View {
         colors = new Palette(true);
         draw = new Studio(activity);
         tray = new QuickTray(home, draw, 1280, 960, colors);
+        drawerHeight = home.browser.tray.isEmpty() ? 960 : 811;
+        drawerY = new Slide(drawerHeight);
         int base = colors.canvas;
         shade.setShader(
                 new LinearGradient(
@@ -77,19 +83,30 @@ final class CompanionView extends View {
         if (activity.sleeping()) return;
         c.save();
         c.scale(getWidth() / 1280f, getHeight() / 960f);
-        if (banner == null || drawer != null || badgesOpen)
-            draw.bitmap(c, field, 0, 0, 1280, 960, true);
+        if (drawerY.animate(
+                getDrawingTime(), android.animation.ValueAnimator.areAnimatorsEnabled()))
+            postInvalidateOnAnimation();
+        else if (drawer != null && drawerY.position == drawerHeight && !pulling) closeDrawer();
+        if (banner == null || badgesOpen) draw.bitmap(c, field, 0, 0, 1280, 960, true);
         if (badgesOpen) {
             draw.hinge(c, 1280, colors);
             draw.glyphs.draw(c, "trophy-fill", 94, 64, 56, 0xffffb634);
             draw.fit(c, item.title, 153, 79, 44, 926, colors.ink, LEFT);
             draw.glyphs.draw(c, "x-bold", 1180, 64, 54, colors.muted);
         } else {
-            if (drawer != null) drawer.render(c);
-            else {
+            if (drawer == null || drawerY.position > 0) {
                 if (item.rom != null && banner != null) game(c);
                 else app(c);
                 header(c);
+            }
+            if (drawer != null) {
+                c.save();
+                c.translate(0, drawerY.position);
+                c.drawRect(0, 0, 1280, 960, draw.fill(colors.canvas));
+                draw.bitmap(c, field, 0, 0, 1280, 960, true);
+                c.clipRect(0, 0, 1280, drawerHeight - drawerY.position);
+                drawer.render(c);
+                c.restore();
             }
             if (!home.browser.tray.isEmpty()) tray.render(c, 1, -1, glass);
         }
@@ -209,9 +226,17 @@ final class CompanionView extends View {
     private void openDrawer() {
         slider = false;
         drawer = new AppDrawer(this, activity);
+        drawerY.settle(0, drag.time);
+    }
+
+    void dismissDrawer() {
+        drawerY.settle(drawerHeight, drag.time);
+        invalidate();
     }
 
     void closeDrawer() {
+        drawerY.grab();
+        drawerY.position = drawerHeight;
         drawer = null;
         home.art.loadTile(item);
         for (Entry entry : home.browser.tray) home.art.loadTile(entry);
@@ -222,22 +247,50 @@ final class CompanionView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX() * 1280 / getWidth(), y = e.getY() * 960 / getHeight();
         int action = e.getActionMasked();
+        if (!drag.read(this, e, 1280, 960)) return true;
+        if (drag.down) {
+            wasOpen = drawer != null && drawerY.position < drawerHeight / 2f;
+            pulling = drawerY.grab();
+        }
+        if (drag.vertical
+                && !pulling
+                && !activity.sleeping()
+                && !badgesOpen
+                && (drawer != null
+                        || (down != Target.SLIDER && drag.startY > 135 && drag.dy < 0))) {
+            if (drawer == null) {
+                slider = false;
+                drawer = new AppDrawer(this, activity);
+            } else drawer.touch(drag, x, y, tray);
+            pulling = true;
+        }
+        if (pulling) {
+            if (drag.vertical) drawerY.drag(drag.stepY, 0, drawerHeight);
+            if (drag.ended) {
+                boolean open = drawerY.position < drawerHeight / 2f;
+                if (drag.cancelled) open = wasOpen;
+                else if (Math.abs(drag.speedY) >= 900 && Math.abs(drag.dy) > 32)
+                    open = drag.speedY < 0;
+                drawerY.settle(open ? 0 : drawerHeight, drag.time);
+                pulling = false;
+                down = Target.NONE;
+            }
+            invalidate();
+            return true;
+        }
         if (drawer != null) {
-            drawer.touch(e, x, y, tray);
+            drawer.touch(drag, x, y, tray);
             return true;
         }
         switch (action) {
             case MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(hideSlider);
-                downX = x;
-                downY = y;
                 down = hit(x, y);
                 pin = tray.hit(x, y);
             }
             case MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (down == Target.SLIDER) activity.light.finishSlide();
                 down = Target.NONE;
-                downY = 0;
                 if (slider) postDelayed(hideSlider, 4000);
                 return true;
             }
@@ -248,11 +301,7 @@ final class CompanionView extends View {
         }
         if (action == MotionEvent.ACTION_UP) {
             if (down == Target.SLIDER) activity.light.finishSlide();
-            else if (down != Target.WAKE
-                    && !badgesOpen
-                    && downY > 135
-                    && downY - y > Math.max(115, Math.abs(x - downX))) openDrawer();
-            else if (down == hit(x, y)) {
+            else if (!drag.horizontal && !drag.vertical && down == hit(x, y)) {
                 switch (down) {
                     case WAKE, MOON -> {
                         slider = false;

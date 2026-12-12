@@ -24,6 +24,7 @@ final class Grid extends android.widget.FrameLayout {
     private long started, revealed;
     private float sourceX, sourceY;
     private int pageSign;
+    int turnDirection;
     private int previousPage;
     private final Matrix lightTransform = new Matrix();
     private final LinearGradient light =
@@ -39,7 +40,12 @@ final class Grid extends android.widget.FrameLayout {
     private boolean arriving;
     private final RectF shineBox = new RectF();
 
-    private float downX, downY;
+    private final TouchDrag touch = new TouchDrag();
+    private final Slide pull = new Slide(0);
+    private Pager pager;
+    private boolean caught, committing;
+    private int preview = -1;
+    private float grabX, grabY;
     private final Path corners = new Path();
     private static final String[] SYMBOLS = {
         "gear-six-fill",
@@ -118,30 +124,32 @@ final class Grid extends android.widget.FrameLayout {
             tile = wide ? 168 : 181;
             firstY = wide ? 233 : 267;
         }
-        if (browser.overview()) {
-            int used =
-                    (browser.items.size() - browser.start() + browser.columns - 1)
-                            / browser.columns;
-            firstY += Math.max(0, browser.rows - used) * row / 2;
-        }
     }
 
-    private float lineStart(int line) {
+    private float firstY(int start) {
+        if (!browser.overview()) return firstY;
+        int used = (browser.items.size() - start + browser.columns - 1) / browser.columns;
+        return firstY + Math.max(0, browser.rows - used) * row / 2;
+    }
+
+    private float lineStart(int start, int line) {
         int columns = browser.columns;
         int count =
                 browser.overview()
-                        ? Math.min(columns, browser.items.size() - browser.start() - line * columns)
+                        ? Math.min(columns, browser.items.size() - start - line * columns)
                         : columns;
         return width / 2 - (count - 1) * pitch / 2;
     }
 
     private float x(int index) {
         int local = index % browser.capacity();
-        return lineStart(local / browser.columns) + (local % browser.columns) * pitch;
+        return lineStart(index - local, local / browser.columns)
+                + (local % browser.columns) * pitch;
     }
 
     private float y(int index) {
-        return firstY + (index % browser.capacity()) / browser.columns * row;
+        int local = index % browser.capacity();
+        return firstY(index - local) + local / browser.columns * row;
     }
 
     void assetsReady() {
@@ -150,6 +158,12 @@ final class Grid extends android.widget.FrameLayout {
     }
 
     void selected() {
+        if (!committing && !dragging) {
+            pager = null;
+            pull.grab();
+            pull.position = 0;
+            translateFocus(0, 0);
+        }
         float oldTile = tile;
         geometry();
         boolean folder = !oldTab.equals(browser.tab);
@@ -158,19 +172,25 @@ final class Grid extends android.widget.FrameLayout {
         float x = x(browser.cursor), y = y(browser.cursor);
         if (jump) {
             previousPage = oldStart < 0 ? 0 : oldStart / browser.capacity();
-            pageSign = folder || oldTile != tile ? 0 : Integer.compare(browser.start(), oldStart);
+            pageSign =
+                    turnDirection != 0
+                            ? turnDirection
+                            : folder || oldTile != tile
+                                    ? 0
+                                    : Integer.compare(browser.start(), oldStart);
             sourceX = oldStart < 0 ? width / 2 : browser.overview() ? x : toX;
             sourceY = oldStart < 0 ? height / 2 : browser.overview() ? y : toY;
             revealed = now;
-            arriving = android.animation.ValueAnimator.areAnimatorsEnabled();
+            arriving = !committing && android.animation.ValueAnimator.areAnimatorsEnabled();
         }
+        turnDirection = 0;
         // Begin the next hop where the cursor actually was, even during a fast reversal.
         float fraction = Motion.spring(Motion.progress(now - started, 198), 1.08f);
         fromX = jump ? x : fromX + (toX - fromX) * fraction;
         fromY = jump ? y : fromY + (toY - fromY) * fraction;
         toX = x;
         toY = y;
-        started = now;
+        started = committing || dragging ? now - 600 : now;
         oldStart = browser.start();
         oldTab = browser.tab;
         requestLayout();
@@ -181,8 +201,9 @@ final class Grid extends android.widget.FrameLayout {
     @Override
     protected void onDraw(Canvas c) {
         c.scale(getWidth() / width, getHeight() / height);
-        c.drawColor(colors.canvas);
-        draw.bitmap(c, wide ? home.art.wideField : home.art.field, 0, 0, width, height, true);
+        Bitmap field = wide ? home.art.wideField : home.art.field;
+        if (field == null) c.drawColor(colors.canvas);
+        else draw.bitmap(c, field, 0, 0, width, height, true);
         if (browser.library == null) {
             draw.center(c, "Library", width / 2, height / 2, 54, colors.ink);
             return;
@@ -192,15 +213,35 @@ final class Grid extends android.widget.FrameLayout {
             arriving = getDrawingTime() - revealed < (pageSign == 0 ? 377 : 190);
             if (arriving) postInvalidateOnAnimation();
         }
-        int end = Math.min(browser.items.size(), browser.start() + browser.capacity());
-        for (int i = browser.start(); i < end; i++) {
-            if (i == browser.cursor && home.tool < 0 && !browser.inTray()) continue;
-            if (arriving) {
-                c.save();
-                enter(c, x(i), y(i));
+        boolean enabled = android.animation.ValueAnimator.areAnimatorsEnabled();
+        long now = getDrawingTime();
+        if (pull.animate(now, enabled)) postInvalidateOnAnimation();
+        if (pager != null && pager.animate(now, enabled)) postInvalidateOnAnimation();
+        float dx = pager == null ? 0 : pager.offset();
+        float dy = pull.position;
+        if (dy != 0) {
+            c.save();
+            c.clipRect(0, 130, width, height - 146);
+            draw.pullHint(c, colors, width, 130, height - 146, dy, backHint());
+            c.translate(0, dy);
+        }
+        if (pager == null) page(c, browser.start(), 0);
+        else {
+            page(c, pager.page() * browser.capacity(), dx);
+            if (dx != 0) {
+                int step = dx < 0 ? 1 : -1;
+                page(c, pager.relative(step) * browser.capacity(), dx + step * width);
             }
-            game(c, i, 1);
-            if (arriving) c.restore();
+        }
+        // The focus child normally draws separately from the grid. A vertical pull must clip
+        // the tile, its halo and its caption together, between the fixed toolbar and tray.
+        focus.setAlpha(dy == 0 ? 1 : 0);
+        if (dy != 0) cursor(c);
+        if (!dragging) {
+            float tx = dx;
+            if (pager != null && pager.page() != browser.cursor / browser.capacity())
+                tx += dx < 0 ? width : -width;
+            translateFocus(tx, dy);
         }
         Entry item = browser.selected();
         if (item == null && !browser.inTray()) {
@@ -214,7 +255,36 @@ final class Grid extends android.widget.FrameLayout {
                     };
             draw.center(c, hint, width / 2, height * .44f, 36, colors.ink);
         }
-        footer(c, item);
+        caption(c, item);
+        if (dy != 0) c.restore();
+        footer(c);
+    }
+
+    private String backHint() {
+        if (browser.moving()) return "Cancel move";
+        return browser.inTray() || home.tool >= 0 ? "Back" : "Library";
+    }
+
+    private void translateFocus(float dx, float dy) {
+        focus.setTranslationX(dx * getWidth() / width);
+        focus.setTranslationY(dy * getHeight() / height);
+    }
+
+    private void page(Canvas c, int start, float dx) {
+        c.save();
+        c.translate(dx, 0);
+        int end = Math.min(browser.items.size(), start + browser.capacity());
+        for (int i = start; i < end; i++) {
+            if (i == browser.cursor && home.tool < 0 && !browser.inTray()) continue;
+            if (dx != 0 && Math.abs(x(i) + dx - width / 2) > width / 2 + tile * .7f) continue;
+            if (arriving) {
+                c.save();
+                enter(c, x(i), y(i));
+            }
+            game(c, i, 1);
+            if (arriving) c.restore();
+        }
+        c.restore();
     }
 
     // Keep the animated region local to the cursor. The rest of the page stays in HWUI's display
@@ -248,7 +318,7 @@ final class Grid extends android.widget.FrameLayout {
     private void cursor(Canvas c) {
         if (browser.selected() == null || home.tool >= 0 || browser.inTray()) return;
         long elapsed =
-                android.animation.ValueAnimator.areAnimatorsEnabled()
+                !dragging && android.animation.ValueAnimator.areAnimatorsEnabled()
                         ? Math.max(0, getDrawingTime() - started)
                         : 600;
         float time = Motion.progress(elapsed, 198);
@@ -426,25 +496,12 @@ final class Grid extends android.widget.FrameLayout {
         draw.fit(c, item.title, x + badge + 20, baseline, size, available, colors.ink, LEFT);
     }
 
-    private void footer(Canvas c, Entry item) {
+    private void caption(Canvas c, Entry item) {
         float titleY = wide ? 862 : 702;
-        if (home.tool >= 0) {
-            String label =
-                    home.tool == 0 && !browser.overview()
-                            ? "Library"
-                            : home.tool == 6 && home.dense ? "Larger tiles" : TOOLS[home.tool];
-            draw.center(c, label, width / 2, height - 58, 44, colors.ink);
-            return;
-        }
+        if (home.tool >= 0) return;
         if (browser.inTray()) {
             Entry shortcut = browser.highlighted();
             selectionTitle(c, shortcut, browser.overview() ? height - 165 : titleY);
-            float fraction =
-                    android.animation.ValueAnimator.areAnimatorsEnabled()
-                            ? Motion.progress(getDrawingTime() - started, 236)
-                            : 1;
-            tray.render(c, fraction);
-            if (fraction < 1) postInvalidateOnAnimation();
             return;
         }
         int pages = browser.pages();
@@ -461,7 +518,16 @@ final class Grid extends android.widget.FrameLayout {
                         left + i * dotStep, y, 5, draw.fill(colors.color(0x50485a71, 0x66afbdcc)));
             float end = left + current * dotStep;
             float head = end, tail = end;
-            if (arriving && pageSign != 0 && Math.abs(previousPage - current) == 1) {
+            if (pager != null && pager.offset() != 0) {
+                int step = pager.offset() < 0 ? 1 : -1;
+                int next = pager.relative(step);
+                float t = Math.abs(pager.offset()) / width;
+                float position =
+                        Math.abs(next - pager.page()) == 1
+                                ? pager.page() + step * t
+                                : t < .5f ? pager.page() : next;
+                head = tail = left + position * dotStep;
+            } else if (arriving && pageSign != 0 && Math.abs(previousPage - current) == 1) {
                 float t = Motion.progress(getDrawingTime() - revealed, 186);
                 head -= pageSign * dotStep * (1 - Motion.smooth(Math.min(1, t * 1.5f)));
                 tail -= pageSign * dotStep * (1 - Motion.smooth(Math.max(0, (t - .33f) / .67f)));
@@ -474,6 +540,26 @@ final class Grid extends android.widget.FrameLayout {
                     y + 5,
                     5,
                     colors.color(0xff1c9d8d, 0xff5de3c3));
+        }
+    }
+
+    private void footer(Canvas c) {
+        if (home.tool >= 0) {
+            String label =
+                    home.tool == 0 && !browser.overview()
+                            ? "Library"
+                            : home.tool == 6 && home.dense ? "Larger tiles" : TOOLS[home.tool];
+            draw.center(c, label, width / 2, height - 58, 44, colors.ink);
+            return;
+        }
+        if (browser.inTray()) {
+            float fraction =
+                    android.animation.ValueAnimator.areAnimatorsEnabled()
+                            ? Motion.progress(getDrawingTime() - started, 236)
+                            : 1;
+            tray.render(c, fraction);
+            if (fraction < 1) postInvalidateOnAnimation();
+            return;
         }
         float cy = height - 72;
         if (browser.moving()) {
@@ -494,8 +580,8 @@ final class Grid extends android.widget.FrameLayout {
 
     private int indexAt(float x, float y) {
         if (pitch == 0) return -1;
-        int line = Math.round((y - firstY) / row);
-        int column = Math.round((x - lineStart(line)) / pitch);
+        int line = Math.round((y - firstY(browser.start())) / row);
+        int column = Math.round((x - lineStart(browser.start(), line)) / pitch);
         if (column < 0 || column >= browser.columns || line < 0 || line >= browser.rows) return -1;
         int index = browser.start() + line * browser.columns + column;
         if (index >= browser.items.size()
@@ -527,54 +613,109 @@ final class Grid extends android.widget.FrameLayout {
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         if (browser.sortable() && browser.items.size() > 1) {
             dragging = true;
+            grabX = x(browser.cursor);
+            grabY = y(browser.cursor);
             home.arrange();
         } else home.panels.organize();
         heldIndex = -1;
     }
 
+    private void turnPage() {
+        if (pager == null)
+            pager = new Pager(browser.pages(), browser.cursor / browser.capacity(), width);
+        pager.dragBy(touch.stepX);
+        if (pager.offset() != 0) {
+            int next = pager.relative(pager.offset() < 0 ? 1 : -1);
+            if (preview != next) {
+                home.art.previewPage(browser, next);
+                preview = next;
+            }
+        }
+        arriving = false;
+        if (touch.ended) {
+            if (touch.cancelled) pager.settle(0, touch.time);
+            else pager.release(touch.speedX, touch.time);
+            int step = pager.page() - browser.cursor / browser.capacity();
+            if (step != 0) {
+                committing = true;
+                home.page(step);
+                committing = false;
+            }
+        }
+        invalidate();
+    }
+
+    private void pullMenu() {
+        boolean back =
+                browser.inTray() || home.tool >= 0 || browser.moving() || !browser.overview();
+        pull.drag(touch.stepY, browser.moving() ? 0 : -height, back ? height : 0);
+        if (touch.ended) {
+            float dy = pull.position;
+            pull.settle(0, touch.time);
+            if (!touch.cancelled) {
+                if (dy > 115) home.back();
+                else if (dy < -115) home.panels.menu();
+            }
+        }
+        invalidate();
+    }
+
+    private void reorder(float x, float y) {
+        int index = indexAt(x, y);
+        if (!touch.cancelled && index >= 0 && index != browser.cursor) {
+            browser.go(index);
+            home.changed();
+        }
+        if (touch.ended) {
+            dragging = false;
+            translateFocus(0, 0);
+            boolean stationary = Math.abs(touch.dx) < 27 && Math.abs(touch.dy) < 27;
+            home.drop(!touch.cancelled && index >= 0 && !stationary);
+            if (!touch.cancelled && stationary) home.panels.organize();
+        } else {
+            translateFocus(
+                    grabX + touch.dx - this.x(browser.cursor),
+                    grabY + touch.dy - this.y(browser.cursor));
+        }
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+        if (home.panels.open() || browser.library == null) {
             removeCallbacks(hold);
-        if (home.panels.open() || browser.library == null) return true;
+            touch.stop();
+            return true;
+        }
+        if (!touch.read(this, event, width, height)) return true;
         float x = event.getX() * width / getWidth(), y = event.getY() * height / getHeight();
-        if (action == MotionEvent.ACTION_DOWN) {
-            downX = x;
-            downY = y;
+        if (touch.down) {
             consumedHold = false;
+            preview = -1;
+            caught = pager != null && pager.grab();
+            if (pull.grab()) caught = true;
             heldShortcut = tray.hit(x, y);
             heldIndex = indexAt(x, y);
-            if ((heldIndex >= 0 || heldShortcut >= 0) && !browser.moving()) postDelayed(hold, 420);
+            if (!caught && (heldIndex >= 0 || heldShortcut >= 0) && !browser.moving())
+                postDelayed(hold, 420);
             return true;
         }
+        if (touch.ended || touch.horizontal || touch.vertical) removeCallbacks(hold);
         if (consumedHold) return true;
-        if (action == MotionEvent.ACTION_CANCEL) {
-            if (dragging) home.drop(false);
-            dragging = false;
-            return true;
-        }
         if (dragging) {
-            int index = indexAt(x, y);
-            if (index >= 0 && index != browser.cursor) {
-                browser.go(index);
-                home.changed();
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                dragging = false;
-                boolean stationary = Math.abs(x - downX) < 27 && Math.abs(y - downY) < 27;
-                home.drop(index >= 0 && !stationary);
-                if (stationary) home.panels.organize();
-            }
+            reorder(x, y);
             return true;
         }
-        float dx = x - downX, dy = y - downY;
-        if (Math.abs(dx) > 27 || Math.abs(dy) > 27) removeCallbacks(hold);
-        if (action != MotionEvent.ACTION_UP) return true;
-        if (Math.abs(dx) > 95 && Math.abs(dx) > Math.abs(dy)) home.page(dx > 0 ? -1 : 1);
-        else if (dy > 115) home.back();
-        else if (dy < -115) home.panels.menu();
-        else if (y > height - 133) {
+        if (touch.horizontal || (caught && pager != null && pager.offset() != 0)) {
+            if (pull.position != 0) pull.settle(0, touch.time);
+            turnPage();
+            return true;
+        }
+        if (touch.vertical || caught) {
+            pullMenu();
+            return true;
+        }
+        if (!touch.ended || touch.cancelled) return true;
+        if (y > height - 133) {
             if (browser.moving()) {
                 if (x < width / 2) home.drop(false);
                 else home.drop(true);

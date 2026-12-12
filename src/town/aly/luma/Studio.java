@@ -114,6 +114,16 @@ final class Studio {
         c.drawBitmap(b, null, rect, fill(WHITE));
     }
 
+    void pullHint(
+            Canvas c, Palette colors, float width, float top, float bottom, float dy, String back) {
+        float y = dy > 0 ? top + dy - 64 : bottom + dy + 64;
+        String label = dy > 0 ? back : "Menu";
+        int color = Math.abs(dy) > 115 ? colors.color(0xff007966, 0xff61e6c5) : colors.muted;
+        float x = (width - measure(label, 39, bold) - 67) / 2;
+        glyphs.draw(c, dy > 0 ? "arrow-left-bold" : "gear-six-fill", x + 25, y, 52, color);
+        label(c, label, x + 67, y + 14, 39, color, bold, Paint.Align.LEFT);
+    }
+
     void hinge(Canvas c, float width, Palette colors) {
         c.drawRect(0, 0, width, 128, fill(colors.color(0x9dffffff, 0x990b0e17)));
         c.drawRect(0, 127, width, 130, fill(colors.hairline));

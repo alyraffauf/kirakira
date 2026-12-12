@@ -2,7 +2,7 @@
 
 [![Android CI](https://github.com/alyraffauf/luma/actions/workflows/ci.yml/badge.svg)](https://github.com/alyraffauf/luma/actions/workflows/ci.yml)
 
-Luma 0.5.1 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
+Luma 0.5.2 is a native Android launcher designed for the Retroid Pocket Duo Lite. It opens to a movable Home grid. The upper screen previews the selected folder or shows the selected game's artwork. The lower screen holds the controls. Both run at native resolution. With one display, Luma keeps the grid on the primary panel. Android 13 or later is required. Testing used Android 15.
 
 ## Set up Home
 
@@ -50,9 +50,11 @@ DS, 3DS and known dual-screen apps keep both screens. For another app, select it
 | L3 / R3 | Apps / search across systems |
 | Select / Start | Swap screens / menu |
 
+At the right edge of a row, press **Right** to continue on the same row of the next page. On a system’s last page, **Right** enters the next system in Home order, skipping pins and personal folders. **Left** takes the reverse route. If a page has fewer rows, focus lands on the nearest available row. The shoulder buttons stay within the current collection.
+
 The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The strip at the hinge gives you the menu or Back, Favorites, Recently played, All games, Search, Apps and grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
 
-Tap a tile to select it and tap again to open it. Swipe sideways to turn a page, up for the menu and down to go back. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
+Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
 
 ## Library and launching
 

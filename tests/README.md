@@ -24,6 +24,12 @@ The default seed is 46133 and the example budget is 1,000. Increasing `CASES` in
 | `hash` | Synthesize cartridges with header, byte order and block boundary variations. Compare raw and ZIP digests with the expected logical bytes. Each of three file-heavy properties gets one tenth of the budget, between 1 and 200 examples. |
 | `scan` | Exhaust all 96 combinations of two ROM metadata states, XML record ordering and cover source types. Include a nested namesake, save files and a hidden file. This suite ignores the random seed and budget. |
 
+## Navigation on the Duo
+
+Run `./test.sh --unit` to check system order, short pages, drag distances at both display widths and interrupted animations. On the Duo, try both the D-pad and the left stick at the end of a lower row. Check the same row on the next page, continue across a system boundary and reverse direction. Repeat with a pinned game between systems on Home.
+
+Hold a partial swipe on the grid and then on the artwork. Reverse direction before releasing, then catch a settling page. The content should stay under the finger. Repeat after swapping displays. Hold a tile, drag it over another tile and cancel to check that the original order returns.
+
 ## Companion on the Duo
 
 Run `./test.sh --unit` for the launch policy, shortcut routing and timer boundaries. To check Android's display and controller behavior, use a single-screen game with no unsaved session.

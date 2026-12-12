@@ -111,6 +111,27 @@ final class NavigationProperties {
             return rows * columns;
         }
 
+        int horizontal(Tab tab, int direction) {
+            int size = tab.saved.size(), cursor = tab.cursor;
+            if (size == 0) return 0;
+            int candidate = cursor + direction;
+            if (candidate >= 0 && candidate < size && candidate / columns == cursor / columns)
+                return candidate;
+            // Walk page edges and choose the occupied row closest to the starting height.
+            int pageCount = (size + capacity() - 1) / capacity();
+            int page = Math.floorMod(cursor / capacity() + direction, pageCount);
+            int targetRow = cursor / columns % rows;
+            int best = -1, gap = Integer.MAX_VALUE;
+            for (int i = page * capacity(); i < size && i / capacity() == page; i++) {
+                int distance = Math.abs(i / columns % rows - targetRow);
+                if (distance < gap || (distance == gap && direction < 0)) {
+                    best = i;
+                    gap = distance;
+                }
+            }
+            return best;
+        }
+
         int vertical(Tab tab, int direction) {
             int size = tab.saved.size(), cursor = tab.cursor;
             if (size == 0) return 0;
@@ -154,7 +175,7 @@ final class NavigationProperties {
                 case LEFT, RIGHT -> {
                     int delta = action == Action.LEFT ? -1 : 1;
                     browser.move(delta);
-                    if (size > 0) tab.cursor = (size + tab.cursor + delta) % size;
+                    tab.cursor = layout.horizontal(tab, delta);
                 }
                 case UP, DOWN -> {
                     int direction = action == Action.UP ? -1 : 1;

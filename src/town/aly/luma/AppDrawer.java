@@ -3,10 +3,6 @@ package town.aly.luma;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.os.SystemClock;
-import android.view.MotionEvent;
-import android.view.VelocityTracker;
-import android.view.ViewConfiguration;
 
 import java.util.List;
 
@@ -18,13 +14,9 @@ final class AppDrawer {
     private final AppPages pages;
     private final Studio draw;
     private final Palette colors;
-    private final float scale, slop;
-    private final long opened = SystemClock.uptimeMillis();
-    private float downX, downY, lastX;
-    private long lastMove;
+    private float downX, downY;
     private int pressed = -1;
-    private boolean horizontal, vertical, caught;
-    private VelocityTracker velocity;
+    private boolean caught;
 
     AppDrawer(CompanionView view, Companion activity) {
         this.activity = activity;
@@ -33,8 +25,6 @@ final class AppDrawer {
         pages = new AppPages(apps.size());
         draw = view.draw;
         colors = view.colors;
-        scale = AppPages.WIDTH / (float) view.getWidth();
-        slop = ViewConfiguration.get(activity).getScaledTouchSlop() * scale;
         activity.home.art.loadApps(apps, pages);
     }
 
@@ -46,16 +36,12 @@ final class AppDrawer {
         if (apps.isEmpty()) draw.center(c, "No apps available", 640, 444, 44, colors.muted);
         boolean enabled = ValueAnimator.areAnimatorsEnabled();
         long now = view.getDrawingTime();
-        float entrance = enabled ? Motion.progress(now - opened, 200) : 1;
-        if (pages.animate(now, enabled) || entrance < 1) view.postInvalidateOnAnimation();
+        if (pages.animate(now, enabled)) view.postInvalidateOnAnimation();
 
         float dx = pages.offset();
         int neighbor = dx < 0 ? 1 : -1;
-        c.save();
-        c.translate(0, (1 - Motion.spring(entrance, .45f)) * 90);
         page(c, pages.page(), dx);
         if (dx != 0) page(c, pages.relative(neighbor), dx + neighbor * AppPages.WIDTH);
-        c.restore();
         if (pages.pages > 1) footer(c, pages.relative(neighbor), Math.abs(dx) / AppPages.WIDTH);
     }
 
@@ -96,63 +82,30 @@ final class AppDrawer {
         draw.box(c, x - 13 * size, 743, x + 13 * size, 753, 5, 0xff5de3c3);
     }
 
-    void touch(MotionEvent event, float x, float y, QuickTray tray) {
+    void touch(TouchDrag drag, float x, float y, QuickTray tray) {
         int page = pages.page();
-        int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) {
-            if (velocity != null) velocity.recycle();
-            velocity = VelocityTracker.obtain();
-            velocity.addMovement(event);
-            downX = lastX = x;
+        if (drag.down) {
+            downX = x;
             downY = y;
-            lastMove = event.getEventTime();
-            horizontal = vertical = false;
             caught = pages.grab();
             pressed = caught ? -1 : pages.hit(x, y);
-        } else if (velocity == null) return;
-        else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
-            pages.settle(0, event.getEventTime());
-            endTouch();
-        } else {
-            velocity.addMovement(event);
-            float dx = Math.abs(x - downX), dy = Math.abs(y - downY);
-            if (!horizontal && !vertical && Math.max(dx, dy) > slop) {
-                horizontal = dx > dy;
-                vertical = !horizontal;
-                pressed = -1;
-            }
-            if (horizontal) {
-                // Include the slop distance on the first move. Do not ease while held.
-                pages.dragBy(x - lastX);
-                lastX = x;
-                if (action == MotionEvent.ACTION_MOVE) lastMove = event.getEventTime();
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                long now = event.getEventTime();
-                if (horizontal) {
-                    velocity.computeCurrentVelocity(1000);
-                    float speed = now - lastMove > 90 ? 0 : velocity.getXVelocity() * scale;
-                    pages.release(speed, now);
-                } else if (vertical || caught) {
-                    pages.settle(0, now);
-                    if (y - downY > 115) view.closeDrawer();
-                } else tap(x, y, tray, now);
-                endTouch();
-            }
+        }
+        if (drag.horizontal || drag.vertical) pressed = -1;
+        if (drag.horizontal) pages.dragBy(drag.stepX);
+        if (drag.ended) {
+            if (drag.cancelled || drag.vertical) pages.settle(0, drag.time);
+            else if (drag.horizontal) pages.release(drag.speedX, drag.time);
+            else if (caught) pages.settle(0, drag.time);
+            else tap(x, y, tray, drag.time);
+            pressed = -1;
         }
         if (page != pages.page()) activity.home.art.loadApps(apps, pages);
         view.invalidate();
     }
 
-    private void endTouch() {
-        pressed = -1;
-        velocity.recycle();
-        velocity = null;
-    }
-
     private void tap(float x, float y, QuickTray tray, long now) {
         int pin = tray.hit(x, y);
-        if (downY < 130 && y < 130 && downX < 200 && x < 200) view.closeDrawer();
+        if (downY < 130 && y < 130 && downX < 200 && x < 200) view.dismissDrawer();
         else if (pressed >= 0 && pressed == pages.hit(x, y)) launch(apps.get(pressed));
         else if (pin >= 0 && pin == tray.hit(downX, downY))
             launch(activity.home.browser.tray.get(pin));

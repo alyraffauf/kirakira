@@ -34,7 +34,9 @@ Precompute reflections and shadows. Animate the focus area and stop at rest. Che
 
 ## Motion
 
-Follow the thumb. Glow focus lifts the tile into a pool of mint light. With Corner focus, the corners stretch along the direction of travel and settle around the current tile. A quick reversal continues from the interpolated position. The selected icon lifts and light passes across it once. Folder tiles arrive in order of distance from the opening point, with at most 80 ms between the first start and the last. Within a collection, a shorter sideways motion follows each page turn.
+Follow the thumb. Glow focus lifts the tile into a pool of mint light. With Corner focus, the corners stretch along the direction of travel and settle around the current tile. A quick reversal continues from the interpolated position. The selected icon lifts and light passes across it once. Folder tiles arrive in order of distance from the opening point, with at most 80 ms between the first start and the last. With a controller, use a short sideways motion for each page turn.
+
+Once a touch moves far enough to count as a drag, match the full distance the finger has traveled. Keep the point under the finger fixed on a lifted tile, page or artwork. Ease into place on release. Let the user catch a moving page and reverse direction without a jump.
 
 Keep the top status bar still. Let the image settle from a 3.9 percent enlargement over 374 ms when a user pauses. Rapid movement skips the enlargement. Full-screen crossfades were removed after their impact showed up on the lower display. Keep cover decoding off both UI paths and let the displays rest between actions.
 

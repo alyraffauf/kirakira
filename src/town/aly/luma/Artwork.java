@@ -14,10 +14,28 @@ final class Artwork {
     static final class Scene {
         final Entry item;
         final Bitmap backdrop, logo;
+        private final Paint poster;
+        private final RectF bounds;
+
+        void drawPoster(Canvas c, Studio draw, Palette colors, boolean wide) {
+            float radius = wide ? 59 : 46;
+            c.drawRoundRect(bounds, radius, radius, poster);
+            draw.edge(
+                    c,
+                    bounds.left,
+                    bounds.top,
+                    bounds.right,
+                    bounds.bottom,
+                    radius,
+                    colors.color(0xddffffff, 0x36ffffff),
+                    3);
+        }
 
         Scene(Entry item, boolean wide, boolean hideLogo, Palette palette) {
             this.item = item;
             if (item.folder()) {
+                bounds = null;
+                poster = null;
                 logo = null;
                 backdrop = gallery(item, wide, palette);
                 return;
@@ -25,6 +43,8 @@ final class Artwork {
             Bitmap source = decode(item.hero, 1920);
             Bitmap mark = hideLogo ? null : decode(item.logo, 900);
             if (source == null) {
+                bounds = null;
+                poster = null;
                 logo = mark;
                 backdrop = null;
                 return;
@@ -71,6 +91,19 @@ final class Artwork {
             image.setHasAlpha(false);
             backdrop = image;
             logo = null;
+            // Reuse one rounded bitmap fill on both canvases. Building a new path clip on
+            // each drag frame forces the Duo's GPU to rasterize a full-size mask repeatedly.
+            float margin = wide ? 32 : 26;
+            bounds = new RectF(margin, wide ? 128 : 114, w - margin, h - margin);
+            BitmapShader shader =
+                    new BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            Matrix crop = new Matrix();
+            float zoom = Math.max(bounds.width() / w, bounds.height() / h);
+            crop.setScale(zoom, zoom);
+            crop.postTranslate(bounds.centerX() - w * zoom / 2, bounds.centerY() - h * zoom / 2);
+            shader.setLocalMatrix(crop);
+            poster = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            poster.setShader(shader);
         }
 
         // A single transparent strip keeps the four neighbors and the selected banner together.
@@ -301,6 +334,16 @@ final class Artwork {
         }
     }
 
+    void previewPage(Browser browser, int page) {
+        int start = page * browser.capacity();
+        int end = Math.min(browser.items.size(), start + browser.capacity());
+        for (int i = start; i < end; i++) {
+            Entry entry = browser.items.get(i);
+            visibleTiles.add(entry);
+            loadTile(entry);
+        }
+    }
+
     // Decode the current page first, then both neighbors before a finger can expose them.
     void loadApps(List<Entry> apps, AppPages pages) {
         visibleTiles.clear();
@@ -342,7 +385,8 @@ final class Artwork {
                                 if (!closed) {
                                     if (wanted != null && item == wanted && current == null)
                                         changed();
-                                    else if (visibleTiles.contains(item)) pageChanged.run();
+                                    else if (item == neighbor || visibleTiles.contains(item))
+                                        pageChanged.run();
                                 }
                             });
                 });
@@ -352,7 +396,17 @@ final class Artwork {
     // All queue bookkeeping belongs to the UI thread. Keep the visible selection and one
     // predicted neighbor. An in-flight neighbor becomes the main request without decoding twice.
     private final Map<Entry, Runnable> loading = new HashMap<>();
-    private Entry predicted;
+    private Entry predicted, neighbor;
+
+    Scene preview(Entry entry) {
+        if (entry == wanted && current != null) return current;
+        if (entry != neighbor) {
+            neighbor = entry;
+            loadTile(entry);
+            preload(entry);
+        }
+        return cache.get(entry);
+    }
 
     void forget(Entry item) {
         cache.remove(item);
@@ -366,6 +420,7 @@ final class Artwork {
             wide = wideDisplay;
         }
         wanted = item;
+        neighbor = null;
         predicted = next;
         loading.entrySet()
                 .removeIf(
@@ -395,12 +450,14 @@ final class Artwork {
                                 () -> {
                                     if (!loading.remove(item, this)
                                             || closed
-                                            || (item != wanted && item != predicted)) return;
+                                            || (item != wanted
+                                                    && item != predicted
+                                                    && item != neighbor)) return;
                                     cache.put(item, ready);
                                     if (item == wanted) {
                                         current = ready;
                                         sceneReady.run();
-                                    }
+                                    } else if (item == neighbor) pageChanged.run();
                                 });
                     }
                 };
@@ -414,7 +471,7 @@ final class Artwork {
         cache.evictAll();
         current = null;
         wanted = null;
-        predicted = null;
+        predicted = neighbor = null;
         visibleTiles.clear();
         icons.trimToSize(26);
     }

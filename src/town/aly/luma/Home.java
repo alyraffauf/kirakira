@@ -108,7 +108,10 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
                         palette,
                         this::paint,
                         () -> {
-                            if (visible) grid.assetsReady();
+                            if (visible) {
+                                grid.assetsReady();
+                                hero.refreshPreview();
+                            }
                             if (companion != null) companion.refresh();
                         },
                         () -> {
@@ -241,10 +244,10 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
         grid = new Grid(wideGrid ? this : other, this, wideGrid);
         hero = new Hero(wideGrid ? other : this, this, !wideGrid);
         browser.resize(wideGrid, dense);
-        setContentView(wideGrid ? grid : hero);
+        setContentView(wideGrid ? grid : hero.frame);
         immersive(getWindow());
         if (second != null) {
-            second.setContentView(wideGrid ? hero : grid);
+            second.setContentView(wideGrid ? hero.frame : grid);
             try {
                 second.show();
                 immersive(second.getWindow());
@@ -355,9 +358,9 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
         // Changing display dimensions clears the previous page before the new tiles load.
         Entry next =
                 !browser.inTray() && item != null && (item.rom != null || item.folder())
-                        ? browser.items.get(
-                                Math.floorMod(browser.cursor + stride, browser.items.size()))
+                        ? browser.predicted(stride)
                         : null;
+        hero.selectionChanged();
         art.select(item, next, !large);
         if (item != null) {
             if (item.folder()) subtitle = item.count + (item.count == 1 ? " title" : " titles");
@@ -495,9 +498,13 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
             return;
         }
         int before = browser.cursor;
+        String tab = browser.tab;
         stride = delta;
         browser.move(delta);
-        if (before != browser.cursor) changed();
+        if (before != browser.cursor || !tab.equals(browser.tab)) {
+            if (Math.abs(delta) == 1) grid.turnDirection = delta;
+            changed();
+        }
     }
 
     void back() {
