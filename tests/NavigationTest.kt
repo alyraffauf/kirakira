@@ -36,20 +36,10 @@ object NavigationTest {
                 check(!pager.animate(500L, true))
                 check(Math.abs(pager.offset() - pager.page() * width - old - 31) < .001f)
             }
-        }
-        // Catch a moving page, cross a seam, then cancel with a second finger.
-        for (direction in intArrayOf(-1, 1)) {
-            for (pages in intArrayOf(2, 3, 8)) {
-                for (speed in intArrayOf(0, 1200)) {
-                    val pager = Pager(pages, 0, 1280f)
-                    pager.dragBy((-direction * 480).toFloat())
-                    pager.release((direction * -speed).toFloat(), 100L)
-                    val committed = pager.page()
-                    check(pager.animate(116L, true) && pager.grab())
-                    pager.dragBy((-direction * 1050).toFloat())
-                    check(pager.finish(true, 0f, 170L) == committed)
-                    check(!pager.animate(900L, true))
-                    check(pager.page() == committed && pager.offset() == 0f)
+            for (direction in intArrayOf(-1, 1)) {
+                for (pages in intArrayOf(2, 3, 8)) {
+                    cancelReturn(Pager(pages, 0, width.toFloat()), direction, 0f)
+                    cancelReturn(Pager(pages, 0, width.toFloat()), direction, 1200f)
                 }
             }
         }
@@ -67,6 +57,32 @@ object NavigationTest {
         slide.settle(811f, 410L)
         check(!slide.animate(411L, false) && slide.position == 811f)
         println("System order, same-row navigation, page drags and drawer movement passed")
+    }
+
+    // Catch the return from a cancelled swipe and cancel again before it settles.
+    private fun cancelReturn(pager: Pager, direction: Int, speed: Float) {
+        fun position() = pager.offset() - pager.page() * pager.width
+        val lap = (pager.pages * pager.width).toDouble()
+        var now = 100L
+        pager.dragBy(direction * pager.width * .375f)
+        pager.release(direction * speed, now)
+        val committed = pager.page()
+        repeat(4) {
+            check(pager.animate(now + 16, true) && pager.grab())
+            pager.dragBy(direction * pager.width * .82f)
+            val held = position()
+            now += 70
+            check(pager.finish(true, 0f, now) == committed)
+            check(Math.abs(pager.offset()) <= pager.width) { "gap on cancellation" }
+            val jump = Math.IEEEremainder((position() - held).toDouble(), lap)
+            check(Math.abs(jump) < .01) { "jump of $jump on cancellation" }
+        }
+        while (pager.animate(now, true)) {
+            check(Math.abs(pager.offset()) <= pager.width) { "gap during return" }
+            now += 16
+            check(now < 2000L) { "cancelled swipe never settled" }
+        }
+        check(pager.page() == committed && pager.offset() == 0f)
     }
 
     private fun systems(wide: Boolean, dense: Boolean) {

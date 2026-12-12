@@ -36,10 +36,13 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
     fun dragBy(dx: Float) {
         if (pages <= 1) return
         offset += dx
-        // A second swipe can catch a settling page and continue past its far edge.
-        if (abs(offset) >= width) {
-            anchor(if (offset < 0) 1 else -1)
-        }
+        if (abs(offset) >= width) anchor(-(offset / width).toInt())
+    }
+
+    // Repeated cancellations can leave several screens to travel. The renderer only
+    // draws the anchor and one neighbor. Keep the full distance in releaseOffset.
+    private fun anchorReturn() {
+        if (abs(offset) > width) anchor(-(offset / width).toInt())
     }
 
     // Dragging past an edge changes the drawing anchor, not the start of this gesture.
@@ -49,9 +52,7 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
             return page
         }
         settle(-crossed, now)
-        if (abs(offset) > width) {
-            anchor(if (offset < 0) 1 else -1)
-        }
+        anchorReturn()
         return destination
     }
 
@@ -79,12 +80,9 @@ open class Pager(val pages: Int, private var page: Int, val width: Float) {
         val t = if (enabled) Motion.progress(now - released, duration) else 1f
         val remaining = 1 - t
         offset = releaseOffset * remaining * remaining * remaining
-        // A cancelled drag may have more than one screen left to travel.
         page = destination
         crossed = 0
-        if (abs(offset) > width) {
-            anchor(if (offset < 0) 1 else -1)
-        }
+        anchorReturn()
         if (t == 1f) {
             duration = 0
         }
