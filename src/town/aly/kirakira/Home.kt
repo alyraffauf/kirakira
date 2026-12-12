@@ -227,16 +227,32 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    private var rescanPending = false
+
     fun scan() {
-        if (reading) return
+        if (reading) {
+            rescanPending = true
+            return
+        }
         reading = true
+        rescanPending = false
         fileAccess = Environment.isExternalStorageManager()
         loader.execute {
-            val library = Library(this, prefs)
+            val library =
+                try {
+                    Library(this, prefs)
+                } catch (_: Exception) {
+                    null
+                }
             main.post {
                 reading = false
-                scannedAt = SystemClock.elapsedRealtime()
                 if (isDestroyed()) return@post
+                if (library == null) {
+                    message("Could not scan library.")
+                    if (rescanPending) scan()
+                    return@post
+                }
+                scannedAt = SystemClock.elapsedRealtime()
                 val tab = if (!browser.loaded()) Shelf.HOME else browser.tab
                 val key =
                     if (!browser.loaded()) prefs.getString("homeFocus", "").orEmpty()
@@ -260,12 +276,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 browser.focus(key)
                 changed()
                 companion?.refreshLibrary()
-                if (!fileAccess && visible) {
+                if (!fileAccess && visible && !panels.open()) {
                     panels.permission()
                 } else if (library.warnings.isNotEmpty()) {
                     message(library.warnings[0])
                 }
                 achievements.refresh(false)
+                if (rescanPending) scan()
             }
         }
     }
@@ -399,6 +416,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     override fun onDestroy() {
+        if (::panels.isInitialized) panels.dismiss()
         GameCompanion.close(this)
         main.removeCallbacksAndMessages(null)
         loader.shutdown()

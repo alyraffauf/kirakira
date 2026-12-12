@@ -284,7 +284,7 @@ class Browser {
 
     fun page(delta: Int) {
         if (pages() <= 1) return
-        val page = Math.floorMod(cursor / capacity() + delta, pages())
+        val page = Math.floorMod((cursor / capacity()).toLong() + delta.toLong(), pages().toLong()).toInt()
         go(minOf(items.size - 1, page * capacity() + cursor % capacity()))
     }
 

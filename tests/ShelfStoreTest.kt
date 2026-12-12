@@ -27,5 +27,17 @@ object ShelfStoreTest {
         check(restored.order("systems") == listOf("systems/one.rom"))
         check(restored.order("tray") == listOf("tray/two.rom"))
         check(restored.rows == shelf.rows)
+
+        // Corrupt non-string JSON values must trigger backup recovery instead of phantom keys.
+        val corruptPrefs = Preferences.create()
+        val corrupt = """{"names":{},"rows":{"tray":[null,false,1,{},[]]}}"""
+        corruptPrefs.edit().putString("shelf.v1", corrupt).apply()
+        val recovered = ShelfStore.read(corruptPrefs)
+        check(recovered.rows.isEmpty()) { "Corrupt tray entries were not rejected: ${recovered.rows}" }
+        check(corruptPrefs.getString("shelf.v1.backup", null) == corrupt)
+
+        val wrongType = Preferences.create()
+        wrongType.edit().putBoolean("shelf.v1", true).apply()
+        check(ShelfStore.read(wrongType).rows.isEmpty())
     }
 }

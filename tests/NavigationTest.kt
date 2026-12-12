@@ -40,6 +40,16 @@ object NavigationTest {
             "Repeated pager commands accumulated multi-lap settle time"
         }
         check(AppPages(Int.MAX_VALUE).pages > 0) { "AppPages overflowed at Int.MAX_VALUE" }
+        val overflowBrowser = Browser()
+        overflowBrowser.resize(false, false)
+        repeat(overflowBrowser.capacity() * 3) { i ->
+            overflowBrowser.items.add(Entry(Fixtures.ADVANCE, File("p$i.gba"), emptyMap()))
+        }
+        overflowBrowser.go(overflowBrowser.capacity())
+        overflowBrowser.page(Int.MAX_VALUE)
+        check(overflowBrowser.cursor / overflowBrowser.capacity() == 2) {
+            "Browser.page overflowed at Int.MAX_VALUE"
+        }
         // Exercise every displacement in both orientations and check the first held
         // frame after grabbing an in-flight animation.
         for (width in intArrayOf(1280, 1920)) {

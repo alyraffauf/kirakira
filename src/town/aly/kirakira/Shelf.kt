@@ -32,8 +32,12 @@ class Shelf {
     }
 
     fun includeSystems(systems: List<Entry>) {
+        val keys = order(HOME)
+        val existing = keys.toHashSet()
         for (e in systems) {
-            add(HOME, e.key)
+            if (existing.add(e.key)) {
+                keys.add(e.key)
+            }
         }
     }
 

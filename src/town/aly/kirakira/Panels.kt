@@ -25,6 +25,11 @@ class Panels(private val home: Home) {
 
     fun open(): Boolean = current?.isShowing == true
 
+    fun dismiss() {
+        current?.dismiss()
+        current = null
+    }
+
     fun forward(event: KeyEvent): Boolean = current?.dispatchKeyEvent(event) == true
 
     private fun builder(): AlertDialog.Builder =
@@ -39,6 +44,7 @@ class Panels(private val home: Home) {
         if (home.tool >= 0) {
             home.toolbar(-1)
         }
+        current?.dismiss()
         val dialog = builder.create()
         current = dialog
         dialog.setOnDismissListener { d ->

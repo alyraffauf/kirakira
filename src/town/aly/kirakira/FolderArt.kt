@@ -112,12 +112,12 @@ object FolderArt {
         val result = ArrayList<Entry>(pool.size)
         val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Entry, Boolean>())
 
-        // 1. Other recently played games, newest first.
-        pool.filter { it.lastPlayed > 0 }
-            .sortedByDescending { it.lastPlayed }
-            .forEach {
-                if (seen.add(it)) result.add(it)
-            }
+        // 1. Other recently played games, newest first (primitive compare avoids Long boxing).
+        val recents = pool.filterTo(ArrayList()) { it.lastPlayed > 0 }
+        recents.sortWith { a, b -> b.lastPlayed.compareTo(a.lastPlayed) }
+        for (e in recents) {
+            if (seen.add(e)) result.add(e)
+        }
         // 2. Other favorites in folder order.
         for (e in pool) {
             if (e.favorite && seen.add(e)) result.add(e)

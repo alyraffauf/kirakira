@@ -25,7 +25,12 @@ object ShelfStore {
 
     fun read(prefs: SharedPreferences): Shelf {
         val result = Shelf()
-        val raw = prefs.getString(KEY, null)
+        val raw =
+            try {
+                prefs.getString(KEY, null)
+            } catch (_: ClassCastException) {
+                return result
+            }
         if (raw == null) return result
         try {
             val store = JSONObject(raw)
@@ -35,10 +40,17 @@ object ShelfStore {
             val rows = store.getJSONObject("rows")
             for (name in rows.keys()) {
                 val keys = rows.getJSONArray(name)
-                val entries = (0 until keys.length()).asSequence().map(keys::getString)
-                result.restoreOrder(decodeRow(name), entries)
+                val entries =
+                    ArrayList<String>(keys.length()).apply {
+                        for (i in 0 until keys.length()) {
+                            val value = keys.opt(i)
+                            if (value !is String) throw JSONException("Non-string row entry")
+                            add(value)
+                        }
+                    }
+                result.restoreOrder(decodeRow(name), entries.asSequence())
             }
-        } catch (e: JSONException) {
+        } catch (_: JSONException) {
             prefs.edit().putString(KEY + ".backup", raw).apply()
             return Shelf()
         }
@@ -48,7 +60,9 @@ object ShelfStore {
     private fun readMap(source: JSONObject?, target: MutableMap<String, String>) {
         if (source == null) return
         for (key in source.keys()) {
-            target.put(key, source.getString(key))
+            val value = source.opt(key)
+            if (value !is String) throw JSONException("Non-string map value")
+            target.put(key, value)
         }
     }
 
