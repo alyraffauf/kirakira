@@ -25,8 +25,18 @@ class Glyphs {
     }
 
     fun system(canvas: Canvas, system: Platform) {
-        val icon = bitmap(context, "systems/" + system.folder)
-        box.set(-100f, -105f, 100f, 95f)
+        val icon = bitmap(context, "systems/${system.folder}")
+        // The source squares include the empty space above and below wide controllers.
+        // Keep the actual hardware within the same height as the folder cover.
+        val radius =
+            when (system) {
+                Platform.ADVANCE,
+                Platform.SNES,
+                Platform.NES -> 100f
+                Platform.N64 -> 92f
+                else -> 84f
+            }
+        box.set(-radius, -radius, radius, radius)
         paint.setColorFilter(null)
         canvas.drawBitmap(icon, null, box, paint)
     }

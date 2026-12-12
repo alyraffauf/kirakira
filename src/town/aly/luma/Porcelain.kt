@@ -216,7 +216,8 @@ class Porcelain {
         val c = Canvas(b)
         val label = if (e.system != null && (e.title == e.system.title)) e.system.label else e.title
         c.save()
-        c.translate(160f, 126f)
+        // Artwork ends around y=203, leaving room before the label's cap line at y=230.
+        c.translate(160f, 119f)
         if (cover != null) {
             path.rewind()
             path.addRoundRect(-89f, -83f, 89f, 84f, 36f, 36f, Path.Direction.CW)
