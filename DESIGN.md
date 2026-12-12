@@ -1,0 +1,39 @@
+# Luma on the Duo Lite
+
+Use the supplied 3DS Home Menu reference for proportions and where the eye goes first. The player's two thumbs arrive at the lower grid, where a mint reflection and short underline mark the selected tile. Keep the top bright enough that artwork on the two panels feels like one composition.
+
+## Layout
+
+The early gallery used a single edge-to-edge poster above a titled dark grid. It left no place for the little shortcuts that make the 3DS Home Menu useful. The revised layout pulls the tools up to the hinge, removes the heading and reserves the top for status and a preview of what opens.
+
+```
+ Internet    trophy                         date    battery
+
+             art    art   [ banner ]    art    art
+                        Nintendo 3DS
+                          24 titles
+
+          Home    ♡   Recent   All   Search   Apps    Size
+               ┌    ┐
+                 3DS      DS      GBA     GBC
+               └    ┘
+                 GB       N64     SNES    game
+
+                    ( ●   ●   ●   ● )
+```
+
+Center the preview, selection and tray on the physical hinge. Keep navigation tools near the hinge. Center the pinned shortcuts in a small translucent tray below the grid. Show a shortcut name only when focused. Reserve button hints for placing a tile. Touch, a D-pad and the left stick should all reach them. Keep the tile positions stable when moving across pages. Let covers fill the grid inside a folder. Use the top screen for artwork, game logos and achievement progress. A folder symbol identifies a collection. Put the platform alongside the selected game title, where it disambiguates games with the same name. Put longer descriptions behind X.
+
+## Visual language
+
+Use milk white `#FCFDFE`, cool silver `#DFE4ED`, graphite `#293341`, slate `#62748B`, mint `#12D9AD` and sky `#149AEB`. Use Inter at optical size 28 with a medium weight for controls and semibold for the selected title. Color the shortcuts individually. Echo the pale offset rounded squares of the original top screen. The dark palette carries the same tints into deep graphite glass. The default System option tracks Android across both displays and dialogs.
+
+Keep the representation of each system abstract. Compose the tile from a single color mark above a short label, or use art the player chooses. Give pinned games their full cover. Keep the arrangement, artwork and labels local to the device.
+
+Precompute reflections and shadows. Animate the focus area and stop at rest. Check the result on both screens with many games, an empty folder, long titles, a pin, a swapped layout and rapid changes of direction.
+
+## Motion
+
+Follow the thumb. Glow focus lifts the tile into a pool of mint light. With Corner focus, the corners stretch along the direction of travel and settle around the current tile. A quick reversal continues from the interpolated position. The selected icon lifts and light passes across it once. Folder tiles arrive in order of distance from the opening point, with at most 80 ms between the first start and the last. Within a collection, a shorter sideways motion follows each page turn.
+
+Keep the top status bar still. Let the image settle from a 3.9 percent enlargement over 374 ms when a user pauses. Rapid movement skips the enlargement. Full-screen crossfades were removed after their impact showed up on the lower display. Keep cover decoding off both UI paths and let the displays rest between actions.
