@@ -15,6 +15,7 @@ internal constructor(
     private val profile = catalog.profiles[folder]
     val consoleId = profile?.optInt("achievements") ?: 0
     val dual = profile?.optBoolean("dual") == true
+    val defaultBanner = profile?.optString("banner").orEmpty()
     val portrait = catalog.portraits[folder]
     val label = portrait?.second ?: folder.uppercase()
     var preferred: String? = null

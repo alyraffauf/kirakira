@@ -6,13 +6,13 @@
     "RETROARCH": ["com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture"]
   },
   "systems": [
-    {"id":"n3ds", "name":"Nintendo 3DS", "extensions":"zcci cci 3ds 3dsx cxi zcxi", "dual":true, "label":"Azahar RF", "command":"%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%"},
-    {"id":"nds", "name":"Nintendo DS", "extensions":"nds zip", "dual":true, "achievements":18, "label":"SeedlessDS", "command":"%EMULATOR_SEEDLESSDS% %EXTRA_rom_path%=%ROM%"},
-    {"id":"gba", "name":"Game Boy Advance", "extensions":"gba zip", "achievements":5, "label":"mGBA", "core":"mgba"},
-    {"id":"gbc", "name":"Game Boy Color", "extensions":"gbc zip", "achievements":6, "label":"Gambatte", "core":"gambatte"},
-    {"id":"gb", "name":"Game Boy", "extensions":"gb zip", "achievements":4, "label":"Gambatte", "core":"gambatte"},
-    {"id":"n64", "name":"Nintendo 64", "extensions":"n64 z64 v64 zip", "achievements":2, "label":"Joey64", "command":"%EMULATOR_JOEY64% %DATA%=%ROMSAF%"},
-    {"id":"snes", "name":"Super Nintendo Entertainment System", "extensions":"smc sfc zip", "achievements":3, "label":"Snes9x", "core":"snes9x"},
+    {"id":"n3ds", "banner":"ultra sun", "name":"Nintendo 3DS", "extensions":"zcci cci 3ds 3dsx cxi zcxi", "dual":true, "label":"Azahar RF", "command":"%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%"},
+    {"id":"nds", "banner":"chrono trigger", "name":"Nintendo DS", "extensions":"nds zip", "dual":true, "achievements":18, "label":"SeedlessDS", "command":"%EMULATOR_SEEDLESSDS% %EXTRA_rom_path%=%ROM%"},
+    {"id":"gba", "banner":"mother 3", "name":"Game Boy Advance", "extensions":"gba zip", "achievements":5, "label":"mGBA", "core":"mgba"},
+    {"id":"gbc", "banner":"gold version", "name":"Game Boy Color", "extensions":"gbc zip", "achievements":6, "label":"Gambatte", "core":"gambatte"},
+    {"id":"gb", "banner":"dream land 2", "name":"Game Boy", "extensions":"gb zip", "achievements":4, "label":"Gambatte", "core":"gambatte"},
+    {"id":"n64", "banner":"ocarina of time", "name":"Nintendo 64", "extensions":"n64 z64 v64 zip", "achievements":2, "label":"Joey64", "command":"%EMULATOR_JOEY64% %DATA%=%ROMSAF%"},
+    {"id":"snes", "banner":"yoshi's island", "name":"Super Nintendo Entertainment System", "extensions":"smc sfc zip", "achievements":3, "label":"Snes9x", "core":"snes9x"},
     {"id":"nes", "name":"Nintendo Entertainment System", "extensions":"nes zip", "achievements":7, "label":"Nestopia", "core":"nestopia"}
   ]
 }

@@ -1,26 +1,23 @@
 package town.aly.luma
 
 import java.io.File
-import java.util.Locale
 
-/** Pairs for this library. Only existing local files participate, with a deterministic fallback. */
+/**
+ * Resolve user choices before profile defaults. Only existing local files participate, with a
+ * deterministic fallback.
+ */
 object FolderArt {
     fun select(folder: Entry, entries: List<Entry>, tile: Entry?, banner: Entry?) {
-        val pair =
-            when (folder.key) {
-                "n3ds" -> arrayOf("link between worlds", "ultra sun")
-                "nds" -> arrayOf("heartgold", "chrono trigger")
-                "gba" -> arrayOf("metroid fusion", "mother 3")
-                "gbc" -> arrayOf("silver version", "gold version")
-                "gb" -> arrayOf("kirby's dream land.", "dream land 2")
-                "n64" -> arrayOf("super mario 64", "ocarina of time")
-                "snes" -> arrayOf("donkey kong country", "yoshi's island")
-                else -> arrayOf("", "")
-            }
         // System tiles use their own symbol unless the chosen game can still supply art.
         folder.cover =
-            if (folder.system == null) find(entries, tile, pair[0], null) else chosen(entries, tile)
-        folder.hero = find(entries, banner, pair[1], if (entries.size == 1) null else folder.cover)
+            if (folder.system == null) find(entries, tile, "", null) else chosen(entries, tile)
+        folder.hero =
+            find(
+                entries,
+                banner,
+                folder.system?.defaultBanner.orEmpty(),
+                if (entries.size == 1) null else folder.cover,
+            )
         if (folder.hero == null && entries.isNotEmpty()) {
             folder.hero = folder.cover
         }
@@ -49,7 +46,8 @@ object FolderArt {
             if (fallback == null) {
                 fallback = e.hero
             }
-            if (e.rom != null && e.rom.name.lowercase(Locale.ROOT).contains(part)) return e.hero
+            if (part.isEmpty() || e.rom?.name?.contains(part, ignoreCase = true) == true)
+                return e.hero
         }
         if (fallback == null) {
             for (e in items) {
