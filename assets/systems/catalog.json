@@ -450,6 +450,12 @@
     "family": "Computers"
   },
   {
+    "id": "steam",
+    "name": "Steam",
+    "label": "Steam",
+    "family": "Computers"
+  },
+  {
     "id": "windows",
     "name": "Windows",
     "label": "Win",
