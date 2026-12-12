@@ -493,7 +493,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun toolbar(index: Int) {
+        val previous = tool
         tool = index
+        grid.toolbarMoved(previous, index)
         grid.describeFocus()
         grid.assetsReady()
     }

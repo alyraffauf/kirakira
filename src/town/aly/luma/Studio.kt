@@ -15,6 +15,8 @@ class Studio(context: Context) {
     val heavy: Typeface
     private val path = Path()
     private val rect = RectF()
+    private var hingeShader: Shader? = null
+    private var hingeDark: Boolean? = null
     val glyphs = Glyphs(context)
 
     init {
@@ -146,9 +148,28 @@ class Studio(context: Context) {
     }
 
     fun hinge(c: Canvas, width: Float, colors: Palette) {
-        c.drawRect(0f, 0f, width, 128f, fill(colors.color(0x9dffffff.toInt(), 0x990b0e17.toInt())))
+        if (hingeShader == null || hingeDark != colors.dark) {
+            hingeDark = colors.dark
+            hingeShader =
+                LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    128f,
+                    if (colors.dark)
+                        intArrayOf(0xb8141c2c.toInt(), 0xa00d121f.toInt(), 0x8e090c15.toInt())
+                    else intArrayOf(0xb8ffffff.toInt(), 0x9ef7faff.toInt(), 0x8aeef4fc.toInt()),
+                    floatArrayOf(0f, .55f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+        }
+        pen.shader = hingeShader
+        pen.color = Color.WHITE
+        pen.style = Paint.Style.FILL
+        c.drawRect(0f, 0f, width, 128f, pen)
+        pen.shader = null
         c.drawRect(0f, 127f, width, 130f, fill(colors.hairline))
-        c.drawRect(0f, 124f, width, 127f, fill(colors.color(0xe6ffffff.toInt(), 0x13ffffff)))
+        c.drawRect(0f, 124.5f, width, 127f, fill(colors.color(0xf0ffffff.toInt(), 0x24d4e8ff)))
     }
 
     fun icon(

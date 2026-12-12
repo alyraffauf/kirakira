@@ -124,74 +124,160 @@ class Porcelain(private val colors: Palette) {
         return bitmap
     }
 
-    // Pure Gaussian blur: half resolution (240px) is indistinguishable at 1/4 the RAM and cost.
+    // Two-stage optical bloom at half resolution (240px): wide atmospheric mint scatter + tight aqua core.
     fun halo(): Bitmap {
         val b = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
-        color(0xff26d9c4.toInt())
-            .setShadowLayer(25.5f, 0f, 10.5f, colors.color(0x9913aca4.toInt(), 0xb00bdfc5.toInt()))
-        c.drawRoundRect(42.5f, 42.5f, 197.5f, 197.5f, 33.5f, 33.5f, p)
+        color(colors.color(0x5522d9c2, 0x7016e5cb))
+            .setShadowLayer(30f, 0f, 12f, colors.color(0x8c12aba2.toInt(), 0xb80ce6ca.toInt()))
+        c.drawRoundRect(43f, 43f, 197f, 197f, 34f, 34f, p)
+        color(colors.color(0xff28e2cb.toInt(), 0xff2ef2d8.toInt()))
+            .setShadowLayer(15f, 0f, 6f, colors.color(0xa816c8b6.toInt(), 0xd41af4d6.toInt()))
+        c.drawRoundRect(44f, 44f, 196f, 196f, 33.5f, 33.5f, p)
         p.clearShadowLayer()
         b.prepareToDraw()
         return b
     }
 
-    fun glass(active: Boolean): Bitmap {
-        val b = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+    fun glass(active: Boolean, size: Int = 320): Bitmap {
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
+        val scale = size / 400f
         r.set(40f, 40f, 360f, 360f)
+        // Wide ambient float shadow + crisp contact shadow (shadow radii are in bitmap pixels).
+        c.save()
+        c.scale(scale, scale)
         color(colors.color(0x88ffffff.toInt(), 0xe01c2535.toInt()))
-            .setShadowLayer(22f, 0f, 13f, colors.color(0x40304357, 0x9303060e.toInt()))
+            .setShadowLayer(
+                24f * scale,
+                0f,
+                14f * scale,
+                colors.color(0x42304357, 0x9c02050c.toInt()),
+            )
+        c.drawRoundRect(r, 69f, 69f, p)
+        color(colors.color(0x66ffffff, 0xb0182030.toInt()))
+            .setShadowLayer(
+                9f * scale,
+                0f,
+                4f * scale,
+                colors.color(0x2e2a3c52, 0x7802050b),
+            )
         c.drawRoundRect(r, 69f, 69f, p)
         p.clearShadowLayer()
         if (active) {
             if (colors.dark) {
                 ramp(
-                    104f,
+                    96f,
                     360f,
-                    0xff498794.toInt(),
-                    0xff27515e.toInt(),
-                    0xff18645e.toInt(),
-                    0xff289a88.toInt(),
+                    0xff5296a6.toInt(),
+                    0xff295a69.toInt(),
+                    0xff176a64.toInt(),
+                    0xff2ca894.toInt(),
                 )
             } else {
                 ramp(
-                    104f,
+                    96f,
                     360f,
-                    0xfff3fffe.toInt(),
-                    0xffd7fff8.toInt(),
-                    0xff94f5de.toInt(),
-                    0xffa4ffed.toInt(),
+                    0xfff6fffe.toInt(),
+                    0xffdcfff9.toInt(),
+                    0xff98f8e2.toInt(),
+                    0xffabffee.toInt(),
                 )
             }
         } else if (colors.dark) {
             ramp(
-                245f,
-                371f,
-                0xff485367.toInt(),
-                0xfa303a4d.toInt(),
-                0xf9242b3b.toInt(),
-                0xf82c3246.toInt(),
+                235f,
+                372f,
+                0xff4f5c73.toInt(),
+                0xfb333e52.toInt(),
+                0xf9252d3e.toInt(),
+                0xf82e354a.toInt(),
             )
         } else {
-            ramp(330f, 370f, 0xffffffff.toInt(), 0xc9ffffff.toInt(), 0x55f4f8ff, 0xddffffff.toInt())
+            ramp(
+                330f,
+                370f,
+                0xffffffff.toInt(),
+                0xd2ffffff.toInt(),
+                0x60f4f8ff,
+                0xe4ffffff.toInt(),
+            )
         }
         c.drawRoundRect(r, 69f, 69f, p)
+
+        // Clipped interior optical effects: top-left glass crown sheen + mint floor subsurface glow.
+        path.rewind()
+        path.addRoundRect(r, 69f, 69f, Path.Direction.CW)
+        c.save()
+        c.clipPath(path)
+        p.shader =
+            LinearGradient(
+                40f,
+                40f,
+                210f,
+                215f,
+                if (active) {
+                    if (colors.dark) intArrayOf(0x46e6ffff, 0x16c4fff5, 0x00ffffff)
+                    else intArrayOf(0x98ffffff.toInt(), 0x2cffffff, 0x00ffffff)
+                } else {
+                    if (colors.dark) intArrayOf(0x28dcecff, 0x0ac4d8f2, 0x00ffffff)
+                    else intArrayOf(0x78ffffff, 0x1cffffff, 0x00ffffff)
+                },
+                floatArrayOf(0f, .52f, 1f),
+                CLAMP,
+            )
+        c.drawRect(40f, 40f, 360f, 225f, p)
+        if (active) {
+            // Subsurface mint bounce rising from the halo pool beneath the lifted tile.
+            wash(
+                c,
+                200f,
+                355f,
+                168f,
+                colors.color(0x5212e8c4, 0x6236ffe0),
+            )
+        }
+        c.restore()
+
+        // Outer directional specular bevel.
         p.setShader(
             LinearGradient(
                 44f,
                 39f,
-                184f,
+                194f,
                 375f,
-                if (colors.dark)
-                    intArrayOf(0x79e2efff, 0x318da3b1, 0x10b7bad4, 0x2195a4b7, 0x4aaee3ff)
+                if (active) {
+                    if (colors.dark)
+                        intArrayOf(
+                            0xb8ebffff.toInt(),
+                            0x4ea2d4dc,
+                            0x1ec8e4f0,
+                            0x445eead6,
+                            0x886bffe8.toInt(),
+                        )
+                    else
+                        intArrayOf(
+                            0xffffffff.toInt(),
+                            0xf6ffffff.toInt(),
+                            0x98a4d4cc.toInt(),
+                            0x889ee8d8.toInt(),
+                            0xfcffffff.toInt(),
+                        )
+                } else if (colors.dark)
+                    intArrayOf(
+                        0x96e8f4ff.toInt(),
+                        0x3a94aac0,
+                        0x14b7bad4,
+                        0x2698a8bc,
+                        0x58b8e8ff,
+                    )
                 else
                     intArrayOf(
                         0xffffffff.toInt(),
-                        0xeeffffff.toInt(),
+                        0xf2ffffff.toInt(),
                         0x88afc0d4.toInt(),
                         0x77c6d2e9,
-                        0xfaffffff.toInt(),
+                        0xfcffffff.toInt(),
                     ),
                 null,
                 CLAMP,
@@ -200,20 +286,24 @@ class Porcelain(private val colors: Palette) {
         p.style = Paint.Style.STROKE
         p.strokeWidth = 5f
         c.drawRoundRect(r, 69f, 69f, p)
+
+        // Inner luminous rim catchlight.
         r.inset(5f, 5f)
         p.setShader(
             LinearGradient(
                 40f,
-                60f,
+                52f,
                 310f,
                 350f,
-                colors.color(0xefffffff.toInt(), 0x30ffffff),
-                0x1bffffff,
+                if (active) colors.color(0xf8ffffff.toInt(), 0x52d8fff8)
+                else colors.color(0xf4ffffff.toInt(), 0x38e4f0ff),
+                if (active) colors.color(0x32b0fff0, 0x3464ffe4) else 0x1bffffff,
                 CLAMP,
             )
         )
         p.strokeWidth = 3f
         c.drawRoundRect(r, 65f, 65f, p)
+        c.restore()
         b.prepareToDraw()
         return b
     }

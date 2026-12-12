@@ -41,12 +41,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val lightTransform = Matrix()
     private val light =
         LinearGradient(
-            -.6f,
-            0f,
-            .6f,
-            .32f,
-            intArrayOf(0x00ffffff, 0x18ffffff, 0x65ffffff, 0x1cffffff, 0x00ffffff),
-            floatArrayOf(0f, .29f, .50f, .76f, 1f),
+            -.65f,
+            -.22f,
+            .65f,
+            .42f,
+            intArrayOf(0x00ffffff, 0x1cffffff, 0x76ffffff, 0x22ffffff, 0x00ffffff),
+            floatArrayOf(0f, .28f, .50f, .74f, 1f),
             Shader.TileMode.CLAMP,
         )
     private val gleam = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -64,6 +64,17 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val focus: View
     private var oldStart = -1
     private var oldTab = ""
+    private var prevCursor = -1
+    private var prevQuick = -1
+    private var oldQuick = -1
+    private var toolFromX = -1f
+    private var toolStarted = 0L
+    private var cachedTitleItem: Entry? = null
+    private var cachedTitleSize = 0f
+    private var cachedTitleText = ""
+    private var cachedTitleFitted = 0f
+    private var cachedBadgeWidth = 0f
+    private var cachedTitleX = 0f
     private var focusTight = false
     private val tightenFocus = Runnable {
         if (focusTight && width > 0 && height > 0) {
@@ -189,6 +200,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         turnDirection = 0
         // Begin the next hop where the cursor actually was, even during a fast reversal.
         val fraction = Motion.spring(Motion.progress(now - started, 198), 1.08f)
+        val samePageMove =
+            !jump && !committing && !dragging && !browser.inTray() && home.tool < 0
+        prevCursor = if (samePageMove && oldCursor != browser.cursor) oldCursor else -1
+        oldCursor = browser.cursor
+        prevQuick = if (browser.inTray() && oldQuick >= 0 && oldQuick != browser.quick) oldQuick else -1
+        oldQuick = browser.quick
         fromX = if (jump) x else fromX + (toX - fromX) * fraction
         fromY = if (jump) y else fromY + (toY - fromY) * fraction
         toX = x
@@ -209,6 +226,29 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         }
         focus.invalidate()
         invalidate()
+    }
+
+    private var oldCursor = -1
+
+    fun toolbarMoved(from: Int, to: Int) {
+        if (to < 0) {
+            toolFromX = -1f
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (from >= 0 && from != to) {
+            val prevX = toolX(from)
+            val current =
+                if (toolFromX >= 0f) {
+                    val t = Motion.progress(now - toolStarted, 155)
+                    toolFromX + (prevX - toolFromX) * Motion.spring(t, 1.05f)
+                } else prevX
+            toolFromX = current
+            toolStarted = now
+        } else {
+            toolFromX = toolX(to)
+            toolStarted = now - 200
+        }
     }
 
     override fun onDraw(c: Canvas) {
@@ -331,10 +371,19 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         val sx = width / logicalWidth
         val sy = height / logicalHeight
         val margin = tile * .86f + if (arriving) 152 else 0
-        val leftX = if (tight) toX else minOf(fromX, toX)
-        val rightX = if (tight) toX else maxOf(fromX, toX)
-        val topY = if (tight) toY else minOf(fromY, toY)
-        val bottomY = if (tight) toY else maxOf(fromY, toY)
+        var leftX = if (tight) toX else minOf(fromX, toX)
+        var rightX = if (tight) toX else maxOf(fromX, toX)
+        var topY = if (tight) toY else minOf(fromY, toY)
+        var bottomY = if (tight) toY else maxOf(fromY, toY)
+        val depart = prevCursor
+        if (!tight && depart >= 0 && depart < browser.items.size) {
+            val dx = x(depart)
+            val dy = y(depart)
+            leftX = minOf(leftX, dx)
+            rightX = maxOf(rightX, dx)
+            topY = minOf(topY, dy)
+            bottomY = maxOf(bottomY, dy)
+        }
         focus.layout(
             ((leftX - margin) * sx).toInt(),
             ((topY - margin) * sy).toInt(),
@@ -378,18 +427,35 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (arriving) {
             enter(c, toX, toY)
         }
+        // Smoothly settle the departing tile back into its resting slot during same-page hops.
+        val depart = prevCursor
+        if (depart >= 0 && depart < browser.items.size && depart != browser.cursor && elapsed < 145) {
+            val decay = 1f - Motion.smooth(Motion.progress(elapsed, 145))
+            if (decay > 0.01f) {
+                val departScale = 1f + (if (home.glow) .122f else .048f) * decay
+                c.save()
+                if (home.glow) {
+                    c.translate(0f, -tile * .04f * decay)
+                }
+                game(c, depart, departScale)
+                c.restore()
+            }
+        }
         if (home.glow) {
-            c.translate(0f, -tile * .04f * spring)
+            // Let the mint halo flow smoothly from the departing tile into the lifted tile.
+            val haloX = toX + (x - toX) * .28f
+            val haloY = toY + (y - toY) * .28f - tile * .04f * spring
             val radius = tile * .75f * scale
             draw.bitmap(
                 c,
                 home.art.halo,
-                toX - radius,
-                toY - radius,
-                toX + radius,
-                toY + radius,
+                haloX - radius,
+                haloY - radius,
+                haloX + radius,
+                haloY + radius,
                 false,
             )
+            c.translate(0f, -tile * .04f * spring)
         }
         game(c, browser.cursor, scale)
         val shine = Motion.progress(elapsed - 65, 357)
@@ -415,6 +481,17 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (home.glow) {
             val bar = tile * (.102f + stretch * .85f)
             val center = y + tile * .666f
+            // Soft mint bloom behind the focus underline pill.
+            draw.box(
+                c,
+                x - bar - 8,
+                center - 8,
+                x + bar + 8,
+                center + 8,
+                8f,
+                if (browser.moving()) 0x36248fff
+                else colors.color(0x28049c90, 0x3a67ffe2),
+            )
             draw.box(
                 c,
                 x - bar,
@@ -509,23 +586,57 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                     else -> false
                 }
             if (current) {
+                val tint = (if (colors.dark) NIGHT_ICONS else TINTS)[i]
                 draw.box(
                     c,
-                    x - 20,
-                    108f,
-                    x + 20,
-                    114f,
-                    3f,
-                    (if (colors.dark) NIGHT_ICONS else TINTS)[i],
+                    x - 26,
+                    105f,
+                    x + 26,
+                    117f,
+                    6f,
+                    (tint and 0x00ffffff) or (if (colors.dark) 0x38000000 else 0x26000000),
                 )
+                draw.box(c, x - 20, 108f, x + 20, 114f, 3f, tint)
             }
-            if (home.tool == i) {
-                draw.box(c, x - 47, 17f, x + 47, 111f, 23f, colors.tile)
-                if (home.glow) {
-                    draw.box(c, x - 45, 19f, x + 45, 109f, 26f, colors.selection)
-                } else {
-                    brackets(c, x, 64f, 51f, MINT)
-                }
+        }
+        // Smoothly glide the toolbar focus capsule across the 7 icons.
+        if (home.tool >= 0) {
+            val targetX = toolX(home.tool)
+            val t =
+                if (android.animation.ValueAnimator.areAnimatorsEnabled())
+                    Motion.progress(drawingTime - toolStarted, 155)
+                else 1f
+            val gx =
+                if (toolFromX >= 0f) toolFromX + (targetX - toolFromX) * Motion.spring(t, 1.05f)
+                else targetX
+            if (t < 1f) {
+                postInvalidateOnAnimation()
+            }
+            draw.box(c, gx - 47, 17f, gx + 47, 111f, 24f, colors.tile)
+            if (home.glow) {
+                draw.box(c, gx - 45, 19f, gx + 45, 109f, 24f, colors.selection)
+                draw.edge(
+                    c,
+                    gx - 46,
+                    18f,
+                    gx + 46,
+                    110f,
+                    24f,
+                    colors.color(0xd8ffffff.toInt(), 0x5288ffe8),
+                    2f,
+                )
+            } else {
+                brackets(c, gx, 64f, 51f, MINT)
+            }
+        }
+        for (i in 0 until 7) {
+            val x = toolX(i)
+            var name = SYMBOLS[i]
+            if (i == 0 && !browser.overview()) {
+                name = "arrow-left-bold"
+            }
+            if (i == 6 && home.dense) {
+                name = "grid-four-fill"
             }
             draw.glyphs.draw(
                 c,
@@ -555,25 +666,66 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun selectionTitle(c: Canvas, item: Entry, baseline: Float) {
         val size = (if (browser.overview()) 40 else if (wide) 49 else 46).toFloat()
+        if (cachedTitleItem !== item || cachedTitleSize != size) {
+            cachedTitleItem = item
+            cachedTitleSize = size
+            if (item.rom == null) {
+                cachedBadgeWidth = 0f
+                val max = logicalWidth - 119f
+                val width = draw.measure(item.title, size, draw.bold)
+                cachedTitleFitted = if (width > max) size * maxOf(.70f, max / width) else size
+                cachedTitleText =
+                    if (width > max) {
+                        draw.text.textSize = cachedTitleFitted
+                        android.text.TextUtils.ellipsize(
+                                item.title,
+                                draw.text,
+                                max,
+                                android.text.TextUtils.TruncateAt.END,
+                            )
+                            .toString()
+                    } else item.title
+                cachedTitleX = logicalWidth / 2f
+            } else {
+                val system = requireNotNull(item.system).label
+                val badge = draw.measure(system, 27f, draw.heavy) + 32f
+                val available = logicalWidth - 118f - badge - 20f
+                val rawWidth = draw.measure(item.title, size, draw.bold)
+                val titleWidth = minOf(available, rawWidth)
+                cachedBadgeWidth = badge
+                cachedTitleX = (logicalWidth - titleWidth - badge - 20f) / 2f
+                cachedTitleFitted =
+                    if (rawWidth > available) size * maxOf(.70f, available / rawWidth) else size
+                cachedTitleText =
+                    if (rawWidth > available) {
+                        draw.text.textSize = cachedTitleFitted
+                        android.text.TextUtils.ellipsize(
+                                item.title,
+                                draw.text,
+                                available,
+                                android.text.TextUtils.TruncateAt.END,
+                            )
+                            .toString()
+                    } else item.title
+            }
+        }
         if (item.rom == null) {
-            draw.fit(
+            draw.label(
                 c,
-                item.title,
-                logicalWidth / 2,
+                cachedTitleText,
+                cachedTitleX,
                 baseline,
-                size,
-                logicalWidth - 119,
+                cachedTitleFitted,
                 colors.ink,
+                draw.bold,
                 CENTER,
             )
             return
         }
         // Use the platform of the file even inside a personal folder or cross-system search.
         val system = requireNotNull(item.system).label
-        val badge = draw.measure(system, 27f, draw.heavy) + 32
-        val available = logicalWidth - 118 - badge - 20
-        val titleWidth = minOf(available, draw.measure(item.title, size, draw.bold))
-        val x = (logicalWidth - titleWidth - badge - 20) / 2
+        val badge = cachedBadgeWidth
+        val x = cachedTitleX
         val middle = baseline - size * .36f
         draw.box(
             c,
@@ -583,6 +735,16 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             middle + 22,
             12f,
             colors.color(0x1e405977, 0x27c3d4ee),
+        )
+        draw.edge(
+            c,
+            x,
+            middle - 22,
+            x + badge,
+            middle + 22,
+            12f,
+            colors.color(0x36ffffff, 0x26d6e4fd),
+            1.5f,
         )
         draw.label(
             c,
@@ -594,7 +756,16 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             draw.heavy,
             CENTER,
         )
-        draw.fit(c, item.title, x + badge + 20, baseline, size, available, colors.ink, LEFT)
+        draw.label(
+            c,
+            cachedTitleText,
+            x + badge + 20,
+            baseline,
+            cachedTitleFitted,
+            colors.ink,
+            draw.bold,
+            LEFT,
+        )
     }
 
     private fun caption(c: Canvas, item: Entry?) {
@@ -664,6 +835,15 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                         dotStep *
                         (1 - Motion.smooth(maxOf(0f, (t - .33f) / .67f)))
             }
+            draw.box(
+                c,
+                minOf(head, tail) - 18,
+                y - 8,
+                maxOf(head, tail) + 18,
+                y + 8,
+                8f,
+                colors.color(0x281c9d8d, 0x385de3c3),
+            )
             draw.box(
                 c,
                 minOf(head, tail) - 13,
@@ -890,9 +1070,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (browser.inTray()) {
             val fraction =
                 if (android.animation.ValueAnimator.areAnimatorsEnabled())
-                    Motion.progress(drawingTime - started, 236)
+                    Motion.progress(drawingTime - started, 215)
                 else 1f
-            tray.render(c, fraction)
+            tray.render(c, fraction, prevQuick)
             if (fraction < 1) {
                 postInvalidateOnAnimation()
             }

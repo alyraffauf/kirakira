@@ -155,9 +155,14 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val overlay = overlay ?: return
         val transaction = transaction ?: return
         val t = Motion.progress(nanos / 1000000 - transitionStart, 374)
-        val zoom = .039f * (1 - t) * (1 - t) * (1 - t)
+        val u = 1 - t
+        val zoom = .039f * u * u * u * u
         transaction
-            .setPosition(overlay, -width * zoom * .5f, strip.toFloat())
+            .setPosition(
+                overlay,
+                -width * zoom * .5f,
+                strip - (height - strip) * zoom * .35f,
+            )
             .setScale(overlay, 1 + zoom, 1 + zoom)
             .apply()
         zooming = t < 1
