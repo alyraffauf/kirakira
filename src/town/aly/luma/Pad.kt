@@ -3,17 +3,16 @@ package town.aly.luma
 import android.os.Handler
 import android.view.KeyEvent.*
 import android.view.MotionEvent
-import java.util.function.IntConsumer
 import kotlin.math.abs
 
 /** Both Retroid controller profiles are supported. Hat axes take precedence over stick drift. */
-class Pad(private val handler: Handler, private val step: IntConsumer) {
+class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
     private var held = 0
     private val repeat: Runnable =
         object : Runnable {
             override fun run() {
                 if (held == 0) return
-                step.accept(held)
+                step(held)
                 if (held != 0) {
                     handler.postDelayed(this, 115L)
                 }
@@ -47,7 +46,7 @@ class Pad(private val handler: Handler, private val step: IntConsumer) {
             stop()
             if (next == 0) continue
             held = next
-            step.accept(next)
+            step(next)
             if (held != 0) {
                 handler.postDelayed(repeat, 360L)
             }
@@ -55,7 +54,6 @@ class Pad(private val handler: Handler, private val step: IntConsumer) {
     }
 
     companion object {
-        @JvmStatic
         fun direction(hx: Float, hy: Float, stickX: Float, stickY: Float, held: Int): Int {
             val hat = maxOf(abs(hx), abs(hy)) >= .5f
             val x = if (hat) hx else stickX

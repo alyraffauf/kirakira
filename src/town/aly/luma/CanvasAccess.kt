@@ -11,7 +11,6 @@ import android.widget.Button
 import android.widget.SeekBar
 import android.widget.TextView
 import java.util.*
-import java.util.function.*
 
 /**
  * Virtual controls for a canvas. Build only the current page, and only on accessibility queries.
@@ -23,29 +22,29 @@ class CanvasAccess(
     private val populate: (CanvasAccess) -> Unit,
 ) : AccessibilityNodeProvider() {
     private val manager = host.context.getSystemService(AccessibilityManager::class.java)
-    private val controls: MutableMap<Int, Control> = LinkedHashMap()
-    private val ids: MutableMap<String, Int> = HashMap()
+    private val controls = linkedMapOf<Int, Control>()
+    private val ids = hashMapOf<String, Int>()
     private var nextId = 0
     private var focused: Int = HOST_VIEW_ID
     private var hovered: Int = HOST_VIEW_ID
     private var dirty = true
     private var measuredWidth = 0
     private var measuredHeight = 0
-    private var scroll: IntConsumer? = null
+    private var scroll: ((Int) -> Unit)? = null
 
     init {
         host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES)
     }
 
-    class Control(private val label: String, val bounds: Rect, val click: Runnable?) {
+    class Control(private val label: String, val bounds: Rect, val click: (() -> Unit)?) {
         private var liveLabel: (() -> String)? = null
         var selected = false
         lateinit var holdLabel: String
-        var hold: Runnable? = null
-        var preview: Runnable? = null
+        var hold: (() -> Unit)? = null
+        var preview: (() -> Unit)? = null
         lateinit var extraLabel: String
-        var extra: Runnable? = null
-        var adjust: IntConsumer? = null
+        var extra: (() -> Unit)? = null
+        var adjust: ((Int) -> Unit)? = null
         var minimum = 0
         var progress = 0
 
@@ -60,24 +59,24 @@ class CanvasAccess(
             return this
         }
 
-        fun hold(label: String, action: Runnable): Control {
+        fun hold(label: String, action: () -> Unit): Control {
             holdLabel = label
             hold = action
             return this
         }
 
-        fun preview(action: Runnable): Control {
+        fun preview(action: () -> Unit): Control {
             preview = action
             return this
         }
 
-        fun extra(label: String, action: Runnable): Control {
+        fun extra(label: String, action: () -> Unit): Control {
             extraLabel = label
             extra = action
             return this
         }
 
-        fun slider(minimum: Int, percent: Int, action: IntConsumer) {
+        fun slider(minimum: Int, percent: Int, action: (Int) -> Unit) {
             this.minimum = minOf(minimum, percent)
             progress = percent
             adjust = action
@@ -96,7 +95,7 @@ class CanvasAccess(
         t: Float,
         r: Float,
         b: Float,
-        click: Runnable?,
+        click: (() -> Unit)?,
     ): Control {
         val sx = host.width / width
         val sy = host.height / height
@@ -110,7 +109,7 @@ class CanvasAccess(
         return child
     }
 
-    fun pages(changePage: IntConsumer) {
+    fun pages(changePage: (Int) -> Unit) {
         scroll = changePage
     }
 
@@ -250,7 +249,7 @@ class CanvasAccess(
         id: Int,
     ): MutableList<AccessibilityNodeInfo> {
         update()
-        val found: MutableList<AccessibilityNodeInfo> = ArrayList()
+        val found = mutableListOf<AccessibilityNodeInfo>()
         for (row in controls.entries) {
             if (id != HOST_VIEW_ID && id != row.key) continue
             if (row.value.label().lowercase(Locale.ROOT).contains(text.lowercase(Locale.ROOT))) {
@@ -271,7 +270,7 @@ class CanvasAccess(
             else if (action == ACTION_SCROLL_BACKWARD) -1 else 0
         if (id == HOST_VIEW_ID) {
             if (direction == 0 || scroll == null) return false
-            scroll?.accept(direction)
+            scroll?.invoke(direction)
             event(HOST_VIEW_ID, TYPE_VIEW_SCROLLED)
             return true
         }
@@ -290,14 +289,14 @@ class CanvasAccess(
             host.invalidate()
         } else if (action == ACTION_CLICK && c.click != null) {
             event(id, TYPE_VIEW_CLICKED)
-            c.click.run()
+            c.click()
         } else if (action == ACTION_LONG_CLICK && c.hold != null) {
             event(id, TYPE_VIEW_LONG_CLICKED)
-            c.hold?.run()
+            c.hold?.invoke()
         } else if ((action == ACTION_SELECT || action == PREVIEW) && c.preview != null) {
-            c.preview?.run()
+            c.preview?.invoke()
         } else if (action == EXTRA && c.extra != null) {
-            c.extra?.run()
+            c.extra?.invoke()
         } else if (c.adjust != null) {
             var value: Float
             if (direction != 0) {
@@ -310,7 +309,7 @@ class CanvasAccess(
             if (!value.isFinite()) return false
             val percent = minOf(100, maxOf(c.minimum, Math.round(value)))
             if (percent == c.progress) return direction == 0
-            c.adjust?.accept(percent)
+            c.adjust?.invoke(percent)
             event(id, TYPE_VIEW_SELECTED)
         } else {
             return false

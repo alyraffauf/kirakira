@@ -17,10 +17,10 @@ class Shelf {
         }
     }
 
-    @JvmField val rows: MutableMap<String, MutableList<String>> = LinkedHashMap()
-    @JvmField val covers: MutableMap<String, String> = HashMap()
-    @JvmField val banners: MutableMap<String, String> = HashMap()
-    @JvmField val names: MutableMap<String, String> = LinkedHashMap()
+    val rows = linkedMapOf<String, MutableList<String>>()
+    val covers = hashMapOf<String, String>()
+    val banners = hashMapOf<String, String>()
+    val names = linkedMapOf<String, String>()
 
     fun order(folder: String): MutableList<String> {
         return rows.getOrPut(folder) { ArrayList() }
@@ -79,7 +79,7 @@ class Shelf {
     }
 
     fun resolve(folder: String, index: Map<String, Entry>): MutableList<Entry> {
-        val entries: MutableList<Entry> = ArrayList()
+        val entries = mutableListOf<Entry>()
         for (key in order(folder)) {
             val e = index[key]
             if (e != null && (HOME == folder || TRAY == folder || !e.folder())) {

@@ -10,8 +10,6 @@ import java.util.zip.*
 object RomHash {
     private const val LIMIT: Int = 64 * 1024 * 1024
 
-    @JvmStatic
-    @Throws(IOException::class)
     fun compute(system: Platform, file: File): String {
         try {
             val digest = MessageDigest.getInstance("MD5")

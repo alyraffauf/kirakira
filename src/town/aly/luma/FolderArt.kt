@@ -5,7 +5,6 @@ import java.util.Locale
 
 /** Pairs for this library. Only existing local files participate, with a deterministic fallback. */
 object FolderArt {
-    @JvmStatic
     fun select(folder: Entry, entries: List<Entry>, tile: Entry?, banner: Entry?) {
         val pair =
             when (folder.key) {

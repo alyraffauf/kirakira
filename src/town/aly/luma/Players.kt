@@ -13,7 +13,6 @@ import java.io.IOException
 
 /** Translate supported ES-DE Android tokens into an explicit Intent. Never run shell commands. */
 object Players {
-    @Throws(IOException::class)
     fun intent(context: Context, game: Entry): Intent {
         game.app?.let {
             return Intent.makeMainActivity(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

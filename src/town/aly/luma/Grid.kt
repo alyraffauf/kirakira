@@ -794,7 +794,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         val picked =
             home.tool < 0 &&
                 if (pin) browser.quick == index else !browser.inTray() && browser.cursor == index
-        val preview: Runnable = Runnable {
+        val preview: () -> Unit = {
             if (pin) {
                 home.focusTray(index)
             } else {
@@ -814,7 +814,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                     cx + r,
                     cy + r,
                     {
-                        preview.run()
+                        preview()
                         home.launch()
                     },
                 )
@@ -823,7 +823,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 .hold(
                     "Options",
                     {
-                        preview.run()
+                        preview()
                         home.panels.organize()
                     },
                 )
@@ -831,7 +831,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             control.extra(
                 if (item.rom == null) "App info" else "Game details",
                 {
-                    preview.run()
+                    preview()
                     home.details()
                 },
             )

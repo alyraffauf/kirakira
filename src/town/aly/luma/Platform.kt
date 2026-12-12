@@ -3,8 +3,8 @@ package town.aly.luma
 /** A system in the current scan. IDs, paths, formats and players come from the library. */
 class Platform
 internal constructor(
-    @JvmField val folder: String,
-    @JvmField val title: String,
+    val folder: String,
+    val title: String,
     val directory: String,
     formats: String,
     val commands: Map<String, String>,
@@ -16,7 +16,7 @@ internal constructor(
     val consoleId = profile?.optInt("achievements") ?: 0
     val dual = profile?.optBoolean("dual") == true
     val portrait = catalog.portraits[folder]
-    @JvmField val label = portrait?.second ?: folder.uppercase()
+    val label = portrait?.second ?: folder.uppercase()
     var preferred: String? = null
 
     fun playable(name: String): Boolean {

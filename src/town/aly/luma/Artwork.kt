@@ -385,7 +385,7 @@ class Artwork(
 
     // All queue bookkeeping belongs to the UI thread. Keep the visible selection and one
     // predicted neighbor. An in-flight neighbor becomes the main request without decoding twice.
-    private val loading: MutableMap<Entry, Runnable> = HashMap()
+    private val loading = hashMapOf<Entry, Runnable>()
     private var predicted: Entry? = null
     private var neighbor: Entry? = null
 

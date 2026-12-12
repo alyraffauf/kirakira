@@ -18,7 +18,6 @@ object PlaySession {
             "com.retroidpocket.dualscreen.assistant",
         )
 
-    @JvmStatic
     fun supported(platform: Platform?, pkg: String): Boolean =
         platform?.dual != true && pkg !in BOTH
 
@@ -28,13 +27,11 @@ object PlaySession {
         ALREADY_RUNNING,
     }
 
-    @JvmStatic
     fun shortcut(running: String?, target: String?, dual: Boolean): PlaySession.Destination {
         if (target == null || dual || !supported(null, target)) return Destination.LIBRARY
         return if (target == running) Destination.ALREADY_RUNNING else Destination.LOWER
     }
 
-    @JvmStatic
     fun elapsed(millis: Long): String {
         val seconds = maxOf(0L, millis / 1000)
         if (seconds < 3600) return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)

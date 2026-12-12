@@ -5,25 +5,24 @@ import java.io.File
 import java.util.*
 
 class Entry {
-    @JvmField val key: String
-    @JvmField val title: String
-    @JvmField val system: Platform?
-    @JvmField val rom: File?
-    @JvmField val app: ComponentName?
-    @JvmField val metadata: Map<String, String>
-    @JvmField var cover: File? = null
-    @JvmField var hero: File? = null
-    @JvmField var logo: File? = null
-    @JvmField val previews: MutableList<File> = ArrayList(4)
-    @JvmField var favorite = false
-    @JvmField var hideLogo = false
-    @JvmField var count = 0
+    val key: String
+    val title: String
+    val system: Platform?
+    val rom: File?
+    val app: ComponentName?
+    val metadata: Map<String, String>
+    var cover: File? = null
+    var hero: File? = null
+    var logo: File? = null
+    val previews: MutableList<File> = ArrayList(4)
+    var favorite = false
+    var hideLogo = false
+    var count = 0
 
     fun folder(): Boolean = app == null && rom == null
 
-    @JvmField var lastPlayed = 0L
+    var lastPlayed = 0L
 
-    @JvmOverloads
     constructor(
         system: Platform,
         rom: File,
@@ -55,7 +54,6 @@ class Entry {
     }
 
     companion object {
-        @JvmStatic
         fun stem(file: File): String {
             val name = file.name
             val dot = name.lastIndexOf('.')

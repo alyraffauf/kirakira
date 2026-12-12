@@ -331,7 +331,7 @@ class Panels(private val home: Home) {
                 if (pinned) {
                     order.remove(item.key)
                 } else if (!home.browser.shelf.add(Shelf.TRAY, item.key)) {
-                    val slots: MutableList<Choice> = ArrayList()
+                    val slots = mutableListOf<Choice>()
                     for (key in order) {
                         val shortcut = home.browser.index[key]
                         slots.add(
@@ -362,7 +362,7 @@ class Panels(private val home: Home) {
             return
         }
         val shelf = b.shelf
-        val actions: MutableList<Choice> = ArrayList()
+        val actions = mutableListOf<Choice>()
         if (!item.folder()) {
             actions.add(
                 Choice(

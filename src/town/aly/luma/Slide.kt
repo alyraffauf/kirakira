@@ -4,7 +4,7 @@ import kotlin.math.abs
 
 /** A single axis that moves immediately while held and eases only after release. */
 class Slide(initial: Float) {
-    @JvmField var position = initial
+    var position = initial
     private var start = initial
     private var target = initial
     private var released = 0L

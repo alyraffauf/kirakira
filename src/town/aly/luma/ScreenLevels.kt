@@ -47,7 +47,6 @@ class ScreenLevels(
         const val MIN_PERCENT = 2
 
         // Android's primary setting spans 1..255. Window brightness spans 0..1.
-        @JvmStatic
         fun primaryLevel(brightness: Int): Float = minOf(1f, maxOf(.01f, (brightness - 1) / 254f))
     }
 }

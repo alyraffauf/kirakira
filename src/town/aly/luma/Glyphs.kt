@@ -11,7 +11,7 @@ class Glyphs(context: Context) {
     private val context = context.applicationContext
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val box = RectF()
-    private val tints: MutableMap<Int, ColorFilter> = HashMap()
+    private val tints = hashMapOf<Int, ColorFilter>()
 
     private fun tint(color: Int): ColorFilter =
         tints.getOrPut(color) { PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
@@ -55,7 +55,7 @@ class Glyphs(context: Context) {
             return radius(icon.height, top, bottom)
         }
 
-        private val cache: MutableMap<String, Bitmap> = HashMap()
+        private val cache = hashMapOf<String, Bitmap>()
 
         @Synchronized
         fun bitmap(context: Context, file: String): Bitmap {

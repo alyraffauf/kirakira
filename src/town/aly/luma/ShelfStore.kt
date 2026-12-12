@@ -7,7 +7,6 @@ import org.json.*
 object ShelfStore {
     private const val KEY = "shelf.v1"
 
-    @JvmStatic
     fun read(prefs: SharedPreferences): Shelf {
         val result = Shelf()
         val raw = prefs.getString(KEY, null)
@@ -42,7 +41,6 @@ object ShelfStore {
         }
     }
 
-    @JvmStatic
     fun save(prefs: SharedPreferences, shelf: Shelf) {
         val state =
             JSONObject(

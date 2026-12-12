@@ -5,11 +5,11 @@ import kotlin.math.abs
 
 /** Home and each folder have independent positions. A move is a preview until confirmed. */
 class Browser {
-    @JvmField val positions: MutableMap<String, Int> = HashMap()
-    @JvmField val index: MutableMap<String, Entry> = LinkedHashMap()
-    @JvmField val items: MutableList<Entry> = ArrayList()
-    @JvmField val tray: MutableList<Entry> = ArrayList()
-    @JvmField var quick = -1
+    val positions = hashMapOf<String, Int>()
+    val index = linkedMapOf<String, Entry>()
+    val items = mutableListOf<Entry>()
+    val tray = mutableListOf<Entry>()
+    var quick = -1
 
     fun inTray(): Boolean = quick >= 0 && quick < tray.size
 
@@ -28,12 +28,12 @@ class Browser {
 
     fun loaded() = ::library.isInitialized
 
-    @JvmField var shelf: Shelf = Shelf()
-    @JvmField var tab: String = Shelf.HOME
-    @JvmField var query = ""
-    @JvmField var cursor = 0
-    @JvmField var columns = 5
-    @JvmField var rows = 2
+    var shelf: Shelf = Shelf()
+    var tab: String = Shelf.HOME
+    var query = ""
+    var cursor = 0
+    var columns = 5
+    var rows = 2
     private var origin = -1
 
     fun resize(wide: Boolean, dense: Boolean) {

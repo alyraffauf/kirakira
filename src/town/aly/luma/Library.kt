@@ -9,14 +9,13 @@ import java.io.*
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.*
-import java.util.function.Supplier
 import org.xmlpull.v1.*
 
 class Library {
-    @JvmField val games = mutableListOf<Entry>()
-    @JvmField val apps = mutableListOf<Entry>()
-    @JvmField val systems = mutableListOf<Entry>()
-    @JvmField val warnings = mutableListOf<String>()
+    val games = mutableListOf<Entry>()
+    val apps = mutableListOf<Entry>()
+    val systems = mutableListOf<Entry>()
+    val warnings = mutableListOf<String>()
     private val roots: List<File>
 
     constructor() {
@@ -27,7 +26,7 @@ class Library {
         root: File,
         internal: File,
         prefs: SharedPreferences,
-        parsers: Supplier<XmlPullParser>,
+        parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
     ) {
         roots = storage(root, internal)
@@ -54,7 +53,7 @@ class Library {
     private fun scan(
         root: File,
         prefs: SharedPreferences,
-        parsers: Supplier<XmlPullParser>,
+        parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
     ) {
         warnings.addAll(catalog.warnings)
@@ -120,7 +119,7 @@ class Library {
         root: File,
         system: Platform,
         prefs: SharedPreferences,
-        parsers: Supplier<XmlPullParser>,
+        parsers: () -> XmlPullParser,
     ) {
         val directory = File(root, system.directory)
         if (!directory.isDirectory) return
@@ -136,7 +135,7 @@ class Library {
             File(volume, "Cocoon/downloaded_media/" + system.folder),
             "screenshot_title",
         )
-        val entries: MutableList<Entry> = ArrayList()
+        val entries = mutableListOf<Entry>()
         for (file in files) {
             val relative = file.relativeTo(directory).invariantSeparatorsPath
             val name = Entry.stem(file)
@@ -208,7 +207,7 @@ class Library {
     private fun parse(
         system: Platform,
         directory: File,
-        parsers: Supplier<XmlPullParser>,
+        parsers: () -> XmlPullParser,
     ): MutableMap<File, MutableMap<String, String>> {
         val records: MutableMap<File, MutableMap<String, String>> = HashMap()
         val file = gameList(system.folder) ?: return records
@@ -217,10 +216,10 @@ class Library {
             val xml = String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
             val start = xml.indexOf("<gameList")
             if (start < 0) throw IOException("Missing gameList")
-            val parser = parsers.get()
+            val parser = parsers()
             val prefix = xml.substring(0, start)
             if (prefix.contains("<alternativeEmulator")) {
-                val choice = parsers.get()
+                val choice = parsers()
                 choice.setInput(
                     StringReader(prefix.substring(prefix.indexOf("<alternativeEmulator")))
                 )
@@ -301,7 +300,6 @@ class Library {
             return null
         }
 
-        @JvmStatic
         fun readPreferences(item: Entry, prefs: SharedPreferences) {
             item.favorite = prefs.getBoolean("star/" + item.key, "true" == item.field("favorite"))
             if (item.rom == null) return

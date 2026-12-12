@@ -133,7 +133,7 @@ class Achievements(private val home: Home) {
     }
 
     private fun match(system: Platform, games: List<Entry>): Int {
-        val local: MutableMap<String, MutableList<Entry>> = HashMap()
+        val local = hashMapOf<String, MutableList<Entry>>()
         for (item in games) {
             if (item.system !== system || item.rom == null) continue
             if (Thread.interrupted()) throw InterruptedException()
@@ -203,7 +203,7 @@ class Achievements(private val home: Home) {
             try {
                 val response = JSONObject(request("GetGameInfoAndUserProgress", "g=" + id))
                 val badges = response.getJSONObject("Achievements")
-                val rows: MutableList<String> = ArrayList()
+                val rows = mutableListOf<String>()
                 for (key in badges.keys()) {
                     val badge = badges.getJSONObject(key)
                     val unlocked =

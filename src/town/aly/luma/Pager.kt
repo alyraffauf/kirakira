@@ -3,7 +3,7 @@ package town.aly.luma
 import kotlin.math.abs
 
 /** Wraparound pages in logical display pixels. Offset always refers to the current anchor. */
-open class Pager(@JvmField val pages: Int, private var page: Int, @JvmField val width: Float) {
+open class Pager(val pages: Int, private var page: Int, val width: Float) {
     private var crossed = 0
     private var destination = 0
     private var offset = 0f
