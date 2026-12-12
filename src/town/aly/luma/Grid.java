@@ -11,6 +11,7 @@ import android.view.*;
 
 final class Grid extends android.widget.FrameLayout {
     private final QuickTray tray;
+    private final CanvasAccess access;
     private final Home home;
     private final Palette colors;
     private final Browser browser;
@@ -92,7 +93,9 @@ final class Grid extends android.widget.FrameLayout {
                         cursor(canvas);
                     }
                 };
+        focus.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         addView(focus);
+        access = new CanvasAccess(this, width, height, this::describe);
         setDefaultFocusHighlightEnabled(false);
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -193,6 +196,7 @@ final class Grid extends android.widget.FrameLayout {
         started = committing || dragging ? now - 600 : now;
         oldStart = browser.start();
         oldTab = browser.tab;
+        setAccessibilityPaneTitle(browser.title());
         describeFocus();
         requestLayout();
         focus.invalidate();
@@ -246,20 +250,22 @@ final class Grid extends android.widget.FrameLayout {
         }
         Entry item = browser.selected();
         if (item == null && !browser.inTray()) {
-            String hint =
-                    switch (browser.tab) {
-                        case "favorite" -> "Hold a game or app, or press Y → Add to favorites";
-                        case "systems", "all" -> "Check file access in Settings → Rescan library";
-                        case "apps" -> "No apps available";
-                        case "recent" -> "Games you open will appear here";
-                        case "search" -> "No games found";
-                        default -> "Press Y on a game or app to add it here";
-                    };
-            draw.center(c, hint, width / 2, height * .44f, 36, colors.ink);
+            draw.center(c, emptyHint(), width / 2, height * .44f, 36, colors.ink);
         }
         caption(c, item);
         if (dy != 0) c.restore();
         footer(c);
+    }
+
+    private String emptyHint() {
+        return switch (browser.tab) {
+            case "favorite" -> "Hold a game or app, or press Y → Add to favorites";
+            case "systems", "all" -> "Check file access in Settings → Rescan library";
+            case "apps" -> "No apps available";
+            case "recent" -> "Games you open will appear here";
+            case "search" -> "No games found";
+            default -> "Press Y on a game or app to add it here";
+        };
     }
 
     private String backHint() {
@@ -555,26 +561,192 @@ final class Grid extends android.widget.FrameLayout {
         }
     }
 
-    private String toolLabel() {
-        if (home.tool == 0 && !browser.overview()) return "Library";
-        if (home.tool == 6 && home.dense) return "Larger tiles";
-        return TOOLS[home.tool];
+    private String toolLabel(int index) {
+        if (index == 0 && !browser.overview()) return "Library";
+        if (index == 6 && home.dense) return "Larger tiles";
+        return TOOLS[index];
+    }
+
+    @Override
+    public CanvasAccess getAccessibilityNodeProvider() {
+        return access;
+    }
+
+    @Override
+    protected boolean dispatchHoverEvent(MotionEvent event) {
+        return access.hover(event) || super.dispatchHoverEvent(event);
     }
 
     void describeFocus() {
-        Entry entry = browser.highlighted();
-        if (home.tool >= 0) setContentDescription(toolLabel());
-        else if (entry == null) setContentDescription(browser.title());
-        else
-            setContentDescription(
-                    (browser.inTray() ? "Tray, " : "")
-                            + entry.title
-                            + (entry.favorite ? ", favorite" : ""));
+        access.changed();
+        access.announceSelection();
+    }
+
+    private void describe(CanvasAccess out) {
+        if (home.panels.open()) return;
+        if (browser.library == null) {
+            out.add("loading", "Opening library", 0, 0, width, height, null);
+            return;
+        }
+        boolean moving = browser.moving();
+        if (!moving)
+            for (int i = 0; i < TOOLS.length; i++) {
+                int index = i;
+                float left = i == 0 ? 0 : (toolX(i - 1) + toolX(i)) / 2;
+                float right = i == TOOLS.length - 1 ? width : (toolX(i) + toolX(i + 1)) / 2;
+                String name = toolLabel(i);
+                out.add("tool/" + name, name, left, 0, right, 130, () -> home.shortcut(index))
+                        .selected(home.tool == i);
+            }
+        int start = browser.start(),
+                end = Math.min(browser.items.size(), start + browser.capacity());
+        if (end == 0 && !browser.inTray())
+            out.add(
+                    "empty",
+                    browser.title() + ". " + emptyHint(),
+                    0,
+                    150,
+                    width,
+                    height - 150,
+                    null);
+        float radius = tile * .5f;
+        for (int i = start; i < end; i++) {
+            int index = i;
+            Entry e = browser.items.get(i);
+            float cx = x(i), cy = y(i);
+            if (moving) {
+                out.add(
+                        "place/" + i,
+                        "Move "
+                                + browser.selected().title
+                                + " to position "
+                                + (i + 1)
+                                + ", "
+                                + e.title,
+                        cx - radius,
+                        cy - radius,
+                        cx + radius,
+                        cy + radius,
+                        () -> home.pick(index));
+            } else {
+                entry(out, e, false, index, cx, cy, radius);
+            }
+        }
+        if (browser.pages() > 1) {
+            out.pages(home::page);
+            if (home.tool < 0 && !browser.inTray()) {
+                String position =
+                        ", page " + (start / browser.capacity() + 1) + " of " + browser.pages();
+                float y = browser.overview() ? height - 164 : wide ? 904 : 752;
+                out.add(
+                        "previous",
+                        "Previous page" + position,
+                        0,
+                        y - 36,
+                        width / 2,
+                        y + 36,
+                        () -> home.page(-1));
+                out.add(
+                        "next",
+                        "Next page" + position,
+                        width / 2,
+                        y - 36,
+                        width,
+                        y + 36,
+                        () -> home.page(1));
+            }
+        }
+        if (moving) {
+            out.add(
+                    "cancel",
+                    "Cancel move",
+                    0,
+                    height - 126,
+                    width / 2,
+                    height,
+                    () -> home.drop(false));
+            out.add(
+                    "save",
+                    "Place " + browser.selected().title,
+                    width / 2,
+                    height - 126,
+                    width,
+                    height,
+                    () -> home.drop(true));
+        } else if (home.tool >= 0) {
+            out.add(
+                    "exitTools",
+                    "Return to grid",
+                    0,
+                    height - 126,
+                    width,
+                    height,
+                    () -> home.toolbar(-1));
+        } else if (browser.tray.isEmpty() && browser.selected() != null) {
+            out.add(
+                    "add",
+                    "Shortcut options",
+                    width / 2 - 68,
+                    height - 133,
+                    width / 2 + 68,
+                    height,
+                    home.panels::organize);
+        } else
+            for (int i = 0; i < browser.tray.size(); i++) {
+                entry(out, browser.tray.get(i), true, i, tray.x(i), tray.y, tray.step / 2);
+            }
+    }
+
+    private void entry(
+            CanvasAccess out, Entry item, boolean pin, int index, float cx, float cy, float r) {
+        boolean picked =
+                home.tool < 0
+                        && (pin
+                                ? browser.quick == index
+                                : !browser.inTray() && browser.cursor == index);
+        Runnable preview =
+                () -> {
+                    if (pin) home.focusTray(index);
+                    else {
+                        home.tool = -1;
+                        browser.quick = -1;
+                        browser.go(index);
+                        home.changed();
+                    }
+                };
+        String label = (pin ? "Tray, " : "") + CanvasAccess.label(item);
+        CanvasAccess.Control control =
+                out.add(
+                                (pin ? "pin/" : "tile/") + item.key,
+                                label,
+                                cx - r,
+                                cy - r,
+                                cx + r,
+                                cy + r,
+                                () -> {
+                                    preview.run();
+                                    home.launch();
+                                })
+                        .selected(picked)
+                        .preview(preview)
+                        .hold(
+                                "Options",
+                                () -> {
+                                    preview.run();
+                                    home.panels.organize();
+                                });
+        if (!item.folder())
+            control.extra(
+                    item.rom == null ? "App info" : "Game details",
+                    () -> {
+                        preview.run();
+                        home.details();
+                    });
     }
 
     private void footer(Canvas c) {
         if (home.tool >= 0) {
-            draw.center(c, toolLabel(), width / 2, height - 58, 44, colors.ink);
+            draw.center(c, toolLabel(home.tool), width / 2, height - 58, 44, colors.ink);
             return;
         }
         if (browser.inTray()) {

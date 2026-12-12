@@ -45,6 +45,7 @@ final class Hero extends SurfaceView
         h = wide ? 1080 : 960;
 
         frame = new FrameLayout(context);
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         frame.addView(this);
         touchLayer = new TouchLayer(context);
         frame.addView(touchLayer);
@@ -321,6 +322,10 @@ final class Hero extends SurfaceView
                 data.battery < 15 ? 0xffff5963 : 0xff26b5ed);
     }
 
+    void controlsChanged() {
+        touchLayer.access.changed();
+    }
+
     void selectionChanged() {
         if (!touchLayer.committing) touchLayer.reset();
     }
@@ -340,9 +345,74 @@ final class Hero extends SurfaceView
         private List<Entry> entries;
         private boolean tray;
 
+        private final CanvasAccess access;
+
         TouchLayer(Context context) {
             super(context);
             painter = new Studio(context);
+            access = new CanvasAccess(this, w, h, this::describe);
+        }
+
+        @Override
+        public CanvasAccess getAccessibilityNodeProvider() {
+            return access;
+        }
+
+        @Override
+        protected boolean dispatchHoverEvent(MotionEvent event) {
+            return access.hover(event) || super.dispatchHoverEvent(event);
+        }
+
+        private void describe(CanvasAccess out) {
+            Browser b = home.browser;
+            if (home.panels.open() || b.library == null || b.moving()) return;
+            float top = wide ? 128 : 114;
+            out.add("home", "Home", 0, 0, w / 2, top, () -> home.tab(Shelf.HOME))
+                    .extra("Menu", home.panels::menu);
+            int total = home.progress.isEmpty() ? home.achievements.total() : 0;
+            out.add(
+                    "settings",
+                    "Settings, "
+                            + home.date
+                            + ", "
+                            + home.clock
+                            + ", battery "
+                            + home.battery
+                            + " percent, "
+                            + (home.online ? "online" : "offline")
+                            + (total > 0 ? ", " + total + " achievements on account" : ""),
+                    w / 2,
+                    0,
+                    w,
+                    top,
+                    home.panels::settings);
+            Entry item = b.highlighted();
+            if (item == null) {
+                out.add("empty", b.title(), 0, top, w, h, null);
+                return;
+            }
+            String label = CanvasAccess.label(item);
+            if (!home.progress.isEmpty()) label += ", " + home.progress.replace(" / ", " of ");
+            String action =
+                    item.folder()
+                            ? "Open "
+                            : item.rom == null ? "App info for " : "Game details for ";
+            CanvasAccess.Control artwork =
+                    out.add("art/" + item.key, action + label, 0, top, w, h, home::details);
+            if (item.hero != null && item.logo != null)
+                artwork.hold(item.hideLogo ? "Show logo" : "Hide logo", home::toggleLogo);
+            List<Entry> titles = b.inTray() ? b.tray : b.items;
+            if (titles.size() > 1)
+                out.pages(
+                        step -> {
+                            if (b.inTray())
+                                home.focusTray(Math.floorMod(b.quick + step, titles.size()));
+                            else {
+                                home.tool = -1;
+                                b.go(Math.floorMod(b.cursor + step, titles.size()));
+                                home.changed();
+                            }
+                        });
         }
 
         private void reset() {

@@ -38,7 +38,7 @@ final class QuickTray {
                         CLAMP));
     }
 
-    private float x(int i) {
+    float x(int i) {
         return middle + (i - (browser.tray.size() - 1) * .5f) * step;
     }
 

@@ -94,10 +94,12 @@ final class Panels {
                     if (current == dialog) {
                         home.pad.stop();
                         current = null;
+                        home.controlsChanged();
                         home.main.post(home::refreshAppearance);
                     }
                 });
         dialog.show();
+        home.controlsChanged();
         decorate(dialog, colors, type);
         dialog.setOnKeyListener((d, code, event) -> handle(dialog, code, event));
         return dialog;

@@ -72,7 +72,10 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
                 @Override
                 public void run() {
                     updateStatus();
-                    if (hero != null) hero.bind();
+                    if (hero != null) {
+                        hero.controlsChanged();
+                        hero.bind();
+                    }
                     main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000);
                 }
             };
@@ -353,6 +356,7 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
 
     void updateProgress() {
         progress = achievements.progress(browser.highlighted());
+        if (visible) hero.controlsChanged();
         paint();
     }
 
@@ -399,6 +403,12 @@ public final class Home extends Activity implements DisplayManager.DisplayListen
         browser.quick = next;
         browser.shelf.reorder(Shelf.TRAY, browser.tray);
         saveTray();
+    }
+
+    void controlsChanged() {
+        if (!visible) return;
+        grid.getAccessibilityNodeProvider().changed();
+        hero.controlsChanged();
     }
 
     void toolbar(int index) {
