@@ -60,45 +60,73 @@ object Players {
                     RomProvider.uri(file).toString()
                 }
                 "%INJECT%=%ROM%" -> readShortcut(file)
-                else -> {
-                    val result =
-                        text
-                            .replace("%ANDROIDPACKAGE%", pkg)
-                            .replace("%INTERNALDATA%", "/data/user/0")
-                            .replace(
-                                "%EXTERNALDATA%",
-                                Environment.getExternalStorageDirectory().absolutePath,
-                            )
-                            .replace("%BASENAME%", Entry.stem(file))
-                    if ('%' in result || ".." in result.split('/'))
-                        throw IOException("Unsupported ES-DE argument for " + command.label)
-                    result
-                }
+                else ->
+                    expandValue(
+                        text,
+                        pkg,
+                        if ("%EXTERNALDATA%" in text)
+                            Environment.getExternalStorageDirectory().absolutePath
+                        else "",
+                        Entry.stem(file),
+                        command.label,
+                    )
             }
 
         for (word in command.arguments) {
             // Keep running emulators and their current tasks intact.
             if (word == "%ACTIVITY_CLEAR_TOP%" || word == "%ACTIVITY_CLEAR_TASK%") continue
-            val parameter = word.substringBefore('=').trim('%')
-            val argument = value(word.substringAfter('='))
+            val (parameter, rawArgument) = parseCommandWord(word, command.label)
+            val argument = value(rawArgument)
             when {
                 parameter == "ACTION" -> intent.action = argument
                 parameter == "CATEGORY" -> intent.addCategory(argument)
-                parameter == "DATA" -> intent.data = Uri.parse(argument)
+                parameter == "DATA" -> intent.setDataAndType(Uri.parse(argument), intent.type)
                 parameter == "MIMETYPE" -> intent.setDataAndType(intent.data, argument)
                 parameter.startsWith("EXTRA_") ->
-                    intent.putExtra(parameter.substringAfter('_'), argument)
+                    intent.putExtra(extraKey(parameter, command.label), argument)
                 parameter.startsWith("EXTRABOOL_") ->
-                    intent.putExtra(parameter.substringAfter('_'), argument.toBoolean())
+                    intent.putExtra(extraKey(parameter, command.label), argument.toBoolean())
                 parameter.startsWith("EXTRAINTEGER_") ->
                     intent.putExtra(
-                        parameter.substringAfter('_'),
+                        extraKey(parameter, command.label),
                         argument.toIntOrNull() ?: throw IOException("Invalid numeric game ID"),
                     )
                 else -> throw IOException("Unsupported ES-DE command for " + command.label)
             }
         }
         return intent
+    }
+
+    internal fun parseCommandWord(word: String, label: String): Pair<String, String> {
+        val eq = word.indexOf('=')
+        if (eq <= 2 || word[0] != '%' || word[eq - 1] != '%') {
+            throw IOException("Unsupported ES-DE command for " + label)
+        }
+        return word.substring(1, eq - 1) to word.substring(eq + 1)
+    }
+
+    internal fun extraKey(parameter: String, label: String): String {
+        val key = parameter.substringAfter('_')
+        if (key.isEmpty()) throw IOException("Unsupported ES-DE command for " + label)
+        return key
+    }
+
+    internal fun expandValue(
+        text: String,
+        pkg: String,
+        externalData: String,
+        basename: String,
+        label: String,
+    ): String {
+        val expanded =
+            text
+                .replace("%ANDROIDPACKAGE%", pkg)
+                .replace("%INTERNALDATA%", "/data/user/0")
+                .replace("%EXTERNALDATA%", externalData)
+        if (".." in expanded.split('/') || '%' in expanded.replace("%BASENAME%", "")) {
+            throw IOException("Unsupported ES-DE argument for " + label)
+        }
+        return expanded.replace("%BASENAME%", basename)
     }
 
     private fun available(pm: PackageManager, target: ComponentName): Boolean =
@@ -109,16 +137,23 @@ object Players {
             false
         }
 
-    private fun readShortcut(file: File): String {
+    internal fun readShortcut(file: File): String {
         if (file.length() !in 1..4096) throw IOException("Invalid game shortcut")
-        return file.readText().trim()
+        val content = file.readText().removePrefix("\uFEFF").trim()
+        if (content.isEmpty()) throw IOException("Invalid game shortcut")
+        return content
+    }
+
+    internal fun volumePrefix(isPrimary: Boolean, uuid: String?): String {
+        val id = if (isPrimary) "primary" else uuid ?: throw IOException("Storage unavailable")
+        return "$id:"
     }
 
     // Use each emulator's persisted system folder grant, including for nested playlists.
     private fun documentUri(context: Context, rom: File, folder: File): Uri {
         val volume = context.getSystemService(StorageManager::class.java).getStorageVolume(rom)
         val root = volume?.directory ?: throw IOException("Storage unavailable")
-        val prefix = (if (volume.isPrimary) "primary" else volume.uuid) + ":"
+        val prefix = volumePrefix(volume.isPrimary, volume.uuid)
         val tree =
             DocumentsContract.buildTreeDocumentUri(
                 "com.android.externalstorage.documents",

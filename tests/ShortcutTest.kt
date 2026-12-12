@@ -40,6 +40,22 @@ object ShortcutTest {
         check(pc.playerName(game("desktop", "Other variant")) == "Other variant")
         check(pc.player(game("steam", "Uninstalled")) == null)
         check(pc.player(game("steam")) { false }?.label == "STEAM")
+
+        // Empty %EXTRA_game_source%= must not hijack extensionless files.
+        val emptySource =
+            Platform(
+                "custom",
+                "Computer",
+                "custom",
+                "",
+                linkedMapOf(
+                    "Main" to "%EMULATOR_MAIN%",
+                    "Bad" to "%EMULATOR_BAD% %EXTRA_game_source%=",
+                ),
+                catalog,
+            )
+        val extensionless = Entry(emptySource, File("README"), emptyMap())
+        check(emptySource.player(extensionless)?.label == "Main")
         println("Mixed PC storefronts, desktop shortcuts and player overrides passed")
     }
 }

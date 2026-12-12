@@ -43,6 +43,7 @@ internal constructor(
                 else
                     arguments.firstOrNull { it.startsWith("%EXTRA_game_source%=") }
                         ?.substringAfter('=')
+                        ?.ifEmpty { null }
         }
     }
 
