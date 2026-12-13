@@ -736,8 +736,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun star(target: Entry) {
         val item = browser.index[target.key]
         if (item == null || item.folder()) return
-        item.favorite = !item.favorite
-        prefs.edit().putBoolean("star/" + item.key, item.favorite).apply()
+        Library.setFavorite(item, prefs, !item.favorite)
         browser.refreshFoldersFor(item)
         if (reading) {
             pendingEdits.add(item.key)

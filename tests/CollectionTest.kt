@@ -77,6 +77,14 @@ object CollectionTest {
             "ROM and app keys collided in tray: ${colBrowser.tray.map { it.key }}"
         }
 
+        val isolated = Preferences.create()
+        Library.setFavorite(collidingRom, isolated, true)
+        val freshRom = Entry(collidingPlatform, File("com.example.Main"), emptyMap())
+        val freshApp = Entry.app("com.example", "com.example.Main", "Example App")
+        Library.readPreferences(freshRom, isolated)
+        Library.readPreferences(freshApp, isolated)
+        check(freshRom.favorite && !freshApp.favorite) { "ROM favorite leaked to the app on rescan" }
+
         // Legacy unprefixed app keys in shelf, star/, and dual/ migrate transparently.
         val migBrowser = Browser()
         migBrowser.shelf.add(Shelf.TRAY, "test.app/test.app.Main")
