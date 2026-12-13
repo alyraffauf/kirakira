@@ -68,7 +68,7 @@ On the grid, move accessibility focus to a game, app or folder. Focus alone leav
 
 **Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. The **Settings** button on Home also has a **Menu** action. When a menu is open, the controls underneath it disappear from accessibility navigation.
 
-On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. KiraKira exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../README.md#screen-reader-checks) for coverage.
+On the companion, open **Brightness** for the adjustable slider. The control says which screens it will change. When the screen is blank, **Wake lower screen** is the only action. KiraKira exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../README.md#screen-reader-and-controller-checks) for coverage.
 
 ## Library and launching
 

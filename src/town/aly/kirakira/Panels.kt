@@ -645,16 +645,35 @@ class Panels(private val home: Home) {
         }
         val dialog = show(panel)
         dialog.window?.setLayout(1570, -2)
-        val first = dialog.getButton(if (progress.isEmpty()) -2 else -3)
-        first.post(first::requestFocus)
-        dialog.setOnKeyListener { d, code, event ->
-            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    scroll.smoothScrollBy(0, if (code == KeyEvent.KEYCODE_DPAD_UP) -180 else 180)
+        val actions =
+            listOfNotNull(
+                dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
+                dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE),
+            ).filter { it.visibility == View.VISIBLE }
+        val first = actions.first()
+        first.post { if (dialog.isShowing) first.requestFocusFromTouch() }
+        dialog.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    // Stick and hat events forwarded by Pad bypass Android's focus traversal.
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val index = actions.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
+                        val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                        actions[(index + step).coerceIn(actions.indices)].requestFocusFromTouch()
+                    }
+                    true
                 }
-                return@setOnKeyListener true
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        scroll.smoothScrollBy(0, if (code == KeyEvent.KEYCODE_DPAD_UP) -180 else 180)
+                    }
+                    true
+                }
+                else -> handle(dialog, code, event)
             }
-            return@setOnKeyListener handle(dialog, code, event)
         }
     }
 

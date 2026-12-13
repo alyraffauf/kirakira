@@ -7,17 +7,20 @@ import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.*
 
 /** A separate client of the installed launcher. No debug hooks or coordinates. */
 class Reader : Instrumentation() {
     private lateinit var ui: UiAutomation
-    private var checkPlayer = false
+    private var screen = "home"
     private val nodes = mutableListOf<AccessibilityNodeInfo>()
 
     override fun onCreate(args: Bundle) {
-        checkPlayer = args.getString("screen") == "companion"
+        screen = args.getString("screen", "home")
         start()
     }
 
@@ -30,7 +33,11 @@ class Reader : Instrumentation() {
                 (service.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) and
                     AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
             ui.serviceInfo = service
-            if (checkPlayer) checkCompanion() else checkHome()
+            when (screen) {
+                "companion" -> checkCompanion()
+                "details" -> checkDetails()
+                else -> checkHome()
+            }
             result.putString("stream", "\nKiraKira accessibility passed\n")
             finish(Activity.RESULT_OK, result)
         } catch (error: Throwable) {
@@ -142,6 +149,55 @@ class Reader : Instrumentation() {
         check(pager.isScrollable) { "Missing app page scroll action" }
         pager.act(ACTION_SCROLL_BACKWARD)
         find(previous)
+    }
+
+    private fun key(code: Int) {
+        val down = SystemClock.uptimeMillis()
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            val event = KeyEvent(down, SystemClock.uptimeMillis(), action, code, 0)
+            event.source = InputDevice.SOURCE_GAMEPAD
+            check(ui.injectInputEvent(event, true)) { "Could not send key $code" }
+        }
+    }
+
+    private fun stick(x: Float) {
+        for (value in floatArrayOf(x, 0f)) {
+            val now = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, value, 0f, 0)
+            event.source = InputDevice.SOURCE_JOYSTICK
+            check(ui.injectInputEvent(event, true)) { "Could not send stick movement" }
+            event.recycle()
+        }
+    }
+
+    private fun checkDetails() {
+        fun focused(label: String) = await("controller focus on $label") {
+            it.label == label && it.isFocused
+        }
+        fun game() = await("selected game") {
+            it.isSelected && it.actionList.any { action -> action.label == "Game details" }
+        }
+        val selected = game().label
+        key(KeyEvent.KEYCODE_BUTTON_X)
+        find("Play")
+        val achievements = nodes.firstOrNull { it.label.startsWith("Achievements ") }
+        if (achievements != null) {
+            focused(achievements.label)
+            stick(1f)
+        }
+        focused("Back")
+        stick(1f)
+        focused("Play")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        focused("Play")
+        stick(-1f)
+        focused("Back")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        focused("Play")
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        focused("Back")
+        key(KeyEvent.KEYCODE_BUTTON_A)
+        check(game().label == selected) { "Back changed the selected game" }
     }
 
     private fun checkCompanion() {

@@ -153,11 +153,12 @@ Run `./test.sh` for host tests. To replay a property failure, run the command pr
 
 Use `./art/render.sh` with resvg 0.50 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
 
-### Screen reader checks
+### Screen reader and controller checks
 
-Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily and needs at least two pages of apps.
+Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily. The Home and companion checks need at least two pages of apps.
 
 - Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**.
+- Highlight a game and run `./tests/device/run.sh details` to check controller focus and return to the same game without launching it.
 - Launch a single-screen app such as Clock and run `./tests/device/run.sh companion` with the lower screen awake.
 
 The client checks Android accessibility actions and bounds. Spoken labels, focus order across displays and controller focus in the game still need a person to check them.
