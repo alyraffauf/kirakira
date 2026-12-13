@@ -18,7 +18,7 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
     fun page(): Int = relative(0)
 
     fun relative(step: Int): Int =
-        if (pages <= 1) 0 else Math.floorMod(selectedPage + crossed + step, pages)
+        if (pages <= 1) 0 else Math.floorMod(selectedPage.toLong() + crossed + step, pages)
 
     fun offset(): Float = offset
 
@@ -61,7 +61,9 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
     fun settle(step: Int, now: Long) {
         if (!advance(step)) return
         released = now
-        var distance = offset + (step - crossed) * width
+        // Remove full laps before converting to pixels so large steps retain the visible offset.
+        val steps = (step.toLong() - crossed) % pages
+        var distance = offset + steps * width
         val lap = pages * width
         if (lap > 0f && abs(distance) >= lap) {
             distance %= lap
@@ -92,7 +94,7 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
 
     private fun advance(direction: Int): Boolean {
         if (pages <= 1) return false
-        selectedPage = Math.floorMod(selectedPage + direction, pages)
+        selectedPage = Math.floorMod(selectedPage.toLong() + direction, pages)
         return true
     }
 
