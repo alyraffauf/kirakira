@@ -38,7 +38,6 @@ internal class PageView(
     private var pressed: Target? = null
     private val selection = TileFocus(paint.draw, colors)
     private var selectedIndex = -1
-    private var departing = -1
 
     private class Target(
         val id: String,
@@ -174,8 +173,8 @@ internal class PageView(
         if (moved) {
             val grid = page.isGrid && pages.index < count
             val jump = changed || !grid || selectedIndex !in 0 until count
-            departing = if (jump) -1 else selectedIndex
             selection.move(
+                if (grid) pages.index else -1,
                 if (grid) tileX(pages.index, count) else 640f,
                 if (grid) tileY(pages.index, count) else footerY,
                 SystemClock.uptimeMillis(),
@@ -314,10 +313,11 @@ internal class PageView(
             val count = page.tileCount(pages.items.size)
             val base = pages.layout.tile
             for (i in 0 until count) {
-                if (i != pages.index) section(c, i, count, 1f)
-            }
-            if (departing in 0 until count) {
-                selection.settle(c, base, elapsed) { section(c, departing, count, it) }
+                if (i == pages.index) continue
+                val departure = selection.motion.departing(i)
+                if (departure != null) {
+                    selection.settle(c, base, elapsed, departure) { section(c, i, count, it) }
+                } else section(c, i, count, 1f)
             }
             if (pages.index < count) {
                 selection.selected(c, base, elapsed, home.art.halo) {

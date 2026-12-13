@@ -6,6 +6,8 @@ import kotlin.math.abs
 
 /** One focus transition for Home, Menu and Settings. Callers supply just the tile contents. */
 internal class TileFocus(private val draw: Studio, private val colors: Palette) {
+    val motion = TileMotion()
+
     var fromX = 0f
         private set
 
@@ -33,9 +35,11 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
         )
     private val gleam = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = light }
 
-    fun move(x: Float, y: Float, now: Long, jump: Boolean, animate: Boolean = true) {
+    fun move(index: Int, x: Float, y: Float, now: Long, jump: Boolean, animate: Boolean = true) {
         // Begin the next hop where the cursor actually was, even during a fast reversal.
-        val fraction = Motion.spring(Motion.progress(now - started, HOP), 1.08f)
+        val elapsed = now - started
+        motion.move(index, elapsed, jump || !animate)
+        val fraction = TileMotion.spring(elapsed)
         fromX = if (jump) x else fromX + (toX - fromX) * fraction
         fromY = if (jump) y else fromY + (toY - fromY) * fraction
         toX = x
@@ -47,14 +51,22 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
         if (!dragging && ValueAnimator.areAnimatorsEnabled()) maxOf(0L, frame - started)
         else DURATION
 
-    fun finishedHop(elapsed: Long) = elapsed >= HOP && (fromX != toX || fromY != toY)
+    fun finishedHop(elapsed: Long) =
+        elapsed >= TileMotion.HOP && (motion.departures.isNotEmpty() || fromX != toX || fromY != toY)
 
-    inline fun settle(c: Canvas, tile: Float, elapsed: Long, paint: (Float) -> Unit) {
-        if (elapsed >= 145) return
-        val decay = 1f - Motion.smooth(Motion.progress(elapsed, 145))
+    inline fun settle(
+        c: Canvas,
+        tile: Float,
+        elapsed: Long,
+        departure: TileMotion.Departure,
+        paint: (Float) -> Unit,
+    ) {
+        // Keep painting at rest until the caller returns this tile to the static grid.
+        val decay = departure.remaining(elapsed)
+        if (decay == 0f) return paint(1f)
         c.save()
-        c.translate(0f, -tile * TileLayout.LIFT * decay)
-        paint(1f + TileLayout.ZOOM * decay)
+        c.translate(0f, -tile * TileLayout.LIFT * departure.lift * decay)
+        paint(1f + departure.zoom * decay)
         c.restore()
     }
 
@@ -67,18 +79,15 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
         moving: Boolean = false,
         paint: (Float) -> Unit,
     ) {
-        val time = Motion.progress(elapsed, HOP)
-        val spring = Motion.spring(time, 1.08f)
+        val time = Motion.progress(elapsed, TileMotion.HOP)
+        val spring = TileMotion.spring(elapsed)
         val x = fromX + (toX - fromX) * spring
         val y = fromY + (toY - fromY) * spring
-        val pop = Motion.progress(elapsed, 310)
-        val scale = (1 + TileLayout.ZOOM * spring + .062f * Motion.peak(pop)) * press
+        val scale = (1f + motion.zoom(elapsed, spring)) * press
         c.save()
-        // Let the halo flow smoothly from the departing tile into the lifted tile.
-        val haloX = toX + (x - toX) * .28f
-        val haloY = toY + (y - toY) * .28f - tile * TileLayout.LIFT * spring
-        draw.systemTile.glow(c, haloX, haloY, tile * scale, halo)
-        c.translate(0f, -tile * TileLayout.LIFT * spring)
+        c.translate(0f, -tile * TileLayout.LIFT * motion.lift(spring))
+        // The glow has an opaque core. Keep it under the glass while the tick travels.
+        draw.systemTile.glow(c, toX, toY, tile * scale, halo)
         paint(scale)
         val shine = Motion.progress(elapsed - 65, 357)
         if (shine > 0 && shine < 1) {
@@ -151,7 +160,6 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
     }
 
     companion object {
-        private const val HOP = 198
         const val DURATION = 422L
     }
 }

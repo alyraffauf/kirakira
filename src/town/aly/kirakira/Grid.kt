@@ -51,7 +51,6 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private val focus: View
     private var oldStart = -1
     private var oldTab = ""
-    private var prevCursor = -1
     private var prevQuick = -1
     private var oldQuick = -1
     private var trayStarted = 0L
@@ -66,6 +65,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private var focusTight = false
     private val tightenFocus = Runnable {
         if (focusTight && width > 0 && height > 0) {
+            // Return settled tiles to the cached page in the same frame we shrink the child.
+            if (selection.motion.departures.isNotEmpty()) {
+                selection.motion.departures.clear()
+                invalidate()
+                focus.invalidate()
+            }
             layoutFocus(true)
         }
     }
@@ -142,16 +147,13 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             arriving = !committing && android.animation.ValueAnimator.areAnimatorsEnabled()
         }
         turnDirection = 0
-        val samePageMove =
-            !jump && !committing && !dragging && !browser.inTray() && home.tool < 0
-        prevCursor = if (samePageMove && oldCursor != browser.cursor) oldCursor else -1
-        oldCursor = browser.cursor
         if (oldQuick != browser.quick) {
             prevQuick = oldQuick
             oldQuick = browser.quick
             trayStarted = now
         }
-        selection.move(x, y, now, jump, !committing && !dragging)
+        val index = if (browser.inTray() || home.tool >= 0) -1 else browser.cursor
+        selection.move(index, x, y, now, jump, !committing && !dragging)
         val initial = oldStart < 0
         oldStart = browser.start()
         oldTab = browser.tab
@@ -168,8 +170,6 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         focus.invalidate()
         invalidate()
     }
-
-    private var oldCursor = -1
 
     private fun toolProgress(now: Long): Float =
         if (android.animation.ValueAnimator.areAnimatorsEnabled())
@@ -198,9 +198,14 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     override fun onDraw(c: Canvas) {
-        if (width.toFloat() != logicalWidth || height.toFloat() != logicalHeight) {
-            c.scale(width / logicalWidth, height / logicalHeight)
-        }
+        // dispatchDraw uses this same canvas. The focus child applies the panel scale itself.
+        val save = c.save()
+        c.scale(width / logicalWidth, height / logicalHeight)
+        drawGrid(c)
+        c.restoreToCount(save)
+    }
+
+    private fun drawGrid(c: Canvas) {
         val field = home.art.field
         if (field == null) {
             c.drawColor(colors.canvas)
@@ -304,8 +309,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         c.save()
         c.translate(dx, 0f)
         val end = pageEnd(start, browser.capacity(), browser.items.size)
+        val focused = home.tool < 0 && !browser.inTray()
         for (i in start until end) {
-            if (i == browser.cursor && home.tool < 0 && !browser.inTray()) continue
+            if (focused && (i == browser.cursor || selection.motion.departing(i) != null)) continue
             if (dx != 0f && abs(x(i) + dx - logicalWidth / 2) > logicalWidth / 2 + tile * .7f)
                 continue
             if (arriving) {
@@ -331,8 +337,10 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         var rightX = if (tight) selection.toX else maxOf(selection.fromX, selection.toX)
         var topY = if (tight) selection.toY else minOf(selection.fromY, selection.toY)
         var bottomY = if (tight) selection.toY else maxOf(selection.fromY, selection.toY)
-        val depart = prevCursor
-        if (!tight && depart >= 0 && depart < browser.items.size) {
+        val departures = selection.motion.departures
+        for (n in departures.indices) {
+            val depart = departures[n].index
+            if (depart !in browser.items.indices) continue
             val dx = x(depart)
             val dy = y(depart)
             leftX = minOf(leftX, dx)
@@ -371,12 +379,19 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         if (browser.selected() == null || home.tool >= 0 || browser.inTray()) return
         val elapsed = selection.elapsed(drawingTime, dragging)
         val press = if (heldIndex == browser.cursor && !dragging) .935f else 1f
+        val departures = selection.motion.departures
+        for (n in departures.indices) {
+            val depart = departures[n].index
+            if (depart !in browser.items.indices) continue
+            if (arriving) {
+                c.save()
+                enter(c, x(depart), y(depart))
+            }
+            selection.settle(c, tile, elapsed, departures[n]) { game(c, depart, it) }
+            if (arriving) c.restore()
+        }
         c.save()
         if (arriving) enter(c, selection.toX, selection.toY)
-        val depart = prevCursor
-        if (depart in browser.items.indices && depart != browser.cursor) {
-            selection.settle(c, tile, elapsed) { game(c, depart, it) }
-        }
         selection.selected(c, tile, elapsed, home.art.halo, press, browser.moving()) {
             game(c, browser.cursor, it)
         }
