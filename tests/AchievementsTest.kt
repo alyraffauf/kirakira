@@ -32,6 +32,10 @@ object AchievementsTest {
         check(!Achievements.isFresh(now, now - 400_000L))
         check(!Achievements.isFresh(now, now + 86_400_000L)) { "Future timestamp locked out refresh" }
 
+        check(!Achievements.isFresh(Long.MIN_VALUE, Long.MAX_VALUE)) {
+            "A future sync timestamp wrapped into a fresh result"
+        }
+
         // Swapping a ROM while keeping games.size equal must change the library fingerprint.
         val a = Entry(Fixtures.ADVANCE, File("Alpha.gba"), emptyMap())
         val b = Entry(Fixtures.ADVANCE, File("Beta.gba"), emptyMap())

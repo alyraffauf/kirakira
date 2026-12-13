@@ -321,7 +321,8 @@ class Achievements(private val home: Home) {
 
         internal data class BadgeList(val text: String, val awarded: Int, val total: Int)
 
-        internal fun isFresh(now: Long, last: Long): Boolean = (now - last) in 0 until FRESH_MS
+        internal fun isFresh(now: Long, last: Long): Boolean =
+            now >= last && (now - last) in 0 until FRESH_MS
 
         internal fun libraryFingerprint(games: List<Entry>): String =
             fingerprint(
