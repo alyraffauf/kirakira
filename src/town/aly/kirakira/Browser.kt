@@ -156,11 +156,9 @@ class Browser {
         if (!any) return
         refreshTray()
         if (overview()) {
-            val focused = items.getOrNull(cursor)?.key
-            items.clear()
-            items.addAll(shelf.resolve(Shelf.HOME, index))
+            // Refresh snapshots in place. A move preview can differ from the saved order.
+            items.replaceAll { index[it.key] ?: it }
             cursor = cursor.coerceIn(0, maxOf(0, items.size - 1))
-            if (focused != null) focus(focused)
         }
     }
 

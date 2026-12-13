@@ -96,6 +96,28 @@ object LibraryTest {
         return e
     }
 
+    private fun refreshDuringMove() {
+        val browser = Browser()
+        val first = example(1)
+        val second = example(2)
+        val folder = browser.shelf.create("Games")
+        browser.shelf.add(folder, first.key)
+        browser.shelf.add(folder, second.key)
+        browser.shelf.add(Shelf.HOME, first.key)
+        browser.rebuild(Library().apply { games.addAll(listOf(first, second)) })
+        browser.open(Shelf.HOME)
+        browser.beginMove()
+        browser.go(1)
+        first.favorite = true
+        browser.refreshFoldersFor(first)
+        browser.finishMove(true)
+        check(
+            browser.shelf.order(Shelf.HOME) == listOf(first.key, folder),
+            "artwork refresh discarded the pending move",
+        )
+        check(browser.selected()?.hero == first.cover, "move kept stale folder artwork")
+    }
+
     private fun shelfTests() {
         val gba = Entry("gba", "Game Boy Advance", Fixtures.ADVANCE)
         val a = example(1)
@@ -407,6 +429,7 @@ object LibraryTest {
         browser.move(1)
         check(browser.cursor == 0, "wrap to start")
         shelfTests()
+        refreshDuringMove()
         trayTests()
         padTests()
         appearanceTests()
