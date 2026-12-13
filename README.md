@@ -16,6 +16,7 @@ Browse your library on the lower display while the upper display shows folder ca
 <p align="center"><em>All screenshots show both displays of a Retroid Pocket Duo Lite at native proportions. <a href="docs/screenshots/library.webp">See inside a game folder.</a></em></p>
 
 <p align="center">
+  <a href="#in-game-companion">Companion</a> ·
   <a href="#settings">Settings</a> ·
   <a href="#themes">Themes</a> ·
   <a href="#install">Install</a> ·
@@ -28,9 +29,18 @@ Browse your library on the lower display while the upper display shows folder ca
 ## Highlights
 
 - **Reads your ES-DE library.** KiraKira discovers systems, emulators, metadata, favorites, and artwork from ES-DE on removable or internal storage, and supports [PC shortcuts](docs/guide.md#pc-games). Your ROMs and saves stay untouched.
-- **Built for two screens.** Single-screen games open an in-game lower companion with a session timer, RetroAchievements progress, pinned shortcuts, an app drawer, and screen dimming or blanking. Dual-screen games keep both displays.
+- **Built for two screens.** Single-screen games leave the lower display free for the companion. Dual-screen games keep both displays.
 - **Yours to arrange.** Pin games beside systems, build mixed folders of games and apps, pick custom folder tiles and banners, and keep up to eight shortcuts in the bottom tray.
 - **Fast and quiet.** KiraKira renders the grid and artwork independently, decodes covers off both UI paths, and stops scheduling frames at rest.
+
+## In-game companion
+
+While you play on the upper screen, the [companion](docs/guide.md#in-game-companion) keeps your session timer, RetroAchievements progress, and pinned shortcuts within reach. Tap **Apps** or swipe up to open the app drawer without covering the game.
+
+<p align="center">
+  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Mario Kart: Super Circuit at the starting line above the companion’s game artwork, session timer, and pinned shortcuts."></a>
+  <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country 2 on the upper screen with the companion’s app drawer open below."></a>
+</p>
 
 ## Settings
 
