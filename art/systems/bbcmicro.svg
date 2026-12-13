@@ -1,26 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-bbcmicro-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
-<linearGradient id="luma-bbcmicro-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-bbcmicro-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
-<linearGradient id="luma-bbcmicro-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-</defs>
-<path d="M7 17H93A4 4 0 0 1 97 21V79A4 4 0 0 1 93 83H7A4 4 0 0 1 3 79V21A4 4 0 0 1 7 17Z" fill="url(#luma-bbcmicro-beige)"/>
-<path d="M9.6 21.5H90.4A1.6 1.6 0 0 1 92 23.1V25.3A1.6 1.6 0 0 1 90.4 26.9H9.6A1.6 1.6 0 0 1 8 25.3V23.1A1.6 1.6 0 0 1 9.6 21.5Z" fill="url(#luma-bbcmicro-ink)"/>
-<path d="M10.5 30.5H89.5A2.5 2.5 0 0 1 92 33V74.5A2.5 2.5 0 0 1 89.5 77H10.5A2.5 2.5 0 0 1 8 74.5V33A2.5 2.5 0 0 1 10.5 30.5Z" fill="url(#luma-bbcmicro-ink)"/>
-<path d="M12.7 34H16.5A1.2 1.2 0 0 1 17.7 35.2V37.8A1.2 1.2 0 0 1 16.5 39H12.7A1.2 1.2 0 0 1 11.5 37.8V35.2A1.2 1.2 0 0 1 12.7 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M20.55 34H24.35A1.2 1.2 0 0 1 25.55 35.2V37.8A1.2 1.2 0 0 1 24.35 39H20.55A1.2 1.2 0 0 1 19.35 37.8V35.2A1.2 1.2 0 0 1 20.55 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M28.4 34H32.2A1.2 1.2 0 0 1 33.4 35.2V37.8A1.2 1.2 0 0 1 32.2 39H28.4A1.2 1.2 0 0 1 27.2 37.8V35.2A1.2 1.2 0 0 1 28.4 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M36.25 34H40.05A1.2 1.2 0 0 1 41.25 35.2V37.8A1.2 1.2 0 0 1 40.05 39H36.25A1.2 1.2 0 0 1 35.05 37.8V35.2A1.2 1.2 0 0 1 36.25 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M44.1 34H47.9A1.2 1.2 0 0 1 49.1 35.2V37.8A1.2 1.2 0 0 1 47.9 39H44.1A1.2 1.2 0 0 1 42.9 37.8V35.2A1.2 1.2 0 0 1 44.1 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M51.95 34H55.75A1.2 1.2 0 0 1 56.95 35.2V37.8A1.2 1.2 0 0 1 55.75 39H51.95A1.2 1.2 0 0 1 50.75 37.8V35.2A1.2 1.2 0 0 1 51.95 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M59.8 34H63.6A1.2 1.2 0 0 1 64.8 35.2V37.8A1.2 1.2 0 0 1 63.6 39H59.8A1.2 1.2 0 0 1 58.6 37.8V35.2A1.2 1.2 0 0 1 59.8 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M67.65 34H71.45A1.2 1.2 0 0 1 72.65 35.2V37.8A1.2 1.2 0 0 1 71.45 39H67.65A1.2 1.2 0 0 1 66.45 37.8V35.2A1.2 1.2 0 0 1 67.65 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M75.5 34H79.3A1.2 1.2 0 0 1 80.5 35.2V37.8A1.2 1.2 0 0 1 79.3 39H75.5A1.2 1.2 0 0 1 74.3 37.8V35.2A1.2 1.2 0 0 1 75.5 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M83.35 34H87.15A1.2 1.2 0 0 1 88.35 35.2V37.8A1.2 1.2 0 0 1 87.15 39H83.35A1.2 1.2 0 0 1 82.15 37.8V35.2A1.2 1.2 0 0 1 83.35 34Z" fill="url(#luma-bbcmicro-red)"/>
-<path d="M13 46H87M13 52.8H87M13 59.6H87" fill="none" stroke="url(#luma-bbcmicro-slate)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M30.2 65.4H65.8A2.2 2.2 0 0 1 68 67.6V67.6A2.2 2.2 0 0 1 65.8 69.8H30.2A2.2 2.2 0 0 1 28 67.6V67.6A2.2 2.2 0 0 1 30.2 65.4Z" fill="url(#luma-bbcmicro-slate)"/>
-<path d="M11.1 70.5A1.4 1.4 0 1 1 13.9 70.5A1.4 1.4 0 1 1 11.1 70.5Z" fill="#ffbe2e"/>
-<path d="M16.1 70.5A1.4 1.4 0 1 1 18.9 70.5A1.4 1.4 0 1 1 16.1 70.5Z" fill="#ffbe2e"/>
-<path d="M21.1 70.5A1.4 1.4 0 1 1 23.9 70.5A1.4 1.4 0 1 1 21.1 70.5Z" fill="#ffbe2e"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Acorn - BBC Micro</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <path d="m251.988 111.556-4-72-.42-7.556h-7.568-224-7.568l-.42 7.556-4 72-.012.222v.222 104 8h8 232 8v-8-104-.222z" fill="#fff" opacity=".5"/>
+  <path d="m12 112h232v104h-232z" fill="#d9d4bc"/>
+  <path d="m20 132h216v76h-216z" fill="#404040"/>
+  <path d="m48 148h176v48h-176z" fill="#1a1a1a"/>
+  <path d="m80 136h104v8h-104z" fill="#7b0000"/>
+  <path d="m244 112h-232l4-72h224z" fill="#d9d4bc"/>
+  <path d="m20 116h216v16h-216z" fill="#737373"/>
+  <path d="m27 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m31 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m35 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m39 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m43 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m47 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m51 128c.552 0 1-.448 1-1v-6c0-.552-.448-1-1-1-.552 0-1 .448-1 1v6c0 .552.448 1 1 1z" fill="#595959"/>
+  <path d="m76 136h8v8h-8z" fill="#b80000"/>
+  <path d="m88 136h8v8h-8z" fill="#b80000"/>
+  <path d="m100 136h8v8h-8z" fill="#b80000"/>
+  <path d="m112 136h8v8h-8z" fill="#b80000"/>
+  <path d="m124 136h8v8h-8z" fill="#b80000"/>
+  <path d="m136 136h8v8h-8z" fill="#b80000"/>
+  <path d="m148 136h8v8h-8z" fill="#b80000"/>
+  <path d="m160 136h8v8h-8z" fill="#b80000"/>
+  <path d="m172 136h8v8h-8z" fill="#b80000"/>
+  <g fill="#333">
+    <path d="m184 136h8v8h-8z"/>
+    <path d="m48 148h8v8h-8z"/>
+    <path d="m44 172h8v8h-8z"/>
+    <path d="m76 184h8v8h-8z"/>
+    <path d="m88 184h8v8h-8z"/>
+    <path d="m84 196h88v8h-88z"/>
+    <path d="m100 184h8v8h-8z"/>
+    <path d="m112 184h8v8h-8z"/>
+    <path d="m124 184h8v8h-8z"/>
+    <path d="m136 184h8v8h-8z"/>
+    <path d="m148 184h8v8h-8z"/>
+    <path d="m160 184h8v8h-8z"/>
+    <path d="m172 184h8v8h-8z"/>
+    <path d="m184 184h12v8h-12z"/>
+    <path d="m200 184h8v8h-8z"/>
+    <path d="m212 184h8v8h-8z"/>
+    <path d="m56 184h16v8h-16z"/>
+    <path d="m56 172h8v8h-8z"/>
+    <path d="m68 172h8v8h-8z"/>
+    <path d="m80 172h8v8h-8z"/>
+    <path d="m92 172h8v8h-8z"/>
+    <path d="m104 172h8v8h-8z"/>
+    <path d="m116 172h8v8h-8z"/>
+    <path d="m128 172h8v8h-8z"/>
+    <path d="m140 172h8v8h-8z"/>
+    <path d="m152 172h8v8h-8z"/>
+    <path d="m164 172h8v8h-8z"/>
+    <path d="m176 172h8v8h-8z"/>
+    <path d="m188 172h8v8h-8z"/>
+    <path d="m200 172h20v8h-20z"/>
+    <path d="m48 160h12v8h-12z"/>
+    <path d="m60 148h8v8h-8z"/>
+    <path d="m64 160h8v8h-8z"/>
+    <path d="m76 160h8v8h-8z"/>
+    <path d="m88 160h8v8h-8z"/>
+    <path d="m100 160h8v8h-8z"/>
+    <path d="m112 160h8v8h-8z"/>
+    <path d="m124 160h8v8h-8z"/>
+    <path d="m136 160h8v8h-8z"/>
+    <path d="m148 160h8v8h-8z"/>
+    <path d="m160 160h8v8h-8z"/>
+    <path d="m172 160h8v8h-8z"/>
+    <path d="m184 160h8v8h-8z"/>
+    <path d="m196 160h8v8h-8z"/>
+    <path d="m208 160h8v8h-8z"/>
+    <path d="m220 160h8v8h-8z"/>
+    <path d="m72 148h8v8h-8z"/>
+    <path d="m84 148h8v8h-8z"/>
+    <path d="m96 148h8v8h-8z"/>
+    <path d="m108 148h8v8h-8z"/>
+    <path d="m120 148h8v8h-8z"/>
+    <path d="m132 148h8v8h-8z"/>
+    <path d="m144 148h8v8h-8z"/>
+    <path d="m156 148h8v8h-8z"/>
+    <path d="m168 148h8v8h-8z"/>
+    <path d="m180 148h8v8h-8z"/>
+    <path d="m192 148h8v8h-8z"/>
+    <path d="m204 148h8v8h-8z"/>
+    <path d="m216 148h8v8h-8z"/>
+  </g>
+  <circle cx="50" cy="202" fill="#3d0000" r="2"/>
+  <circle cx="74" cy="202" fill="#3d0000" r="2"/>
+  <circle cx="62" cy="202" fill="#f00" r="2"/>
 </svg>

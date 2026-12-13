@@ -1,27 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-atari5200-orange" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffa53f"/><stop offset="1" stop-color="#f8692a"/></linearGradient>
-<linearGradient id="luma-atari5200-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-<linearGradient id="luma-atari5200-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
-<linearGradient id="luma-atari5200-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-</defs>
-<path d="M28.7 33H29.3A2.2 2.2 0 0 1 31.5 35.2V44.8A2.2 2.2 0 0 1 29.3 47H28.7A2.2 2.2 0 0 1 26.5 44.8V35.2A2.2 2.2 0 0 1 28.7 33ZM70.7 33H71.3A2.2 2.2 0 0 1 73.5 35.2V44.8A2.2 2.2 0 0 1 71.3 47H70.7A2.2 2.2 0 0 1 68.5 44.8V35.2A2.2 2.2 0 0 1 70.7 33Z" fill="url(#luma-atari5200-orange)"/>
-<path d="M36 3H64A7 7 0 0 1 71 10V90A7 7 0 0 1 64 97H36A7 7 0 0 1 29 90V10A7 7 0 0 1 36 3Z" fill="url(#luma-atari5200-slate)"/>
-<path d="M37.9 8H42.1A1.4 1.4 0 0 1 43.5 9.4V9.4A1.4 1.4 0 0 1 42.1 10.8H37.9A1.4 1.4 0 0 1 36.5 9.4V9.4A1.4 1.4 0 0 1 37.9 8Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M47.9 8H52.1A1.4 1.4 0 0 1 53.5 9.4V9.4A1.4 1.4 0 0 1 52.1 10.8H47.9A1.4 1.4 0 0 1 46.5 9.4V9.4A1.4 1.4 0 0 1 47.9 8Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M57.9 8H62.1A1.4 1.4 0 0 1 63.5 9.4V9.4A1.4 1.4 0 0 1 62.1 10.8H57.9A1.4 1.4 0 0 1 56.5 9.4V9.4A1.4 1.4 0 0 1 57.9 8Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M40 26.5A10 10 0 1 1 60 26.5A10 10 0 1 1 40 26.5Z" fill="url(#luma-atari5200-ink)"/>
-<path d="M44.6 26.5A5.4 5.4 0 1 1 55.4 26.5A5.4 5.4 0 1 1 44.6 26.5Z" fill="url(#luma-atari5200-slate)"/>
-<path d="M36.8 45H40.8A1.6 1.6 0 0 1 42.4 46.6V49.8A1.6 1.6 0 0 1 40.8 51.4H36.8A1.6 1.6 0 0 1 35.2 49.8V46.6A1.6 1.6 0 0 1 36.8 45Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M48 45H52A1.6 1.6 0 0 1 53.6 46.6V49.8A1.6 1.6 0 0 1 52 51.4H48A1.6 1.6 0 0 1 46.4 49.8V46.6A1.6 1.6 0 0 1 48 45Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M59.2 45H63.2A1.6 1.6 0 0 1 64.8 46.6V49.8A1.6 1.6 0 0 1 63.2 51.4H59.2A1.6 1.6 0 0 1 57.6 49.8V46.6A1.6 1.6 0 0 1 59.2 45Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M36.8 55.5H40.8A1.6 1.6 0 0 1 42.4 57.1V60.3A1.6 1.6 0 0 1 40.8 61.9H36.8A1.6 1.6 0 0 1 35.2 60.3V57.1A1.6 1.6 0 0 1 36.8 55.5Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M48 55.5H52A1.6 1.6 0 0 1 53.6 57.1V60.3A1.6 1.6 0 0 1 52 61.9H48A1.6 1.6 0 0 1 46.4 60.3V57.1A1.6 1.6 0 0 1 48 55.5Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M59.2 55.5H63.2A1.6 1.6 0 0 1 64.8 57.1V60.3A1.6 1.6 0 0 1 63.2 61.9H59.2A1.6 1.6 0 0 1 57.6 60.3V57.1A1.6 1.6 0 0 1 59.2 55.5Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M36.8 66H40.8A1.6 1.6 0 0 1 42.4 67.6V70.8A1.6 1.6 0 0 1 40.8 72.4H36.8A1.6 1.6 0 0 1 35.2 70.8V67.6A1.6 1.6 0 0 1 36.8 66Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M48 66H52A1.6 1.6 0 0 1 53.6 67.6V70.8A1.6 1.6 0 0 1 52 72.4H48A1.6 1.6 0 0 1 46.4 70.8V67.6A1.6 1.6 0 0 1 48 66Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M59.2 66H63.2A1.6 1.6 0 0 1 64.8 67.6V70.8A1.6 1.6 0 0 1 63.2 72.4H59.2A1.6 1.6 0 0 1 57.6 70.8V67.6A1.6 1.6 0 0 1 59.2 66Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M36.8 76.5H40.8A1.6 1.6 0 0 1 42.4 78.1V81.3A1.6 1.6 0 0 1 40.8 82.9H36.8A1.6 1.6 0 0 1 35.2 81.3V78.1A1.6 1.6 0 0 1 36.8 76.5Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M48 76.5H52A1.6 1.6 0 0 1 53.6 78.1V81.3A1.6 1.6 0 0 1 52 82.9H48A1.6 1.6 0 0 1 46.4 81.3V78.1A1.6 1.6 0 0 1 48 76.5Z" fill="url(#luma-atari5200-pearl)"/>
-<path d="M59.2 76.5H63.2A1.6 1.6 0 0 1 64.8 78.1V81.3A1.6 1.6 0 0 1 63.2 82.9H59.2A1.6 1.6 0 0 1 57.6 81.3V78.1A1.6 1.6 0 0 1 59.2 76.5Z" fill="url(#luma-atari5200-pearl)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Atari - 5200</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m4 236h248v-216h-248z"/>
+  </clipPath>
+  <clipPath id="c">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <g transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#a)">
+      <g clip-path="url(#b)" opacity=".5">
+        <path d="m0 0h-8-232-8v-8-200-8h8 232 8v8 200z" fill="#fff" transform="translate(252 236)"/>
+      </g>
+    </g>
+    <path d="m244 28h-232v200h232z" fill="#404040"/>
+    <path d="m244 83.467h-232v48h232z" fill="#999"/>
+    <g clip-path="url(#c)" fill="#333">
+      <path d="m0 0h-59.733c-1.178 0-2.133-.896-2.133-2v-12c0-1.104.955-2 2.133-2h59.733c1.179 0 2.134.896 2.134 2v12c0 1.104-.955 2-2.134 2" transform="translate(157.8662 151.4668)"/>
+      <path d="m80 47.467h4v8h-4z"/>
+      <path d="m88 47.467h4v8h-4z"/>
+      <path d="m64 47.467h4v8h-4z"/>
+      <path d="m72 47.467h4v8h-4z"/>
+      <path d="m96 47.467h4v8h-4z"/>
+      <path d="m120 47.467h4v8h-4z"/>
+      <path d="m104 47.467h4v8h-4z"/>
+      <path d="m112 47.467h4v8h-4z"/>
+      <path d="m24 47.467h4v8h-4z"/>
+      <path d="m32 47.467h4v8h-4z"/>
+      <path d="m16 47.467h4v8h-4z"/>
+      <path d="m48 47.467h4v8h-4z"/>
+      <path d="m232 47.467h4v8h-4z"/>
+      <path d="m40 47.467h4v8h-4z"/>
+      <path d="m56 47.467h4v8h-4z"/>
+      <path d="m200 47.467h4v8h-4z"/>
+      <path d="m192 47.467h4v8h-4z"/>
+      <path d="m208 47.467h4v8h-4z"/>
+      <path d="m224 47.467h4v8h-4z"/>
+      <path d="m184 47.467h4v8h-4z"/>
+      <path d="m216 47.467h4v8h-4z"/>
+      <path d="m152 47.467h4v8h-4z"/>
+      <path d="m144 47.467h4v8h-4z"/>
+      <path d="m176 47.467h4v8h-4z"/>
+      <path d="m136 47.467h4v8h-4z"/>
+      <path d="m128 47.467h4v8h-4z"/>
+      <path d="m168 47.467h4v8h-4z"/>
+      <path d="m160 47.467h4v8h-4z"/>
+      <path d="m236 75.467h-20v-16h20zm-1-15h-18v14h18z"/>
+      <path d="m0 0v-4h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h72v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v-24h4v24h4v4z" transform="translate(12 160)"/>
+    </g>
+  </g>
 </svg>

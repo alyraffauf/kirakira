@@ -172,4 +172,8 @@ The workflow checks the signed APK from Android CI for that exact commit. It ver
 
 ## License
 
-KiraKira is [MIT licensed](LICENSE.md). System portraits come from [art/systems/](art/systems/). Bundled third-party assets include the [Kotlin standard library](https://github.com/JetBrains/kotlin) ([Apache 2.0](assets/Kotlin-Apache-2.0.txt)), [Phosphor Icons](https://github.com/phosphor-icons/core) ([MIT](assets/Phosphor-MIT.txt)), and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ([OFL](assets/Inter-OFL.txt)). The [Obtainium badge](https://github.com/ImranR98/Obtainium/blob/main/assets/graphics/badge_obtainium.png) comes from the Obtainium project. Screenshot artwork belongs to its respective owners.
+KiraKira’s code is [MIT licensed](LICENSE.md).
+
+Most system icons come from [Systematic by baxysquare](https://github.com/baxysquare/baxy-retroarch-themes/tree/3798875e3a592b2b5d737212be3a2d4bc9454629/Systematic). KiraKira centers the artwork on square tiles and uses the Steam Deck illustration for Steam. The [MIT license and attribution](assets/Systematic-MIT.txt) ship with the app.
+
+Other bundled third-party assets include the [Kotlin standard library](https://github.com/JetBrains/kotlin) ([Apache 2.0](assets/Kotlin-Apache-2.0.txt)), [Phosphor Icons](https://github.com/phosphor-icons/core) ([MIT](assets/Phosphor-MIT.txt)), and [Inter](https://github.com/google/fonts/tree/main/ofl/inter) ([OFL](assets/Inter-OFL.txt)). The [Obtainium badge](https://github.com/ImranR98/Obtainium/blob/main/assets/graphics/badge_obtainium.png) comes from the Obtainium project. Screenshot artwork belongs to its respective owners.

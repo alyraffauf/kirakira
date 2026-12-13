@@ -1,19 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-snesna-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
-<linearGradient id="luma-snesna-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
-<linearGradient id="luma-snesna-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-snesna-lav" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#b9b2ff"/><stop offset="1" stop-color="#8e84f7"/></linearGradient>
-<linearGradient id="luma-snesna-violet" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ad8cf7"/><stop offset="1" stop-color="#7250d8"/></linearGradient>
-</defs>
-<path d="M3 50A21 21 0 1 1 45 50A21 21 0 1 1 3 50ZM55 50A21 21 0 1 1 97 50A21 21 0 1 1 55 50ZM24 31H76L76 31V61.5L76 61.5H24L24 61.5V31L24 31Z" fill="url(#luma-snesna-shell)"/>
-<path d="M10.4 50A13.6 13.6 0 1 1 37.6 50A13.6 13.6 0 1 1 10.4 50Z" fill="url(#luma-snesna-mid)" fill-opacity="0.5"/>
-<path d="M20.8 42Q20.8 41 21.8 41L26.2 41Q27.2 41 27.2 42L27.2 45.8Q27.2 46.8 28.2 46.8L32 46.8Q33 46.8 33 47.8L33 52.2Q33 53.2 32 53.2L28.2 53.2Q27.2 53.2 27.2 54.2L27.2 58Q27.2 59 26.2 59L21.8 59Q20.8 59 20.8 58L20.8 54.2Q20.8 53.2 19.8 53.2L16 53.2Q15 53.2 15 52.2L15 47.8Q15 46.8 16 46.8L19.8 46.8Q20.8 46.8 20.8 45.8Z" fill="url(#luma-snesna-ink)"/>
-<path d="M60.8 50A15.2 15.2 0 1 1 91.2 50A15.2 15.2 0 1 1 60.8 50Z" fill="url(#luma-snesna-mid)" fill-opacity="0.5"/>
-<path d="M71.7 42.4A4.3 4.3 0 1 1 80.3 42.4A4.3 4.3 0 1 1 71.7 42.4Z" fill="url(#luma-snesna-lav)"/>
-<path d="M79.3 50A4.3 4.3 0 1 1 87.9 50A4.3 4.3 0 1 1 79.3 50Z" fill="url(#luma-snesna-violet)"/>
-<path d="M71.7 57.6A4.3 4.3 0 1 1 80.3 57.6A4.3 4.3 0 1 1 71.7 57.6Z" fill="url(#luma-snesna-violet)"/>
-<path d="M64.1 50A4.3 4.3 0 1 1 72.7 50A4.3 4.3 0 1 1 64.1 50Z" fill="url(#luma-snesna-lav)"/>
-<path d="M40.85 51.5H46.35A1.55 1.55 0 0 1 47.9 53.05V53.05A1.55 1.55 0 0 1 46.35 54.6H40.85A1.55 1.55 0 0 1 39.3 53.05V53.05A1.55 1.55 0 0 1 40.85 51.5Z" fill="url(#luma-snesna-ink)" transform="rotate(-38 43.6 53)"/>
-<path d="M50.65 51.5H56.15A1.55 1.55 0 0 1 57.7 53.05V53.05A1.55 1.55 0 0 1 56.15 54.6H50.65A1.55 1.55 0 0 1 49.1 53.05V53.05A1.55 1.55 0 0 1 50.65 51.5Z" fill="url(#luma-snesna-ink)" transform="rotate(-38 53.4 53)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Nintendo - Super Nintendo Entertainment System SNS-001</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m24 252h208v-248h-208z"/>
+  </clipPath>
+  <g clip-path="url(#a)" transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#b)" opacity=".5">
+      <path d="m0 0h-188c-5.514 0-10-4.486-10-10v-56-2-72-4-90c0-5.514 4.486-10 10-10h16.521c2.019-2.441 5.071-4 8.479-4h50c3.408 0 6.46 1.559 8.479 4h21.042c2.019-2.441 5.071-4 8.479-4h50c3.408 0 6.46 1.559 8.479 4h16.521c5.514 0 10 4.486 10 10v90 4 72 2 56c0 5.514-4.486 10-10 10" fill="#fff" transform="translate(222 252)"/>
+    </g>
+    <path d="m0 0h-188c-1.104 0-2-.896-2-2v-56c0-1.104.896-2 2-2h188c1.104 0 2 .896 2 2v56c0 1.104-.896 2-2 2" fill="#ccc" transform="translate(222 244)"/>
+    <path d="m0 0h-188c-1.104 0-2 .896-2 2v96c0 1.104.896 2 2 2h188c1.104 0 2-.896 2-2v-96c0-1.104-.896-2-2-2" fill="#b3b3b3" transform="translate(222 16)"/>
+    <path d="m224 184h-192v-72h192z" fill="#ccc"/>
+    <path d="m224 172h-192v12h192z" fill="#d9d9d9"/>
+    <path d="m224 112h-192v12h192z" fill="#bfbfbf"/>
+    <path d="m0 0h-84-30v24h144v-24zm0-2h30v-24h-30zm-82 0h80v-24h-80zm-32 0h30v-24h-30zm-24 28v-2h22v-24-28-116h2v116h30 84 30v-116h2v116 28 24h22v2z" fill="#a6a6a6" transform="translate(170 160)"/>
+    <path d="m224 108h-192v4h192z" fill="#999"/>
+    <path d="m114 16h-2v92h2z" fill="#a6a6a6"/>
+    <path d="m144 16h-2v92h2z" fill="#a6a6a6"/>
+    <path d="m144 40h-32v56h32z" fill="#737373"/>
+    <path d="m144 96h-32v-56h32zm-2-54h-28v52h28z" fill="#666"/>
+    <path d="m0 0h-20c-2.2 0-4 1.8-4 4v24c0 2.2 1.8 4 4 4h20c2.2 0 4-1.8 4-4v-24c0-2.2-1.8-4-4-4" fill="#bfbfbf" transform="translate(84 64)"/>
+    <path d="m0 0h-20c-2.2 0-4 1.8-4 4v24c0 2.2 1.8 4 4 4h20c2.2 0 4-1.8 4-4v-24c0-2.2-1.8-4-4-4" fill="#bfbfbf" transform="translate(192 64)"/>
+    <path d="m0 0h-16c-2.2 0-4 1.8-4 4v14c0 2.2 1.8 4 4 4h16c2.2 0 4-1.8 4-4v-14c0-2.2-1.8-4-4-4" fill="#737373" transform="translate(82 66)"/>
+    <path d="m0 0h-16c-2.2 0-4 1.8-4 4v20c0 2.2 1.8 4 4 4h16c2.2 0 4-1.8 4-4v-20c0-2.2-1.8-4-4-4" fill="#737373" transform="translate(190 66)"/>
+    <path d="m0 0h-20c-1.1 0-2 .9-2 2v16c0 2.2 1.8 4 4 4h16c2.2 0 4-1.8 4-4v-16c0-1.1-.9-2-2-2" fill="#808080" transform="translate(84 72)"/>
+    <path d="m0 0v2c0 1.1-.9 2-2 2h-20c-1.1 0-2-.9-2-2v-2z" fill="#8c8c8c" transform="translate(86 84)"/>
+    <path d="m0 0v-2c0-1.1.9-2 2-2h20c1.1 0 2 .9 2 2v2z" fill="#737373" transform="translate(62 84)"/>
+    <path d="m0 0h-50c-1.657 0-3 1.343-3 3v90c0 1.657 1.343 3 3 3h50c1.657 0 3-1.343 3-3v-90c0-1.657-1.343-3-3-3" fill="#bfbfbf" transform="translate(109 12)"/>
+    <path d="m0 0h-50c-1.657 0-3 1.343-3 3v90c0 1.657 1.343 3 3 3h50c1.657 0 3-1.343 3-3v-90c0-1.657-1.343-3-3-3" fill="#bfbfbf" transform="translate(197 12)"/>
+    <path d="m0 0h-60c-1.104 0-2 .896-2 2v20c0 1.104.896 2 2 2h60c1.104 0 2-.896 2-2v-20c0-1.104-.896-2-2-2" fill="#354f9f" transform="translate(114 72)"/>
+    <path d="m0 0h-40c-4.4 0-8 3.6-8 8s3.6 8 8 8h40c4.4 0 8-3.6 8-8s-3.6-8-8-8" fill="#263979" transform="translate(104 76)"/>
+    <path d="m0 0h-60c-1.104 0-2 .896-2 2v20c0 1.104.896 2 2 2h60c1.104 0 2-.896 2-2v-20c0-1.104-.896-2-2-2" fill="#354f9f" transform="translate(202 72)"/>
+    <path d="m0 0h-40c-4.4 0-8 3.6-8 8s3.6 8 8 8h40c4.4 0 8-3.6 8-8s-3.6-8-8-8" fill="#263979" transform="translate(192 76)"/>
+    <path d="m0 0v-22h-62c0-1.104.896-2 2-2h60c1.104 0 2 .896 2 2v20c0 1.104-.896 2-2 2" fill="#263979" transform="translate(114 96)"/>
+    <path d="m0 0h-60c-1.104 0-2-.896-2-2v-20c0-1.104.896-2 2-2v22h62c0 1.104-.896 2-2 2" fill="#4b5da7" transform="translate(114 96)"/>
+    <path d="m0 0v-22h-62c0-1.104.896-2 2-2h60c1.104 0 2 .896 2 2v20c0 1.104-.896 2-2 2" fill="#263979" transform="translate(202 96)"/>
+    <path d="m0 0h-60c-1.104 0-2-.896-2-2v-20c0-1.104.896-2 2-2v22h62c0 1.104-.896 2-2 2" fill="#4b5da7" transform="translate(202 96)"/>
+  </g>
 </svg>

@@ -74,7 +74,7 @@ internal class PageView(
             }
         }
         info(page)?.let {
-            val y = (if (pages.items.size > 1) 207f else 420f) + offsetY
+            val y = infoY(page) + offsetY
             out.add("$page/info", it, left, y - 38, right, y + 38, null)
         }
     }
@@ -111,7 +111,15 @@ internal class PageView(
             page.isPalette -> 480f + (i - (pages.items.size - 1) / 2f) * 134
             page == Page.APPEARANCE -> 480f + (i - 1) * 204
             page == Page.ACHIEVEMENTS && pages.account.isNotEmpty() -> 347f + 166 * i
+            page == Page.SYSTEM -> 281f + 166 * i
             else -> 272f + 195 * i
+        }
+
+    private fun infoY(page: Page) =
+        when {
+            page == Page.SYSTEM -> 753f
+            pages.items.size > 1 -> 207f
+            else -> 420f
         }
 
     private fun tileX(i: Int, count: Int) = 640f + pages.layout.x(i, count)
@@ -143,6 +151,7 @@ internal class PageView(
 
     private fun info(page: Page): String? =
         when (page) {
+            Page.SYSTEM -> "Systematic icons by baxysquare  ·  MIT"
             Page.LIBRARY ->
                 if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"
             Page.ACHIEVEMENTS -> {
@@ -376,8 +385,7 @@ internal class PageView(
                 }
             }
             info(page)?.let {
-                val y = if (pages.items.size > 1) 221f else 434f
-                draw.fit(c, it, 640f, y, 41f, right - left, muted, CENTER)
+                draw.fit(c, it, 640f, infoY(page) + 14f, 41f, right - left, muted, CENTER)
             }
         }
 

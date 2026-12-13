@@ -1,29 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-pcenginecd-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
-<linearGradient id="luma-pcenginecd-shine" gradientUnits="userSpaceOnUse" x1="22" y1="10" x2="62" y2="56"><stop offset="0" stop-color="#ff7fb5"/><stop offset="0.4" stop-color="#ffbe2e"/><stop offset="0.7" stop-color="#2fc587"/><stop offset="1" stop-color="#3cb4ff"/></linearGradient>
-<linearGradient id="luma-pcenginecd-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
-<mask id="luma-pcenginecd-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M55.5 40H84.5A3.5 3.5 0 0 1 88 43.5V88.5A3.5 3.5 0 0 1 84.5 92H55.5A3.5 3.5 0 0 1 52 88.5V43.5A3.5 3.5 0 0 1 55.5 40Z" fill="#000" stroke="#000" stroke-width="4.5" stroke-linejoin="round" transform="rotate(9 70 66)"/></mask>
-<linearGradient id="luma-pcenginecd-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
-<linearGradient id="luma-pcenginecd-orange" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffa53f"/><stop offset="1" stop-color="#f8692a"/></linearGradient>
-<linearGradient id="luma-pcenginecd-blue" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#6393ff"/><stop offset="1" stop-color="#3159e8"/></linearGradient>
-<linearGradient id="luma-pcenginecd-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-pcenginecd-gold" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f6cf62"/><stop offset="1" stop-color="#d99a1e"/></linearGradient>
-</defs>
-<g mask="url(#luma-pcenginecd-m1)">
-<path d="M5 42A36 36 0 1 1 77 42A36 36 0 1 1 5 42ZM33.5 42A7.5 7.5 0 1 0 48.5 42A7.5 7.5 0 1 0 33.5 42Z" fill="url(#luma-pcenginecd-shell)"/>
-<path d="M28.88 35L12.42 25.5A33 33 0 0 1 32.46 10.12L37.38 28.48A14 14 0 0 0 28.88 35Z" fill="url(#luma-pcenginecd-shine)" fill-opacity="0.85"/>
-<path d="M36.67 55.31L30.8 73.38A33 33 0 0 1 12.42 58.5L28.88 49A14 14 0 0 0 36.67 55.31Z" fill="url(#luma-pcenginecd-shine)" fill-opacity="0.6"/>
-<path d="M29.5 42A11.5 11.5 0 1 1 52.5 42A11.5 11.5 0 1 1 29.5 42Z" fill="none" stroke="url(#luma-pcenginecd-mid)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<path d="M55.5 40H84.5A3.5 3.5 0 0 1 88 43.5V88.5A3.5 3.5 0 0 1 84.5 92H55.5A3.5 3.5 0 0 1 52 88.5V43.5A3.5 3.5 0 0 1 55.5 40Z" fill="url(#luma-pcenginecd-pearl)" transform="rotate(9 70 66)"/>
-<path d="M56.5 43H83.5A1.5 1.5 0 0 1 85 44.5V68.5A1.5 1.5 0 0 1 83.5 70H56.5A1.5 1.5 0 0 1 55 68.5V44.5A1.5 1.5 0 0 1 56.5 43Z" fill="url(#luma-pcenginecd-orange)" transform="rotate(9 70 66)"/>
-<path d="M56.5 43H83.5A1.5 1.5 0 0 1 85 44.5V50L85 50H55L55 50V44.5A1.5 1.5 0 0 1 56.5 43Z" fill="url(#luma-pcenginecd-blue)" transform="rotate(9 70 66)"/>
-<path d="M56 74H84A1 1 0 0 1 85 75V78A1 1 0 0 1 84 79H56A1 1 0 0 1 55 78V75A1 1 0 0 1 56 74Z" fill="url(#luma-pcenginecd-ink)" transform="rotate(9 70 66)"/>
-<path d="M57.4 82.5H58.6A0.8 0.8 0 0 1 59.4 83.3V88.2A0.8 0.8 0 0 1 58.6 89H57.4A0.8 0.8 0 0 1 56.6 88.2V83.3A0.8 0.8 0 0 1 57.4 82.5Z" fill="url(#luma-pcenginecd-gold)" transform="rotate(9 70 66)"/>
-<path d="M62.2 82.5H63.4A0.8 0.8 0 0 1 64.2 83.3V88.2A0.8 0.8 0 0 1 63.4 89H62.2A0.8 0.8 0 0 1 61.4 88.2V83.3A0.8 0.8 0 0 1 62.2 82.5Z" fill="url(#luma-pcenginecd-gold)" transform="rotate(9 70 66)"/>
-<path d="M67 82.5H68.2A0.8 0.8 0 0 1 69 83.3V88.2A0.8 0.8 0 0 1 68.2 89H67A0.8 0.8 0 0 1 66.2 88.2V83.3A0.8 0.8 0 0 1 67 82.5Z" fill="url(#luma-pcenginecd-gold)" transform="rotate(9 70 66)"/>
-<path d="M71.8 82.5H73A0.8 0.8 0 0 1 73.8 83.3V88.2A0.8 0.8 0 0 1 73 89H71.8A0.8 0.8 0 0 1 71 88.2V83.3A0.8 0.8 0 0 1 71.8 82.5Z" fill="url(#luma-pcenginecd-gold)" transform="rotate(9 70 66)"/>
-<path d="M76.6 82.5H77.8A0.8 0.8 0 0 1 78.6 83.3V88.2A0.8 0.8 0 0 1 77.8 89H76.6A0.8 0.8 0 0 1 75.8 88.2V83.3A0.8 0.8 0 0 1 76.6 82.5Z" fill="url(#luma-pcenginecd-gold)" transform="rotate(9 70 66)"/>
-<path d="M81.4 82.5H82.6A0.8 0.8 0 0 1 83.4 83.3V88.2A0.8 0.8 0 0 1 82.6 89H81.4A0.8 0.8 0 0 1 80.6 88.2V83.3A0.8 0.8 0 0 1 81.4 82.5Z" fill="url(#luma-pcenginecd-gold)" transform="rotate(9 70 66)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 2 256 256">
+  <title>NEC - PC Engine CD - TurboGrafx-CD</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m4 208h248v-164h-248z"/>
+  </clipPath>
+  <g clip-path="url(#a)" transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#b)" opacity=".5">
+      <path d="m0 0h-9.914c-1.695 2.328-4.371 3.908-7.436 4.105-6.955.448-40.746 2.569-70.65 3.476v.419h-8-2-8v-.033c-2.104.022-4.108.033-6 .033s-3.896-.011-6-.033v.033h-8-2-8v-.419c-29.904-.907-63.695-3.028-70.65-3.476-3.065-.197-5.741-1.777-7.436-4.105h-9.914c-6.617 0-12-5.383-12-12v-128.231c0-6.349 4.962-11.612 11.296-11.98 15.267-.889 68.802-3.789 116.704-3.789 47.618 0 95.309 2.882 108.791 3.765 6.285.412 11.209 5.672 11.209 11.974l0 128.261c0 6.617-5.383 12-12 12" fill="#fff" transform="translate(240 200)"/>
+    </g>
+    <path d="m0 0v2.126c0 1.055-.812 1.928-1.864 1.996-10.395.669-61.892 3.878-94.136 3.878s-83.741-3.209-94.136-3.878c-1.052-.068-1.864-.941-1.864-1.996v-2.126h-16c-2.209 0-4-1.791-4-4v-128.231c0-2.12 1.646-3.871 3.761-3.994 14.491-.843 68.297-3.775 116.239-3.775 47.433 0 94.864 2.87 108.268 3.748 2.103.138 3.732 1.884 3.732 3.991v128.261c0 2.209-1.791 4-4 4z" fill="#bfbfbf" transform="translate(224 192)"/>
+    <path d="m0 0c0-5.522-4.478-10-10-10s-10 4.478-10 10 4.478 10 10 10 10-4.478 10-10" fill="#ccc" transform="translate(220 74)"/>
+    <path d="m0 0c-5.522 0-10-4.478-10-10s4.478-10 10-10 10 4.478 10 10-4.478 10-10 10m0-2c4.411 0 8-3.589 8-8s-3.589-8-8-8-8 3.589-8 8 3.589 8 8 8" fill="#b3b3b3" transform="translate(210 84)"/>
+    <path d="m0 0v39.41h-2v-39.35c.669-.02 1.336-.04 2-.06" fill="#b3b3b3" transform="translate(96 52.5898)"/>
+    <path d="m0 0v37.641h-2v-37.556c.661-.028 1.328-.057 2-.085" fill="#b3b3b3" transform="translate(48 54.3594)"/>
+    <g fill="#ccc">
+      <path d="m0 0v4.004c-26.185 1.183-71.498 3.057-96 3.057s-69.815-1.874-96-3.057v-4.004c26.122 1.182 71.511 3.061 96 3.061 24.488 0 69.879-1.879 96-3.061" transform="translate(224 188)"/>
+      <path d="m0 0c-26.185 1.184-71.498 3.057-96 3.057s-69.815-1.873-96-3.057v-4.004c26.122 1.182 71.511 3.061 96 3.061 24.488 0 69.879-1.879 96-3.061z" transform="translate(224 176.0039)"/>
+      <path d="m0 0v4.004c-26.185 1.183-71.498 3.057-96 3.057s-69.815-1.874-96-3.057v-4.004c26.122 1.182 71.511 3.061 96 3.061 24.488 0 69.879-1.879 96-3.061" transform="translate(224 180)"/>
+    </g>
+    <path d="m114 92h-2v108h2z" fill="#b3b3b3"/>
+    <path d="m144 92h-2v108h2z" fill="#b3b3b3"/>
+    <path d="m0 0h-28v4l2.194.627c7.663 2.189 15.949 2.189 23.612 0l2.194-.627z" fill="#b80000" transform="translate(142 92)"/>
+    <path d="m0 0v96.848h-1.959v-95.025c0-1.069-.84-1.95-1.908-1.998-26.372-1.183-70.186-2.974-94.092-2.974-23.913 0-67.742 1.791-94.112 2.975-1.068.048-1.908.929-1.908 1.998v95.024h-1.959v-96.847c-.007.001-.014.001-.021.001v-.181c0-2.138 1.68-3.899 3.817-3.995 26.419-1.186 70.237-2.975 94.183-2.975s67.765 1.789 94.184 2.975c2.136.096 3.816 1.857 3.816 3.995v.181c-.014 0-.027-.001-.041-.002" fill="#b3b3b3" transform="translate(225.959 95.1523)"/>
+    <path d="m0 0v2.002c-26.169 1.184-71.501 3.058-96 3.058s-69.831-1.874-96-3.058v-2.002c26.137 1.182 71.508 3.06 96 3.06s69.862-1.878 96-3.06" fill="#a6a6a6" transform="translate(224 178.9399)"/>
+    <path d="m0 0c26.137 1.182 71.508 3.06 96 3.06s69.862-1.878 96-3.06v2.002c-26.169 1.184-71.501 3.058-96 3.058s-69.831-1.874-96-3.058z" fill="#a6a6a6" transform="translate(32 186.9399)"/>
+    <path d="m0 0c-26.169 1.183-71.501 3.058-96 3.058s-69.831-1.875-96-3.058v-2.002c26.137 1.182 71.508 3.06 96 3.06s69.862-1.878 96-3.06z" fill="#a6a6a6" transform="translate(224 172.9424)"/>
+  </g>
 </svg>

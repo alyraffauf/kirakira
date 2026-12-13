@@ -1,25 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-arcade-amber" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffc23a"/><stop offset="1" stop-color="#ff9614"/></linearGradient>
-<linearGradient id="luma-arcade-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
-<linearGradient id="luma-arcade-indigo" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8a86f6"/><stop offset="1" stop-color="#5449d2"/></linearGradient>
-<linearGradient id="luma-arcade-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-arcade-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
-<linearGradient id="luma-arcade-deep" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#5d52e2"/><stop offset="1" stop-color="#4236c6"/></linearGradient>
-<linearGradient id="luma-arcade-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
-</defs>
-<path d="M23 3H77A6 6 0 0 1 83 9V17.5L83 17.5H17L17 17.5V9A6 6 0 0 1 23 3Z" fill="url(#luma-arcade-amber)"/>
-<path d="M26.7 7.3H73.3A2.7 2.7 0 0 1 76 10V10A2.7 2.7 0 0 1 73.3 12.7H26.7A2.7 2.7 0 0 1 24 10V10A2.7 2.7 0 0 1 26.7 7.3Z" fill="url(#luma-arcade-pearl)" fill-opacity="0.65"/>
-<path d="M17 17.5H83L83 17.5V56.5L83 56.5H17L17 56.5V17.5L17 17.5Z" fill="url(#luma-arcade-indigo)"/>
-<path d="M26 21.5H74A3 3 0 0 1 77 24.5V49.5A3 3 0 0 1 74 52.5H26A3 3 0 0 1 23 49.5V24.5A3 3 0 0 1 26 21.5Z" fill="url(#luma-arcade-ink)"/>
-<path d="M27.4 24.5H72.6A1.4 1.4 0 0 1 74 25.9V48.1A1.4 1.4 0 0 1 72.6 49.5H27.4A1.4 1.4 0 0 1 26 48.1V25.9A1.4 1.4 0 0 1 27.4 24.5Z" fill="url(#luma-arcade-lit)"/>
-<path d="M17 56.5L83 56.5L89.38 66.47Q91 69 88 69L12 69Q9 69 10.62 66.47Z" fill="url(#luma-arcade-deep)"/>
-<path d="M14 69H86L86 69V93A4 4 0 0 1 82 97H18A4 4 0 0 1 14 93V69L14 69Z" fill="url(#luma-arcade-indigo)"/>
-<path d="M26.4 60.5A4.6 4.6 0 1 1 35.6 60.5A4.6 4.6 0 1 1 26.4 60.5Z" fill="url(#luma-arcade-red)"/>
-<path d="M52.3 62.7A2.7 2.7 0 1 1 57.7 62.7A2.7 2.7 0 1 1 52.3 62.7Z" fill="#ffbe2e"/>
-<path d="M61.3 62.7A2.7 2.7 0 1 1 66.7 62.7A2.7 2.7 0 1 1 61.3 62.7Z" fill="#3cb4ff"/>
-<path d="M70.3 62.7A2.7 2.7 0 1 1 75.7 62.7A2.7 2.7 0 1 1 70.3 62.7Z" fill="#2fc587"/>
-<path d="M39 74.5H61A2 2 0 0 1 63 76.5V89.5A2 2 0 0 1 61 91.5H39A2 2 0 0 1 37 89.5V76.5A2 2 0 0 1 39 74.5Z" fill="url(#luma-arcade-ink)"/>
-<path d="M43.6 79H46.2A1 1 0 0 1 47.2 80V85.4A1 1 0 0 1 46.2 86.4H43.6A1 1 0 0 1 42.6 85.4V80A1 1 0 0 1 43.6 79Z" fill="#ffbe2e"/>
-<path d="M53.8 79H56.4A1 1 0 0 1 57.4 80V85.4A1 1 0 0 1 56.4 86.4H53.8A1 1 0 0 1 52.8 85.4V80A1 1 0 0 1 53.8 79Z" fill="#ffbe2e"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>FBNeo - Arcade Games</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <path d="m211.155 144.422-7.362-14.724-11.8-106.196c-.264-10.799-9.131-19.502-19.993-19.502h-84c-10.807 0-19.639 8.614-19.989 19.337l-15.738 106.228-7.429 14.858c-.555 1.11-.844 2.335-.844 3.577v10.605c0 9.074 7.046 16.547 16 17.328v68.067c0 4.418 3.582 8 8 8h120c4.418 0 8-3.582 8-8v-68.067c8.954-.781 16-8.254 16-17.328v-10.605c0-1.242-.289-2.467-.845-3.578z" fill="#fff" opacity=".5"/>
+  <path d="m68 148h120v96h-120z" fill="#999"/>
+  <path d="m184 24c0-6.627-5.373-12-12-12h-84c-6.627 0-12 5.373-12 12l-16 108h136z" fill="#8f8f8f"/>
+  <path d="m187.987 124h-119.987l12-84h100z" fill="#262626"/>
+  <path d="m176 116h-96c-2.395 0-4.28-1.622-4-4l8-60c.237-2.014 1.972-4 4-4h84c2.118 0 3.876 1.886 4 4l4 59.765c.135 2.298-1.699 4.235-4 4.235z" fill="#1a1a1a"/>
+  <path d="m123.547 173.996c1.352 0 2.453.978 2.453 2.179v55.641c0 1.202-1.1 2.179-2.453 2.179h-47.094c-1.352 0-2.453-.978-2.453-2.179v-55.641c0-1.202 1.1-2.179 2.453-2.179zm0-2h-47.094c-2.455 0-4.453 1.875-4.453 4.179v55.641c0 2.304 1.998 4.179 4.453 4.179h47.094c2.455 0 4.453-1.875 4.453-4.179v-55.641c0-2.304-1.998-4.179-4.453-4.179z" fill="#b3b3b3"/>
+  <path d="m177.82 174c2.014 0 3.652 1.775 3.652 3.957v20.085c0 2.182-1.638 3.957-3.652 3.957h-24.7c-2.014 0-3.652-1.775-3.652-3.957v-20.085c0-2.182 1.638-3.957 3.652-3.957zm0-2h-24.7c-3.115 0-5.652 2.674-5.652 5.957v20.085c0 3.284 2.536 5.957 5.652 5.957h24.7c3.115 0 5.652-2.674 5.652-5.957v-20.085c-.001-3.283-2.537-5.957-5.652-5.957z" fill="#b3b3b3"/>
+  <path d="m178.083 210c2.059 0 3.735 1.386 3.735 3.089v21.823c0 1.703-1.675 3.089-3.735 3.089h-36.531c-2.059 0-3.735-1.386-3.735-3.089v-21.823c0-1.703 1.675-3.089 3.735-3.089zm0-2h-36.531c-3.161 0-5.735 2.284-5.735 5.089v21.823c0 2.805 2.574 5.089 5.735 5.089h36.531c3.161 0 5.735-2.284 5.735-5.089v-21.823c0-2.805-2.574-5.089-5.735-5.089z" fill="#b3b3b3"/>
+  <path d="m88 20h20v16h-20z" fill="#262626"/>
+  <path d="m152 20h20v16h-20z" fill="#262626"/>
+  <path d="m52 148 8-16h136l8 16z" fill="#262626"/>
+  <ellipse cx="184" cy="136" fill="#007b00" rx="3" ry="2"/>
+  <ellipse cx="184" cy="142" fill="#007b00" rx="3" ry="2"/>
+  <ellipse cx="176" cy="136" fill="#007b00" rx="3" ry="2"/>
+  <ellipse cx="176" cy="142" fill="#007b00" rx="3" ry="2"/>
+  <ellipse cx="168" cy="136" fill="#007b00" rx="3" ry="2"/>
+  <ellipse cx="132" cy="138" fill="#fdb913" rx="3" ry="2"/>
+  <ellipse cx="124" cy="138" fill="#fdb913" rx="3" ry="2"/>
+  <ellipse cx="168" cy="142" fill="#007b00" rx="3" ry="2"/>
+  <g fill="#354f9f">
+    <ellipse cx="108" cy="136" rx="3" ry="2"/>
+    <ellipse cx="108" cy="142" rx="3" ry="2"/>
+    <ellipse cx="100" cy="136" rx="3" ry="2"/>
+    <ellipse cx="100" cy="142" rx="3" ry="2"/>
+    <ellipse cx="92" cy="136" rx="3" ry="2"/>
+    <ellipse cx="92" cy="142" rx="3" ry="2"/>
+  </g>
+  <ellipse cx="150" cy="139" fill="#1a1a1a" rx="6" ry="3"/>
+  <path d="m194.448 168h-132.896c-5.275 0-9.552-4.206-9.552-9.395v-10.605h152v10.605c0 5.189-4.277 9.395-9.552 9.395z" fill="#808080"/>
+  <path d="m168 192h4v4h-4z" fill="#262626"/>
+  <circle cx="98" cy="182" fill="#262626" r="2"/>
+  <circle cx="154" cy="182" fill="#262626" r="2"/>
+  <circle cx="142" cy="222" fill="#262626" r="2"/>
+  <ellipse cx="74" cy="139" fill="#1a1a1a" rx="6" ry="3"/>
+  <path d="m112 20h36v16h-36z" fill="#999"/>
+  <path d="m74 140c.828 0 1.5-.672 1.5-1.5v-9c0-.828-.672-1.5-1.5-1.5-.828 0-1.5.672-1.5 1.5v9c0 .828.672 1.5 1.5 1.5z" fill="#333"/>
+  <circle cx="74" cy="131" fill="#354f9f" r="3"/>
+  <path d="m150 140c.828 0 1.5-.672 1.5-1.5v-9c0-.828-.672-1.5-1.5-1.5-.828 0-1.5.672-1.5 1.5v9c0 .828.672 1.5 1.5 1.5z" fill="#333"/>
+  <circle cx="150" cy="131" fill="#007b00" r="3"/>
 </svg>

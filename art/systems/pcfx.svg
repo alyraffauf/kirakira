@@ -1,19 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-pcfx-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
-<linearGradient id="luma-pcfx-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
-<mask id="luma-pcfx-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M33 27H67A4 4 0 0 1 71 31V91A4 4 0 0 1 67 95H33A4 4 0 0 1 29 91V31A4 4 0 0 1 33 27Z" fill="#000" stroke="#000" stroke-width="4.5" stroke-linejoin="round"/></mask>
-<linearGradient id="luma-pcfx-sky" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#55b3ff"/><stop offset="1" stop-color="#1a79f3"/></linearGradient>
-<linearGradient id="luma-pcfx-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-</defs>
-<g mask="url(#luma-pcfx-m1)">
-<path d="M28 28A22 22 0 1 1 72 28A22 22 0 1 1 28 28ZM45 28A5 5 0 1 0 55 28A5 5 0 1 0 45 28Z" fill="url(#luma-pcfx-shell)"/>
-<path d="M42 28A8 8 0 1 1 58 28A8 8 0 1 1 42 28Z" fill="none" stroke="url(#luma-pcfx-mid)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-</g>
-<path d="M33 27H67A4 4 0 0 1 71 31V91A4 4 0 0 1 67 95H33A4 4 0 0 1 29 91V31A4 4 0 0 1 33 27Z" fill="url(#luma-pcfx-shell)"/>
-<path d="M33 27H67A4 4 0 0 1 71 31V36L71 36H29L29 36V31A4 4 0 0 1 33 27Z" fill="url(#luma-pcfx-mid)"/>
-<path d="M46 48A4 4 0 1 1 54 48A4 4 0 1 1 46 48Z" fill="none" stroke="url(#luma-pcfx-sky)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M37 60H63A1.5 1.5 0 0 1 64.5 61.5V61.5A1.5 1.5 0 0 1 63 63H37A1.5 1.5 0 0 1 35.5 61.5V61.5A1.5 1.5 0 0 1 37 60Z" fill="url(#luma-pcfx-mid)"/>
-<path d="M37.1 76H45.9A1.6 1.6 0 0 1 47.5 77.6V81.4A1.6 1.6 0 0 1 45.9 83H37.1A1.6 1.6 0 0 1 35.5 81.4V77.6A1.6 1.6 0 0 1 37.1 76Z" fill="url(#luma-pcfx-ink)"/>
-<path d="M54.1 76H62.9A1.6 1.6 0 0 1 64.5 77.6V81.4A1.6 1.6 0 0 1 62.9 83H54.1A1.6 1.6 0 0 1 52.5 81.4V77.6A1.6 1.6 0 0 1 54.1 76Z" fill="url(#luma-pcfx-ink)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>NEC - PC-FX</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m62 252h132v-248h-132z"/>
+  </clipPath>
+  <clipPath id="c">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <g transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#a)">
+      <g clip-path="url(#b)" opacity=".5">
+        <path d="m0 0h-54c-1.457 0-2.823-.39-4-1.07-1.177.68-2.543 1.07-4 1.07h-54c-4.418 0-8-3.582-8-8v-76-4-116-4-32c0-4.418 3.582-8 8-8h54c1.457 0 2.823.39 4 1.07 1.177-.68 2.543-1.07 4-1.07h54c4.418 0 8 3.582 8 8v32 4 116 4 76c0 4.418-3.582 8-8 8" fill="#fff" transform="translate(186 252)"/>
+      </g>
+    </g>
+    <path d="m124 12h-54v232h54z" fill="#dcdcdc"/>
+    <path d="m186 12h-54v232h54z" fill="#dcdcdc"/>
+    <path d="m132 16h-8v224h8z" fill="#ccc"/>
+    <path d="m186 164h-116v4h116z" fill="#bfbfbf"/>
+    <path d="m132 48h-8v32h8z" fill="#404040"/>
+    <g fill="#bfbfbf">
+      <path d="m80 176h-4v60h4z"/>
+      <path d="m88 176h-4v60h4z"/>
+      <path d="m96 176h-4v60h4z"/>
+      <path d="m104 176h-4v60h4z"/>
+      <path d="m112 176h-4v60h4z"/>
+      <path d="m120 176h-4v60h4z"/>
+      <path d="m140 176h-4v60h4z"/>
+      <path d="m148 176h-4v60h4z"/>
+      <path d="m156 176h-4v60h4z"/>
+      <path d="m164 176h-4v60h4z"/>
+      <path d="m172 176h-4v60h4z"/>
+    </g>
+    <g clip-path="url(#c)">
+      <path d="m0 0c3.883-6.784 27.79-16 56-16 28.211 0 52.117 9.216 56 16z" fill="#ccc" transform="translate(72 48)"/>
+      <path d="m180 176h-4v60h4z" fill="#bfbfbf"/>
+      <path d="m186 44h-116v4h116z" fill="#bfbfbf"/>
+      <path d="m0 0-2.612 10.684c-.217.647.266 1.316.948 1.316h5.225c.683 0 1.165-.669.949-1.316l-2.613-10.684c-.303-.912-1.593-.912-1.897 0" fill="#e6e6e6" transform="translate(127.0513 36)"/>
+      <path d="m0 0c.683 0 1.165-.669.949-1.316l-2.613-10.684c-.151-.456-.55-.684-.948-.684-.399 0-.797.228-.949.684l-2.613 10.684c-.216.647.267 1.316.949 1.316h-2.813c-.209-.592-.245-1.237-.064-1.85l2.598-10.625.02-.08.026-.078c.409-1.226 1.552-2.051 2.846-2.051 1.293 0 2.437.825 2.845 2.051l.027.078.019.08 2.599 10.625c.18.613.144 1.258-.065 1.85z" fill="#bfbfbf" transform="translate(130.6123 48)"/>
+    </g>
+  </g>
 </svg>

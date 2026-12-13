@@ -1,26 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-ps2-blue" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#6393ff"/><stop offset="1" stop-color="#3159e8"/></linearGradient>
-<linearGradient id="luma-ps2-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-<linearGradient id="luma-ps2-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
-<linearGradient id="luma-ps2-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-ps2-sky" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#55b3ff"/><stop offset="1" stop-color="#1a79f3"/></linearGradient>
-</defs>
-<path d="M26 88H74A4 4 0 0 1 78 92V92A4 4 0 0 1 74 96H26A4 4 0 0 1 22 92V92A4 4 0 0 1 26 88Z" fill="url(#luma-ps2-blue)"/>
-<path d="M37.5 4H62.5A2.5 2.5 0 0 1 65 6.5V87.5A2.5 2.5 0 0 1 62.5 90H37.5A2.5 2.5 0 0 1 35 87.5V6.5A2.5 2.5 0 0 1 37.5 4Z" fill="url(#luma-ps2-slate)"/>
-<path d="M37.5 4H44L44 4V90L44 90H37.5A2.5 2.5 0 0 1 35 87.5V6.5A2.5 2.5 0 0 1 37.5 4Z" fill="url(#luma-ps2-coal)"/>
-<path d="M47.25 8.5H61.75A0.75 0.75 0 0 1 62.5 9.25V9.25A0.75 0.75 0 0 1 61.75 10H47.25A0.75 0.75 0 0 1 46.5 9.25V9.25A0.75 0.75 0 0 1 47.25 8.5Z" fill="url(#luma-ps2-ink)" fill-opacity="0.6"/>
-<path d="M47.25 12.2H61.75A0.75 0.75 0 0 1 62.5 12.95V12.95A0.75 0.75 0 0 1 61.75 13.7H47.25A0.75 0.75 0 0 1 46.5 12.95V12.95A0.75 0.75 0 0 1 47.25 12.2Z" fill="url(#luma-ps2-ink)" fill-opacity="0.6"/>
-<path d="M47.25 15.9H61.75A0.75 0.75 0 0 1 62.5 16.65V16.65A0.75 0.75 0 0 1 61.75 17.4H47.25A0.75 0.75 0 0 1 46.5 16.65V16.65A0.75 0.75 0 0 1 47.25 15.9Z" fill="url(#luma-ps2-ink)" fill-opacity="0.6"/>
-<path d="M47.25 19.6H61.75A0.75 0.75 0 0 1 62.5 20.35V20.35A0.75 0.75 0 0 1 61.75 21.1H47.25A0.75 0.75 0 0 1 46.5 20.35V20.35A0.75 0.75 0 0 1 47.25 19.6Z" fill="url(#luma-ps2-ink)" fill-opacity="0.6"/>
-<path d="M47.25 23.3H61.75A0.75 0.75 0 0 1 62.5 24.05V24.05A0.75 0.75 0 0 1 61.75 24.8H47.25A0.75 0.75 0 0 1 46.5 24.05V24.05A0.75 0.75 0 0 1 47.25 23.3Z" fill="url(#luma-ps2-ink)" fill-opacity="0.6"/>
-<path d="M47.25 27H61.75A0.75 0.75 0 0 1 62.5 27.75V27.75A0.75 0.75 0 0 1 61.75 28.5H47.25A0.75 0.75 0 0 1 46.5 27.75V27.75A0.75 0.75 0 0 1 47.25 27Z" fill="url(#luma-ps2-ink)" fill-opacity="0.6"/>
-<path d="M48.5 33H60.5A1 1 0 0 1 61.5 34V35.6A1 1 0 0 1 60.5 36.6H48.5A1 1 0 0 1 47.5 35.6V34A1 1 0 0 1 48.5 33Z" fill="url(#luma-ps2-ink)"/>
-<path d="M49.5 41H53.1A1 1 0 0 1 54.1 42V45.6A1 1 0 0 1 53.1 46.6H49.5A1 1 0 0 1 48.5 45.6V42A1 1 0 0 1 49.5 41Z" fill="url(#luma-ps2-sky)" transform="rotate(45 51.3 43.8)"/>
-<path d="M57.1 42A1.4 1.4 0 1 1 59.9 42A1.4 1.4 0 1 1 57.1 42Z" fill="#2fc587"/>
-<path d="M57.1 46.5A1.4 1.4 0 1 1 59.9 46.5A1.4 1.4 0 1 1 57.1 46.5Z" fill="#3cb4ff"/>
-<path d="M48.5 55H60.5A1 1 0 0 1 61.5 56V57A1 1 0 0 1 60.5 58H48.5A1 1 0 0 1 47.5 57V56A1 1 0 0 1 48.5 55Z" fill="url(#luma-ps2-ink)"/>
-<path d="M48.5 60.5H60.5A1 1 0 0 1 61.5 61.5V62.5A1 1 0 0 1 60.5 63.5H48.5A1 1 0 0 1 47.5 62.5V61.5A1 1 0 0 1 48.5 60.5Z" fill="url(#luma-ps2-ink)"/>
-<path d="M49.1 69H59.9A1.6 1.6 0 0 1 61.5 70.6V73.8A1.6 1.6 0 0 1 59.9 75.4H49.1A1.6 1.6 0 0 1 47.5 73.8V70.6A1.6 1.6 0 0 1 49.1 69Z" fill="url(#luma-ps2-ink)"/>
-<path d="M49.1 78H59.9A1.6 1.6 0 0 1 61.5 79.6V82.8A1.6 1.6 0 0 1 59.9 84.4H49.1A1.6 1.6 0 0 1 47.5 82.8V79.6A1.6 1.6 0 0 1 49.1 78Z" fill="url(#luma-ps2-ink)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 0 256 256">
+  <title>Sony - PlayStation 2</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m56 252h148v-248h-148z"/>
+  </clipPath>
+  <g transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#a)">
+      <g clip-path="url(#b)" opacity=".5">
+        <path d="m0 0h-132-8v-8-200-20-4-4-4-8h8 112 8v4h8 8v4h4v8 224 8z" fill="#fff" transform="translate(196 252)"/>
+      </g>
+    </g>
+    <path d="m64 16h128v8h-128z" fill="#29678f"/>
+    <path d="m196 20h-132v224h132z" fill="#333"/>
+    <path d="m176 12h-112v32h112z" fill="#2c8bbf"/>
+  </g>
 </svg>

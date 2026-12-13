@@ -1,27 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-atari2600-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-<linearGradient id="luma-atari2600-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-atari2600-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
-<linearGradient id="luma-atari2600-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
-<linearGradient id="luma-atari2600-wood" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e39a52"/><stop offset="1" stop-color="#b4622f"/></linearGradient>
-<linearGradient id="luma-atari2600-brown" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8d6c57"/><stop offset="1" stop-color="#5f4537"/></linearGradient>
-</defs>
-<path d="M8 23H92A5 5 0 0 1 97 28V64L97 64H3L3 64V28A5 5 0 0 1 8 23Z" fill="url(#luma-atari2600-slate)"/>
-<path d="M35.6 27H64.4A1.6 1.6 0 0 1 66 28.6V33.9A1.6 1.6 0 0 1 64.4 35.5H35.6A1.6 1.6 0 0 1 34 33.9V28.6A1.6 1.6 0 0 1 35.6 27Z" fill="url(#luma-atari2600-ink)"/>
-<path d="M10.5 27.5H14.5A1.6 1.6 0 0 1 16.1 29.1V33.4A1.6 1.6 0 0 1 14.5 35H10.5A1.6 1.6 0 0 1 8.9 33.4V29.1A1.6 1.6 0 0 1 10.5 27.5Z" fill="url(#luma-atari2600-coal)"/>
-<path d="M11.9 26H13.1A1.4 1.4 0 0 1 14.5 27.4V31.6A1.4 1.4 0 0 1 13.1 33H11.9A1.4 1.4 0 0 1 10.5 31.6V27.4A1.4 1.4 0 0 1 11.9 26Z" fill="url(#luma-atari2600-pearl)"/>
-<path d="M21 27.5H25A1.6 1.6 0 0 1 26.6 29.1V33.4A1.6 1.6 0 0 1 25 35H21A1.6 1.6 0 0 1 19.4 33.4V29.1A1.6 1.6 0 0 1 21 27.5Z" fill="url(#luma-atari2600-coal)"/>
-<path d="M22.4 26H23.6A1.4 1.4 0 0 1 25 27.4V31.6A1.4 1.4 0 0 1 23.6 33H22.4A1.4 1.4 0 0 1 21 31.6V27.4A1.4 1.4 0 0 1 22.4 26Z" fill="url(#luma-atari2600-pearl)"/>
-<path d="M75 27.5H79A1.6 1.6 0 0 1 80.6 29.1V33.4A1.6 1.6 0 0 1 79 35H75A1.6 1.6 0 0 1 73.4 33.4V29.1A1.6 1.6 0 0 1 75 27.5Z" fill="url(#luma-atari2600-coal)"/>
-<path d="M76.4 26H77.6A1.4 1.4 0 0 1 79 27.4V31.6A1.4 1.4 0 0 1 77.6 33H76.4A1.4 1.4 0 0 1 75 31.6V27.4A1.4 1.4 0 0 1 76.4 26Z" fill="url(#luma-atari2600-pearl)"/>
-<path d="M85.5 27.5H89.5A1.6 1.6 0 0 1 91.1 29.1V33.4A1.6 1.6 0 0 1 89.5 35H85.5A1.6 1.6 0 0 1 83.9 33.4V29.1A1.6 1.6 0 0 1 85.5 27.5Z" fill="url(#luma-atari2600-coal)"/>
-<path d="M86.9 26H88.1A1.4 1.4 0 0 1 89.5 27.4V31.6A1.4 1.4 0 0 1 88.1 33H86.9A1.4 1.4 0 0 1 85.5 31.6V27.4A1.4 1.4 0 0 1 86.9 26Z" fill="url(#luma-atari2600-pearl)"/>
-<path d="M7.9 40.5H92.1A0.9 0.9 0 0 1 93 41.4V41.4A0.9 0.9 0 0 1 92.1 42.3H7.9A0.9 0.9 0 0 1 7 41.4V41.4A0.9 0.9 0 0 1 7.9 40.5Z" fill="url(#luma-atari2600-ink)" fill-opacity="0.55"/>
-<path d="M7.9 45H92.1A0.9 0.9 0 0 1 93 45.9V45.9A0.9 0.9 0 0 1 92.1 46.8H7.9A0.9 0.9 0 0 1 7 45.9V45.9A0.9 0.9 0 0 1 7.9 45Z" fill="url(#luma-atari2600-ink)" fill-opacity="0.55"/>
-<path d="M7.9 49.5H92.1A0.9 0.9 0 0 1 93 50.4V50.4A0.9 0.9 0 0 1 92.1 51.3H7.9A0.9 0.9 0 0 1 7 50.4V50.4A0.9 0.9 0 0 1 7.9 49.5Z" fill="url(#luma-atari2600-ink)" fill-opacity="0.55"/>
-<path d="M7.9 54H92.1A0.9 0.9 0 0 1 93 54.9V54.9A0.9 0.9 0 0 1 92.1 55.8H7.9A0.9 0.9 0 0 1 7 54.9V54.9A0.9 0.9 0 0 1 7.9 54Z" fill="url(#luma-atari2600-ink)" fill-opacity="0.55"/>
-<path d="M7.9 58.5H92.1A0.9 0.9 0 0 1 93 59.4V59.4A0.9 0.9 0 0 1 92.1 60.3H7.9A0.9 0.9 0 0 1 7 59.4V59.4A0.9 0.9 0 0 1 7.9 58.5Z" fill="url(#luma-atari2600-ink)" fill-opacity="0.55"/>
-<path d="M3 64H97L97 64V73A4 4 0 0 1 93 77H7A4 4 0 0 1 3 73V64L3 64Z" fill="url(#luma-atari2600-wood)"/>
-<path d="M3.8 68.3H96.2M3.8 72.6H96.2" fill="none" stroke="url(#luma-atari2600-brown)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.45"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Atari - 2600</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m4 208h248v-160h-248z"/>
+  </clipPath>
+  <clipPath id="c">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <g transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#a)">
+      <g clip-path="url(#b)" opacity=".5">
+        <path d="m0 0h-8-232-8v-8-144-8h8 232 8v8 144z" fill="#fff" transform="translate(252 208)"/>
+      </g>
+    </g>
+    <path d="m244 56h-232v144h232z" fill="#0d0d0d"/>
+    <path d="m240 72h-224v68h224z" fill="#191919"/>
+    <path d="m240 56h-224v12h224z" fill="#e77f22"/>
+    <g fill="#262626">
+      <path d="m236 128h-216v4h216z"/>
+      <path d="m236 136h-216v4h216z"/>
+      <path d="m236 120h-216v4h216z"/>
+      <path d="m236 112h-216v4h216z"/>
+      <path d="m236 104h-216v4h216z"/>
+      <path d="m236 96h-216v4h216z"/>
+      <path d="m236 88h-216v4h216z"/>
+      <path d="m236 80h-216v4h216z"/>
+      <path d="m236 72h-216v4h216z"/>
+    </g>
+    <path d="m236 144h-216v28h216z" fill="#333"/>
+    <path d="m236 172h-216v-28h216zm-1-27h-214v26h214z" fill="#e77f22"/>
+    <g clip-path="url(#c)">
+      <path d="m0 0c-2.2 0-4 1.8-4 4v8c0 2.2 1.8 4 4 4s4-1.8 4-4v-8c0-2.2-1.8-4-4-4" fill="#0d0d0d" transform="translate(40 148)"/>
+      <path d="m0 0c0-1.104-.896-2-2-2s-2 .896-2 2 .896 2 2 2 2-.896 2-2" fill="#ccc" transform="translate(42 160)"/>
+      <path d="m0 0c-2.2 0-4 1.8-4 4v8c0 2.2 1.8 4 4 4s4-1.8 4-4v-8c0-2.2-1.8-4-4-4" fill="#0d0d0d" transform="translate(60 148)"/>
+      <path d="m0 0c0-1.104-.896-2-2-2s-2 .896-2 2 .896 2 2 2 2-.896 2-2" fill="#ccc" transform="translate(62 160)"/>
+      <path d="m0 0c-2.2 0-4 1.8-4 4v8c0 2.2 1.8 4 4 4s4-1.8 4-4v-8c0-2.2-1.8-4-4-4" fill="#0d0d0d" transform="translate(80 148)"/>
+      <path d="m0 0c0-1.104-.896-2-2-2s-2 .896-2 2 .896 2 2 2 2-.896 2-2" fill="#ccc" transform="translate(82 152)"/>
+      <path d="m0 0c-2.2 0-4 1.8-4 4v8c0 2.2 1.8 4 4 4s4-1.8 4-4v-8c0-2.2-1.8-4-4-4" fill="#0d0d0d" transform="translate(172 148)"/>
+      <path d="m0 0c0-1.104-.896-2-2-2s-2 .896-2 2 .896 2 2 2 2-.896 2-2" fill="#ccc" transform="translate(174 152)"/>
+      <path d="m0 0c-2.2 0-4 1.8-4 4v8c0 2.2 1.8 4 4 4s4-1.8 4-4v-8c0-2.2-1.8-4-4-4" fill="#0d0d0d" transform="translate(192 148)"/>
+      <path d="m0 0h-216l-4 24h224z" fill="#262626" transform="translate(236 172)"/>
+      <path d="m0 0c0-1.104-.896-2-2-2s-2 .896-2 2 .896 2 2 2 2-.896 2-2" fill="#ccc" transform="translate(194 160)"/>
+      <path d="m0 0c-2.2 0-4 1.8-4 4v8c0 2.2 1.8 4 4 4s4-1.8 4-4v-8c0-2.2-1.8-4-4-4" fill="#0d0d0d" transform="translate(212 148)"/>
+      <path d="m0 0c0-1.104-.896-2-2-2s-2 .896-2 2 .896 2 2 2 2-.896 2-2" fill="#ccc" transform="translate(214 160)"/>
+      <g fill="#0d0d0d">
+        <path d="m0 0h-56c-1.104 0-2-.896-2-2v-12c0-1.104.896-2 2-2h56c1.104 0 2 .896 2 2v12c0 1.104-.896 2-2 2m0-14h-56v12h56z" transform="translate(154 164)"/>
+        <path d="m52 124h-8v4h8z"/>
+        <path d="m52 92h-8v4h8z"/>
+        <path d="m64 108h-32v4h32z"/>
+        <path d="m60 100h-24v4h24z"/>
+        <path d="m208 124h-8v4h8z"/>
+        <path d="m208 92h-8v4h8z"/>
+        <path d="m220 108h-32v4h32z"/>
+        <path d="m60 116h-24v4h24z"/>
+        <path d="m216 116h-24v4h24z"/>
+        <path d="m216 100h-24v4h24z"/>
+        <path d="m108 152h-8v4h8z"/>
+        <path d="m152 152h-8v4h8z"/>
+      </g>
+    </g>
+  </g>
 </svg>

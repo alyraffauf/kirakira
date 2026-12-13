@@ -1,17 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-ps3-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-<linearGradient id="luma-ps3-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
-<linearGradient id="luma-ps3-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-ps3-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
-</defs>
-<path d="M3 62L3 47C3 41 28 34 50 34C72 34 97 41 97 47L97 62Q97 67 92 67L8 67Q3 67 3 62Z" fill="url(#luma-ps3-slate)"/>
-<path d="M3 51H97L97 51V54L97 54H3L3 54V51L3 51Z" fill="url(#luma-ps3-pearl)"/>
-<path d="M14.1 45H59.9A1.1 1.1 0 0 1 61 46.1V46.1A1.1 1.1 0 0 1 59.9 47.2H14.1A1.1 1.1 0 0 1 13 46.1V46.1A1.1 1.1 0 0 1 14.1 45Z" fill="url(#luma-ps3-ink)"/>
-<path d="M9.5 59.5A1.5 1.5 0 1 1 12.5 59.5A1.5 1.5 0 1 1 9.5 59.5Z" fill="#f43b55"/>
-<path d="M15 59.5A1.5 1.5 0 1 1 18 59.5A1.5 1.5 0 1 1 15 59.5Z" fill="url(#luma-ps3-mid)"/>
-<path d="M66.7 58H69.5A0.7 0.7 0 0 1 70.2 58.7V60.1A0.7 0.7 0 0 1 69.5 60.8H66.7A0.7 0.7 0 0 1 66 60.1V58.7A0.7 0.7 0 0 1 66.7 58Z" fill="url(#luma-ps3-ink)"/>
-<path d="M73.2 58H76A0.7 0.7 0 0 1 76.7 58.7V60.1A0.7 0.7 0 0 1 76 60.8H73.2A0.7 0.7 0 0 1 72.5 60.1V58.7A0.7 0.7 0 0 1 73.2 58Z" fill="url(#luma-ps3-ink)"/>
-<path d="M79.7 58H82.5A0.7 0.7 0 0 1 83.2 58.7V60.1A0.7 0.7 0 0 1 82.5 60.8H79.7A0.7 0.7 0 0 1 79 60.1V58.7A0.7 0.7 0 0 1 79.7 58Z" fill="url(#luma-ps3-ink)"/>
-<path d="M86.2 58H89A0.7 0.7 0 0 1 89.7 58.7V60.1A0.7 0.7 0 0 1 89 60.8H86.2A0.7 0.7 0 0 1 85.5 60.1V58.7A0.7 0.7 0 0 1 86.2 58Z" fill="url(#luma-ps3-ink)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Sony - Playstation 3</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m4 230h248v-204h-248z"/>
+  </clipPath>
+  <g clip-path="url(#a)" transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#b)" opacity=".5">
+      <path d="m0 0c-.374 8.786-.812 15.719-1.305 20.606-.272 2.714-.559 4.776-.878 6.305-1.554 7.474-6.558 8.281-8.638 8.281h-224c-2.08 0-7.085-.807-8.639-8.281-.318-1.529-.605-3.591-.878-6.305-.492-4.887-.931-11.82-1.305-20.606-.76-17.864-1.178-41.59-1.178-66.808 0-22.935.355-45.06.999-62.299.052-1.389.105-2.726.159-4.028.375-8.933.816-15.978 1.311-20.948.274-2.753.563-4.845.882-6.394 1.549-7.52 6.564-8.331 8.649-8.331h112 112c4.418 0 8 3.582 8 8v21.443l1.365 1.917c.898 1.262 1.411 2.757 1.476 4.304.05 1.203.099 2.446.147 3.711l.004.098c.01.154.016.31.016.467.64 17.216.992 39.243.992 62.06-0 25.218-.419 48.944-1.179 66.808" fill="#fff" transform="translate(250.8213 194.8081)"/>
+    </g>
+    <path d="m0 0c.619 16.548.994 38.243.994 62 0 51.915-1.791 94-4 94h-224c-2.209 0-4-42.085-4-94s1.791-94 4-94h112s114.955 30.631 115.006 32" fill="#333" transform="translate(243.0059 66)"/>
+    <path d="m0 0h229.695c.055 1.297.108 2.631.159 4h-230.013c.052-1.369.104-2.703.159-4" fill="#ccc" transform="translate(13.1523 62)"/>
+    <path d="m240 34h-112v28h112z" fill="#404040"/>
+    <path d="m0 0v-4h112l2.848 4z" fill="#4c4c4c" transform="translate(128 62)"/>
+    <path d="m0 0h-230.426c-.494-15.642-.787-35.017-.787-56 0-12.754.109-24.911.304-36h231.391c.196 11.091.305 23.243.305 36 0 20.983-.293 40.358-.787 56" fill="#262626" transform="translate(243.2129 184)"/>
+  </g>
 </svg>

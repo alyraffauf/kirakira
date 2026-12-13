@@ -1,18 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-supervision-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
-<linearGradient id="luma-supervision-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
-<linearGradient id="luma-supervision-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-supervision-lcd" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e0e8d6"/><stop offset="1" stop-color="#b3c2a6"/></linearGradient>
-</defs>
-<path d="M35.5 40H64.5A4.5 4.5 0 0 1 69 44.5V44.5A4.5 4.5 0 0 1 64.5 49H35.5A4.5 4.5 0 0 1 31 44.5V44.5A4.5 4.5 0 0 1 35.5 40Z" fill="url(#luma-supervision-mid)"/>
-<path d="M27 3H73A5 5 0 0 1 78 8V38A5 5 0 0 1 73 43H27A5 5 0 0 1 22 38V8A5 5 0 0 1 27 3Z" fill="url(#luma-supervision-shell)" transform="rotate(-10 50 46)"/>
-<path d="M30.5 8H69.5A3 3 0 0 1 72.5 11V35A3 3 0 0 1 69.5 38H30.5A3 3 0 0 1 27.5 35V11A3 3 0 0 1 30.5 8Z" fill="url(#luma-supervision-ink)" transform="rotate(-10 50 46)"/>
-<path d="M32.7 11.5H67.3A1.2 1.2 0 0 1 68.5 12.7V33.3A1.2 1.2 0 0 1 67.3 34.5H32.7A1.2 1.2 0 0 1 31.5 33.3V12.7A1.2 1.2 0 0 1 32.7 11.5Z" fill="url(#luma-supervision-lcd)" transform="rotate(-10 50 46)"/>
-<path d="M28 46H72A4 4 0 0 1 76 50V86A10 10 0 0 1 66 96H34A10 10 0 0 1 24 86V50A4 4 0 0 1 28 46Z" fill="url(#luma-supervision-shell)"/>
-<path d="M35.4 59.6Q35.4 58.8 36.2 58.8L39.8 58.8Q40.6 58.8 40.6 59.6L40.6 62.6Q40.6 63.4 41.4 63.4L44.4 63.4Q45.2 63.4 45.2 64.2L45.2 67.8Q45.2 68.6 44.4 68.6L41.4 68.6Q40.6 68.6 40.6 69.4L40.6 72.4Q40.6 73.2 39.8 73.2L36.2 73.2Q35.4 73.2 35.4 72.4L35.4 69.4Q35.4 68.6 34.6 68.6L31.6 68.6Q30.8 68.6 30.8 67.8L30.8 64.2Q30.8 63.4 31.6 63.4L34.6 63.4Q35.4 63.4 35.4 62.6Z" fill="url(#luma-supervision-ink)"/>
-<path d="M60 62.5A4 4 0 1 1 68 62.5A4 4 0 1 1 60 62.5Z" fill="url(#luma-supervision-ink)"/>
-<path d="M52 71.5A4 4 0 1 1 60 71.5A4 4 0 1 1 52 71.5Z" fill="url(#luma-supervision-ink)"/>
-<path d="M40.9 84.5H45.7A1.4 1.4 0 0 1 47.1 85.9V85.9A1.4 1.4 0 0 1 45.7 87.3H40.9A1.4 1.4 0 0 1 39.5 85.9V85.9A1.4 1.4 0 0 1 40.9 84.5Z" fill="url(#luma-supervision-mid)"/>
-<path d="M54.3 84.5H59.1A1.4 1.4 0 0 1 60.5 85.9V85.9A1.4 1.4 0 0 1 59.1 87.3H54.3A1.4 1.4 0 0 1 52.9 85.9V85.9A1.4 1.4 0 0 1 54.3 84.5Z" fill="url(#luma-supervision-mid)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Watara - Supervision</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m48 252h160v-248h-160z"/>
+  </clipPath>
+  <g clip-path="url(#a)" transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#b)" opacity=".5">
+      <path d="m0 0h-128c-8.822 0-16-7.178-16-16v-100c0-8.822 7.178-16 16-16h4v-.506c-6.893-1.781-12-8.053-12-15.494v-48c0-28.673 23.327-52 52-52h40c28.673 0 52 23.327 52 52v48c0 7.441-5.106 13.713-12 15.494v.506h4c8.822 0 16 7.178 16 16v100c0 8.822-7.178 16-16 16" fill="#fff" transform="translate(192 252)"/>
+    </g>
+    <path d="m0 0h-128c-4.418 0-8 3.582-8 8v100c0 4.418 3.582 8 8 8h128c4.418 0 8-3.582 8-8v-100c0-4.418-3.582-8-8-8" fill="#666" transform="translate(192 128)"/>
+    <path d="m0 0h-112c-2.209 0-4 1.791-4 4v80c0 2.209 1.791 4 4 4h112c2.209 0 4-1.791 4-4v-80c0-2.209-1.791-4-4-4" fill="#262626" transform="translate(184 144)"/>
+    <path d="m164 152h-76v72h76z" fill="#485915"/>
+    <path d="m180 112h-104v16h104z" fill="#191919"/>
+    <path d="m180 122h-104v2h104z" fill="#262626"/>
+    <path d="m180 126h-104v2h104z" fill="#262626"/>
+    <path d="m180 118h-104v2h104z" fill="#262626"/>
+    <path d="m180 114h-104v2h104z" fill="#262626"/>
+    <path d="m0 0h-112c-4.418 0-8-3.582-8-8v-48c0-24.301 19.699-44 44-44h40c24.301 0 44 19.699 44 44v48c0 4.418-3.582 8-8 8" fill="#4c4c4c" transform="translate(184 112)"/>
+    <path d="m0 0v-56c0-19.851-16.149-36-36-36h-40c-19.851 0-36 16.149-36 36v56z" fill="#666" transform="translate(184 112)"/>
+    <path d="m0 0-9.657 9.656c-.75.75-1.768 1.172-2.828 1.172h-4.687c-1.06 0-2.078-.422-2.828-1.172l-9.657-9.656c-.75-.75-1.172-1.768-1.172-2.829v-4.686c0-1.061.422-2.079 1.172-2.829l9.657-9.656c.75-.75 1.768-1.172 2.828-1.172h4.687c1.06 0 2.078.422 2.828 1.172l9.657 9.656c.75.75 1.171 1.768 1.171 2.829v4.686c0 1.061-.421 2.079-1.171 2.829" fill="#191919" transform="translate(110.8286 81.1719)"/>
+    <path d="m0 0h-8v8c0 2.209-1.791 4-4 4s-4-1.791-4-4v-8h-8c-2.209 0-4-1.791-4-4s1.791-4 4-4h8v-8c0-2.209 1.791-4 4-4s4 1.791 4 4v8h8c2.209 0 4 1.791 4 4s-1.791 4-4 4" fill="#262626" transform="translate(108 80)"/>
+    <path d="m0 0c0-4.418-3.582-8-8-8s-8 3.582-8 8 3.582 8 8 8 8-3.582 8-8" fill="#1abf9f" transform="translate(148 68)"/>
+    <path d="m0 0c0-4.418-3.582-8-8-8s-8 3.582-8 8 3.582 8 8 8 8-3.582 8-8" fill="#1abf9f" transform="translate(172 80)"/>
+    <g fill="#191919">
+      <path d="m172 50h-16v2h16z"/>
+      <path d="m168 46h-16v2h16z"/>
+      <path d="m164 42h-16v2h16z"/>
+      <path d="m0 0h-12c-1.104 0-2 .896-2 2s.896 2 2 2h12c1.104 0 2-.896 2-2s-.896-2-2-2" transform="translate(162 100)"/>
+      <path d="m0 0h-12c-1.104 0-2 .896-2 2s.896 2 2 2h12c1.104 0 2-.896 2-2s-.896-2-2-2" transform="translate(142 100)"/>
+    </g>
+  </g>
 </svg>

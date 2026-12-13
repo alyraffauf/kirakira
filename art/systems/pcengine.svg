@@ -1,23 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-pcengine-pearl" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#f2f5f9"/><stop offset="1" stop-color="#cbd3df"/></linearGradient>
-<linearGradient id="luma-pcengine-orange" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ffa53f"/><stop offset="1" stop-color="#f8692a"/></linearGradient>
-<mask id="luma-pcengine-m1" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="#fff"/><path d="M18 5H82A6 6 0 0 1 88 11V69A6 6 0 0 1 82 75H18A6 6 0 0 1 12 69V11A6 6 0 0 1 18 5Z" fill="#000" stroke="#000" stroke-width="3.6" stroke-linejoin="round"/></mask>
-<linearGradient id="luma-pcengine-shell" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#dfe4ec"/><stop offset="1" stop-color="#b2bbca"/></linearGradient>
-<linearGradient id="luma-pcengine-red" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#ff6f61"/><stop offset="1" stop-color="#e62a4c"/></linearGradient>
-<linearGradient id="luma-pcengine-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-<linearGradient id="luma-pcengine-green" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#4dd07c"/><stop offset="1" stop-color="#14a05e"/></linearGradient>
-<linearGradient id="luma-pcengine-mid" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9b3c3"/><stop offset="1" stop-color="#808b9f"/></linearGradient>
-</defs>
-<g mask="url(#luma-pcengine-m1)">
-<path d="M34 60H66A3 3 0 0 1 69 63V92A3 3 0 0 1 66 95H34A3 3 0 0 1 31 92V63A3 3 0 0 1 34 60Z" fill="url(#luma-pcengine-pearl)"/>
-<path d="M35 77H65A1.5 1.5 0 0 1 66.5 78.5V91A1.5 1.5 0 0 1 65 92.5H35A1.5 1.5 0 0 1 33.5 91V78.5A1.5 1.5 0 0 1 35 77Z" fill="url(#luma-pcengine-orange)"/>
-</g>
-<path d="M18 5H82A6 6 0 0 1 88 11V69A6 6 0 0 1 82 75H18A6 6 0 0 1 12 69V11A6 6 0 0 1 18 5Z" fill="url(#luma-pcengine-shell)"/>
-<path d="M22 11H78A4 4 0 0 1 82 15V47A4 4 0 0 1 78 51H22A4 4 0 0 1 18 47V15A4 4 0 0 1 22 11Z" fill="url(#luma-pcengine-pearl)"/>
-<path d="M24.7 42.5H41.3A1.7 1.7 0 0 1 43 44.2V44.2A1.7 1.7 0 0 1 41.3 45.9H24.7A1.7 1.7 0 0 1 23 44.2V44.2A1.7 1.7 0 0 1 24.7 42.5Z" fill="url(#luma-pcengine-red)"/>
-<path d="M28.3 68.5H71.7A1.3 1.3 0 0 1 73 69.8V69.8A1.3 1.3 0 0 1 71.7 71.1H28.3A1.3 1.3 0 0 1 27 69.8V69.8A1.3 1.3 0 0 1 28.3 68.5Z" fill="url(#luma-pcengine-ink)"/>
-<path d="M68.7 57H78.3A2.7 2.7 0 0 1 81 59.7V59.7A2.7 2.7 0 0 1 78.3 62.4H68.7A2.7 2.7 0 0 1 66 59.7V59.7A2.7 2.7 0 0 1 68.7 57Z" fill="url(#luma-pcengine-ink)"/>
-<path d="M75.5 58.2H78.3A1.5 1.5 0 0 1 79.8 59.7V59.7A1.5 1.5 0 0 1 78.3 61.2H75.5A1.5 1.5 0 0 1 74 59.7V59.7A1.5 1.5 0 0 1 75.5 58.2Z" fill="url(#luma-pcengine-green)"/>
-<path d="M20.5 57H29.5A1.5 1.5 0 0 1 31 58.5V60.9A1.5 1.5 0 0 1 29.5 62.4H20.5A1.5 1.5 0 0 1 19 60.9V58.5A1.5 1.5 0 0 1 20.5 57Z" fill="url(#luma-pcengine-mid)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>NEC - PC Engine - TurboGrafx 16</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m4 252h248v-248h-248z"/>
+  </clipPath>
+  <g clip-path="url(#a)" transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#b)" opacity=".5">
+      <path d="m0 0h-40-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-4-36c-11.028 0-20-8.972-20-20v-212c0-6.617 5.383-12 12-12h4 8 5.07c1.384-2.392 3.969-4 6.93-4h4c2.961 0 5.546 1.608 6.93 4h1.07 12 16 20 56 20 16 20 8 16 4c6.617 0 12 5.383 12 12v212c0 11.028-8.972 20-20 20" fill="#fff" transform="translate(232 252)"/>
+    </g>
+    <path d="m0 0h-224c-2.2 0-4 1.8-4 4v212c0 6.6 5.4 12 12 12h208c6.6 0 12-5.4 12-12v-212c0-2.2-1.8-4-4-4" fill="#e6e6e6" transform="translate(240 16)"/>
+    <path d="m0 0h-216c-2.2 0-4 1.8-4 4v208.069c0 6.6 5.4 12 12 12h200c6.6 0 12-5.4 12-12v-208.069c0-2.2-1.8-4-4-4" fill="#d9d9d9" transform="translate(236 16)"/>
+    <path d="m64 76h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m64 68h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m64 60h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m64 52h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m64 44h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m240 76h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m240 68h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m240 60h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m240 52h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m240 44h-48v4h48z" fill="#bfbfbf"/>
+    <path d="m96 40h-2v64h2z" fill="#bfbfbf"/>
+    <path d="m104 64h-2v40h2z" fill="#bfbfbf"/>
+    <path d="m112 64h-2v40h2z" fill="#bfbfbf"/>
+    <path d="m120 64h-2v40h2z" fill="#bfbfbf"/>
+    <path d="m140 64h-2v40h2z" fill="#bfbfbf"/>
+    <path d="m138 64h-2v40h2z" fill="#e6e6e6"/>
+    <path d="m118 64h-2v40h2z" fill="#e6e6e6"/>
+    <path d="m110 64h-2v40h2z" fill="#e6e6e6"/>
+    <path d="m102 64h-2v40h2z" fill="#e6e6e6"/>
+    <path d="m94 40h-2v64h2z" fill="#e6e6e6"/>
+    <path d="m88 40h-2v64h2z" fill="#bfbfbf"/>
+    <path d="m86 40h-2v64h2z" fill="#e6e6e6"/>
+    <g fill="#ccc">
+      <path d="m88 240.069h-4v3.931h4z"/>
+      <path d="m96 240.069h-4v3.931h4z"/>
+      <path d="m104 240.069h-4v3.931h4z"/>
+      <path d="m112 240.069h-4v3.931h4z"/>
+      <path d="m120 240.069h-4v3.931h4z"/>
+      <path d="m128 240.069h-4v3.931h4z"/>
+      <path d="m136 240.069h-4v3.931h4z"/>
+      <path d="m144 240.069h-4v3.931h4z"/>
+      <path d="m152 240.069h-4v3.931h4z"/>
+      <path d="m160 240.069h-4v3.931h4z"/>
+      <path d="m168 240.069h-4v3.931h4z"/>
+      <path d="m176 240.069h-4v3.931h4z"/>
+      <path d="m184 240.069h-4v3.931h4z"/>
+      <path d="m192 240.069h-4v3.931h4z"/>
+      <path d="m80 240.069h-4v3.931h4z"/>
+      <path d="m72 240.069h-4v3.931h4z"/>
+      <path d="m64 240.069h-4v3.931h4z"/>
+    </g>
+    <path d="m148 64h-2v40h2z" fill="#bfbfbf"/>
+    <path d="m156 64h-2v40h2z" fill="#bfbfbf"/>
+    <path d="m164 40h-2v64h2z" fill="#bfbfbf"/>
+    <path d="m0 0h-8v20c0 2.209 1.791 4 4 4s4-1.791 4-4z" fill="#ccc" transform="translate(220 16)"/>
+    <path d="m0 0h-8v20c0 2.209 1.791 4 4 4s4-1.791 4-4z" fill="#ccc" transform="translate(44 16)"/>
+    <path d="m0 0h-24v12c0 2.209 1.791 4 4 4h16c2.209 0 4-1.791 4-4z" fill="#ccc" transform="translate(52 16)"/>
+    <path d="m146 64h-2v40h2z" fill="#e6e6e6"/>
+    <path d="m154 64h-2v40h2z" fill="#e6e6e6"/>
+    <path d="m162 40h-2v64h2z" fill="#e6e6e6"/>
+    <path d="m172 40h-2v64h2z" fill="#bfbfbf"/>
+    <path d="m170 40h-2v64h2z" fill="#e6e6e6"/>
+    <path d="m0 0-4 8c-.169.339-.532.508-.895.508v-36.955h2v29.763l1.106-2.211c.176-.35.528-.552.895-.552.151 0 .303.034.447.105.494.247.694.848.447 1.342" fill="#bfbfbf" transform="translate(132.8945 92.4473)"/>
+    <path d="m0 0 4 8c.169.339.532.509.895.509v-36.956h-2v29.763l-1.106-2.211c-.176-.35-.528-.552-.895-.552-.151 0-.303.034-.447.105-.494.247-.694.848-.447 1.342" fill="#e6e6e6" transform="translate(123.1055 92.4473)"/>
+    <path d="m0 0c-15.464 0-28-12.536-28-28v-8-8h56v8 8c0 15.464-12.536 28-28 28" fill="#bfbfbf" transform="translate(128 60)"/>
+    <path d="m0 0h-4c-2.209 0-4-1.791-4-4v-36c0-2.209 1.791-4 4-4s4 1.791 4 4v32h20l4 4-4 4z" fill="#ccc" transform="translate(220 184)"/>
+    <path d="m0 0h4c2.209 0 4-1.791 4-4v-36c0-2.209-1.791-4-4-4s-4 1.791-4 4v32h-20l-4 4 4 4z" fill="#ccc" transform="translate(36 184)"/>
+    <path d="m40 12h4v4h-4z" fill="#16a085"/>
+    <path d="m0 0v92h96v-92h16v156c0 33.137-28.653 60-64 60-35.346 0-64-26.863-64-60v-156z" fill="#e6e6e6" transform="translate(80 16)"/>
+  </g>
 </svg>

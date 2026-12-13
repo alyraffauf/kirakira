@@ -1,14 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-ps4-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-<linearGradient id="luma-ps4-lit" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#a9e8ff"/><stop offset="1" stop-color="#48a4ff"/></linearGradient>
-<linearGradient id="luma-ps4-coal" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#667289"/><stop offset="1" stop-color="#465168"/></linearGradient>
-<linearGradient id="luma-ps4-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-</defs>
-<path d="M13.15 32.88Q14 30 17 30L94 30Q97 30 96.15 32.88L92.85 44.12Q92 47 89 47L12 47Q9 47 9.85 44.12Z" fill="url(#luma-ps4-slate)"/>
-<path d="M8.23 49.57Q8.4 49 9 49L90.8 49Q91.4 49 91.23 49.57L90.97 50.43Q90.8 51 90.2 51L8.4 51Q7.8 51 7.97 50.43Z" fill="url(#luma-ps4-lit)"/>
-<path d="M7.15 55.88Q8 53 11 53L88 53Q91 53 90.15 55.88L86.85 67.12Q86 70 83 70L6 70Q3 70 3.85 67.12Z" fill="url(#luma-ps4-coal)"/>
-<path d="M25.25 41.37Q25.5 40.5 26.4 40.5L60.6 40.5Q61.5 40.5 61.25 41.37L61.15 41.73Q60.9 42.6 60 42.6L25.8 42.6Q24.9 42.6 25.15 41.73Z" fill="url(#luma-ps4-ink)"/>
-<path d="M20.8 58.5H24.7A0.8 0.8 0 0 1 25.5 59.3V60.7A0.8 0.8 0 0 1 24.7 61.5H20.8A0.8 0.8 0 0 1 20 60.7V59.3A0.8 0.8 0 0 1 20.8 58.5Z" fill="url(#luma-ps4-ink)"/>
-<path d="M29.3 58.5H33.2A0.8 0.8 0 0 1 34 59.3V60.7A0.8 0.8 0 0 1 33.2 61.5H29.3A0.8 0.8 0 0 1 28.5 60.7V59.3A0.8 0.8 0 0 1 29.3 58.5Z" fill="url(#luma-ps4-ink)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Sony - PlayStation 4</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m12 252h232v-248h-232z"/>
+  </clipPath>
+  <g transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#a)">
+      <g clip-path="url(#b)" opacity=".5">
+        <path d="m0 0h-124-8-84-8v-8-212-.792l.155-.777 1.6-8 .4-2 2-10 1.286-6.431h6.559 80 8 120 6.559l1.286 6.431 2 10 .4 2 1.6 8 .155.777v.792 212 8z" fill="#fff" transform="translate(236 252)"/>
+      </g>
+    </g>
+    <path d="m112 28h-12v212h12z" fill="#00f"/>
+    <path d="m100 14h12v18h-12z" fill="#191919"/>
+    <path d="m0 0v-212l4-20h80v20 212z" fill="#262626" transform="translate(20 244)"/>
+    <path d="m0 0v-212-20h124l4 20v212z" fill="#262626" transform="translate(108 244)"/>
+    <path d="m0 0h80v20h-84z" fill="#333" transform="translate(24 12)"/>
+    <path d="m0 0v-20h124l4 20z" fill="#333" transform="translate(108 32)"/>
+    <path d="m0 0 .8-4h211.2l.8 4z" fill="#262626" transform="translate(21.6001 24)"/>
+  </g>
 </svg>

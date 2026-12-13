@@ -1,19 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-pc98-beige" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#e9dcc5"/><stop offset="1" stop-color="#c4af8d"/></linearGradient>
-<linearGradient id="luma-pc98-brown" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8d6c57"/><stop offset="1" stop-color="#5f4537"/></linearGradient>
-<linearGradient id="luma-pc98-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-</defs>
-<path d="M7.5 20H92.5A3.5 3.5 0 0 1 96 23.5V58.5A3.5 3.5 0 0 1 92.5 62H7.5A3.5 3.5 0 0 1 4 58.5V23.5A3.5 3.5 0 0 1 7.5 20Z" fill="url(#luma-pc98-beige)"/>
-<path d="M36.6 26H60.4A1.6 1.6 0 0 1 62 27.6V40.4A1.6 1.6 0 0 1 60.4 42H36.6A1.6 1.6 0 0 1 35 40.4V27.6A1.6 1.6 0 0 1 36.6 26Z" fill="url(#luma-pc98-brown)"/>
-<path d="M38.7 32.6H58.3A1.2 1.2 0 0 1 59.5 33.8V33.8A1.2 1.2 0 0 1 58.3 35H38.7A1.2 1.2 0 0 1 37.5 33.8V33.8A1.2 1.2 0 0 1 38.7 32.6Z" fill="url(#luma-pc98-ink)"/>
-<path d="M46.3 36.3H50.7A0.8 0.8 0 0 1 51.5 37.1V38.9A0.8 0.8 0 0 1 50.7 39.7H46.3A0.8 0.8 0 0 1 45.5 38.9V37.1A0.8 0.8 0 0 1 46.3 36.3Z" fill="url(#luma-pc98-beige)"/>
-<path d="M67.1 26H90.9A1.6 1.6 0 0 1 92.5 27.6V40.4A1.6 1.6 0 0 1 90.9 42H67.1A1.6 1.6 0 0 1 65.5 40.4V27.6A1.6 1.6 0 0 1 67.1 26Z" fill="url(#luma-pc98-brown)"/>
-<path d="M69.2 32.6H88.8A1.2 1.2 0 0 1 90 33.8V33.8A1.2 1.2 0 0 1 88.8 35H69.2A1.2 1.2 0 0 1 68 33.8V33.8A1.2 1.2 0 0 1 69.2 32.6Z" fill="url(#luma-pc98-ink)"/>
-<path d="M76.8 36.3H81.2A0.8 0.8 0 0 1 82 37.1V38.9A0.8 0.8 0 0 1 81.2 39.7H76.8A0.8 0.8 0 0 1 76 38.9V37.1A0.8 0.8 0 0 1 76.8 36.3Z" fill="url(#luma-pc98-beige)"/>
-<path d="M10.4 31A2.6 2.6 0 1 1 15.6 31A2.6 2.6 0 1 1 10.4 31Z" fill="#2fc587"/>
-<path d="M10 41H27M10 46.5H27M10 52H27" fill="none" stroke="url(#luma-pc98-brown)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.55"/>
-<path d="M36.6 47H90.9A1.6 1.6 0 0 1 92.5 48.6V54.4A1.6 1.6 0 0 1 90.9 56H36.6A1.6 1.6 0 0 1 35 54.4V48.6A1.6 1.6 0 0 1 36.6 47Z" fill="url(#luma-pc98-brown)" fill-opacity="0.4"/>
-<path d="M10.5 67H89.5A2.5 2.5 0 0 1 92 69.5V78.5A2.5 2.5 0 0 1 89.5 81H10.5A2.5 2.5 0 0 1 8 78.5V69.5A2.5 2.5 0 0 1 10.5 67Z" fill="url(#luma-pc98-beige)"/>
-<path d="M13 71.3H87M13 75.6H87" fill="none" stroke="url(#luma-pc98-brown)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.6"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>NEC - PC-98</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <path d="m239 16h-19.316c-1.648-4.714-6.103-8-11.321-8h-164.639c-5.166 0-9.647 3.329-11.311 8h-15.413c-7.168 0-13 5.832-13 13v195 8c0 6.617 5.383 12 12 12h152 4 23.063c2.199 2.454 5.391 4 8.937 4h20c3.546 0 6.738-1.546 8.937-4h7.063c6.617 0 12-5.383 12-12v-8-195c0-7.168-5.832-13-13-13z" fill="#fff" opacity=".5"/>
+  <path d="m12 232v-203c0-2.761 2.239-5 5-5h222c2.761 0 5 2.239 5 5v203z" fill="#d9d4bc"/>
+  <path d="m12 224v8c0 2.209 1.791 4 4 4h156v-4h28 28v4h12c2.209 0 4-1.791 4-4v-8z" fill="#c4c0aa"/>
+  <ellipse cx="128" cy="208" fill="#999" rx="100" ry="8"/>
+  <path d="m168 228h64v8h-64z" fill="#a6a390"/>
+  <path d="m224 240h-20c-2.209 0-4-1.791-4-4v-4c0-2.209 1.791-4 4-4h20c2.209 0 4 1.791 4 4v4c0 2.209-1.791 4-4 4z" fill="#d9d4bc"/>
+  <path d="m208.363 16h-164.639c-2.099 0-3.84 1.622-3.99 3.715l-11.429 160c-.165 2.315 1.668 4.285 3.99 4.285h191.305c2.359 0 4.206-2.031 3.982-4.379l-15.238-160c-.195-2.053-1.919-3.621-3.981-3.621z" fill="#a6a390"/>
+  <g fill="#c4c0aa">
+    <path d="m232 212h-208c-2.209 0-4-1.791-4-4v-28c0-2.209 1.791-4 4-4h208c2.209 0 4 1.791 4 4v28c0 2.209-1.791 4-4 4z"/>
+    <path d="m48 16h4v24h-4z"/>
+    <path d="m56 16h4v24h-4z"/>
+    <path d="m64 16h4v24h-4z"/>
+    <path d="m72 16h4v24h-4z"/>
+    <path d="m80 16h4v24h-4z"/>
+    <path d="m88 16h4v24h-4z"/>
+    <path d="m96 16h4v24h-4z"/>
+    <path d="m104 16h4v24h-4z"/>
+    <path d="m112 16h4v24h-4z"/>
+    <path d="m120 16h4v24h-4z"/>
+    <path d="m128 16h4v24h-4z"/>
+    <path d="m136 16h4v24h-4z"/>
+    <path d="m144 16h4v24h-4z"/>
+    <path d="m152 16h4v24h-4z"/>
+    <path d="m160 16h4v24h-4z"/>
+    <path d="m168 16h4v24h-4z"/>
+    <path d="m176 16h4v24h-4z"/>
+    <path d="m184 16h4v24h-4z"/>
+    <path d="m192 16h4v24h-4z"/>
+    <path d="m200 16h4v24h-4z"/>
+  </g>
 </svg>

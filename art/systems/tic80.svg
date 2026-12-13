@@ -1,14 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-<defs>
-<linearGradient id="luma-tic80-slate" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#8792aa"/><stop offset="1" stop-color="#5c6882"/></linearGradient>
-<linearGradient id="luma-tic80-ink" gradientUnits="userSpaceOnUse" x1="30" y1="5" x2="70" y2="95"><stop offset="0" stop-color="#414c62"/><stop offset="1" stop-color="#283142"/></linearGradient>
-</defs>
-<path d="M18 10H82A12 12 0 0 1 94 22V78A12 12 0 0 1 82 90H18A12 12 0 0 1 6 78V22A12 12 0 0 1 18 10Z" fill="url(#luma-tic80-slate)"/>
-<path d="M20 18H80A6 6 0 0 1 86 24V76A6 6 0 0 1 80 82H20A6 6 0 0 1 14 76V24A6 6 0 0 1 20 18Z" fill="url(#luma-tic80-ink)"/>
-<path d="M25 57H37A2 2 0 0 1 39 59V71A2 2 0 0 1 37 73H25A2 2 0 0 1 23 71V59A2 2 0 0 1 25 57Z" fill="#3cb4ff"/>
-<path d="M44 57H56A2 2 0 0 1 58 59V71A2 2 0 0 1 56 73H44A2 2 0 0 1 42 71V59A2 2 0 0 1 44 57Z" fill="#3cb4ff" fill-opacity="0.45"/>
-<path d="M63 57H75A2 2 0 0 1 77 59V71A2 2 0 0 1 75 73H63A2 2 0 0 1 61 71V59A2 2 0 0 1 63 57Z" fill="#3cb4ff" fill-opacity="0.45"/>
-<path d="M44 38.5H56A2 2 0 0 1 58 40.5V52.5A2 2 0 0 1 56 54.5H44A2 2 0 0 1 42 52.5V40.5A2 2 0 0 1 44 38.5Z" fill="#ffbe2e"/>
-<path d="M63 38.5H75A2 2 0 0 1 77 40.5V52.5A2 2 0 0 1 75 54.5H63A2 2 0 0 1 61 52.5V40.5A2 2 0 0 1 63 38.5Z" fill="#ffbe2e" fill-opacity="0.45"/>
-<path d="M63 26H75A2 2 0 0 1 77 28V34A2 2 0 0 1 75 36H63A2 2 0 0 1 61 34V28A2 2 0 0 1 63 26Z" fill="#ff7fb5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>TIC-80</title>
+  <desc>Systematic by baxysquare (MIT)</desc>
+  <clipPath id="a">
+    <path d="m0 256h256v-256h-256z"/>
+  </clipPath>
+  <clipPath id="b">
+    <path d="m8 248h240v-240h-240z"/>
+  </clipPath>
+  <g transform="translate(0 256) scale(1 -1)">
+    <g clip-path="url(#a)">
+      <g clip-path="url(#b)" opacity=".5">
+        <path d="m0 0h-16-8v40 8h-8-8v8 8h-8-160-8v-8-8h-8-8v-8-172-4-16-8h8 8v-8-8h8 48 8v8 8h32v-8-8h8 48 8v8 8h8 8v8 8h8 8v8 56h8 8v8 8h8 8v8 48 8z" fill="#fff" transform="translate(240 184)"/>
+      </g>
+    </g>
+    <path d="m0 0h-20v-176h20v64h16v16h-16z" transform="translate(208 224)"/>
+    <path d="m224 128h16v48h-16z"/>
+    <path d="m176 16h-48v20h48z"/>
+    <path d="m32 36h48v-20h-48z"/>
+    <path d="m192 52h-176v-20h176z" fill="#354f9f"/>
+    <path d="m192 220h-160v20h160z" fill="#354f9f"/>
+    <path d="m192 48h-176v176h176z" fill="#4b5da7"/>
+    <path d="m176 188h-144v20h144z" fill="#354f9f"/>
+    <path d="m176 112h-144v80h144z" fill="#e6e6e6"/>
+    <path d="m144 128h-16v48h16z"/>
+    <path d="m80 128h-16v48h16z"/>
+    <path d="m144 96h-16v-16h16zm-64 0h-16v-16h16zm48-32h-48v16h48z" fill="#e6e6e6"/>
+  </g>
 </svg>
