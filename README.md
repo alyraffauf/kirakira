@@ -5,8 +5,7 @@ A fast, lightweight Kotlin launcher for dual-screen Android handhelds like the *
 Browse your library on the lower display while the upper display shows folder carousels, game artwork, and achievement progress. Press **Select** to swap displays.
 
 <p align="center">
-  <a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="48%" alt="KiraKira Light with Game Boy Color selected below and its cover gallery above."></a>
-  <a href="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-dark.webp" width="48%" alt="KiraKira Dark with Nintendo DS selected below and its cover gallery above."></a>
+  <a href="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-dark.webp" width="520" alt="KiraKira Dark with Nintendo DS selected on the lower screen and its cover gallery above."></a>
 </p>
 
 <p align="center">
@@ -14,7 +13,7 @@ Browse your library on the lower display while the upper display shows folder ca
   <a href="https://github.com/alyraffauf/kirakira/releases/latest/download/kirakira.apk"><img src="docs/install/download.svg" width="184" alt="Download the latest stable APK"></a>
 </p>
 
-<p align="center"><em>KiraKira Light and KiraKira Dark. All screenshots show both displays of a Retroid Pocket Duo Lite at native proportions. <a href="docs/screenshots/library.webp">See inside a game folder.</a></em></p>
+<p align="center"><em>All screenshots show both displays of a Retroid Pocket Duo Lite at native proportions. <a href="docs/screenshots/library.webp">See inside a game folder.</a></em></p>
 
 <p align="center">
   <a href="#settings">Settings</a> ·
@@ -44,7 +43,7 @@ Tap the gear on Home or press **Start → Settings**. Move between tiles to prev
 
 ## Themes
 
-Pick **System**, **Light**, or **Dark** under **Settings → Appearance**, then assign separate Light and Dark palettes from **KiraKira** and the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes (10 themes total). The status pills, toolbar and dock share the theme’s tint. Glow highlights the current selection.
+Pick **System**, **Light**, or **Dark** under **Settings → Appearance**. Choose your light and dark themes separately. The 10 themes include [KiraKira Light](docs/screenshots/home.webp), [KiraKira Dark](docs/screenshots/home-dark.webp), and day and night versions of the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes. The status pills, toolbar and dock share the theme’s tint. Glow highlights the current selection.
 
 <p align="center">
   <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Haru Day with a pink toolbar and dock below the Game Boy gallery."></a>
