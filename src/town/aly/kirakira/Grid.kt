@@ -303,7 +303,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private fun page(c: Canvas, start: Int, dx: Float) {
         c.save()
         c.translate(dx, 0f)
-        val end = minOf(browser.items.size, start + browser.capacity())
+        val end = pageEnd(start, browser.capacity(), browser.items.size)
         for (i in start until end) {
             if (i == browser.cursor && home.tool < 0 && !browser.inTray()) continue
             if (dx != 0f && abs(x(i) + dx - logicalWidth / 2) > logicalWidth / 2 + tile * .7f)
@@ -698,7 +698,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             }
         }
         val start = browser.start()
-        val end = minOf(browser.items.size, start + browser.capacity())
+        val end = pageEnd(start, browser.capacity(), browser.items.size)
         if (end == 0 && !browser.inTray()) {
             out.add(
                 "empty",
