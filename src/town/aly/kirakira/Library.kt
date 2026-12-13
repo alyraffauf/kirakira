@@ -558,13 +558,19 @@ class Library {
             return prefs.getBoolean("dual/$legacy", false)
         }
 
+        // Unprefixed ROM paths can also be legacy Android component names.
+        private fun favoriteKey(item: Entry) =
+            if (item.rom != null) "star/rom:${item.key}" else "star/${item.key}"
+
+        fun setFavorite(item: Entry, prefs: SharedPreferences, favorite: Boolean) {
+            item.favorite = favorite
+            prefs.edit().putBoolean(favoriteKey(item), favorite).apply()
+        }
+
         fun readPreferences(item: Entry, prefs: SharedPreferences) {
-            val fallback =
-                item.app?.legacyKey?.let { legacy ->
-                    if (prefs.contains("star/$legacy")) prefs.getBoolean("star/$legacy", false)
-                    else null
-                } ?: ("true" == item.field("favorite"))
-            item.favorite = prefs.getBoolean("star/" + item.key, fallback)
+            val legacy = item.app?.legacyKey ?: item.key
+            val fallback = prefs.getBoolean("star/$legacy", item.field("favorite") == "true")
+            item.favorite = prefs.getBoolean(favoriteKey(item), fallback)
             if (item.rom == null) return
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
             item.lastPlayed = prefs.getLong("play/" + item.key, 0L)
