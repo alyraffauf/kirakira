@@ -17,14 +17,25 @@ class Shelf {
         }
     }
 
+    // Only pre-namespace pins can be legacy apps. Keep unresolved keys for apps that
+    // are temporarily uninstalled, but never reconsider a known ROM when its card is out.
+    internal var legacyPins: Set<String>? = null
+
     fun migrateAppKeys(apps: List<Entry>, romKeys: Set<String>): Boolean {
+        if (legacyPins?.isEmpty() == true) return false
+        val pending =
+            legacyPins ?: rows.values.flatten().filterTo(hashSetOf()) {
+                '/' in it && !it.startsWith(Entry.APP_PREFIX)
+            }
         val legacyToNew = hashMapOf<String, String>()
         for (app in apps) {
             val legacy = app.app?.legacyKey ?: continue
-            if (legacy !in romKeys) legacyToNew[legacy] = app.key
+            if (legacy in pending && legacy !in romKeys) legacyToNew[legacy] = app.key
         }
-        if (legacyToNew.isEmpty()) return false
-        var changed = false
+        val remaining = pending.filterTo(hashSetOf()) { it !in romKeys && it !in legacyToNew }
+        val changed = remaining != legacyPins
+        legacyPins = remaining
+        if (legacyToNew.isEmpty()) return changed
         for (folder in rows.keys.toList()) {
             val list = rows[folder] ?: continue
             var rowChanged = false
@@ -35,7 +46,6 @@ class Shelf {
             }
             if (rowChanged) {
                 restoreOrder(folder, list.asSequence())
-                changed = true
             }
         }
         return changed

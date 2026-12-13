@@ -1,8 +1,34 @@
 package town.aly.kirakira
 
+import java.io.File
+
 object ShelfStoreTest {
+    private fun missingRomKeepsItsTraySlot() {
+        val prefs = Preferences.create()
+        val system = Platform("org.game", "Game", "org.game", ".gba", emptyMap(), Fixtures.ADVANCE.catalog)
+        val rom = Entry(system, File("org.game.gba"), emptyMap())
+        val app = Entry.app("org.game", "org.game.gba", "App")
+        val library = Library().apply {
+            games.add(rom)
+            apps.add(app)
+        }
+        val initial = Browser()
+        initial.rebuild(library)
+        initial.shelf.add(Shelf.TRAY, rom.key)
+        initial.shelf.add(Shelf.TRAY, app.key)
+        ShelfStore.save(prefs, initial.shelf)
+
+        val browser = Browser()
+        browser.shelf = ShelfStore.read(prefs)
+        browser.rebuild(Library().apply { apps.add(app) })
+        check(browser.tray == listOf(app))
+        browser.rebuild(library)
+        check(browser.tray == listOf(rom, app)) { "Returning ROM lost its pin to the app" }
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        missingRomKeepsItsTraySlot()
         val prefs = Preferences.create()
         val legacy =
             """

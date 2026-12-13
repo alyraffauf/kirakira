@@ -277,8 +277,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     }
                     pendingEdits.clear()
                 }
-                browser.rebuild(library)
-                if (firstTray) {
+                val migrated = browser.rebuild(library)
+                if (firstTray || migrated) {
                     ShelfStore.save(prefs, browser.shelf)
                 }
                 browser.open(tab)

@@ -37,24 +37,20 @@ object ShelfStore {
             readMap(store.getJSONObject("names"), result.names)
             readMap(store.optJSONObject("covers"), result.covers)
             readMap(store.optJSONObject("banners"), result.banners)
+            result.legacyPins = store.optJSONArray("legacyPins")?.let { strings(it).toSet() }
             val rows = store.getJSONObject("rows")
             for (name in rows.keys()) {
-                val keys = rows.getJSONArray(name)
-                val entries =
-                    ArrayList<String>(keys.length()).apply {
-                        for (i in 0 until keys.length()) {
-                            val value = keys.opt(i)
-                            if (value !is String) throw JSONException("Non-string row entry")
-                            add(value)
-                        }
-                    }
-                result.restoreOrder(decodeRow(name), entries.asSequence())
+                result.restoreOrder(decodeRow(name), strings(rows.getJSONArray(name)).asSequence())
             }
         } catch (_: JSONException) {
             prefs.edit().putString(KEY + ".backup", raw).apply()
             return Shelf()
         }
         return result
+    }
+
+    private fun strings(array: JSONArray) = List(array.length()) {
+        array.opt(it) as? String ?: throw JSONException("Non-string shelf entry")
     }
 
     private fun readMap(source: JSONObject?, target: MutableMap<String, String>) {
@@ -71,6 +67,7 @@ object ShelfStore {
             JSONObject(
                 mapOf(
                     "names" to shelf.names,
+                    "legacyPins" to shelf.legacyPins,
                     "rows" to shelf.rows.mapKeys { (id, _) -> encodeRow(id) },
                     "covers" to shelf.covers,
                     "banners" to shelf.banners,

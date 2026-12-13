@@ -83,7 +83,8 @@ class Browser {
         }
     }
 
-    fun rebuild(library: Library = this.library) {
+    /** Returns whether legacy pin migration needs to be saved. */
+    fun rebuild(library: Library = this.library): Boolean {
         this.library = library
         index.clear()
         gamesBySystem.clear()
@@ -93,7 +94,7 @@ class Browser {
                 gamesBySystem.getOrPut(platform) { ArrayList() }.add(game)
             }
         }
-        shelf.migrateAppKeys(library.apps, index.keys)
+        val migrated = shelf.migrateAppKeys(library.apps, index.keys)
         for (app in library.apps) {
             index.put(app.key, app)
         }
@@ -117,6 +118,7 @@ class Browser {
         for (folder in folders()) {
             updateFolder(folder, contents(folder.key))
         }
+        return migrated
     }
 
     private fun updateFolder(folder: Entry, contents: List<Entry>) {
