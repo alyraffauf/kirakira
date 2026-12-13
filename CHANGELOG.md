@@ -1,5 +1,9 @@
 # KiraKira releases
 
+## 0.7.3
+
+- Fixed controller navigation in game details. Press **X** on a game, then move left or right with the D-pad or left stick to select **Back**, **Play** or **Achievements** when available. Up and Down scroll the description without moving the highlight.
+
 ## 0.7.2
 
 - Tiles in Home, Menu and Settings no longer show a double outline or flash of color when you move between them.
