@@ -973,8 +973,10 @@ class Artwork(
             val pixels = tw.toLong() * th.toLong()
             if (pixels > MAX_DECODE_PIXELS) {
                 val cap = kotlin.math.sqrt(MAX_DECODE_PIXELS.toDouble() / pixels.toDouble())
-                tw = maxOf(1, Math.round(tw * cap).toInt())
-                th = maxOf(1, Math.round(th * cap).toInt())
+                // Round down to stay inside the budget. If one side clamps to a single
+                // pixel, the other side cannot exceed the entire budget on its own.
+                tw = (tw * cap).toInt().coerceIn(1, MAX_DECODE_PIXELS.toInt())
+                th = (th * cap).toInt().coerceIn(1, MAX_DECODE_PIXELS.toInt())
             }
             return tw to th
         }

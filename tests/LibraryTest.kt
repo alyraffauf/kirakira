@@ -427,8 +427,11 @@ object LibraryTest {
             Palette.blend(0xff804020.toInt(), 0xff2060a0.toInt(), Float.NaN) == 0xff804020.toInt(),
             "Palette.blend handles NaN",
         )
-        val (dw, dh) = Artwork.boundedDecodeSize(16384, 920, 1f)
-        check(dw.toLong() * dh.toLong() <= 4_194_304L && dw > 0 && dh > 0, "bounded decode cap")
+        // Rounding both dimensions up can overshoot the cap. A one-pixel side cannot shrink.
+        for ((width, height) in listOf(3840 to 2160, 2160 to 3840, 1 to 8_388_608, 16_384 to 920)) {
+            val (dw, dh) = Artwork.boundedDecodeSize(width, height, 1f)
+            check(dw > 0 && dh > 0 && dw.toLong() * dh <= 4_194_304L, "$width x $height decoded at $dw x $dh")
+        }
         hashTests()
         println(
             "Library, folders, tray, artwork, D-pad, appearance, motion, navigation and ROM" +
