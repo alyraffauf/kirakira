@@ -7,8 +7,32 @@ import java.util.HexFormat
 import java.util.zip.*
 
 object HashTest {
+    private fun iconOnNonSkippingStream() {
+        val image = ByteArray(516)
+        ByteBuffer.wrap(image)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0x20, 512)
+            .putInt(0x2c, 1)
+            .putInt(0x30, 513)
+            .putInt(0x3c, 1)
+            .putInt(0x68, 515)
+        image[515] = 7
+        val stream = object : java.io.ByteArrayInputStream(image) {
+            override fun skip(n: Long) = 0L
+        }
+        val digest = MessageDigest.getInstance("MD5")
+        RomHash.read(Fixtures.DS, stream, image.size.toLong(), digest)
+        val expected = MessageDigest.getInstance("MD5")
+        expected.update(image, 0, 352)
+        expected.update(byteArrayOf(0, 0, 7))
+        check(digest.digest().contentEquals(expected.digest(ByteArray(2559)))) {
+            "A zero-byte skip must not discard readable DS icon bytes"
+        }
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        iconOnNonSkippingStream()
         // Both programs are present, but the file ends before the optional icon.
         val image: ByteArray = ByteArray(520)
         ByteBuffer.wrap(image)

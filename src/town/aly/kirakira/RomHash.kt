@@ -129,8 +129,13 @@ object RomHash {
             try {
                 while (streamOffset < offset) {
                     val skipped = stream.skipBytes(offset - streamOffset)
-                    if (skipped <= 0) throw EOFException()
-                    streamOffset += skipped
+                    if (skipped == 0) {
+                        // A stream can decline to skip even when more bytes are readable.
+                        stream.readByte()
+                        streamOffset++
+                    } else {
+                        streamOffset += skipped
+                    }
                 }
                 stream.readFully(parts[index])
             } catch (e: EOFException) {
