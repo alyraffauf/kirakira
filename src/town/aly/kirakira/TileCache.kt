@@ -24,7 +24,7 @@ internal class TileCache<Icon : Any>(
 
     private fun MutableSet<Entry>.addPage(items: List<Entry>, page: Int, size: Int) {
         val start = page * size
-        for (i in start until minOf(items.size, start + size)) add(items[i])
+        for (i in start until pageEnd(start, size, items.size)) add(items[i])
     }
 
     fun loadPage(browser: Browser, stride: Int) {
@@ -52,7 +52,7 @@ internal class TileCache<Icon : Any>(
     fun warmFolder(games: List<Entry>, start: Int, size: Int) {
         if (preview != null) return
         beginRequests()
-        for (i in start until minOf(start + size, games.size)) {
+        for (i in start until pageEnd(start, size, games.size)) {
             if (requested.size >= budget) break
             requested.add(games[i])
         }

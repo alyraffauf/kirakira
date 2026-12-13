@@ -113,7 +113,7 @@ class AppDrawer(
 
     private fun page(c: Canvas, page: Int, offset: Float) {
         val start = page * AppPages.SIZE
-        val end = minOf(start + AppPages.SIZE, apps.size)
+        val end = pageEnd(start, AppPages.SIZE, apps.size)
         for (i in start until end) {
             val x = AppPages.x(i) + offset
             val y = AppPages.y(i) + extra / 2

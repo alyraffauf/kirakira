@@ -7,6 +7,7 @@ object CompanionTest {
         for (count in 0..1000) {
             verifyPages(count)
         }
+        lastPageNearIndexLimit()
         verifySwipes()
         rapidPageCommands()
         pressRequiresOriginalEntry()
@@ -17,6 +18,24 @@ object CompanionTest {
             "Companion app pages, swipes, touch targets, linking, blanking and idle levels" +
                 " passed"
         )
+    }
+
+    private fun lastPageNearIndexLimit() {
+        val pages = AppPages(Int.MAX_VALUE)
+        pages.move(-1)
+        check(pages.end() == Int.MAX_VALUE) { "Last page ended at ${pages.end()}" }
+        check(pages.hit(404f, 528f) == Int.MAX_VALUE - 1)
+        check(pages.hit(640f, 528f) == -1)
+
+        // A virtual list exercises prefetch without allocating billions of entries.
+        val apps = object : AbstractList<Entry>() {
+            override val size = Int.MAX_VALUE
+            override fun get(index: Int) = Entry.app("app.$index", "Main", "App $index")
+        }
+        val decoded = mutableListOf<Entry>()
+        val tiles = TileCache<Int>(false) { decoded.add(it) }
+        tiles.loadApps(apps, pages)
+        check(decoded.first().title == "App 2147483640")
     }
 
     private fun pressRequiresOriginalEntry() {

@@ -7,7 +7,7 @@ class AppPages(private val count: Int) :
     Pager(if (count <= 0) 0 else (count - 1) / SIZE + 1, 0, WIDTH.toFloat()) {
     fun start(): Int = selectedPage * SIZE
 
-    fun end(): Int = minOf(count, start() + SIZE)
+    fun end(): Int = pageEnd(start(), SIZE, count)
 
     fun hit(x: Float, y: Float): Int {
         for (i in start() until end()) {

@@ -2,6 +2,9 @@ package town.aly.kirakira
 
 import kotlin.math.abs
 
+/** Clamp the length before adding so a partial last page cannot wrap past Int.MAX_VALUE. */
+internal fun pageEnd(start: Int, size: Int, count: Int): Int = start + minOf(size, count - start)
+
 /** Wraparound pages in logical display pixels. Offset always refers to the current anchor. */
 open class Pager(val pages: Int, page: Int, val width: Float) {
     var selectedPage = page
