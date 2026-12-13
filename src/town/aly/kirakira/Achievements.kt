@@ -394,8 +394,7 @@ class Achievements(private val home: Home) {
             while (true) {
                 if (!shouldContinue()) throw InterruptedException()
                 val response = fetchPage(offset)
-                val total = response.getInt("Total")
-                if (total < 0) throw IOException("Invalid RetroAchievements total")
+                val total = response.progressInt("Total")
                 val games = response.getJSONArray("Results")
                 if (games.length() == 0) {
                     if (offset < total.toLong()) {
@@ -413,7 +412,6 @@ class Achievements(private val home: Home) {
             }
             var totalAwarded = 0L
             for ((_, awarded) in seen) {
-                if (awarded < 0) throw IOException("Invalid achievement count")
                 totalAwarded += awarded.toLong()
                 if (totalAwarded > Int.MAX_VALUE.toLong()) {
                     throw IOException("Achievement total overflow")
@@ -422,10 +420,15 @@ class Achievements(private val home: Home) {
             return seen to totalAwarded.toInt()
         }
 
+        // JSONObject.getInt can wrap a Long or truncate a fraction before validation.
+        private fun JSONObject.progressInt(field: String): Int =
+            getString(field).toIntOrNull()?.takeIf { it >= 0 }
+                ?: throw IOException("Invalid RetroAchievements $field")
+
         internal fun collectCompletionPage(games: JSONArray, seen: MutableMap<Int, Int>) {
             for (i in 0 until games.length()) {
                 val row = games.getJSONObject(i)
-                seen[row.getInt("GameID")] = row.getInt("NumAwarded")
+                seen[row.progressInt("GameID")] = row.progressInt("NumAwarded")
             }
         }
 
