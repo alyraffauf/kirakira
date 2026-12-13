@@ -20,13 +20,7 @@ trap 'rm -rf "$work"' EXIT
 cp="$work:$stdlib"
 dependency() {
   local jar="build/test-deps/${1##*/}"
-  if [[ ! -f "$jar" ]]; then
-    curl --fail --silent --show-error --retry 3 "https://repo.maven.apache.org/maven2/$1" -o "$work/download"
-    echo "$2  $work/download" | shasum -a 256 -c - >/dev/null
-    mv "$work/download" "$jar"
-  else
-    echo "$2  $jar" | shasum -a 256 -c - >/dev/null
-  fi
+  fetch_jar "$1" "$2" "$jar"
   cp="$cp:$jar"
 }
 
