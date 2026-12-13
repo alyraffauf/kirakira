@@ -1,5 +1,13 @@
 # KiraKira releases
 
+## 0.7.1
+
+- System tiles now use [Systematic icons by baxysquare](https://github.com/baxysquare/baxy-retroarch-themes/tree/3798875e3a592b2b5d737212be3a2d4bc9454629/Systematic). Look for the Steam Deck icon on the Steam tile.
+- Keep your place when rearranging Home, even if folder artwork refreshes mid-move.
+- Known game pins return when you reinsert a storage card. Changing a game's favorite status no longer affects an Android app with a matching name.
+- RetroAchievements sync rejects invalid progress counts and reads Nintendo DS games more reliably.
+- Large cover images now stay within the artwork memory budget.
+
 ## 0.7.0
 
 **Bloom**
