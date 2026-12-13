@@ -11,6 +11,7 @@ object NavigationTest {
             }
         }
         systemNamesAreIndependentOfCollections()
+        largePageSteps()
         val search = Browser()
         val library = Library()
         library.games.add(Entry(Fixtures.ADVANCE, File("Only.gba"), emptyMap()))
@@ -90,6 +91,16 @@ object NavigationTest {
         slide.settle(811f, 410L)
         check(!slide.animate(411L, false) && slide.position == 811f)
         println("System order, same-row navigation, page drags and drawer movement passed")
+    }
+
+    private fun largePageSteps() {
+        // Int.MAX_VALUE is one page modulo three. Even while turning, the old page stays put.
+        val pager = Pager(3, 1, 1280f)
+        check(pager.relative(Int.MAX_VALUE) == 2)
+        pager.settle(Int.MAX_VALUE, 0L)
+        check(pager.selectedPage == 2)
+        check(pager.offset() - pager.page() * pager.width == -1280f)
+        check(pager.move(Int.MAX_VALUE) && pager.selectedPage == 0)
     }
 
     // Catch the return from a cancelled swipe and cancel again before it settles.
