@@ -76,6 +76,25 @@ object AchievementsTest {
             )
         check(emptySeen.isEmpty() && emptyTotal == 0)
 
+        // Android JSON narrows 2^32 to 0, and truncates fractional counts.
+        val invalid =
+            listOf(
+                "Total" to 4294967296L,
+                "GameID" to 4294967297L,
+                "NumAwarded" to 4294967296L,
+                "NumAwarded" to 1.5,
+            )
+        for ((field, value) in invalid) {
+            val response = JSONObject("""{"Total":1,"Results":[{"GameID":1,"NumAwarded":4}]}""")
+            val target =
+                if (field == "Total") response else response.getJSONArray("Results").getJSONObject(0)
+            target.put(field, value)
+            try {
+                Achievements.fetchCompletionProgress(fetchPage = { response })
+                error("Accepted invalid $field=$value as progress")
+            } catch (_: java.io.IOException) {}
+        }
+
         // Signed 32-bit overflow in total awards must fail rather than wrap negative.
         try {
             Achievements.fetchCompletionProgress(
