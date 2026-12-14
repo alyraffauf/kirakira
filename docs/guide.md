@@ -6,6 +6,8 @@
 
 Open **KiraKira** from the Android app drawer. To make it the default launcher, choose **Start → Settings → System → Choose Home app → KiraKira**. Use the same menu to switch back to Cocoon.
 
+With KiraKira set as Home, swipe up and hold on the upper screen to open Android's task switcher. The lower screen goes black while you switch away from Home. Returning to Home restores both screens. If another app or the in-game companion is already using the lower screen, it stays visible.
+
 With one display, the grid and tray fill the available screen. Press **X** on a game for details. With two displays, the upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
 Use **Y → Move** on Home or inside a personal folder. Move the tile with the D-pad, press **A** to place it or **B** to undo. Touch users can hold a tile and drag it. Names, positions and artwork choices survive a restart. If a game temporarily goes missing, its pin becomes visible again at its saved position when the same file returns. Removing a shortcut or a personal folder leaves games, applications and saves alone.
