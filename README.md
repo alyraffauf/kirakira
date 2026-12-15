@@ -22,7 +22,6 @@ Browse your library on the lower display while the upper display shows folder ca
   <a href="#install">Install</a> ·
   <a href="#controls">Controls</a> ·
   <a href="docs/guide.md">User guide</a> ·
-  <a href="BENCHMARKS.md">Benchmarks</a> ·
   <a href="#development">Development</a>
 </p>
 
@@ -158,7 +157,7 @@ With **touch**, tap a tile to select it, tap again to open it, or hold for optio
 
 ## Development
 
-Run `./test.sh` for host tests. To replay a property failure, run the command printed for that suite on the failing revision, for example `SEED=31415926 CASES=20000 ./test.sh --properties navigation`. The [benchmarks](BENCHMARKS.md) cover frame pacing on hardware.
+Run `./test.sh` for host tests. To replay a property failure, run the command printed for that suite on the failing revision, for example `SEED=31415926 CASES=20000 ./test.sh --properties navigation`.
 
 Use `./art/render.sh` with resvg 0.50 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
 
