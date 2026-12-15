@@ -1,5 +1,13 @@
 # KiraKira releases
 
+## 0.8.0
+
+- **Controls & navigation:** Swap **A / B** (Confirm / Back) in **Settings → System**, turn pages with analog **L2 / R2** triggers, drag tiles across pages by touch, focus the empty tray `+` with the D-pad, scroll **Settings** and **Achievements** with a controller, and get immediate haptic feedback when holding the upper artwork to toggle logos.
+- **Dual-screen & companion:** Playtime now saves across sessions and appears in Game Details. Choose **Auto**, **Companion**, or **Both screens** for any ROM or Android app, toggle **Use second screen** off when plugged into an external display, and see the clock and battery level in the companion top bar. Dialogs now open on the lower touch screen in default dual-screen mode and scale cleanly on smaller displays.
+- **Library & launching:** Expanded offline emulator and system profiles (including official Azahar, MelonDS, DraStic, Dolphin, NetherSX2, DuckStation, PPSSPP, Flycast, and standard RetroArch), added directory-based game support and nested ES-DE artwork matching, refreshed the library automatically on app or storage changes, added accent-insensitive search across games, apps and folders, and added a **Sort games by recent** toggle.
+- **RetroAchievements:** Fixed SNES copier-header hashing and N64 header validation, added cartridge matching for Sega, NEC, Atari, SNK, WonderSwan, Virtual Boy and system aliases, distinguished hardcore unlocks and mastery status, cached per-game achievement lists for offline viewing, and improved sign-in validation and rate-limit handling.
+- **Backup & reliability:** Export and import your shelves, folders, pins, favorites and settings as JSON under **Settings → System** (excluding RetroAchievements credentials), get notified if a corrupted shelf backup was created, and enjoy improved screen-reader semantics, 4:3 backdrop proportions, and foreground memory trimming.
+
 ## 0.7.3
 
 - Fixed controller navigation in game details. Press **X** on a game, then move left or right with the D-pad or left stick to select **Back**, **Play** or **Achievements** when available. Up and Down scroll the description without moving the highlight.
