@@ -45,12 +45,66 @@ object RomHash {
         }
     }
 
+    internal fun canonicalSystem(folder: String): String =
+        when (folder.lowercase(Locale.ROOT)) {
+            "sfc",
+            "snesna" -> "snes"
+            "famicom" -> "nes"
+            "sgb" -> "gb"
+            "megadrive",
+            "megadrivejp" -> "genesis"
+            "sega32xjp",
+            "sega32xna" -> "sega32x"
+            "tg16",
+            "supergrafx" -> "pcengine"
+            "lynx" -> "atarilynx"
+            "ngpc" -> "ngp"
+            "wonderswancolor" -> "wonderswan"
+            else -> folder.lowercase(Locale.ROOT)
+        }
+
+    internal fun consoleId(folder: String): Int =
+        when (canonicalSystem(folder)) {
+            "genesis" -> 1
+            "n64" -> 2
+            "snes" -> 3
+            "gb" -> 4
+            "gba" -> 5
+            "gbc" -> 6
+            "nes" -> 7
+            "pcengine" -> 8
+            "sega32x" -> 10
+            "mastersystem" -> 11
+            "atarilynx" -> 13
+            "ngp" -> 14
+            "gamegear" -> 15
+            "nds" -> 18
+            "atari2600" -> 25
+            "virtualboy" -> 28
+            "wonderswan" -> 53
+            else -> 0
+        }
+
+    internal fun consoleId(system: Platform): Int =
+        system.consoleId.takeIf { it != 0 } ?: consoleId(system.folder)
+
     internal fun read(system: Platform, input: InputStream, size: Long, digest: MessageDigest) {
-        if (system.folder == "nds") {
+        val canonical = canonicalSystem(system.folder)
+        if (canonical == "nds") {
             readDs(input, size, digest)
             return
         }
-        if (size <= 0 || size > LIMIT) throw IOException("Invalid cartridge length")
+        if (size == 0L || size > LIMIT) throw IOException("Invalid cartridge length")
+        if (size < 0L) {
+            if (canonical == "snes") {
+                val buffered = readBounded(input, LIMIT)
+                if (buffered.isEmpty()) throw IOException("Invalid cartridge length")
+                read(system, ByteArrayInputStream(buffered), buffered.size.toLong(), digest)
+            } else {
+                readStreaming(canonical, input, digest)
+            }
+            return
+        }
         val stream = DataInputStream(input)
         val block = ByteArray(65536)
         var remaining = size.toInt()
@@ -60,38 +114,98 @@ object RomHash {
             stream.readFully(block, 0, count)
             var start = 0
             if (remaining == size.toInt()) {
-                if (system.folder == "snes" && size % 32768 == 512L) {
+                if (canonical == "snes" && size % 8192L == 512L) {
                     start = 512
                 }
-                if (
-                    system.folder == "nes" &&
-                        count >= 16 &&
-                        block[0].toInt() == 'N'.code &&
-                        block[1].toInt() == 'E'.code &&
-                        block[2].toInt() == 'S'.code &&
-                        block[3].toInt() == 26
-                ) {
+                if (canonical == "nes" && hasInesHeader(block, count)) {
                     start = 16
                 }
-                if (system.folder == "n64") {
-                    swap =
-                        if (block[0].toInt() == 0x37) 2 else if (block[0].toInt() == 0x40) 4 else 1
+                if (canonical == "n64") {
+                    swap = n64Swap(block[0])
                 }
             }
             if (count % swap != 0) throw IOException("Partial N64 word")
             if (swap > 1) {
-                for (i in 0 until count step swap) {
-                    for (j in 0 until swap / 2) {
-                        val tmp = block[i + j]
-                        block[i + j] = block[i + swap - 1 - j]
-                        block[i + swap - 1 - j] = tmp
-                    }
-                }
+                swapBytes(block, count, swap)
             }
             digest.update(block, start, count - start)
             remaining -= count
         }
         if (stream.read() != -1) throw IOException("Trailing cartridge data")
+    }
+
+    private fun readStreaming(canonical: String, input: InputStream, digest: MessageDigest) {
+        val block = ByteArray(65536)
+        var total = 0
+        var swap = 1
+        while (true) {
+            val count = readChunk(input, block)
+            if (count == 0) break
+            if (total + count > LIMIT) throw IOException("Invalid cartridge length")
+            var start = 0
+            if (total == 0) {
+                if (canonical == "nes" && hasInesHeader(block, count)) {
+                    start = 16
+                }
+                if (canonical == "n64") {
+                    swap = n64Swap(block[0])
+                }
+            }
+            if (count % swap != 0) throw IOException("Partial N64 word")
+            if (swap > 1) {
+                swapBytes(block, count, swap)
+            }
+            digest.update(block, start, count - start)
+            total += count
+        }
+        if (total == 0) throw IOException("Invalid cartridge length")
+    }
+
+    private fun readChunk(input: InputStream, block: ByteArray): Int {
+        var filled = 0
+        while (filled < block.size) {
+            val n = input.read(block, filled, block.size - filled)
+            if (n == -1) break
+            filled += n
+        }
+        return filled
+    }
+
+    private fun readBounded(input: InputStream, limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val block = ByteArray(65536)
+        while (true) {
+            val n = input.read(block)
+            if (n == -1) break
+            if (out.size() + n > limit) throw IOException("Invalid cartridge length")
+            out.write(block, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun hasInesHeader(block: ByteArray, count: Int): Boolean =
+        count >= 16 &&
+            block[0].toInt() == 'N'.code &&
+            block[1].toInt() == 'E'.code &&
+            block[2].toInt() == 'S'.code &&
+            block[3].toInt() == 26
+
+    private fun n64Swap(firstByte: Byte): Int =
+        when (firstByte.toInt() and 0xff) {
+            0x80 -> 1
+            0x37 -> 2
+            0x40 -> 4
+            else -> throw IOException("Unsupported N64 byte order")
+        }
+
+    private fun swapBytes(block: ByteArray, count: Int, swap: Int) {
+        for (i in 0 until count step swap) {
+            for (j in 0 until swap / 2) {
+                val tmp = block[i + j]
+                block[i + j] = block[i + swap - 1 - j]
+                block[i + swap - 1 - j] = tmp
+            }
+        }
     }
 
     // Hash the header, both CPU programs, and icon block in that order, regardless of file order.

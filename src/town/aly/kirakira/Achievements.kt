@@ -1,14 +1,21 @@
 package town.aly.kirakira
 
 import android.content.*
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Looper
 import android.util.Log
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.*
 import java.util.concurrent.*
 import javax.net.ssl.HttpsURLConnection
@@ -20,7 +27,9 @@ class Achievements(private val home: Home) {
     private val hashes = home.getSharedPreferences("hashes", Context.MODE_PRIVATE)
     private val earned = home.getSharedPreferences("earned", Context.MODE_PRIVATE)
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
+    private val userAgent: String by lazy { buildUserAgent(home) }
     @Volatile private var generation = 0
+    @Volatile private var rateLimitedUntilMs = 0L
     private var busy = false
     private var pendingRefresh = false
     private var pendingManual = false
@@ -35,20 +44,45 @@ class Achievements(private val home: Home) {
 
     fun total(): Int = if (account.username().isEmpty()) 0 else earned.getInt("total", 0)
 
-    data class Score(val earned: Int, val total: Int)
+    data class Score(
+        val earned: Int,
+        val total: Int,
+        val hardcore: Int = 0,
+        val award: String = "",
+    )
 
     internal data class RomStamp(val key: String, val length: Long, val modified: Long)
+
+    internal data class GameProgress(
+        val awarded: Int,
+        val hardcore: Int = 0,
+        val award: String = "",
+    )
+
+    internal data class SyncPlan(val syncProgress: Boolean, val matchLibrary: Boolean)
+
+    internal enum class HttpStatus {
+        OK,
+        DENIED,
+        LIMITED,
+        UNAVAILABLE,
+    }
 
     fun score(e: Entry?): Score? {
         if (e?.rom == null || account.username().isEmpty()) return null
         val id = ids.getInt(e.key, 0)
         if (id == 0) return null
-        return Score(earned.getInt("game/$id", 0), ids.getInt("total/$id", 0))
+        return Score(
+            earned.getInt("game/$id", 0),
+            ids.getInt("total/$id", 0),
+            earned.getInt("hc/$id", 0),
+            earned.getString("award/$id", "").orEmpty(),
+        )
     }
 
     fun progress(e: Entry?): String {
-        val score = score(e)
-        return if (score == null) "" else "${score.earned} / ${score.total} earned"
+        val score = score(e) ?: return ""
+        return formatProgress(score)
     }
 
     // Account changes and progress writes share the main thread with disconnect().
@@ -56,42 +90,75 @@ class Achievements(private val home: Home) {
         home.main.post { if (ticket == generation) action() }
     }
 
+    private fun postMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            home.main.post(action)
+        }
+    }
+
     fun connect(user: String, key: String) {
+        if (user.isEmpty() || key.isEmpty()) {
+            home.message("Could not save account. Check both fields.")
+            return
+        }
         val ticket = ++generation
         busy = true
-        worker.execute {
-            try {
-                val change = account.prepareSave(user, key)
-                publish(ticket) {
-                    generation++
-                    change.apply()
-                    earned.edit().clear().apply()
-                    busy = false
-                    pendingRefresh = false
-                    pendingManual = false
-                    status = accountStatus()
-                    home.updateProgress()
-                    refresh(true)
-                }
-            } catch (_: Exception) {
-                publish(ticket) {
-                    busy = false
-                    pendingRefresh = false
-                    pendingManual = false
-                    status = accountStatus()
-                    home.message("Could not save account. Check both fields.")
+        pendingRefresh = false
+        pendingManual = false
+        status = "Checking RetroAchievements…"
+        home.updateProgress()
+        try {
+            worker.execute {
+                try {
+                    val candidate = Account.Credentials(user, key)
+                    val probe =
+                        JSONObject(requestWith(candidate, "GetUserCompletionProgress", "c=1&o=0"))
+                    validateCompletionProbe(probe)
+                    val change = account.prepareSave(user, key)
+                    publish(ticket) {
+                        val previous = account.username()
+                        generation++
+                        account.applySave(change)
+                        if (previous.isEmpty() || !previous.equals(user, ignoreCase = true)) {
+                            earned.edit().clear().apply()
+                            clearBadgeCache(previous)
+                        }
+                        busy = false
+                        pendingRefresh = false
+                        pendingManual = false
+                        status = accountStatus()
+                        home.updateProgress()
+                        refresh(true)
+                    }
+                } catch (failure: Exception) {
+                    val feedback = connectError(failure)
+                    publish(ticket) {
+                        busy = false
+                        pendingRefresh = false
+                        pendingManual = false
+                        status = accountStatus()
+                        home.updateProgress()
+                        home.message(feedback)
+                    }
                 }
             }
+        } catch (_: RejectedExecutionException) {
+            busy = false
+            status = accountStatus()
         }
     }
 
     fun disconnect() {
+        val previous = account.username()
         generation++
         busy = false
         pendingRefresh = false
         pendingManual = false
         account.clear()
         earned.edit().clear().apply()
+        clearBadgeCache(previous)
         status = accountStatus()
         home.updateProgress()
     }
@@ -105,85 +172,118 @@ class Achievements(private val home: Home) {
         }
         val library = home.browser.library
         val fingerprint = library.fingerprint.ifEmpty { libraryFingerprint(library.games) }
-        if (
-            !manual &&
-                isFresh(System.currentTimeMillis(), earned.getLong("time", 0L)) &&
-                ids.getString("fingerprint", null) == fingerprint
-        )
-            return
+        val now = System.currentTimeMillis()
+        val plan =
+            syncPlan(
+                manual = manual,
+                nowMs = now,
+                progressTime = earned.getLong("progressTime", earned.getLong("time", 0L)),
+                matchTime = ids.getLong("matchTime", earned.getLong("time", 0L)),
+                savedFingerprint = ids.getString("fingerprint", null),
+                currentFingerprint = fingerprint,
+            )
+        if (!plan.syncProgress && !plan.matchLibrary) return
         busy = true
         val ticket = generation
         status = "Syncing RetroAchievements…"
-        worker.execute {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-            var message: String
-            var succeeded = false
-            try {
-                val total = syncProgress(ticket)
-                var matched = 0
-                for (system in library.systems) {
+        try {
+            worker.execute {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                var message: String
+                var succeeded = false
+                try {
+                    val played =
+                        if (plan.syncProgress) syncProgress(ticket)
+                        else earned.getInt("played", 0)
+                    var matched = 0
+                    for (system in library.systems) {
+                        if (ticket != generation) return@execute
+                        val platform = system.system ?: continue
+                        val consoleId = RomHash.consoleId(platform)
+                        if (consoleId == 0) continue
+                        matched +=
+                            match(ticket, platform, consoleId, library.games, forceRehash = manual)
+                        publish(ticket, home::updateProgress)
+                    }
                     if (ticket != generation) return@execute
-                    val platform = system.system ?: continue
-                    if (platform.consoleId == 0) continue
-                    matched += match(platform, library.games, forceRehash = manual)
-                    publish(ticket, home::updateProgress)
+                    succeeded = true
+                    message =
+                        "RetroAchievements  ·  " + matched + " matched  ·  " + played + " played"
+                } catch (failure: Exception) {
+                    message = error(failure)
                 }
-                if (ticket != generation) return@execute
-                succeeded = true
-                message = "RetroAchievements  ·  " + matched + " matched  ·  " + total + " played"
-            } catch (failure: Exception) {
-                message = error(failure)
+                val result = message
+                val markFresh = succeeded
+                publish(ticket) {
+                    if (markFresh) {
+                        val finishedAt = System.currentTimeMillis()
+                        pruneCaches(library.games, hashes, ids)
+                        ids.edit()
+                            .putString("fingerprint", fingerprint)
+                            .putLong("matchTime", finishedAt)
+                            .apply()
+                        earned.edit().putLong("time", finishedAt).apply()
+                    }
+                    busy = false
+                    status = result
+                    Log.i("KiraKira", result)
+                    home.updateProgress()
+                    if (manual) {
+                        home.message(result)
+                    }
+                    if (pendingRefresh) {
+                        val runManual = pendingManual
+                        pendingRefresh = false
+                        pendingManual = false
+                        refresh(runManual)
+                    }
+                }
             }
-            val result = message
-            val markFresh = succeeded
-            publish(ticket) {
-                if (markFresh) {
-                    earned.edit().putLong("time", System.currentTimeMillis()).apply()
-                    ids.edit().putString("fingerprint", fingerprint).apply()
-                }
-                busy = false
-                status = result
-                Log.i("KiraKira", result)
-                home.updateProgress()
-                if (manual) {
-                    home.message(result)
-                }
-                if (pendingRefresh) {
-                    val runManual = pendingManual
-                    pendingRefresh = false
-                    pendingManual = false
-                    refresh(runManual)
-                }
-            }
+        } catch (_: RejectedExecutionException) {
+            busy = false
+            status = accountStatus()
         }
     }
 
     private fun syncProgress(ticket: Int): Int {
         val (seen, totalAwarded) =
-            fetchCompletionProgress(
+            fetchCompletionDetails(
                 fetchPage = { offset ->
                     JSONObject(request("GetUserCompletionProgress", "c=500&o=" + offset))
                 },
                 shouldContinue = { ticket == generation },
             )
         if (ticket != generation) return 0
+        val syncedAt = System.currentTimeMillis()
         val updates = earned.edit().clear()
-        for ((gameId, awarded) in seen) {
-            updates.putInt("game/$gameId", awarded)
+        for ((gameId, detail) in seen) {
+            updates.putInt("game/$gameId", detail.awarded)
+            if (detail.hardcore > 0) updates.putInt("hc/$gameId", detail.hardcore)
+            if (detail.award.isNotEmpty()) updates.putString("award/$gameId", detail.award)
         }
         updates.putInt("total", totalAwarded)
+        updates.putInt("played", seen.size)
+        updates.putLong("progressTime", syncedAt)
         publish(ticket) { updates.apply() }
         return seen.size
     }
 
-    private fun match(system: Platform, games: List<Entry>, forceRehash: Boolean): Int {
+    private fun match(
+        ticket: Int,
+        system: Platform,
+        consoleId: Int,
+        games: List<Entry>,
+        forceRehash: Boolean,
+    ): Int {
         val local = hashMapOf<String, MutableList<Entry>>()
         for (item in games) {
             if (item.system !== system || item.rom == null) continue
+            if (ticket != generation) return 0
             if (Thread.interrupted()) throw InterruptedException()
             val hash = resolveRomHash(system, item.key, item.rom, hashes, forceRehash) ?: continue
             local.getOrPut(hash) { ArrayList() }.add(item)
         }
+        if (ticket != generation) return 0
         val save = ids.edit()
         for (e in games) {
             if (e.system === system) {
@@ -191,20 +291,19 @@ class Achievements(private val home: Home) {
             }
         }
         if (local.isEmpty()) {
-            save.apply()
+            publish(ticket) { save.apply() }
             return 0
         }
-        val catalog = catalog(system.consoleId)
+        val catalog = catalog(consoleId)
+        if (ticket != generation) return 0
         var matched = 0
         for (i in 0 until catalog.length()) {
             val game = catalog.getJSONObject(i)
             val id = game.optInt("ID", 0)
             if (id == 0) continue
-            val list = game.optJSONArray("Hashes")
-            if (list == null) continue
+            val list = game.optJSONArray("Hashes") ?: continue
             for (j in 0 until list.length()) {
-                val items = local.remove(list.getString(j).lowercase(Locale.ROOT))
-                if (items == null) continue
+                val items = local.remove(list.getString(j).lowercase(Locale.ROOT)) ?: continue
                 for (item in items) {
                     save.putInt(item.key, id)
                 }
@@ -212,72 +311,145 @@ class Achievements(private val home: Home) {
                 matched += items.size
             }
         }
-        save.apply()
+        if (ticket != generation) return 0
+        publish(ticket) { save.apply() }
         Log.i("KiraKira", system.label + " matched " + matched + " sets")
         return matched
     }
 
     private fun catalog(console: Int): JSONArray {
         val cache = File(home.filesDir, "catalog-" + console + ".json")
-        val age = System.currentTimeMillis() - cache.lastModified()
-        if (cache.isFile() && age in 0 until WEEK) {
-            try {
-                val cached =
-                    JSONArray(String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8))
-                if (cached.length() > 0) return cached
-            } catch (_: JSONException) {}
+        return loadCatalog(cache, System.currentTimeMillis()) {
+            request("GetGameList", "i=" + console + "&f=1&h=1")
         }
-        val response = request("GetGameList", "i=" + console + "&f=1&h=1")
-        val catalog = JSONArray(response)
-        if (catalog.length() == 0) throw IOException("Empty catalog")
-        Files.write(cache.toPath(), response.toByteArray())
-        return catalog
     }
 
-    fun list(game: Entry, callback: (String) -> Unit) {
-        if (account.username().isEmpty()) {
-            callback("Connect RetroAchievements.")
+    private fun badgeCacheFile(username: String, gameId: Int): File =
+        File(File(home.filesDir, "badges"), "${accountHash(username)}-$gameId.json")
+
+    private fun clearBadgeCache(username: String) {
+        if (username.isEmpty()) return
+        val prefix = "${accountHash(username)}-"
+        val dir = File(home.filesDir, "badges")
+        try {
+            worker.execute {
+                val files = dir.listFiles() ?: return@execute
+                for (file in files) {
+                    if (file.name.startsWith(prefix)) {
+                        file.delete()
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {}
+    }
+
+    fun list(game: Entry, done: (String) -> Unit) {
+        listChecked(game) { ok, text ->
+            if (ok || text.isNotEmpty()) done(text)
+        }
+    }
+
+    fun listChecked(game: Entry, done: (ok: Boolean, text: String) -> Unit) {
+        val user = account.username()
+        if (user.isEmpty()) {
+            postMain { done(false, "Connect RetroAchievements.") }
             return
         }
         val id = ids.getInt(game.key, 0)
         if (id == 0) {
-            callback("No matched set for this ROM.")
+            postMain { done(false, "No matched set for this ROM.") }
             return
         }
         val ticket = generation
-        worker.execute {
+        val task = Runnable {
+            if (ticket != generation) {
+                home.main.post { done(false, "") }
+                return@Runnable
+            }
+            val cacheFile = badgeCacheFile(user, id)
             try {
-                val response = JSONObject(request("GetGameInfoAndUserProgress", "g=" + id))
+                val raw = request("GetGameInfoAndUserProgress", "g=" + id)
+                val response = JSONObject(raw)
                 val parsed = parseBadgeList(response)
-                publish(ticket) {
+                try {
+                    writeAtomic(cacheFile, raw.toByteArray(StandardCharsets.UTF_8))
+                } catch (_: IOException) {}
+                home.main.post {
+                    if (ticket != generation) {
+                        done(false, "")
+                        return@post
+                    }
                     val before = earned.getInt("game/$id", 0)
-                    earned.edit()
-                        .putInt("game/$id", parsed.awarded)
-                        .putInt("total", maxOf(0, earned.getInt("total", 0) + parsed.awarded - before))
-                        .apply()
+                    val edit =
+                        earned.edit()
+                            .putInt("game/$id", parsed.awarded)
+                            .putInt("hc/$id", parsed.hardcore)
+                            .putInt(
+                                "total",
+                                maxOf(0, earned.getInt("total", 0) + parsed.awarded - before),
+                            )
+                    if (parsed.award.isNotEmpty()) edit.putString("award/$id", parsed.award)
+                    else edit.remove("award/$id")
+                    edit.apply()
                     ids.edit().putInt("total/$id", parsed.total).apply()
-                    callback(parsed.text)
+                    done(true, parsed.text)
                     home.updateProgress()
                 }
             } catch (failure: Exception) {
-                publish(ticket) { callback(error(failure)) }
+                if (ticket != generation) {
+                    home.main.post { done(false, "") }
+                    return@Runnable
+                }
+                val cached =
+                    if (isCacheableFailure(failure)) readCachedBadges(cacheFile) else null
+                if (cached != null) {
+                    val offlineText = formatOfflineBadges(cached.text)
+                    home.main.post {
+                        if (ticket != generation) done(false, "")
+                        else done(true, offlineText)
+                    }
+                } else {
+                    val message = error(failure)
+                    home.main.post {
+                        if (ticket != generation) done(false, "")
+                        else done(false, message)
+                    }
+                }
             }
+        }
+        try {
+            worker.execute(task)
+        } catch (_: RejectedExecutionException) {
+            home.main.post { done(false, "") }
         }
     }
 
-    private class Denied : IOException() {}
+    internal class Denied : IOException()
 
-    private class Limited : IOException() {}
+    internal class Limited : IOException()
+
+    internal class Unavailable(val code: Int = 0) : IOException()
 
     private fun request(api: String, args: String): String {
-        val delay = nextRequest - android.os.SystemClock.elapsedRealtime()
+        val creds =
+            account.snapshot()
+                ?: throw Account.KeystoreException(IllegalStateException("Account not signed in"))
+        return requestWith(creds, api, args)
+    }
+
+    private fun requestWith(creds: Account.Credentials, api: String, args: String): String {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < rateLimitedUntilMs) {
+            throw Limited()
+        }
+        val delay = nextRequest - now
         if (delay > 0) {
             Thread.sleep(delay)
         }
         nextRequest = android.os.SystemClock.elapsedRealtime() + 1250
-        var query = args + "&y=" + Uri.encode(account.apiKey())
+        var query = args + "&y=" + Uri.encode(creds.apiKey)
         if (api != "GetGameList") {
-            query += "&u=" + Uri.encode(account.username())
+            query += "&u=" + Uri.encode(creds.username)
         }
         val url =
             java.net.URI.create("https://retroachievements.org/API/API_" + api + ".php?" + query)
@@ -286,15 +458,22 @@ class Achievements(private val home: Home) {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 10000
         connection.readTimeout = 20000
-        connection.setRequestProperty("User-Agent", "KiraKira/0.6 (Android handheld frontend)")
+        connection.setRequestProperty("User-Agent", userAgent)
         try {
             val code = connection.responseCode
-            if (code == 401 || code == 403 || code == 400 || code == 404) throw Denied()
-            if (code == 429) throw Limited()
-            if (code != 200) throw IOException()
+            when (classifyHttpStatus(code)) {
+                HttpStatus.OK -> {}
+                HttpStatus.DENIED -> throw Denied()
+                HttpStatus.LIMITED -> {
+                    val retryMs = parseRetryAfterMs(connection.getHeaderField("Retry-After"))
+                    rateLimitedUntilMs = android.os.SystemClock.elapsedRealtime() + retryMs
+                    throw Limited()
+                }
+                HttpStatus.UNAVAILABLE -> throw Unavailable(code)
+            }
             connection.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
-                val buffer: ByteArray = ByteArray(16384)
+                val buffer = ByteArray(16384)
                 while (true) {
                     val n = input.read(buffer)
                     if (n == -1) break
@@ -316,13 +495,229 @@ class Achievements(private val home: Home) {
     companion object {
         private const val WEEK: Long = 7L * 86400000
         private const val FRESH_MS: Long = 300_000L
+        private const val DEFAULT_RETRY_AFTER_MS: Long = 60_000L
+        private const val MIN_RETRY_AFTER_MS: Long = 1_000L
+        private const val MAX_RETRY_AFTER_MS: Long = 3_600_000L
         private const val MAX_PAGES = 200
+        private const val FALLBACK_VERSION = "0.7.3"
+        private const val OFFLINE_HEADER = "Showing cached achievements (offline)"
         private val HEX = "0123456789abcdef".toCharArray()
 
-        internal data class BadgeList(val text: String, val awarded: Int, val total: Int)
+        internal data class BadgeList(
+            val text: String,
+            val awarded: Int,
+            val total: Int,
+            val hardcore: Int = 0,
+            val award: String = "",
+        )
 
         internal fun isFresh(now: Long, last: Long): Boolean =
             now >= last && (now - last) in 0 until FRESH_MS
+
+        internal fun syncPlan(
+            manual: Boolean,
+            nowMs: Long,
+            progressTime: Long,
+            matchTime: Long,
+            savedFingerprint: String?,
+            currentFingerprint: String,
+        ): SyncPlan {
+            if (manual) return SyncPlan(syncProgress = true, matchLibrary = true)
+            val progressFresh = isFresh(nowMs, progressTime)
+            val matchFresh =
+                savedFingerprint == currentFingerprint &&
+                    matchTime > 0L &&
+                    nowMs >= matchTime
+            return SyncPlan(
+                syncProgress = !progressFresh,
+                matchLibrary = !matchFresh || !progressFresh,
+            )
+        }
+
+        internal fun classifyHttpStatus(code: Int): HttpStatus =
+            when (code) {
+                200 -> HttpStatus.OK
+                401,
+                403 -> HttpStatus.DENIED
+                429 -> HttpStatus.LIMITED
+                else -> HttpStatus.UNAVAILABLE
+            }
+
+        internal fun parseRetryAfterMs(
+            header: String?,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Long {
+            val trimmed = header?.trim().orEmpty()
+            if (trimmed.isEmpty()) return DEFAULT_RETRY_AFTER_MS
+            trimmed.toLongOrNull()?.let { seconds ->
+                if (seconds <= 0L) return DEFAULT_RETRY_AFTER_MS
+                return (seconds * 1000L).coerceIn(MIN_RETRY_AFTER_MS, MAX_RETRY_AFTER_MS)
+            }
+            return try {
+                val targetMs =
+                    ZonedDateTime.parse(trimmed, DateTimeFormatter.RFC_1123_DATE_TIME)
+                        .toInstant()
+                        .toEpochMilli()
+                val delta = targetMs - nowMs
+                if (delta <= 0L) DEFAULT_RETRY_AFTER_MS
+                else delta.coerceIn(MIN_RETRY_AFTER_MS, MAX_RETRY_AFTER_MS)
+            } catch (_: DateTimeParseException) {
+                DEFAULT_RETRY_AFTER_MS
+            }
+        }
+
+        internal fun buildUserAgent(context: Context): String {
+            val version =
+                try {
+                    context.packageManager
+                        .getPackageInfo(
+                            context.packageName,
+                            PackageManager.PackageInfoFlags.of(0L),
+                        )
+                        .versionName
+                        ?.takeIf { it.isNotBlank() }
+                } catch (_: Exception) {
+                    null
+                } ?: FALLBACK_VERSION
+            return "KiraKira/$version (Android handheld frontend)"
+        }
+
+        internal fun writeAtomic(target: File, content: ByteArray) {
+            val parent = target.parentFile ?: throw IOException("No parent directory for $target")
+            if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
+                throw IOException("Could not create directory $parent")
+            }
+            val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+            try {
+                Files.write(tmp.toPath(), content)
+                try {
+                    Files.move(
+                        tmp.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(
+                        tmp.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+            } finally {
+                if (tmp.exists()) {
+                    tmp.delete()
+                }
+            }
+        }
+
+        private fun readCachedCatalog(cache: File): JSONArray? {
+            if (!cache.isFile) return null
+            return try {
+                val parsed =
+                    JSONArray(String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8))
+                if (parsed.length() > 0) parsed else null
+            } catch (_: JSONException) {
+                null
+            } catch (_: IOException) {
+                null
+            }
+        }
+
+        internal fun loadCatalog(cache: File, nowMs: Long, fetch: () -> String): JSONArray {
+            val age = nowMs - cache.lastModified()
+            if (cache.isFile && age in 0 until WEEK) {
+                readCachedCatalog(cache)?.let { return it }
+            }
+            try {
+                val response = fetch()
+                val catalog = JSONArray(response)
+                if (catalog.length() == 0) throw IOException("Empty catalog")
+                try {
+                    writeAtomic(cache, response.toByteArray(StandardCharsets.UTF_8))
+                } catch (_: IOException) {}
+                return catalog
+            } catch (failure: Exception) {
+                if (!isCacheableFailure(failure)) throw failure
+                readCachedCatalog(cache)?.let { return it }
+                throw failure
+            }
+        }
+
+        internal fun accountHash(username: String): String {
+            val digest =
+                try {
+                    MessageDigest.getInstance("SHA-256")
+                } catch (impossible: NoSuchAlgorithmException) {
+                    throw AssertionError(impossible)
+                }
+            val bytes =
+                digest.digest(username.lowercase(Locale.ROOT).toByteArray(StandardCharsets.UTF_8))
+            val out = StringBuilder(16)
+            for (i in 0 until 8) {
+                val v = bytes[i].toInt() and 0xff
+                out.append(HEX[v ushr 4])
+                out.append(HEX[v and 0x0f])
+            }
+            return out.toString()
+        }
+
+        internal fun readCachedBadges(cacheFile: File): BadgeList? {
+            if (!cacheFile.isFile) return null
+            return try {
+                val raw = String(Files.readAllBytes(cacheFile.toPath()), StandardCharsets.UTF_8)
+                parseBadgeList(JSONObject(raw))
+            } catch (_: IOException) {
+                null
+            } catch (_: JSONException) {
+                null
+            }
+        }
+
+        internal fun formatOfflineBadges(text: String): String =
+            if (text.isEmpty()) OFFLINE_HEADER else "$OFFLINE_HEADER\n\n$text"
+
+        internal fun pruneCaches(
+            games: List<Entry>,
+            hashes: SharedPreferences,
+            ids: SharedPreferences,
+        ) {
+            val activeStamps = HashSet<String>(games.size)
+            val activeKeys = HashSet<String>(games.size)
+            for (game in games) {
+                val rom = game.rom ?: continue
+                activeKeys.add(game.key)
+                activeStamps.add(game.key + "/" + rom.length() + "/" + rom.lastModified())
+            }
+            var hashEdits: SharedPreferences.Editor? = null
+            for (key in hashes.all.keys) {
+                if (key !in activeStamps) {
+                    hashEdits = (hashEdits ?: hashes.edit()).remove(key)
+                }
+            }
+            hashEdits?.apply()
+
+            val allIds = ids.all
+            val referencedIds = HashSet<Int>()
+            var idEdits: SharedPreferences.Editor? = null
+            for ((key, value) in allIds) {
+                if (key == "fingerprint" || key == "matchTime" || key.startsWith("total/")) continue
+                if (key in activeKeys) {
+                    val gameId = (value as? Number)?.toInt() ?: 0
+                    if (gameId != 0) referencedIds.add(gameId)
+                } else {
+                    idEdits = (idEdits ?: ids.edit()).remove(key)
+                }
+            }
+            for (key in allIds.keys) {
+                if (!key.startsWith("total/")) continue
+                val gameId = key.removePrefix("total/").toIntOrNull()
+                if (gameId == null || gameId !in referencedIds) {
+                    idEdits = (idEdits ?: ids.edit()).remove(key)
+                }
+            }
+            idEdits?.apply()
+        }
 
         internal fun libraryFingerprint(games: List<Entry>): String =
             fingerprint(
@@ -389,7 +784,19 @@ class Achievements(private val home: Home) {
             fetchPage: (offset: Long) -> JSONObject,
             shouldContinue: () -> Boolean = { true },
         ): Pair<LinkedHashMap<Int, Int>, Int> {
+            val (details, totalAwarded) = fetchCompletionDetails(fetchPage, shouldContinue)
             val seen = linkedMapOf<Int, Int>()
+            for ((id, progress) in details) {
+                seen[id] = progress.awarded
+            }
+            return seen to totalAwarded
+        }
+
+        internal fun fetchCompletionDetails(
+            fetchPage: (offset: Long) -> JSONObject,
+            shouldContinue: () -> Boolean = { true },
+        ): Pair<LinkedHashMap<Int, GameProgress>, Int> {
+            val seen = linkedMapOf<Int, GameProgress>()
             var offset = 0L
             var pages = 0
             while (true) {
@@ -403,7 +810,7 @@ class Achievements(private val home: Home) {
                     }
                     break
                 }
-                collectCompletionPage(games, seen)
+                collectCompletionDetails(games, seen)
                 offset += games.length().toLong()
                 if (offset >= total.toLong()) break
                 pages++
@@ -412,8 +819,8 @@ class Achievements(private val home: Home) {
                 }
             }
             var totalAwarded = 0L
-            for ((_, awarded) in seen) {
-                totalAwarded += awarded.toLong()
+            for ((_, detail) in seen) {
+                totalAwarded += detail.awarded.toLong()
                 if (totalAwarded > Int.MAX_VALUE.toLong()) {
                     throw IOException("Achievement total overflow")
                 }
@@ -421,10 +828,20 @@ class Achievements(private val home: Home) {
             return seen to totalAwarded.toInt()
         }
 
+        private fun validateCompletionProbe(response: JSONObject) {
+            response.progressInt("Total")
+            response.getJSONArray("Results")
+        }
+
         // JSONObject.getInt can wrap a Long or truncate a fraction before validation.
         private fun JSONObject.progressInt(field: String): Int =
             getString(field).toIntOrNull()?.takeIf { it >= 0 }
                 ?: throw IOException("Invalid RetroAchievements $field")
+
+        private fun JSONObject.optProgressInt(field: String): Int {
+            if (!has(field) || isNull(field)) return 0
+            return progressInt(field)
+        }
 
         internal fun collectCompletionPage(games: JSONArray, seen: MutableMap<Int, Int>) {
             for (i in 0 until games.length()) {
@@ -433,36 +850,162 @@ class Achievements(private val home: Home) {
             }
         }
 
+        internal fun collectCompletionDetails(
+            games: JSONArray,
+            seen: MutableMap<Int, GameProgress>,
+        ) {
+            for (i in 0 until games.length()) {
+                val row = games.getJSONObject(i)
+                val id = row.progressInt("GameID")
+                val awarded = row.progressInt("NumAwarded")
+                val hardcore = row.optProgressInt("NumAwardedHardcore")
+                val award =
+                    if (!row.isNull("HighestAwardKind")) {
+                        normalizeAward(row.optString("HighestAwardKind", ""))
+                    } else {
+                        ""
+                    }
+                seen[id] = GameProgress(maxOf(awarded, hardcore), hardcore, award)
+            }
+        }
+
+        internal fun normalizeAward(kind: String): String =
+            when (kind.lowercase(Locale.ROOT).trim()) {
+                "mastered",
+                "completed",
+                "beaten-hardcore",
+                "beaten-softcore" -> kind.lowercase(Locale.ROOT).trim()
+                else -> ""
+            }
+
+        internal fun awardLabel(award: String): String =
+            when (normalizeAward(award)) {
+                "mastered" -> "Mastered"
+                "completed" -> "Completed"
+                "beaten-hardcore" -> "Beaten (Hardcore)"
+                "beaten-softcore" -> "Beaten"
+                else -> ""
+            }
+
+        internal fun formatProgress(score: Score): String {
+            val base = "${score.earned} / ${score.total} earned"
+            val label = awardLabel(score.award)
+            if (label.isNotEmpty()) return "$base  ·  $label"
+            if (score.hardcore > 0) return "$base (${score.hardcore} HC)"
+            return base
+        }
+
         internal fun parseBadgeList(response: JSONObject): BadgeList {
             val badges = response.optJSONObject("Achievements")
-            val rows = mutableListOf<String>()
+            val entries = mutableListOf<Pair<Int, String>>()
+            var countedHardcore = 0
             if (badges != null) {
                 for (key in badges.keys()) {
                     val badge = badges.getJSONObject(key)
-                    val unlocked =
-                        !badge.isNull("DateEarned") || !badge.isNull("DateEarnedHardcore")
+                    val earnedHardcore =
+                        !badge.isNull("DateEarnedHardcore") &&
+                            badge.optString("DateEarnedHardcore", "").isNotEmpty()
+                    val earnedSoftcore =
+                        !badge.isNull("DateEarned") &&
+                            badge.optString("DateEarned", "").isNotEmpty()
+                    if (earnedHardcore) countedHardcore++
+                    val tier =
+                        when {
+                            earnedHardcore -> 0
+                            earnedSoftcore -> 1
+                            else -> 2
+                        }
                     val points = badge.getInt("Points")
-                    rows.add(
-                        (if (unlocked) "✓  " else "○  ") +
-                            badge.getString("Title") +
-                            "   ·   " +
-                            points +
-                            (if (points == 1) " pt\n" else " pts\n") +
-                            badge.getString("Description")
+                    val unit = if (points == 1) " pt" else " pts"
+                    val mode = if (earnedHardcore) " (Hardcore)" else ""
+                    val prefix = if (tier < 2) "✓  " else "○  "
+                    entries.add(
+                        tier to
+                            (prefix +
+                                badge.getString("Title") +
+                                "   ·   " +
+                                points +
+                                unit +
+                                mode +
+                                "\n" +
+                                badge.getString("Description"))
                     )
                 }
             }
-            rows.sortWith(compareBy({ !it.startsWith("✓") }, { it }))
-            val awarded = response.optInt("NumAwardedToUser", 0)
+            entries.sortWith(compareBy({ it.first }, { it.second }))
+            val rows = entries.map { it.second }
+            val hardcore =
+                when {
+                    response.has("NumAwardedToUserHardcore") &&
+                        !response.isNull("NumAwardedToUserHardcore") ->
+                        response.optInt("NumAwardedToUserHardcore", countedHardcore)
+                    response.has("NumAwardedHardcore") &&
+                        !response.isNull("NumAwardedHardcore") ->
+                        response.optInt("NumAwardedHardcore", countedHardcore)
+                    else -> countedHardcore
+                }
+            val awarded = maxOf(response.optInt("NumAwardedToUser", 0), hardcore)
             val total = response.optInt("NumAchievements", badges?.length() ?: 0)
-            return BadgeList(rows.joinToString("\n\n"), awarded, total)
+            val award =
+                if (!response.isNull("HighestAwardKind")) {
+                    normalizeAward(response.optString("HighestAwardKind", ""))
+                } else {
+                    ""
+                }
+            val label = awardLabel(award)
+            val header =
+                when {
+                    label.isNotEmpty() && hardcore > 0 ->
+                        "★ $label  ·  $awarded / $total earned ($hardcore hardcore)"
+                    label.isNotEmpty() -> "★ $label  ·  $awarded / $total earned"
+                    hardcore > 0 && rows.isNotEmpty() ->
+                        "$awarded / $total earned  ·  $hardcore hardcore"
+                    else -> ""
+                }
+            val text =
+                when {
+                    header.isEmpty() -> rows.joinToString("\n\n")
+                    rows.isEmpty() -> header
+                    else -> header + "\n\n" + rows.joinToString("\n\n")
+                }
+            return BadgeList(text, awarded, total, hardcore, award)
         }
 
-        private fun error(failure: Exception): String {
-            if (failure is Denied)
+        private fun isCacheableFailure(failure: Throwable): Boolean =
+            failure !is Denied &&
+                failure !is Account.KeystoreException &&
+                failure !is InterruptedException
+
+        internal fun error(failure: Throwable): String {
+            if (failure is Account.KeystoreException) {
+                return "RetroAchievements sign-in expired. Please sign in again."
+            }
+            if (failure is Denied) {
                 return "RetroAchievements declined the request. Check the username and Web API key."
-            if (failure is Limited) return "RetroAchievements is busy. Try syncing later."
+            }
+            if (failure is Limited) {
+                return "RetroAchievements is busy. Try syncing later."
+            }
             return "RetroAchievements unavailable. Showing cached progress."
+        }
+
+        internal fun connectError(failure: Throwable): String {
+            if (failure is IllegalArgumentException) {
+                return "Could not save account. Check both fields."
+            }
+            if (failure is Account.KeystoreException) {
+                return "Could not save account securely on this device."
+            }
+            if (failure is Denied) {
+                return "RetroAchievements declined the request. Check the username and Web API key."
+            }
+            if (failure is Limited) {
+                return "RetroAchievements is busy. Try syncing later."
+            }
+            if (failure is Unavailable && (failure.code == 400 || failure.code == 404 || failure.code == 422)) {
+                return "Could not verify account. Check the username and Web API key."
+            }
+            return "Could not reach RetroAchievements. Check your connection."
         }
     }
 }

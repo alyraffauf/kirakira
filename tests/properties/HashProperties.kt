@@ -28,6 +28,10 @@ class HashProperties private constructor(private val dir: Path) {
                             511,
                             512,
                             513,
+                            8191,
+                            8192,
+                            8193,
+                            24576,
                             32767,
                             32768,
                             32769,
@@ -92,9 +96,9 @@ class HashProperties private constructor(private val dir: Path) {
         header[3] = 25
         val nearMiss = join(header, payload)
         both(Fixtures.NES, "nes", nearMiss, md5(nearMiss))
-        // A copier prefix is meaningful only in front of whole 32 KiB banks.
+        // A copier prefix is meaningful only in front of whole 8 KiB banks.
         val prefixed = join(bytes(random, 512), payload)
-        both(Fixtures.SNES, "smc", prefixed, md5((if (size % 32768 == 0) payload else prefixed)))
+        both(Fixtures.SNES, "smc", prefixed, md5((if (size % 8192 == 0) payload else prefixed)))
     }
 
     private fun n64(words: Int, seed: Int) {
@@ -109,6 +113,9 @@ class HashProperties private constructor(private val dir: Path) {
         little.asIntBuffer().put(ByteBuffer.wrap(big).asIntBuffer())
         both(Fixtures.N64, "n64", little.array(), expected)
         both(Fixtures.N64, "n64", Arrays.copyOf(little.array(), big.size - 1), null)
+        val invalid = big.copyOf()
+        invalid[0] = 0x12
+        both(Fixtures.N64, "z64", invalid, null)
     }
 
     // Build the image in physical order. Assemble the oracle from the original logical parts.
