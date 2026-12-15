@@ -8,7 +8,9 @@ import android.view.accessibility.*
 import android.view.accessibility.AccessibilityEvent.*
 import android.view.accessibility.AccessibilityNodeInfo.*
 import android.widget.Button
+import android.widget.RadioButton
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import java.util.*
 
@@ -32,6 +34,35 @@ class CanvasAccess(
     private var measuredWidth = 0
     private var measuredHeight = 0
     private var scroll: ((Int) -> Unit)? = null
+    private var collectionRows = 0
+    private var collectionCols = 0
+    private val selectionGate = SelectionGate()
+
+    enum class Role {
+        AUTO,
+        BUTTON,
+        SWITCH,
+        RADIO,
+        TEXT,
+        SEEKBAR,
+    }
+
+    internal class SelectionGate {
+        private var lastId = HOST_VIEW_ID
+        private var lastText: String? = null
+
+        fun shouldAnnounce(id: Int, text: String): Boolean {
+            if (id == lastId && text == lastText) return false
+            lastId = id
+            lastText = text
+            return true
+        }
+
+        fun clear() {
+            lastId = HOST_VIEW_ID
+            lastText = null
+        }
+    }
 
     init {
         host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES)
@@ -48,6 +79,12 @@ class CanvasAccess(
         var adjust: ((Int) -> Unit)? = null
         var minimum = 0
         var progress = 0
+        var heading = false
+        var checkable = false
+        var checked = false
+        var role: Role = Role.AUTO
+        var row = -1
+        var col = -1
 
         fun liveLabel(text: () -> String) {
             liveLabel = text
@@ -57,6 +94,29 @@ class CanvasAccess(
 
         fun selected(value: Boolean): Control {
             selected = value
+            return this
+        }
+
+        fun heading(value: Boolean = true): Control {
+            heading = value
+            return this
+        }
+
+        fun checkable(checked: Boolean, role: Role = this.role): Control {
+            this.checkable = true
+            this.checked = checked
+            this.role = role
+            return this
+        }
+
+        fun role(value: Role): Control {
+            role = value
+            return this
+        }
+
+        fun cell(row: Int, col: Int): Control {
+            this.row = row
+            this.col = col
             return this
         }
 
@@ -84,10 +144,7 @@ class CanvasAccess(
             adjust = action
         }
 
-        fun role(): String {
-            if (adjust != null) return SeekBar::class.java.name
-            return if (click == null) TextView::class.java.name else Button::class.java.name
-        }
+        fun role(): String = classNameForRole(role, adjust != null, click != null)
     }
 
     fun add(
@@ -98,6 +155,12 @@ class CanvasAccess(
         r: Float,
         b: Float,
         click: (() -> Unit)?,
+        heading: Boolean = false,
+        checkable: Boolean = false,
+        checked: Boolean = false,
+        role: Role = Role.AUTO,
+        row: Int = -1,
+        col: Int = -1,
     ): Control {
         val sx = host.width / width
         val sy = host.height / height
@@ -108,12 +171,25 @@ class CanvasAccess(
                 Math.round((r + inset) * sx),
                 Math.round(b * sy),
             )
-        val child = Control(label, bounds, click)
+        val child =
+            Control(label, bounds, click).apply {
+                this.heading = heading
+                this.checkable = checkable
+                this.checked = checked
+                this.role = role
+                this.row = row
+                this.col = col
+            }
         if (!bounds.isEmpty && bounds.intersect(0, 0, host.width, host.height)) {
             val id = ids.computeIfAbsent(key, { ignored -> ++nextId })
             controls.put(id, child)
         }
         return child
+    }
+
+    fun collection(rows: Int, cols: Int) {
+        collectionRows = rows
+        collectionCols = cols
     }
 
     fun pages(changePage: (Int) -> Unit) {
@@ -139,14 +215,17 @@ class CanvasAccess(
     }
 
     fun announceSelection() {
-        if (!exploring() || !host.isShown()) return
+        if (!manager.isEnabled() || !host.isShown()) return
         update()
         for (row in controls.entries) {
             if (row.value.selected) {
-                event(row.key, TYPE_VIEW_SELECTED)
-                break
+                if (selectionGate.shouldAnnounce(row.key, row.value.label())) {
+                    event(row.key, TYPE_VIEW_SELECTED)
+                }
+                return
             }
         }
+        selectionGate.clear()
     }
 
     fun exploring(): Boolean = manager.isTouchExplorationEnabled()
@@ -161,6 +240,8 @@ class CanvasAccess(
         val previousHover = controls[hovered]
         controls.clear()
         scroll = null
+        collectionRows = 0
+        collectionCols = 0
         populate(this)
         // IDs survive a reorder but are never reused for a different game under a stale action.
         ids.values.retainAll(controls.keys)
@@ -187,6 +268,9 @@ class CanvasAccess(
             for (child in controls.keys) {
                 root.addChild(host, child)
             }
+            if (collectionRows > 0 && collectionCols > 0) {
+                root.setCollectionInfo(CollectionInfo(collectionRows, collectionCols, false))
+            }
             if (scroll != null) {
                 root.setScrollable(true)
                 root.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
@@ -204,7 +288,13 @@ class CanvasAccess(
         info.setEnabled(true)
         info.setImportantForAccessibility(true)
         info.setScreenReaderFocusable(true)
+        info.setHeading(c.heading)
+        info.setCheckable(c.checkable)
+        info.setChecked(c.checked)
         info.setSelected(c.selected)
+        if (c.row >= 0 && c.col >= 0) {
+            info.setCollectionItemInfo(CollectionItemInfo(c.row, 1, c.col, 1, c.heading, c.selected))
+        }
         info.setVisibleToUser(true)
         info.setAccessibilityFocused(id == focused)
         info.addAction(
@@ -256,9 +346,15 @@ class CanvasAccess(
 
     override fun findFocus(type: Int): AccessibilityNodeInfo? {
         update()
-        return if (type == FOCUS_ACCESSIBILITY && focused != HOST_VIEW_ID)
-            createAccessibilityNodeInfo(focused)
-        else null
+        val id =
+            when (type) {
+                FOCUS_ACCESSIBILITY -> focused.takeIf { it != HOST_VIEW_ID }
+                FOCUS_INPUT ->
+                    controls.entries.firstOrNull { it.value.selected }?.key
+                        ?: focused.takeIf { it != HOST_VIEW_ID }
+                else -> null
+            }
+        return if (id != null) createAccessibilityNodeInfo(id) else null
     }
 
     override fun findAccessibilityNodeInfosByText(
@@ -385,6 +481,21 @@ class CanvasAccess(
     }
 
     companion object {
+        internal fun classNameForRole(role: Role, hasAdjust: Boolean, hasClick: Boolean): String =
+            when (role) {
+                Role.BUTTON -> Button::class.java.name
+                Role.SWITCH -> Switch::class.java.name
+                Role.RADIO -> RadioButton::class.java.name
+                Role.TEXT -> TextView::class.java.name
+                Role.SEEKBAR -> SeekBar::class.java.name
+                Role.AUTO ->
+                    when {
+                        hasAdjust -> SeekBar::class.java.name
+                        hasClick -> Button::class.java.name
+                        else -> TextView::class.java.name
+                    }
+            }
+
         fun label(item: Entry): String {
             val kind =
                 if (item.folder())

@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.view.KeyEvent.*
@@ -57,14 +58,14 @@ internal class LauncherPages(private val home: Home) {
         get() =
             when (page) {
                 Page.LIGHT,
-                Page.DARK -> requireNotNull(items[index].theme)
-                Page.APPEARANCE -> items[index].theme ?: home.palette.theme
+                Page.DARK -> items.getOrNull(index)?.theme ?: home.palette.theme
+                Page.APPEARANCE -> items.getOrNull(index)?.theme ?: home.palette.theme
                 else -> home.palette.theme
             }
 
     val previewPage: Page
         get() =
-            if (page == Page.SETTINGS) checkNotNull(items[index].destination)
+            if (page == Page.SETTINGS) items.getOrNull(index)?.destination ?: Page.SETTINGS
             else checkNotNull(page)
 
     val action
@@ -72,13 +73,30 @@ internal class LauncherPages(private val home: Home) {
             when (page) {
                 Page.CONTROLS -> "Done"
                 Page.COMPANION -> "Toggle"
-                Page.LIBRARY -> "Rescan"
+                Page.LIBRARY -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Rescan"
                 Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
                 Page.LIGHT,
                 Page.DARK,
                 Page.APPEARANCE -> "Select"
-                else -> "Open"
+                else -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Open"
             }
+
+    fun saveState(out: Bundle) {
+        val stack = nav.snapshot()
+        out.putStringArray(STATE_PAGES, stack.map { it.first.name }.toTypedArray())
+        out.putIntArray(STATE_INDICES, stack.map { it.second }.toIntArray())
+    }
+
+    fun restoreState(state: Bundle) {
+        val names = state.getStringArray(STATE_PAGES) ?: return
+        val indices = state.getIntArray(STATE_INDICES) ?: IntArray(names.size)
+        val restored =
+            names.mapIndexedNotNull { i, name ->
+                val resolved = Page.entries.firstOrNull { it.name == name } ?: return@mapIndexedNotNull null
+                resolved to indices.getOrElse(i) { 0 }
+            }
+        nav.restore(restored)
+    }
 
     fun attach(grid: Grid, hero: Hero?): Pair<FrameLayout, FrameLayout?> {
         panel = grid.panel
@@ -138,14 +156,16 @@ internal class LauncherPages(private val home: Home) {
                     section("gear-six-fill", Page.SETTINGS),
                 )
             Page.SETTINGS ->
-                listOf(
-                    section("sparkle-duotone", Page.APPEARANCE),
-                    section("monitor-play-duotone", Page.COMPANION),
-                    section("folder-open-fill", Page.LIBRARY),
-                    section("trophy-fill", Page.ACHIEVEMENTS),
-                    section("game-controller-fill", Page.CONTROLS),
-                    section("gear-six-fill", Page.SYSTEM),
-                )
+                buildList {
+                    add(section("sparkle-duotone", Page.APPEARANCE))
+                    if (home.hasSecondDisplay()) {
+                        add(section("monitor-play-duotone", Page.COMPANION))
+                    }
+                    add(section("folder-open-fill", Page.LIBRARY))
+                    add(section("trophy-fill", Page.ACHIEVEMENTS))
+                    add(section("game-controller-fill", Page.CONTROLS))
+                    add(section("gear-six-fill", Page.SYSTEM))
+                }
             Page.APPEARANCE ->
                 listOf(
                     PageItem("circle-half-duotone", "Mode") { cycleMode(1) },
@@ -182,7 +202,14 @@ internal class LauncherPages(private val home: Home) {
                     PageItem("arrows-clockwise", "Rescan library") {
                         if (Environment.isExternalStorageManager()) home.scan()
                         else home.requestFileAccess()
-                    }
+                    },
+                    PageItem(
+                        "clock-counter-clockwise-bold",
+                        "Sort games by recent",
+                        home.browser.sortOrder == Browser.SortOrder.RECENT,
+                    ) {
+                        home.toggleSortOrder()
+                    },
                 )
             Page.ACHIEVEMENTS ->
                 if (account.isEmpty())
@@ -199,15 +226,39 @@ internal class LauncherPages(private val home: Home) {
                         PageItem("minus-circle", "Disconnect", select = home.panels::disconnect),
                     )
             Page.SYSTEM ->
-                listOf(
-                    PageItem("swap", "Swap screens", select = home::swap),
-                    PageItem("house-simple", "Choose Home app") {
-                        androidSettings(Settings.ACTION_HOME_SETTINGS)
-                    },
-                    PageItem("sliders-horizontal", "Android settings") {
-                        androidSettings(Settings.ACTION_SETTINGS)
-                    },
-                )
+                buildList {
+                    if (home.hasSecondDisplay()) {
+                        add(PageItem("swap", "Swap screens", select = home::swap))
+                    }
+                    if (home.hasPhysicalSecondDisplay()) {
+                        add(
+                            PageItem(
+                                "monitor-play-duotone",
+                                "Use second screen",
+                                !home.singleScreen,
+                            ) {
+                                home.setSingleScreen(!home.singleScreen)
+                            }
+                        )
+                    }
+                    add(
+                        PageItem("swap", "Swap A / B buttons", home.swapAB) {
+                            home.setSwapAB(!home.swapAB)
+                        }
+                    )
+                    add(PageItem("folder-open", "Export backup", select = home::exportBackup))
+                    add(PageItem("folder-open-fill", "Import backup", select = home::importBackup))
+                    add(
+                        PageItem("house-simple", "Choose Home app") {
+                            androidSettings(Settings.ACTION_HOME_SETTINGS)
+                        }
+                    )
+                    add(
+                        PageItem("sliders-horizontal", "Android settings") {
+                            androidSettings(Settings.ACTION_SETTINGS)
+                        }
+                    )
+                }
             Page.CONTROLS -> emptyList()
         }
 
@@ -255,20 +306,15 @@ internal class LauncherPages(private val home: Home) {
     }
 
     fun key(code: Int): Boolean {
-        when (code) {
-            KEYCODE_BACK,
-            KEYCODE_ESCAPE,
-            KEYCODE_BUTTON_B -> back()
-            KEYCODE_BUTTON_START,
-            KEYCODE_MENU -> leave()
-            KEYCODE_BUTTON_SELECT -> home.swap()
-            KEYCODE_BUTTON_A,
-            KEYCODE_ENTER,
-            KEYCODE_DPAD_CENTER -> activate(index)
-            KEYCODE_DPAD_LEFT,
-            KEYCODE_DPAD_RIGHT,
-            KEYCODE_DPAD_UP,
-            KEYCODE_DPAD_DOWN -> {
+        when {
+            home.isCancel(code) -> back()
+            code == KEYCODE_BUTTON_START || code == KEYCODE_MENU -> leave()
+            code == KEYCODE_BUTTON_SELECT -> if (home.hasSecondDisplay()) home.swap()
+            home.isConfirm(code) -> activate(index)
+            code == KEYCODE_DPAD_LEFT ||
+                code == KEYCODE_DPAD_RIGHT ||
+                code == KEYCODE_DPAD_UP ||
+                code == KEYCODE_DPAD_DOWN -> {
                 val dx =
                     when (code) {
                         KEYCODE_DPAD_LEFT -> -1
@@ -342,6 +388,9 @@ internal class LauncherPages(private val home: Home) {
 
     fun refresh() {
         if (!::controls.isInitialized) return
+        while (page == Page.COMPANION && !home.hasSecondDisplay()) {
+            nav.back()
+        }
         val current = page
         items = current?.let(::options).orEmpty()
         if (index > items.lastIndex && items.isNotEmpty()) nav.focus(0)
@@ -370,5 +419,10 @@ internal class LauncherPages(private val home: Home) {
         }
         updateSelection()
         home.controlsChanged()
+    }
+
+    companion object {
+        private const val STATE_PAGES = "pages.stack"
+        private const val STATE_INDICES = "pages.indices"
     }
 }

@@ -48,6 +48,10 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private var committing = false
     private var grabX = 0f
     private var grabY = 0f
+    private var dragX = 0f
+    private var dragY = 0f
+    private var dragMoved = false
+    private var edgeDirection = 0
     private val focus: View
     private var oldStart = -1
     private var oldTab = ""
@@ -152,7 +156,8 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             oldQuick = browser.quick
             trayStarted = now
         }
-        val index = if (browser.inTray() || home.tool >= 0) -1 else browser.cursor
+        val index =
+            if (browser.inTray() || home.emptyTrayFocused || home.tool >= 0) -1 else browser.cursor
         selection.move(index, x, y, now, jump, !committing && !dragging)
         val initial = oldStart < 0
         oldStart = browser.start()
@@ -297,7 +302,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun backHint(): String {
         if (browser.moving()) return "Cancel move"
-        return if (browser.inTray() || home.tool >= 0) "Back" else "Library"
+        return if (browser.inTray() || home.emptyTrayFocused || home.tool >= 0) "Back" else "Library"
     }
 
     private fun translateFocus(dx: Float, dy: Float) {
@@ -309,7 +314,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         c.save()
         c.translate(dx, 0f)
         val end = pageEnd(start, browser.capacity(), browser.items.size)
-        val focused = home.tool < 0 && !browser.inTray()
+        val focused = home.tool < 0 && !browser.inTray() && !home.emptyTrayFocused
         for (i in start until end) {
             if (focused && (i == browser.cursor || selection.motion.departing(i) != null)) continue
             if (dx != 0f && abs(x(i) + dx - logicalWidth / 2) > logicalWidth / 2 + tile * .7f)
@@ -376,7 +381,8 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     private fun cursor(c: Canvas) {
-        if (browser.selected() == null || home.tool >= 0 || browser.inTray()) return
+        if (browser.selected() == null || home.tool >= 0 || browser.inTray() || home.emptyTrayFocused)
+            return
         val elapsed = selection.elapsed(drawingTime, dragging)
         val press = if (heldIndex == browser.cursor && !dragging) .935f else 1f
         val departures = selection.motion.departures
@@ -391,7 +397,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             if (arriving) c.restore()
         }
         c.save()
-        if (arriving) enter(c, selection.toX, selection.toY)
+        if (arriving && !dragging) enter(c, selection.toX, selection.toY)
         selection.selected(c, tile, elapsed, home.art.halo, press, browser.moving()) {
             game(c, browser.cursor, it)
         }
@@ -500,7 +506,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         val y = y(index)
         val r = tile * .5f * zoom
         val base =
-            if (home.tool < 0 && !browser.inTray() && index == browser.cursor)
+            if (
+                home.tool < 0 &&
+                    !browser.inTray() &&
+                    !home.emptyTrayFocused &&
+                    index == browser.cursor
+            )
                 home.art.litGlass
             else home.art.glass
         draw.icon(c, home.art, item, base, colors, x, y, r)
@@ -707,13 +718,17 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 val right = if (i == TOOLS.lastIndex) logicalWidth / 2 + toolbarHalf else toolX(i) + toolStep / 2
                 val name = toolLabel(i)
                 val control =
-                    out.add("tool/" + name, name, left, 0f, right, 132f) { home.shortcut(index) }
+                    out.add("tool/" + name, name, left, 0f, right, 132f, { home.shortcut(index) })
                         .selected(home.tool == i)
                 if (index == 0) control.extra("Menu", home.pages::menu)
             }
         }
         val start = browser.start()
         val end = pageEnd(start, browser.capacity(), browser.items.size)
+        val countOnPage = end - start
+        if (countOnPage > 0) {
+            out.collection(tiles.usedRows(countOnPage), minOf(browser.columns, countOnPage))
+        }
         if (end == 0 && !browser.inTray()) {
             out.add(
                 "empty",
@@ -728,31 +743,36 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         val radius = tile * .5f
         for (i in start until end) {
             val index = i
+            val local = i - start
+            val row = local / browser.columns
+            val col = local % browser.columns
             val e = browser.items[i]
             val cx = x(i)
             val cy = y(i)
             if (moving) {
                 out.add(
-                    "place/" + i,
-                    "Move " +
-                        requireNotNull(browser.selected()).title +
-                        " to position " +
-                        (i + 1) +
-                        ", " +
-                        e.title,
-                    cx - radius,
-                    cy - radius,
-                    cx + radius,
-                    cy + radius,
-                    { home.pick(index) },
-                )
+                        "place/" + i,
+                        "Move " +
+                            requireNotNull(browser.selected()).title +
+                            " to position " +
+                            (i + 1) +
+                            ", " +
+                            e.title,
+                        cx - radius,
+                        cy - radius,
+                        cx + radius,
+                        cy + radius,
+                        { home.pick(index) },
+                    )
+                    .selected(i == browser.cursor)
+                    .cell(row, col)
             } else {
-                entry(out, e, false, index, cx, cy, radius)
+                entry(out, e, false, index, cx, cy, radius, row, col)
             }
         }
         if (browser.pages() > 1) {
             out.pages(home::page)
-            if (home.tool < 0 && !browser.inTray()) {
+            if (home.tool < 0 && !browser.inTray() && !home.emptyTrayFocused) {
                 val position =
                     ", page " + (start / browser.capacity() + 1) + " of " + browser.pages()
                 val y = if (browser.overview()) logicalHeight - 164 else dotsY
@@ -807,14 +827,15 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             )
         } else if (browser.tray.isEmpty() && browser.selected() != null) {
             out.add(
-                "add",
-                "Shortcut options",
-                logicalWidth / 2 - 68,
-                logicalHeight - 133,
-                logicalWidth / 2 + 68,
-                logicalHeight,
-                home.panels::organize,
-            )
+                    "add",
+                    "Shortcut options",
+                    logicalWidth / 2 - 68,
+                    logicalHeight - 133,
+                    logicalWidth / 2 + 68,
+                    logicalHeight,
+                    home.panels::organize,
+                )
+                .selected(home.emptyTrayFocused)
         } else {
             for (i in 0 until browser.tray.size) {
                 entry(out, browser.tray[i], true, i, tray.x(i), tray.y, tray.step / 2)
@@ -830,9 +851,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         cx: Float,
         cy: Float,
         r: Float,
+        row: Int = -1,
+        col: Int = -1,
     ) {
         val picked =
             home.tool < 0 &&
+                !home.emptyTrayFocused &&
                 if (pin) browser.quick == index else !browser.inTray() && browser.cursor == index
         val preview: () -> Unit = {
             if (pin) {
@@ -867,6 +891,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                         home.panels.organize()
                     },
                 )
+        if (row >= 0 && col >= 0) {
+            control.cell(row, col)
+        }
         if (!item.folder()) {
             control.extra(
                 if (item.rom == null) "App info" else "Game details",
@@ -895,7 +922,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 if (android.animation.ValueAnimator.areAnimatorsEnabled())
                     Motion.progress(drawingTime - trayStarted, 170)
                 else 1f
-            tray.render(c, fraction, prevQuick, heldShortcut)
+            tray.render(c, fraction, prevQuick, heldShortcut, home.emptyTrayFocused)
             if (fraction < 1) {
                 postInvalidateOnAnimation()
             }
@@ -906,7 +933,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             key(c, logicalWidth / 2 - 118, cy, "B", "Cancel")
             key(c, logicalWidth / 2 + 118, cy, "A", "Place")
         } else {
-            tray.render(c, 1f, -1, heldShortcut)
+            tray.render(c, 1f, -1, heldShortcut, home.emptyTrayFocused)
         }
     }
 
@@ -944,6 +971,82 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private val hold: Runnable = Runnable { longPress() }
 
+    private val edgeTurn: Runnable =
+        object : Runnable {
+            override fun run() {
+                if (!dragging || !browser.moving() || !isAttachedToWindow()) {
+                    cancelEdgeTurn()
+                    return
+                }
+                val dir =
+                    edgeTurnDirection(
+                        dragX,
+                        logicalWidth,
+                        browser.cursor / browser.capacity(),
+                        browser.pages(),
+                    )
+                if (dir == 0 || dir != edgeDirection) {
+                    cancelEdgeTurn()
+                    return
+                }
+                turnDirection = dir
+                dragMoved = true
+                home.page(dir)
+                val target = indexAt(dragX, dragY)
+                if (target >= 0 && target != browser.cursor) {
+                    browser.go(target)
+                    home.changed()
+                }
+                translateFocus(
+                    grabX + touch.dx - this@Grid.x(browser.cursor),
+                    grabY + touch.dy - this@Grid.y(browser.cursor),
+                )
+                val nextDir =
+                    edgeTurnDirection(
+                        dragX,
+                        logicalWidth,
+                        browser.cursor / browser.capacity(),
+                        browser.pages(),
+                    )
+                if (nextDir != 0) {
+                    edgeDirection = nextDir
+                    postDelayed(this, EDGE_TURN_MS)
+                } else {
+                    edgeDirection = 0
+                }
+            }
+        }
+
+    private fun cancelEdgeTurn() {
+        edgeDirection = 0
+        removeCallbacks(edgeTurn)
+    }
+
+    private fun updateEdgeTurn(x: Float, y: Float) {
+        dragX = x
+        dragY = y
+        val dir =
+            edgeTurnDirection(
+                x,
+                logicalWidth,
+                browser.cursor / browser.capacity(),
+                browser.pages(),
+            )
+        if (dir == 0) {
+            cancelEdgeTurn()
+        } else if (dir != edgeDirection) {
+            removeCallbacks(edgeTurn)
+            edgeDirection = dir
+            postDelayed(edgeTurn, EDGE_TURN_MS)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelEdgeTurn()
+        removeCallbacks(hold)
+        super.onDetachedFromWindow()
+    }
+
     private fun clearPress() {
         if (pressed == null) return
         removeCallbacks(hold)
@@ -959,6 +1062,8 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     fun cancelGesture() {
+        cancelEdgeTurn()
+        dragMoved = false
         touch.stop()
         clearPress()
         finishPreview()
@@ -989,6 +1094,8 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (browser.sortable() && browser.items.size > 1) {
             dragging = true
+            dragMoved = false
+            cancelEdgeTurn()
             grabX = x(browser.cursor)
             grabY = y(browser.cursor)
             home.arrange()
@@ -1019,7 +1126,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     }
 
     private fun pullMenu() {
-        val back = browser.inTray() || home.tool >= 0 || browser.moving() || !browser.overview()
+        val back =
+            browser.inTray() ||
+                home.emptyTrayFocused ||
+                home.tool >= 0 ||
+                browser.moving() ||
+                !browser.overview()
         pull.drag(
             touch.stepY,
             if (browser.moving()) 0f else -logicalHeight,
@@ -1042,18 +1154,23 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     private fun reorder(x: Float, y: Float) {
         val index = indexAt(x, y)
         if (!touch.cancelled && index >= 0 && index != browser.cursor) {
+            dragMoved = true
             browser.go(index)
             home.changed()
         }
         if (touch.ended) {
+            cancelEdgeTurn()
             dragging = false
             translateFocus(0f, 0f)
-            val stationary = abs(touch.dx) < 27 && abs(touch.dy) < 27
-            home.drop(!touch.cancelled && index >= 0 && !stationary)
+            val moved = dragMoved
+            dragMoved = false
+            val stationary = !moved && abs(touch.dx) < 27 && abs(touch.dy) < 27
+            home.drop(!touch.cancelled && (index >= 0 || moved) && !stationary)
             if (!touch.cancelled && stationary) {
                 home.panels.organize()
             }
         } else {
+            updateEdgeTurn(x, y)
             translateFocus(
                 grabX + touch.dx - this.x(browser.cursor),
                 grabY + touch.dy - this.y(browser.cursor),
@@ -1145,6 +1262,19 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
     companion object {
         private const val TOOL_DURATION_MS = 185
         private const val TOOL_BOUNCE = 1.25f
+        internal const val EDGE_TURN_MS = 450L
+
+        internal fun edgeZone(width: Float): Float = minOf(width * 0.09f, 150f)
+
+        internal fun edgeTurnDirection(x: Float, width: Float, page: Int, pages: Int): Int {
+            if (pages <= 1 || width <= 0f) return 0
+            val zone = edgeZone(width)
+            return when {
+                x < zone && page > 0 -> -1
+                x > width - zone && page < pages - 1 -> 1
+                else -> 0
+            }
+        }
 
         private val SYMBOLS: Array<String> =
             arrayOf(

@@ -46,8 +46,17 @@ internal class PageNavigation {
 
     fun close() = path.clear()
 
+    fun snapshot(): List<Pair<Page, Int>> = path.map { it.page to it.index }
+
+    fun restore(entries: List<Pair<Page, Int>>) {
+        path.clear()
+        for ((page, idx) in entries) {
+            path.addLast(Location(page, maxOf(0, idx)))
+        }
+    }
+
     fun focus(index: Int) {
-        val current = path.last()
+        val current = path.lastOrNull() ?: return
         if (current.index != index) current.previous = current.index
         current.index = index
     }

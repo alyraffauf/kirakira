@@ -22,6 +22,9 @@ object NavigationTest {
         check((search.tab == Browser.ALL) && (search.items == search.library.games))
         check(Pad.direction(0f, 0f, Float.NaN, 0f, 0) == 0) { "NaN stick must return neutral" }
         check(Pad.direction(Float.NaN, 0f, 0f, 0f, 0) == 0) { "NaN hat must return neutral" }
+        analogTriggerAndRightStick()
+        crossPageEdgeDrag()
+        accessibilitySemanticsAndStatusLabels()
         val midAnim = Pager(5, 0, 1280f)
         midAnim.settle(1, 0L)
         midAnim.animate(50L, true)
@@ -197,6 +200,120 @@ object NavigationTest {
             step(b, 1, "gba", left)
             step(b, -1, "nds", page + right)
         }
+    }
+
+    private fun analogTriggerAndRightStick() {
+        check(Pad.triggerDirection(Float.NaN, 0f, 0) == 0) { "NaN left trigger must return neutral" }
+        check(Pad.triggerDirection(0f, Float.POSITIVE_INFINITY, 0) == 0) {
+            "Infinite right trigger must return neutral"
+        }
+        check(Pad.triggerDirection(0.54f, 0f, 0) == 0)
+        check(Pad.triggerDirection(0.55f, 0f, 0) == -1)
+        check(Pad.triggerDirection(0.40f, 0f, -1) == -1) { "L2 must hold in hysteresis band" }
+        check(Pad.triggerDirection(0.25f, 0f, -1) == -1)
+        check(Pad.triggerDirection(0.24f, 0f, -1) == 0) { "L2 must release below threshold" }
+        check(Pad.triggerDirection(0f, 0.55f, 0) == 1)
+        check(Pad.triggerDirection(0f, 0.30f, 1) == 1) { "R2 must hold in hysteresis band" }
+        check(Pad.triggerDirection(0f, 0.24f, 1) == 0)
+        check(Pad.triggerDirection(0.8f, 0.8f, 0) == 0) { "Exact trigger tie must stay neutral" }
+        check(Pad.triggerDirection(0.9f, 0.6f, 0) == -1)
+        check(Pad.triggerDirection(0.6f, 0.9f, 0) == 1)
+
+        check(Pad.shouldSuppressAnalog(-1, -1, 0L))
+        check(Pad.shouldSuppressAnalog(-1, -1, Pad.DIGITAL_DEDUP_MS - 1))
+        check(!Pad.shouldSuppressAnalog(-1, -1, Pad.DIGITAL_DEDUP_MS))
+        check(!Pad.shouldSuppressAnalog(1, -1, 10L))
+        check(!Pad.shouldSuppressAnalog(0, 0, 10L))
+
+        check(Pad.rightStickAxis(Float.NaN) == 0f)
+        check(Pad.rightStickAxis(0f) == 0f)
+        check(Pad.rightStickAxis(Pad.RIGHT_STICK_DEADZONE) == 0f)
+        check(Pad.rightStickAxis(-Pad.RIGHT_STICK_DEADZONE) == 0f)
+        check(Pad.rightStickAxis(1f) == 1f)
+        check(Pad.rightStickAxis(-1f) == -1f)
+        check(Pad.rightStickAxis(0.6f) > 0f && Pad.rightStickAxis(0.6f) < 1f)
+        check(Pad.rightStickAxis(-0.6f) < 0f && Pad.rightStickAxis(-0.6f) > -1f)
+    }
+
+    private fun crossPageEdgeDrag() {
+        for (width in floatArrayOf(1280f, 1920f)) {
+            val zone = Grid.edgeZone(width)
+            check(zone > 0f && zone < width * 0.2f)
+            check(Grid.edgeTurnDirection(10f, width, 0, 1) == 0)
+            check(Grid.edgeTurnDirection(width - 10f, width, 0, 1) == 0)
+            check(Grid.edgeTurnDirection(10f, width, 0, 3) == 0)
+            check(Grid.edgeTurnDirection(width - 10f, width, 0, 3) == 1)
+            check(Grid.edgeTurnDirection(10f, width, 1, 3) == -1)
+            check(Grid.edgeTurnDirection(width - 10f, width, 1, 3) == 1)
+            check(Grid.edgeTurnDirection(width * 0.5f, width, 1, 3) == 0)
+            check(Grid.edgeTurnDirection(10f, width, 2, 3) == -1)
+            check(Grid.edgeTurnDirection(width - 10f, width, 2, 3) == 0)
+        }
+        val browser = Browser()
+        val library = Library()
+        browser.resize(wide = false, dense = false)
+        val count = browser.capacity() * 2 + 2
+        repeat(count) { i ->
+            val app = Entry.app("pkg.drag$i", "Main", "App $i")
+            library.apps.add(app)
+            browser.shelf.add(Shelf.HOME, app.key)
+        }
+        browser.rebuild(library)
+        browser.open(Shelf.HOME)
+        val moved = checkNotNull(browser.selected())
+        browser.beginMove()
+        browser.page(1)
+        check(browser.cursor / browser.capacity() == 1 && browser.selected() === moved)
+        browser.finishMove(true)
+        check(browser.shelf.order(Shelf.HOME)[browser.capacity()] == moved.key)
+    }
+
+    private fun accessibilitySemanticsAndStatusLabels() {
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasAdjust = false, hasClick = true) ==
+                android.widget.Button::class.java.name
+        )
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasAdjust = false, hasClick = false) ==
+                android.widget.TextView::class.java.name
+        )
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasAdjust = true, hasClick = false) ==
+                android.widget.SeekBar::class.java.name
+        )
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.SWITCH, hasAdjust = false, hasClick = true) ==
+                android.widget.Switch::class.java.name
+        )
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.RADIO, hasAdjust = false, hasClick = true) ==
+                android.widget.RadioButton::class.java.name
+        )
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.TEXT, hasAdjust = false, hasClick = true) ==
+                android.widget.TextView::class.java.name
+        )
+        check(
+            CanvasAccess.classNameForRole(CanvasAccess.Role.SEEKBAR, hasAdjust = false, hasClick = false) ==
+                android.widget.SeekBar::class.java.name
+        )
+
+        val gate = CanvasAccess.SelectionGate()
+        check(gate.shouldAnnounce(1, "Mario"))
+        check(!gate.shouldAnnounce(1, "Mario")) { "Duplicate selection announcement must be suppressed" }
+        check(gate.shouldAnnounce(1, "Mario, favorite")) { "Changed label on same node must announce" }
+        check(gate.shouldAnnounce(2, "Zelda"))
+        gate.clear()
+        check(gate.shouldAnnounce(2, "Zelda")) { "Selection must announce again after clear" }
+
+        val homeOnline = StatusBar.homeLabel(online = true, progress = "", totalAchievements = 42)
+        check(homeOnline.contains("online") && homeOnline.contains("42 achievements"))
+        val homeProgress =
+            StatusBar.homeLabel(online = false, progress = "3 / 10 earned", totalAchievements = 42)
+        check(homeProgress.contains("offline") && homeProgress.contains("3 of 10 earned"))
+        val settings = StatusBar.settingsLabel("Mon, Jan 1", "12:34", 88)
+        check(settings.contains("Mon, Jan 1") && settings.contains("12:34") && settings.contains("88 percent"))
+        check(!settings.contains("online") && !settings.contains("offline") && !settings.contains("achievement"))
     }
 
     private fun step(b: Browser, delta: Int, tab: String, position: Int) {

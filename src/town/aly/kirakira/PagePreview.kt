@@ -16,8 +16,10 @@ internal class PagePreview(
 ) : View(context) {
     private val pages = home.pages
     private val wide = layout.wide
-    private var paint = PagePainter(context, home.palette)
-    private var status = StatusBar(paint.draw, home.palette, wide)
+    private val paint = PagePainter(context, home.palette)
+    private val statusBars =
+        mutableMapOf(home.palette.theme to StatusBar(paint.draw, home.palette, wide))
+    private var status = statusBars.getValue(home.palette.theme)
     private var samples: List<Bitmap> = emptyList()
 
     private class Materials(val colors: Palette) {
@@ -26,6 +28,14 @@ internal class PagePreview(
         val base = porcelain.glass(false)
         val selected = porcelain.glass(true)
         val halo = porcelain.halo()
+        var drawn = false
+
+        fun recycle() {
+            paper.recycle()
+            base.recycle()
+            selected.recycle()
+            halo.recycle()
+        }
     }
 
     @Volatile private var requested: Palette.Theme? = null
@@ -49,6 +59,8 @@ internal class PagePreview(
                 if (isAttachedToWindow) {
                     samples = portraits
                     invalidate()
+                } else {
+                    for (b in portraits) b.recycle()
                 }
             }
         }
@@ -56,15 +68,24 @@ internal class PagePreview(
 
     override fun onDetachedFromWindow() {
         requested = null
+        val stale = preview
+        preview = null
+        if (stale != null && !stale.drawn) {
+            stale.recycle()
+        }
         super.onDetachedFromWindow()
     }
 
     private fun display(materials: Materials?) {
+        val previous = preview
         preview = materials
+        if (previous != null && previous !== materials && !previous.drawn) {
+            previous.recycle()
+        }
         val colors = materials?.colors ?: home.palette
         if (paint.colors !== colors) {
-            paint = PagePainter(context, colors)
-            status = StatusBar(paint.draw, colors, wide)
+            paint.retheme(colors)
+            status = statusBars.getOrPut(colors.theme) { StatusBar(paint.draw, colors, wide) }
         }
         invalidate()
     }
@@ -86,7 +107,13 @@ internal class PagePreview(
         home.heroRenderer.execute {
             if (requested != theme) return@execute
             val materials = Materials(Palette(theme))
-            home.main.post { if (requested == theme) display(materials) }
+            home.main.post {
+                if (requested == theme && isAttachedToWindow) {
+                    display(materials)
+                } else {
+                    materials.recycle()
+                }
+            }
         }
     }
 
@@ -110,8 +137,10 @@ internal class PagePreview(
     override fun onDraw(c: Canvas) {
         val page = pages.page ?: return
         val art = home.art
-        val paper = preview?.paper ?: art.wallpaper
-        if (preview == null && paper != null && c.isHardwareAccelerated)
+        val currentPreview = preview
+        currentPreview?.drawn = true
+        val paper = currentPreview?.paper ?: art.wallpaper
+        if (currentPreview == null && paper != null && c.isHardwareAccelerated)
             art.wallpaperHardwareDrawn = true
         c.drawColor(paint.colors.canvas)
         paint.draw.stretchBitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat())

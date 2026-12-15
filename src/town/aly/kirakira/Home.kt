@@ -10,9 +10,14 @@ import android.provider.Settings
 import android.view.*
 import android.view.KeyEvent.*
 import android.widget.Toast
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.charset.StandardCharsets
 import java.util.*
 import java.util.concurrent.*
 import kotlin.math.abs
+import org.json.JSONException
+import org.json.JSONObject
 import town.aly.kirakira.Companion as GameCompanion
 
 class Home : Activity(), DisplayManager.DisplayListener {
@@ -71,7 +76,23 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private lateinit var grid: Grid
     private var hero: Hero? = null
     private var swapped = false
+    val isSwapped: Boolean
+        get() = swapped
+
+    var singleScreen = false
+        private set
+    var swapAB = false
+        private set
+    var emptyTrayFocused: Boolean = false
     private var visible = false
+    private var launchingCompanion = false
+    private var launching = false
+    private var restoredTab: String? = null
+    private var restoredFocus: String? = null
+    private var attachedSecondaryId = Display.INVALID_DISPLAY
+    private var attachedSecondaryWidth = 0
+    private var attachedSecondaryHeight = 0
+    private var receiversRegistered = false
     internal var reading = false
         private set
     private var fileAccess = false
@@ -84,13 +105,53 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private val pendingEdits: MutableSet<String> = HashSet()
     private var stride = 1
 
+    private val displaySync = Runnable {
+        if (!visible) return@Runnable
+        val target = chooseSecondaryDisplay()
+        val targetId = target?.displayId ?: Display.INVALID_DISPLAY
+        val targetW = target?.mode?.physicalWidth ?: 0
+        val targetH = target?.mode?.physicalHeight ?: 0
+        if (
+            targetId != attachedSecondaryId ||
+                targetW != attachedSecondaryWidth ||
+                targetH != attachedSecondaryHeight
+        ) {
+            attach()
+        }
+    }
+
+    private val pendingScan = Runnable {
+        if (visible && !isDestroyed()) scan()
+    }
+
+    private val packageReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                scheduleScan()
+            }
+        }
+
+    private val mediaReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                scheduleScan()
+            }
+        }
+
     // Warm just the page the user is likely to enter. Cancel on another directional press.
     private val warmFolder: Runnable = Runnable {
         val entry = browser.selected()
-        if (!visible || tool >= 0 || browser.moving() || entry == null || !entry.folder())
+        if (
+            !visible ||
+                tool >= 0 ||
+                emptyTrayFocused ||
+                browser.moving() ||
+                entry == null ||
+                !entry.folder()
+        )
             return@Runnable
         val games = browser.contents(entry.key)
-        val wide = swapped || second == null
+        val wide = if (::grid.isInitialized) grid.panel.wide else isWideDisplay(this)
         val size = if (dense) (if (wide) 36 else 18) else if (wide) 21 else 10
         val position = browser.positions.getOrDefault(entry.key, 0)
         val start = position / size * size
@@ -112,9 +173,25 @@ class Home : Activity(), DisplayManager.DisplayListener {
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
         swapped = prefs.getBoolean("swap", false)
         dense = prefs.getBoolean("dense", false)
+        singleScreen = prefs.getBoolean("singleScreen", false)
+        swapAB = prefs.getBoolean("swapAB", false)
+        browser.sortOrder =
+            Browser.SortOrder.entries.firstOrNull {
+                it.name == prefs.getString("sortOrder", Browser.SortOrder.TITLE.name)
+            } ?: Browser.SortOrder.TITLE
         browser.shelf = ShelfStore.read(prefs)
+        if (ShelfStore.lastCorruptBackup) {
+            main.post {
+                if (!isDestroyed()) {
+                    message("Your layout was corrupted; a backup was saved before resetting.")
+                }
+            }
+        }
         displays = getSystemService(DisplayManager::class.java)
-        appearance = Palette.Mode.valueOf(prefs.getString("appearance", "SYSTEM") ?: "SYSTEM")
+        appearance =
+            Palette.Mode.entries.firstOrNull {
+                it.name == prefs.getString("appearance", "SYSTEM")
+            } ?: Palette.Mode.SYSTEM
         lightTheme =
             Palette.Theme.byName(
                 prefs.getString("lightTheme", null),
@@ -125,10 +202,295 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 prefs.getString("darkTheme", null),
                 Palette.Theme.KIRAKIRA_DARK,
             )
+        if (state != null) {
+            restoredTab = state.getString(STATE_TAB)
+            restoredFocus = state.getString(STATE_FOCUS)
+            browser.query = state.getString(STATE_QUERY, "").orEmpty()
+            pages.restoreState(state)
+        }
         prepareUi()
         achievements = Achievements(this)
         immersive(window)
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, ::back)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_TAB, browser.tab)
+        outState.putString(STATE_FOCUS, browser.selected()?.key.orEmpty())
+        outState.putString(STATE_QUERY, browser.query)
+        pages.saveState(outState)
+    }
+
+    fun hasSecondDisplay(): Boolean = second != null
+
+    fun hasPhysicalSecondDisplay(): Boolean =
+        ::displays.isInitialized &&
+            displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).isNotEmpty()
+
+    fun secondContext(): Context? = second?.context
+
+    fun setSingleScreen(enabled: Boolean) {
+        if (singleScreen == enabled) return
+        singleScreen = enabled
+        prefs.edit().putBoolean("singleScreen", enabled).apply()
+        attach()
+    }
+
+    fun setSwapAB(enabled: Boolean) {
+        if (swapAB == enabled) return
+        swapAB = enabled
+        prefs.edit().putBoolean("swapAB", enabled).apply()
+        pages.refresh()
+    }
+
+    fun toggleSortOrder() {
+        val next =
+            if (browser.sortOrder == Browser.SortOrder.RECENT) Browser.SortOrder.TITLE
+            else Browser.SortOrder.RECENT
+        browser.sortOrder = next
+        prefs.edit().putString("sortOrder", next.name).apply()
+        if (browser.loaded()) {
+            val selectedKey = browser.selected()?.key.orEmpty()
+            browser.open(browser.tab)
+            browser.focus(selectedKey)
+            changed()
+        }
+        pages.refresh()
+    }
+
+    fun isConfirm(keyCode: Int): Boolean =
+        when (keyCode) {
+            KEYCODE_DPAD_CENTER,
+            KEYCODE_ENTER -> true
+            KEYCODE_BUTTON_A -> !swapAB
+            KEYCODE_BUTTON_B -> swapAB
+            else -> false
+        }
+
+    fun isCancel(keyCode: Int): Boolean =
+        when (keyCode) {
+            KEYCODE_BACK,
+            KEYCODE_ESCAPE -> true
+            KEYCODE_BUTTON_B -> !swapAB
+            KEYCODE_BUTTON_A -> swapAB
+            else -> false
+        }
+
+    @Suppress("DEPRECATION")
+    fun exportBackup() {
+        val intent =
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "kirakira-backup.json")
+            }
+        try {
+            startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
+        } catch (_: ActivityNotFoundException) {
+            message("No file picker is available on this device.")
+        } catch (_: SecurityException) {
+            message("Android blocked file export.")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun importBackup() {
+        val intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+            }
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
+        } catch (_: ActivityNotFoundException) {
+            message("No file picker is available on this device.")
+        } catch (_: SecurityException) {
+            message("Android blocked file import.")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = if (resultCode == RESULT_OK) data?.data else null
+        if (uri == null) return
+        when (requestCode) {
+            REQUEST_EXPORT_BACKUP -> writeBackup(uri)
+            REQUEST_IMPORT_BACKUP -> readBackup(uri)
+        }
+    }
+
+    private fun isExcludedBackupPref(key: String): Boolean {
+        val lower = key.lowercase(Locale.ROOT)
+        return key == "shelf.v1" ||
+            key == "shelf.v1.backup" ||
+            lower.contains("account") ||
+            lower.contains("apikey") ||
+            lower.contains("api_key") ||
+            lower.contains("token") ||
+            lower.contains("secret") ||
+            lower.contains("password") ||
+            lower.startsWith("ra.") ||
+            lower.startsWith("ra_") ||
+            lower == "key" ||
+            lower == "iv"
+    }
+
+    private fun writeBackup(uri: Uri) {
+        ShelfStore.save(prefs, browser.shelf)
+        val shelfRaw = prefs.getString("shelf.v1", null)
+        val snapshot = HashMap(prefs.all)
+        loader.execute {
+            try {
+                val root = JSONObject()
+                root.put("version", 1)
+                if (shelfRaw != null) {
+                    root.put("shelf", JSONObject(shelfRaw))
+                }
+                val prefsObj = JSONObject()
+                for ((key, value) in snapshot) {
+                    if (value == null || isExcludedBackupPref(key)) continue
+                    val entry = JSONObject()
+                    when (value) {
+                        is Boolean -> {
+                            entry.put("type", "boolean")
+                            entry.put("value", value)
+                        }
+                        is Int -> {
+                            entry.put("type", "int")
+                            entry.put("value", value)
+                        }
+                        is Long -> {
+                            entry.put("type", "long")
+                            entry.put("value", value)
+                        }
+                        is Float -> {
+                            entry.put("type", "float")
+                            entry.put("value", value.toDouble())
+                        }
+                        is String -> {
+                            entry.put("type", "string")
+                            entry.put("value", value)
+                        }
+                        else -> continue
+                    }
+                    prefsObj.put(key, entry)
+                }
+                root.put("prefs", prefsObj)
+                val bytes = root.toString(2).toByteArray(StandardCharsets.UTF_8)
+                val out =
+                    contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Could not open destination file")
+                out.use { it.write(bytes) }
+                main.post {
+                    if (!isDestroyed()) message("Backup exported.")
+                }
+            } catch (_: Exception) {
+                main.post {
+                    if (!isDestroyed()) message("Could not export backup.")
+                }
+            }
+        }
+    }
+
+    private fun readBackup(uri: Uri) {
+        loader.execute {
+            try {
+                val input =
+                    contentResolver.openInputStream(uri)
+                        ?: throw IOException("Could not open backup file")
+                val bytes =
+                    input.use { stream ->
+                        val buffer = ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val read = stream.read(chunk)
+                            if (read < 0) break
+                            total += read
+                            if (total > MAX_BACKUP_BYTES) throw IOException("Backup file too large")
+                            buffer.write(chunk, 0, read)
+                        }
+                        buffer.toByteArray()
+                    }
+                val root = JSONObject(String(bytes, StandardCharsets.UTF_8))
+                val shelfObj = root.optJSONObject("shelf")
+                val prefsObj = root.optJSONObject("prefs")
+                if (shelfObj == null && prefsObj == null) {
+                    throw JSONException("Missing backup sections")
+                }
+                if (shelfObj != null) {
+                    // Validate required shelf structure before applying.
+                    shelfObj.getJSONObject("names")
+                    shelfObj.getJSONObject("rows")
+                }
+                val parsedPrefs = linkedMapOf<String, Any>()
+                if (prefsObj != null) {
+                    for (key in prefsObj.keys()) {
+                        if (isExcludedBackupPref(key)) continue
+                        val item = prefsObj.optJSONObject(key) ?: continue
+                        val value = item.opt("value") ?: continue
+                        when (item.optString("type")) {
+                            "boolean" -> if (value is Boolean) parsedPrefs[key] = value
+                            "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
+                            "long" -> if (value is Number) parsedPrefs[key] = value.toLong()
+                            "float" -> if (value is Number) parsedPrefs[key] = value.toFloat()
+                            "string" -> if (value is String) parsedPrefs[key] = value
+                        }
+                    }
+                }
+                val shelfJson = shelfObj?.toString()
+                main.post {
+                    if (isDestroyed()) return@post
+                    val editor = prefs.edit()
+                    if (shelfJson != null) {
+                        editor.putString("shelf.v1", shelfJson)
+                    }
+                    for ((key, value) in parsedPrefs) {
+                        when (value) {
+                            is Boolean -> editor.putBoolean(key, value)
+                            is Int -> editor.putInt(key, value)
+                            is Long -> editor.putLong(key, value)
+                            is Float -> editor.putFloat(key, value)
+                            is String -> editor.putString(key, value)
+                        }
+                    }
+                    editor.apply()
+                    swapped = prefs.getBoolean("swap", false)
+                    dense = prefs.getBoolean("dense", false)
+                    singleScreen = prefs.getBoolean("singleScreen", false)
+                    swapAB = prefs.getBoolean("swapAB", false)
+                    browser.sortOrder =
+                        Browser.SortOrder.entries.firstOrNull {
+                            it.name == prefs.getString("sortOrder", Browser.SortOrder.TITLE.name)
+                        } ?: Browser.SortOrder.TITLE
+                    appearance =
+                        Palette.Mode.entries.firstOrNull {
+                            it.name == prefs.getString("appearance", "SYSTEM")
+                        } ?: Palette.Mode.SYSTEM
+                    lightTheme =
+                        Palette.Theme.byName(
+                            prefs.getString("lightTheme", null),
+                            Palette.Theme.KIRAKIRA_LIGHT,
+                        )
+                    darkTheme =
+                        Palette.Theme.byName(
+                            prefs.getString("darkTheme", null),
+                            Palette.Theme.KIRAKIRA_DARK,
+                        )
+                    browser.shelf = ShelfStore.read(prefs)
+                    prepareUi()
+                    if (visible) attach()
+                    scan()
+                    message("Backup imported.")
+                }
+            } catch (_: Exception) {
+                main.post {
+                    if (!isDestroyed()) message("Could not read backup file.")
+                }
+            }
+        }
     }
 
     private fun night(): Boolean = appearance.night(resources.configuration.uiMode)
@@ -204,12 +566,57 @@ class Home : Activity(), DisplayManager.DisplayListener {
         resizeIfNeeded()
     }
 
+    private fun scheduleScan() {
+        main.removeCallbacks(pendingScan)
+        main.postDelayed(pendingScan, 300L)
+    }
+
+    private fun registerReceivers() {
+        if (receiversRegistered) return
+        val pkgFilter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            }
+        val mediaFilter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_MEDIA_MOUNTED)
+                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                addAction(Intent.ACTION_MEDIA_EJECT)
+                addDataScheme("file")
+            }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION") registerReceiver(packageReceiver, pkgFilter)
+            @Suppress("DEPRECATION") registerReceiver(mediaReceiver, mediaFilter)
+        }
+        receiversRegistered = true
+    }
+
+    private fun unregisterReceivers() {
+        if (!receiversRegistered) return
+        receiversRegistered = false
+        try {
+            unregisterReceiver(packageReceiver)
+        } catch (_: IllegalArgumentException) {}
+        try {
+            unregisterReceiver(mediaReceiver)
+        } catch (_: IllegalArgumentException) {}
+    }
+
     override fun onStart() {
         super.onStart()
+        launchingCompanion = false
+        launching = false
         GameCompanion.close(this)
         refreshAppearance()
         visible = true
         displays.registerDisplayListener(this, main)
+        registerReceivers()
         attach()
         tick.run()
         if (
@@ -262,10 +669,17 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     return@post
                 }
                 scannedAt = SystemClock.elapsedRealtime()
-                val tab = if (!browser.loaded()) Shelf.HOME else browser.tab
+                val firstLoad = !browser.loaded()
+                val tab =
+                    if (firstLoad) restoredTab ?: Shelf.HOME
+                    else browser.tab
                 val key =
-                    if (!browser.loaded()) prefs.getString("homeFocus", "").orEmpty()
+                    if (firstLoad) restoredFocus ?: prefs.getString("homeFocus", "").orEmpty()
                     else browser.selected()?.key.orEmpty()
+                if (firstLoad) {
+                    restoredTab = null
+                    restoredFocus = null
+                }
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
                 // Replay edits made while the worker was scanning before building folder art once.
                 if (pendingEdits.isNotEmpty()) {
@@ -297,15 +711,33 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    private fun isWideDisplay(context: Context): Boolean {
+        val bounds =
+            context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        val w = bounds.width().coerceAtLeast(1)
+        val h = bounds.height().coerceAtLeast(1)
+        return w.toFloat() / h.toFloat() >= 1.5f
+    }
+
+    private fun chooseSecondaryDisplay(): Display? {
+        if (singleScreen) return null
+        val screens = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+        // Prefer the handheld panel when a larger external presentation is connected.
+        return screens.minByOrNull { it.mode.physicalWidth * it.mode.physicalHeight }
+    }
+
+    private fun scheduleDisplaySync() {
+        main.removeCallbacks(displaySync)
+        main.postDelayed(displaySync, 60L)
+    }
+
     private fun attach() {
         if (!visible) return
         if (::grid.isInitialized) grid.cancelGesture()
         art.finishPreview()
         second?.dismiss()
         second = null
-        val screens = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-        // Prefer the handheld panel when a larger external presentation is connected.
-        val target = screens.minByOrNull { it.mode.physicalWidth * it.mode.physicalHeight }
+        val target = chooseSecondaryDisplay()
         if (target != null) {
             val presentation =
                 object :
@@ -336,10 +768,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (presentation != null) {
             try {
                 val other = presentation.context
-                grid = Grid(if (swapped) this else other, this, swapped)
-                val preview = Hero(if (swapped) other else this, this, !swapped)
+                val primaryWide = isWideDisplay(this)
+                val secondaryWide = isWideDisplay(other)
+                val gridContext = if (swapped) this else other
+                val heroContext = if (swapped) other else this
+                val gridWide = if (swapped) primaryWide else secondaryWide
+                val heroWide = if (swapped) secondaryWide else primaryWide
+                grid = Grid(gridContext, this, gridWide)
+                val preview = Hero(heroContext, this, heroWide)
                 hero = preview
-                browser.resize(swapped, dense)
+                browser.resize(gridWide, dense)
                 val (controls, artwork) = pages.attach(grid, preview)
                 checkNotNull(artwork)
                 setContentView(if (swapped) controls else artwork)
@@ -351,11 +789,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
         }
         if (second == null) {
+            val gridWide = isWideDisplay(this)
             hero = null
-            browser.resize(true, dense)
-            grid = Grid(this, this, true)
+            browser.resize(gridWide, dense)
+            grid = Grid(this, this, gridWide)
             setContentView(pages.attach(grid, null).first)
         }
+        val attachedDisplay = second?.display
+        attachedSecondaryId = attachedDisplay?.displayId ?: Display.INVALID_DISPLAY
+        attachedSecondaryWidth = attachedDisplay?.mode?.physicalWidth ?: 0
+        attachedSecondaryHeight = attachedDisplay?.mode?.physicalHeight ?: 0
         immersive(window)
         art.prepare(grid.panel, hero?.panel)
         changed()
@@ -364,17 +807,17 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun clearGridWindowBackground() {
         if (gridWindowBackgroundCleared) return
         gridWindowBackgroundCleared = true
-        val wideGrid = swapped || second == null
-        val target = if (wideGrid) window else second?.window
+        val gridOnPrimary = swapped || second == null
+        val target = if (gridOnPrimary) window else second?.window
         target?.setBackgroundDrawable(null)
     }
 
     override fun onDisplayAdded(id: Int) {
-        main.post(::attach)
+        scheduleDisplaySync()
     }
 
     override fun onDisplayRemoved(id: Int) {
-        main.post(::attach)
+        scheduleDisplaySync()
     }
 
     override fun onDisplayChanged(id: Int) {
@@ -384,10 +827,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private fun resizeIfNeeded() {
         if (!visible || !::grid.isInitialized) return
         val preview = hero
+        val gridWide = isWideDisplay(grid.context)
+        val heroWide = preview?.let { isWideDisplay(it.context) }
         if (
-            grid.panel != PanelLayout.forWindow(grid.context, grid.panel.wide) ||
+            grid.panel != PanelLayout.forWindow(grid.context, gridWide) ||
                 preview != null &&
-                    preview.panel != PanelLayout.forWindow(preview.context, preview.panel.wide)
+                    heroWide != null &&
+                    preview.panel != PanelLayout.forWindow(preview.context, heroWide)
         ) {
             attach()
         }
@@ -412,23 +858,34 @@ class Home : Activity(), DisplayManager.DisplayListener {
         remember()
         main.removeCallbacks(tick)
         main.removeCallbacks(warmFolder)
+        main.removeCallbacks(displaySync)
+        main.removeCallbacks(pendingScan)
         displays.unregisterDisplayListener(this)
+        unregisterReceivers()
         second?.dismiss()
         second = null
-        art.stopHome(companion != null)
+        attachedSecondaryId = Display.INVALID_DISPLAY
+        attachedSecondaryWidth = 0
+        attachedSecondaryHeight = 0
+        art.stopHome(companion != null || launchingCompanion)
         companion?.let { art.loadCompanion(it.item, browser.tray) }
         super.onStop()
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!visible && ::art.isInitialized && level >= TRIM_MEMORY_BACKGROUND) {
-            art.stopHome(companion != null)
+        if (!::art.isInitialized) return
+        if (!visible && level >= TRIM_MEMORY_BACKGROUND) {
+            art.stopHome(companion != null || launchingCompanion)
+        } else if (visible && level >= TRIM_MEMORY_RUNNING_LOW) {
+            art.trimVisible()
         }
     }
 
     override fun onDestroy() {
         if (::panels.isInitialized) panels.dismiss()
+        unregisterReceivers()
         GameCompanion.close(this)
         main.removeCallbacksAndMessages(null)
         loader.shutdown()
@@ -439,6 +896,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun swap() {
+        if (!hasSecondDisplay()) return
         tool = -1
         swapped = !swapped
         prefs.edit().putBoolean("swap", swapped).apply()
@@ -448,7 +906,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private fun updateStatus() {
         val now = Date()
         clock = android.text.format.DateFormat.getTimeFormat(this).format(now)
-        date = android.text.format.DateFormat.format("EEE, MMM d", now).toString()
+        val pattern =
+            android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEMMMd")
+        date = android.text.format.DateFormat.format(pattern, now).toString()
         battery =
             maxOf(
                 0,
@@ -489,7 +949,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun changed() {
         if (!browser.loaded() || !visible) return
-        val large = second == null || swapped
+        val large = if (::grid.isInitialized) grid.panel.wide else isWideDisplay(this)
         browser.resize(large, dense)
         val item = browser.highlighted()
         subtitle = ""
@@ -512,7 +972,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         art.loadPage(browser, stride)
         main.removeCallbacks(warmFolder)
-        if (browser.overview() && !browser.inTray()) {
+        if (browser.overview() && !browser.inTray() && !emptyTrayFocused) {
             main.postDelayed(warmFolder, 165L)
         }
         grid.selected()
@@ -523,12 +983,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun focusTray(index: Int) {
         tool = -1
+        emptyTrayFocused = false
         browser.quick = index
         changed()
     }
 
     fun saveTray() {
         browser.refreshTray()
+        if (browser.tray.isNotEmpty()) emptyTrayFocused = false
         ShelfStore.save(prefs, browser.shelf)
         changed()
     }
@@ -543,6 +1005,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     internal fun leaveGrid() {
+        emptyTrayFocused = false
         grid.cancelGesture()
         hero?.selectionChanged()
         if (tool >= 0) toolbar(-1)
@@ -559,6 +1022,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun toolbar(index: Int) {
+        if (index >= 0) emptyTrayFocused = false
         val previous = tool
         tool = index
         grid.toolbarMoved(previous, index)
@@ -567,6 +1031,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun shortcut(index: Int) {
+        emptyTrayFocused = false
         if (browser.inTray()) {
             focusTray(-1)
         }
@@ -593,6 +1058,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun tab(name: String) {
+        emptyTrayFocused = false
         toolbar(-1)
         if (!browser.loaded() || browser.moving()) return
         browser.open(name)
@@ -608,6 +1074,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun arrange() {
+        emptyTrayFocused = false
         tool = -1
         browser.beginMove()
         changed()
@@ -622,7 +1089,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun pick(index: Int) {
-        if (browser.inTray() || tool >= 0) {
+        if (browser.inTray() || tool >= 0 || emptyTrayFocused) {
+            emptyTrayFocused = false
             browser.go(index)
             focusTray(-1)
             return
@@ -640,6 +1108,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun page(direction: Int) {
+        if (emptyTrayFocused) {
+            emptyTrayFocused = false
+            changed()
+        }
         if (browser.inTray()) {
             focusTray(-1)
         }
@@ -652,6 +1124,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun move(delta: Int) {
+        if (emptyTrayFocused) {
+            if (delta < -1) {
+                emptyTrayFocused = false
+                changed()
+            }
+            return
+        }
         if (browser.inTray()) {
             if (delta < -1) {
                 focusTray(-1)
@@ -672,9 +1151,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
             toolbar(grid.nearestTool())
             return
         }
-        if (delta > 1 && browser.bottomRow() && browser.tray.isNotEmpty() && !browser.moving()) {
-            focusTray(grid.nearestShortcut())
-            return
+        if (delta > 1 && browser.bottomRow() && !browser.moving()) {
+            if (browser.tray.isNotEmpty()) {
+                focusTray(grid.nearestShortcut())
+                return
+            } else if (browser.selected() != null) {
+                tool = -1
+                emptyTrayFocused = true
+                changed()
+                return
+            }
         }
         val before = browser.cursor
         val tab = browser.tab
@@ -691,6 +1177,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun back() {
         if (pages.showing) {
             pages.back()
+            return
+        }
+        if (emptyTrayFocused) {
+            emptyTrayFocused = false
+            changed()
             return
         }
         if (browser.inTray()) {
@@ -746,9 +1237,21 @@ class Home : Activity(), DisplayManager.DisplayListener {
         companion?.refreshLibrary()
     }
 
+    private fun failLaunch(errorMessage: String) {
+        launchingCompanion = false
+        GameCompanion.close(this)
+        message(errorMessage)
+    }
+
     fun launch() {
         if (tool >= 0) {
             shortcut(tool)
+            return
+        }
+        if (emptyTrayFocused) {
+            emptyTrayFocused = false
+            changed()
+            panels.organize()
             return
         }
         if (browser.moving()) {
@@ -765,16 +1268,37 @@ class Home : Activity(), DisplayManager.DisplayListener {
             tab(item.key)
             return
         }
+        if (launching) return
+        launching = true
+        loader.execute {
+            val resolved =
+                try {
+                    Result.success(Players.intent(this, item))
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            main.post {
+                launching = false
+                if (isDestroyed() || !visible) return@post
+                launchResolved(item, resolved)
+            }
+        }
+    }
+
+    private fun launchResolved(item: Entry, resolved: Result<Intent>) {
         try {
-            val intent = Players.intent(this, item)
+            val intent = resolved.getOrThrow()
+            val component =
+                intent.component
+                    ?: throw IllegalArgumentException("Could not resolve launch component")
             val second = second
-            val player = requireNotNull(intent.component).packageName
+            val player = component.packageName
             if (
                 second != null &&
                     prefs.getBoolean("companion", true) &&
-                    PlaySession.supported(item.system, player) &&
-                    !Library.dualScreen(item, prefs)
+                    !PlaySession.usesBothScreens(item, prefs)
             ) {
+                launchingCompanion = true
                 GameCompanion.start(this, item, player, second.display)
             }
             remember()
@@ -794,20 +1318,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     pendingEdits.add(item.key)
                 }
             }
-        } catch (e: java.io.IOException) {
-            GameCompanion.close(this)
-            message(e.message ?: "Could not open this game")
-        } catch (e: ActivityNotFoundException) {
-            GameCompanion.close(this)
-            message(
+        } catch (e: IOException) {
+            failLaunch(e.message ?: "Could not open this game")
+        } catch (e: IllegalArgumentException) {
+            failLaunch(e.message ?: "Could not open this game")
+        } catch (_: ActivityNotFoundException) {
+            failLaunch(
                 "Could not start " +
                     (if (item.app == null) Players.playerName(this, item)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
-        } catch (e: SecurityException) {
-            GameCompanion.close(this)
-            message(
+        } catch (_: SecurityException) {
+            failLaunch(
                 "Could not start " +
                     (if (item.app == null) Players.playerName(this, item)
                     else item.title) +
@@ -826,14 +1349,30 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (item.rom != null) {
             panels.details(item)
         } else if (item.app != null) {
-            startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + item.app.packageName),
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + item.app.packageName),
+                    )
                 )
-            )
+            } catch (_: ActivityNotFoundException) {
+                openFallbackSettings("Could not open app settings.")
+            } catch (_: SecurityException) {
+                openFallbackSettings("Android blocked access to app settings.")
+            }
         } else {
             tab(item.key)
+        }
+    }
+
+    private fun openFallbackSettings(errorMessage: String) {
+        try {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            message(errorMessage)
+        } catch (_: SecurityException) {
+            message(errorMessage)
         }
     }
 
@@ -858,33 +1397,34 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (pages.showing) {
             return pages.key(code) || super.dispatchKeyEvent(event)
         }
-        when (code) {
-            KEYCODE_DPAD_LEFT -> move(-1)
-            KEYCODE_DPAD_RIGHT -> move(1)
-            KEYCODE_DPAD_UP -> move(-grid.navColumns())
-            KEYCODE_DPAD_DOWN -> move(grid.navColumns())
-            KEYCODE_DPAD_CENTER,
-            KEYCODE_ENTER,
-            KEYCODE_BUTTON_A -> launch()
-            KEYCODE_BACK,
-            KEYCODE_ESCAPE,
-            KEYCODE_BUTTON_B -> back()
-            KEYCODE_BUTTON_L1,
-            KEYCODE_BUTTON_L2 -> page(-1)
-            KEYCODE_BUTTON_R1,
-            KEYCODE_BUTTON_R2 -> page(1)
-            KEYCODE_BUTTON_X -> {
+        when {
+            code == KEYCODE_DPAD_LEFT -> move(-1)
+            code == KEYCODE_DPAD_RIGHT -> move(1)
+            code == KEYCODE_DPAD_UP -> move(-grid.navColumns())
+            code == KEYCODE_DPAD_DOWN -> move(grid.navColumns())
+            isConfirm(code) -> launch()
+            isCancel(code) -> back()
+            code == KEYCODE_BUTTON_L1 -> page(-1)
+            code == KEYCODE_BUTTON_L2 -> {
+                pad.notifyDigitalTrigger(code)
+                page(-1)
+            }
+            code == KEYCODE_BUTTON_R1 -> page(1)
+            code == KEYCODE_BUTTON_R2 -> {
+                pad.notifyDigitalTrigger(code)
+                page(1)
+            }
+            code == KEYCODE_BUTTON_X -> {
                 if (tool < 0) {
                     details()
                 }
             }
-            KEYCODE_BUTTON_Y -> panels.organize()
-            KEYCODE_BUTTON_START,
-            KEYCODE_MENU -> pages.menu()
-            KEYCODE_BUTTON_SELECT -> swap()
-            KEYCODE_BUTTON_THUMBL -> tab(Browser.APPS)
-            KEYCODE_BUTTON_THUMBR,
-            KEYCODE_SEARCH -> if (!browser.moving()) panels.search()
+            code == KEYCODE_BUTTON_Y -> panels.organize()
+            code == KEYCODE_BUTTON_START || code == KEYCODE_MENU -> pages.menu()
+            code == KEYCODE_BUTTON_SELECT -> if (hasSecondDisplay()) swap()
+            code == KEYCODE_BUTTON_THUMBL -> tab(Browser.APPS)
+            code == KEYCODE_BUTTON_THUMBR || code == KEYCODE_SEARCH ->
+                if (!browser.moving()) panels.search()
             else -> {
                 return super.dispatchKeyEvent(event)
             }
@@ -893,13 +1433,26 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK))
+        if (
+            !event.isFromSource(InputDevice.SOURCE_JOYSTICK) &&
+                !event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+        )
             return super.dispatchGenericMotionEvent(event)
+        if (!panels.open() && !pages.showing && browser.loaded()) {
+            pad.trigger(event) { page(it) }
+        }
         pad.motion(event)
         return true
     }
 
     companion object {
+        private const val STATE_TAB = "home.tab"
+        private const val STATE_FOCUS = "home.focus"
+        private const val STATE_QUERY = "home.query"
+        private const val REQUEST_EXPORT_BACKUP = 1001
+        private const val REQUEST_IMPORT_BACKUP = 1002
+        private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
         @Suppress("DEPRECATION")
         fun immersive(w: Window) {
             if (Build.VERSION.SDK_INT < 35) {

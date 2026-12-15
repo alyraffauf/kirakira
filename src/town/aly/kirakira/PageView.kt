@@ -6,6 +6,7 @@ import android.graphics.Paint.Align.*
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.abs
 import town.aly.kirakira.Palette.Companion.withAlpha
 
 /** The interactive display. Touch and accessibility use the same logical hit areas. */
@@ -24,6 +25,10 @@ internal class PageView(
             color = withAlpha(colors.selection, 227)
             setShadowLayer(18f, 0f, 4f, withAlpha(colors.accent, if (colors.dark) 104 else 64))
         }
+    private val pressFill =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(colors.buttonPress, 210)
+        }
     private val palettes = mutableMapOf<Palette.Theme, Palette>()
 
     // Center the 1280 × 960 design coordinates while anchoring the bars to the panel edges.
@@ -31,6 +36,8 @@ internal class PageView(
     private val offsetY = panel.height / 2 - 480f
     private val headerY = PanelLayout.BAR_INSET - offsetY
     private val footerY = panel.height - PanelLayout.BAR_INSET - offsetY
+    private val contentTop = headerY + PanelLayout.BAR_HEIGHT / 2 + 4f
+    private val contentBottom = footerY - PanelLayout.BAR_HEIGHT / 2 - 4f
     private val left = 640f - panel.toolbarHalf
     private val right = 640f + panel.toolbarHalf
     private val access = CanvasAccess(this, panel.width, panel.height, ::describe, offsetX)
@@ -38,12 +45,23 @@ internal class PageView(
     private var pressed: Target? = null
     private val selection = TileFocus(paint.draw, colors)
     private var selectedIndex = -1
+    private var scrollY = 0f
+    private var scrolledPage: Page? = null
+    private var dragStartY = 0f
+    private var dragLastY = 0f
+    private var draggingScroll = false
 
     private class Target(
         val id: String,
         val name: String,
         val bounds: RectF,
         val index: Int = -1,
+        val heading: Boolean = false,
+        val checkable: Boolean = false,
+        val checked: Boolean = false,
+        val role: CanvasAccess.Role = CanvasAccess.Role.AUTO,
+        val row: Int = -1,
+        val col: Int = -1,
         val action: (() -> Unit)?,
     )
 
@@ -66,6 +84,12 @@ internal class PageView(
                     r.right,
                     r.bottom + offsetY,
                     target.action,
+                    heading = target.heading,
+                    checkable = target.checkable,
+                    checked = target.checked,
+                    role = target.role,
+                    row = target.row,
+                    col = target.col,
                 )
             if (target.index >= 0) {
                 control.selected(target.index == pages.index)
@@ -73,28 +97,72 @@ internal class PageView(
             }
         }
         info(page)?.let {
-            val y = infoY(page) + offsetY
-            out.add("$page/info", it, left, y - 38, right, y + 38, null)
+            val y = infoY(page) - scrollY
+            if (y + 38 >= contentTop && y - 38 <= contentBottom) {
+                val ay = y + offsetY
+                out.add("$page/info", it, left, ay - 38, right, ay + 38, null)
+            }
         }
     }
 
     private fun hit(e: MotionEvent): Target? {
+        if (width <= 0 || height <= 0) return null
         val x = e.x * panel.width / width - offsetX
         val y = e.y * panel.height / height - offsetY
         return targets.firstOrNull { it.action != null && it.bounds.contains(x, y) }
     }
 
+    private fun setPressedTarget(next: Target?) {
+        if (pressed !== next) {
+            pressed = next
+            invalidate()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (home.panels.open()) return true
+        val page = pages.page ?: return true
+        val max = maxScroll(page)
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> pressed = hit(event)
-            MotionEvent.ACTION_MOVE -> if (hit(event) !== pressed) pressed = null
+            MotionEvent.ACTION_DOWN -> {
+                dragStartY = event.y
+                dragLastY = event.y
+                draggingScroll = false
+                setPressedTarget(hit(event))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (height > 0 && max > 0f) {
+                    val totalDy = abs((event.y - dragStartY) * panel.height / height)
+                    if (!draggingScroll && totalDy > 18f) {
+                        draggingScroll = true
+                        setPressedTarget(null)
+                    }
+                    if (draggingScroll) {
+                        val dy = (event.y - dragLastY) * panel.height / height
+                        dragLastY = event.y
+                        val next = (scrollY - dy).coerceIn(0f, max)
+                        if (next != scrollY) {
+                            scrollY = next
+                            rebuildTargets(page)
+                            access.changed()
+                            invalidate()
+                        }
+                        return true
+                    }
+                }
+                if (hit(event) !== pressed) setPressedTarget(null)
+            }
             MotionEvent.ACTION_CANCEL,
-            MotionEvent.ACTION_POINTER_DOWN -> pressed = null
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                draggingScroll = false
+                setPressedTarget(null)
+            }
             MotionEvent.ACTION_UP -> {
+                val wasDragging = draggingScroll
+                draggingScroll = false
                 val down = pressed
-                pressed = null
-                if (down != null && down === hit(event)) down.action?.invoke()
+                setPressedTarget(null)
+                if (!wasDragging && down != null && down === hit(event)) down.action?.invoke()
             }
         }
         return true
@@ -107,36 +175,80 @@ internal class PageView(
 
     private fun rowY(page: Page, i: Int) =
         when {
-            page.isPalette -> 480f + (i - (pages.items.size - 1) / 2f) * 134
+            page.isPalette -> {
+                val naturalTop = 480f - (pages.items.size - 1) / 2f * 134f
+                val minTop = contentTop + 56f + 16f
+                maxOf(naturalTop, minTop) + i * 134f
+            }
             page == Page.APPEARANCE -> 480f + (i - 1) * 204
-            page == Page.ACHIEVEMENTS && pages.account.isNotEmpty() -> 347f + 166 * i
+            page == Page.LIBRARY || (page == Page.ACHIEVEMENTS && pages.account.isNotEmpty()) ->
+                347f + 166 * i
             page == Page.SYSTEM -> 281f + 166 * i
             else -> 272f + 195 * i
         }
 
     private fun infoY(page: Page) =
         when {
-            page == Page.SYSTEM -> 753f
+            page == Page.SYSTEM ->
+                maxOf(753f, rowY(page, maxOf(0, pages.items.lastIndex)) + 124f)
             pages.items.size > 1 -> 207f
             else -> 420f
         }
+
+    private fun maxScroll(page: Page): Float {
+        if (page.isGrid || page == Page.CONTROLS || pages.items.isEmpty()) return 0f
+        val h = if (page.isPalette) 56f else 74f
+        var bottom = rowY(page, pages.items.lastIndex) + h + 24f
+        if (page == Page.SYSTEM && info(page) != null) {
+            bottom = maxOf(bottom, infoY(page) + 46f)
+        }
+        return maxOf(0f, bottom - contentBottom)
+    }
+
+    private fun ensureFocusedVisible(page: Page) {
+        val max = maxScroll(page)
+        if (max <= 0f) {
+            scrollY = 0f
+            return
+        }
+        if (pages.index in pages.items.indices) {
+            val h = if (page.isPalette) 56f else 74f
+            val pad = 20f
+            val y = rowY(page, pages.index)
+            val top = y - h - pad
+            val bottom = y + h + pad
+            if (top - scrollY < contentTop) {
+                scrollY = top - contentTop
+            } else if (bottom - scrollY > contentBottom) {
+                scrollY = bottom - contentBottom
+            }
+        }
+        scrollY = scrollY.coerceIn(0f, max)
+    }
 
     private fun tileX(i: Int, count: Int) = 640f + pages.layout.x(i, count)
 
     private fun tileY(i: Int, count: Int) = pages.layout.y(i, count, panel) - offsetY
 
+    private val confirmLabel
+        get() = if (home.swapAB) "B" else "A"
+
+    private val cancelLabel
+        get() = if (home.swapAB) "A" else "B"
+
     private val modeLabels = listOf("System", "Light", "Dark")
-    private val help =
-        listOf(
-            "A" to "Open",
-            "B" to "Back",
-            "X" to "Details",
-            "Y" to "Options",
-            "L" to "Previous page",
-            "R" to "Next page",
-            "L3" to "Apps",
-            "R3" to "Search",
-        )
+    private val help
+        get() =
+            listOf(
+                confirmLabel to "Open",
+                cancelLabel to "Back",
+                "X" to "Details",
+                "Y" to "Options",
+                "L" to "Previous page",
+                "R" to "Next page",
+                "L3" to "Apps",
+                "R3" to "Search",
+            )
     private val gestures =
         "Tap to select, tap again to open. Hold for options. Swipe to turn the page."
     private val checkSize = 32f
@@ -170,6 +282,11 @@ internal class PageView(
         val changed = accessibilityPaneTitle != page.title
         val moved = changed || selectedIndex != pages.index
         val count = page.tileCount(pages.items.size)
+        if (scrolledPage != page) {
+            scrolledPage = page
+            scrollY = 0f
+        }
+        ensureFocusedVisible(page)
         if (moved) {
             val grid = page.isGrid && pages.index < count
             val jump = changed || !grid || selectedIndex !in 0 until count
@@ -184,39 +301,86 @@ internal class PageView(
         accessibilityPaneTitle = page.title
         selectedIndex = pages.index
         pressed = null
+        rebuildTargets(page)
+        access.changed()
+        if (moved) access.announceSelection()
+        invalidate()
+    }
+
+    private fun rebuildTargets(page: Page) {
+        val count = page.tileCount(pages.items.size)
         targets.clear()
+        val backEdge = left + backWidth()
         targets +=
             Target(
                 "parent",
                 "Back to " + pages.parent,
-                RectF(left, headerY - 66, left + backWidth(), headerY + 66),
+                RectF(left, headerY - 66, backEdge, headerY + 66),
                 action = pages::back,
+            )
+        targets +=
+            Target(
+                "title",
+                page.title,
+                RectF(backEdge, headerY - 56, right, headerY + 56),
+                heading = true,
+                role = CanvasAccess.Role.TEXT,
+                action = null,
             )
         if (page == Page.CONTROLS) {
             val text = help.joinToString(". ") { (button, title) -> "$button, $title" }
+            val swapHint = if (home.hasSecondDisplay()) "Select, swap screens. " else ""
             targets +=
                 Target(
                     "guide",
-                    "$text. Select, swap screens. Start, menu. $gestures",
+                    "$text. ${swapHint}Start, menu. $gestures",
                     RectF(left, 156f, right, 802f),
                     action = null,
                 )
         }
+        if (page != Page.MENU) {
+            val start = 640 - actionWidth() / 2
+            val divider = start + 255
+            targets +=
+                Target(
+                    "back",
+                    "$cancelLabel, Back",
+                    RectF(start - 12, footerY - 74, divider, footerY + 74),
+                    action = pages::back,
+                )
+            val name = pages.items.getOrNull(pages.index)?.label.orEmpty()
+            targets +=
+                Target(
+                    "action",
+                    "$confirmLabel, ${pages.action} $name",
+                    RectF(divider, footerY - 74, 1292 - start, footerY + 74),
+                ) {
+                    pages.activate(pages.index)
+                }
+        }
         for ((i, item) in pages.items.withIndex()) {
             if (page == Page.APPEARANCE && i == 0) {
-                val y = rowY(page, i)
-                for (mode in Palette.Mode.entries) {
-                    val x = modeLeft + mode.ordinal * modeStep
-                    val state = if (home.appearance == mode) ", active" else ""
-                    targets +=
-                        Target(
-                            "mode/$mode",
-                            modeLabels[mode.ordinal] + " mode" + state,
-                            RectF(x, y - 82, x + modeStep, y + 82),
-                            if (mode == home.appearance) 0 else -1,
-                        ) {
-                            pages.mode(mode)
-                        }
+                val y = rowY(page, i) - scrollY
+                val top = maxOf(y - 82f, contentTop)
+                val bottom = minOf(y + 82f, contentBottom)
+                if (bottom > top) {
+                    for (mode in Palette.Mode.entries) {
+                        val x = modeLeft + mode.ordinal * modeStep
+                        val isActive = home.appearance == mode
+                        val state = if (isActive) ", active" else ""
+                        targets +=
+                            Target(
+                                "mode/$mode",
+                                modeLabels[mode.ordinal] + " mode" + state,
+                                RectF(x, top, x + modeStep, bottom),
+                                index = if (isActive) 0 else -1,
+                                checkable = true,
+                                checked = isActive,
+                                role = CanvasAccess.Role.RADIO,
+                            ) {
+                                pages.mode(mode)
+                            }
+                    }
                 }
                 continue
             }
@@ -230,9 +394,12 @@ internal class PageView(
                         RectF(x - r, y - r, x + r, y + r)
                     }
                     else -> {
-                        val y = rowY(page, i)
-                        val h = if (page.isPalette) 64 else 82
-                        RectF(left - 8, y - h, right + 8, y + h)
+                        val y = rowY(page, i) - scrollY
+                        val h = if (page.isPalette) 64f else 82f
+                        val top = maxOf(y - h, contentTop)
+                        val bottom = minOf(y + h, contentBottom)
+                        if (bottom <= top) continue
+                        RectF(left - 8, top, right + 8, bottom)
                     }
                 }
             val value =
@@ -242,31 +409,31 @@ internal class PageView(
                     item.theme != null -> ", " + item.theme.label
                     else -> ""
                 }
-            targets += Target(item.label, item.label + value, rect, i) { pages.activate(i) }
-        }
-        if (page != Page.MENU) {
-            val start = 640 - actionWidth() / 2
-            val divider = start + 255
+            val isSwitch = item.toggle != null
+            val isRadio = page.isPalette
+            val role =
+                when {
+                    isSwitch -> CanvasAccess.Role.SWITCH
+                    isRadio -> CanvasAccess.Role.RADIO
+                    else -> CanvasAccess.Role.BUTTON
+                }
+            val row = if (page.isGrid && i < count) i / pages.layout.columns else -1
+            val col = if (page.isGrid && i < count) i % pages.layout.columns else -1
             targets +=
                 Target(
-                    "back",
-                    "B, Back",
-                    RectF(start - 12, footerY - 74, divider, footerY + 74),
-                    action = pages::back,
-                )
-            val name = pages.items.getOrNull(pages.index)?.label.orEmpty()
-            targets +=
-                Target(
-                    "action",
-                    "A, ${pages.action} $name",
-                    RectF(divider, footerY - 74, 1292 - start, footerY + 74),
+                    item.label,
+                    item.label + value,
+                    rect,
+                    index = i,
+                    checkable = isSwitch || isRadio,
+                    checked = (item.toggle == true) || (isRadio && item.theme == chosenTheme),
+                    role = role,
+                    row = row,
+                    col = col,
                 ) {
-                    pages.activate(pages.index)
+                    pages.activate(i)
                 }
         }
-        access.changed()
-        if (moved) access.announceSelection()
-        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -289,20 +456,32 @@ internal class PageView(
     private fun header(c: Canvas, page: Page) =
         with(paint) {
             dock.draw(c, 640f, headerY, panel.toolbarHalf * 2)
+            val edge = left + backWidth()
+            if (pressed?.id == "parent") {
+                c.drawRoundRect(
+                    left + 8f,
+                    headerY - 46f,
+                    edge - 10f,
+                    headerY + 46f,
+                    46f,
+                    46f,
+                    pressFill,
+                )
+            }
             icon(c, "caret-left-bold", left + 47, headerY, 37f, highlight)
             label(c, pages.parent, left + 82, headerY, 37f, ink, LEFT)
-            val edge = left + backWidth()
             draw.box(c, edge - 1, headerY - 29, edge + 1, headerY + 29, 1f, colors.hairline)
             label(c, page.title, 640f, headerY, 51f, ink, CENTER, draw.heavy)
         }
 
     private fun section(c: Canvas, i: Int, count: Int, scale: Float) {
+        val pressScale = if (pressed?.index == i) 0.94f else 1f
         paint.section(
             c,
             pages.items[i],
             tileX(i, count),
             tileY(i, count),
-            pages.layout.tile * scale,
+            pages.layout.tile * scale * pressScale,
             pages.index == i,
             home.art,
         )
@@ -326,7 +505,9 @@ internal class PageView(
             }
             if (page == Page.MENU) {
                 dock.draw(c, 640f, footerY, 405f)
-                if (pages.index == count) {
+                if (pressed?.index == count) {
+                    c.drawRoundRect(440f, footerY - 54, 840f, footerY + 54, 54f, 54f, pressFill)
+                } else if (pages.index == count) {
                     c.drawRoundRect(440f, footerY - 54, 840f, footerY + 54, 54f, 54f, focus)
                     tick(c, 640f, footerY + 54, 60f)
                     selection.sparkles(c, 640f, footerY, 209f, 62f, 162f, elapsed)
@@ -339,14 +520,25 @@ internal class PageView(
     private fun rows(c: Canvas, page: Page, elapsed: Long) =
         with(paint) {
             val h = if (page.isPalette) 56f else 74f
+            val max = maxScroll(page)
+            c.save()
+            c.clipRect(left - 48f, contentTop, right + 48f, contentBottom)
+            c.translate(0f, -scrollY)
             for ((i, item) in pages.items.withIndex()) {
                 val y = rowY(page, i)
+                if (y + h + 24f < contentTop + scrollY || y - h - 24f > contentBottom + scrollY) {
+                    continue
+                }
                 val on = pages.index == i
+                val isPressed = pressed?.index == i && !(page == Page.APPEARANCE && i == 0)
                 if (on) {
                     c.drawRoundRect(left, y - h, right, y + h, 48f, 48f, focus)
                     draw.edge(c, left, y - h, right, y + h, 48f, withAlpha(accent, 154), 3f)
                     tick(c, 640f, y + h, 59f)
                     selection.sparkles(c, 640f, y, panel.toolbarHalf + 34, h + 10, 170f, elapsed)
+                }
+                if (isPressed) {
+                    c.drawRoundRect(left, y - h, right, y + h, 48f, 48f, pressFill)
                 }
                 icon(c, item.icon, left + 69, y, 62f, tone(item.icon))
                 label(c, item.label, left + 130, y, if (page.isPalette) 43f else 46f, ink, LEFT)
@@ -387,6 +579,34 @@ internal class PageView(
             info(page)?.let {
                 draw.fit(c, it, 640f, infoY(page) + 14f, 41f, right - left, muted, CENTER)
             }
+            c.restore()
+            if (max > 0f) {
+                val trackTop = contentTop + 16f
+                val trackBottom = contentBottom - 16f
+                val trackHeight = trackBottom - trackTop
+                val contentHeight = trackHeight + max
+                val thumbHeight = maxOf(64f, trackHeight * (trackHeight / contentHeight))
+                val thumbTop = trackTop + (trackHeight - thumbHeight) * (scrollY / max)
+                val barX = right + 16f
+                draw.box(
+                    c,
+                    barX - 4f,
+                    trackTop,
+                    barX + 4f,
+                    trackBottom,
+                    4f,
+                    withAlpha(muted, 42),
+                )
+                draw.box(
+                    c,
+                    barX - 4f,
+                    thumbTop,
+                    barX + 4f,
+                    thumbTop + thumbHeight,
+                    4f,
+                    withAlpha(muted, 148),
+                )
+            }
         }
 
     private fun swatches(c: Canvas, end: Float, y: Float, sample: Palette) =
@@ -404,10 +624,11 @@ internal class PageView(
         with(paint) {
             dock.draw(c, modeLeft + modeWidth / 2, y, modeWidth)
             for ((i, name) in modeLabels.withIndex()) {
+                val mode = Palette.Mode.entries[i]
                 val x = modeLeft + modeStep * (i + .5f)
+                val half = modeStep / 2 - 9
                 val on = i == home.appearance.ordinal
                 if (on) {
-                    val half = modeStep / 2 - 9
                     draw.box(c, x - half, y - 47, x + half, y + 47, 47f, colors.selection)
                     draw.edge(
                         c,
@@ -421,6 +642,9 @@ internal class PageView(
                     )
                     val start = x - (draw.measure(name, 40f, draw.heavy) + checkSpace) / 2
                     icon(c, "check-fat-duotone", start + checkSize / 2, y, checkSize, highlight)
+                }
+                if (pressed?.id == "mode/$mode") {
+                    c.drawRoundRect(x - half, y - 47, x + half, y + 47, 47f, 47f, pressFill)
                 }
                 label(
                     c,
@@ -479,9 +703,31 @@ internal class PageView(
             val action = pages.action
             val w = actionWidth()
             val start = 640 - w / 2
+            val divider = start + 255
             dock.draw(c, 640f, footerY, w)
-            cap(c, start + 75, footerY, "B", "Back")
-            cap(c, start + 336, footerY, "A", action)
+            if (pressed?.id == "back") {
+                c.drawRoundRect(
+                    start + 8f,
+                    footerY - 46f,
+                    divider - 8f,
+                    footerY + 46f,
+                    46f,
+                    46f,
+                    pressFill,
+                )
+            } else if (pressed?.id == "action") {
+                c.drawRoundRect(
+                    divider + 8f,
+                    footerY - 46f,
+                    start + w - 8f,
+                    footerY + 46f,
+                    46f,
+                    46f,
+                    pressFill,
+                )
+            }
+            cap(c, start + 75, footerY, cancelLabel, "Back")
+            cap(c, start + 336, footerY, confirmLabel, action)
             draw.box(c, start + 253, footerY - 26, start + 256, footerY + 26, 2f, colors.hairline)
         }
 
@@ -496,10 +742,15 @@ internal class PageView(
                     pair.second,
                 )
             }
-            label(c, "Select", left + 4, 653f, 42f, ink, LEFT, draw.heavy)
-            label(c, "Swap screens", left + 164, 653f, 42f, muted, LEFT)
-            label(c, "Start", 680f, 653f, 42f, ink, LEFT, draw.heavy)
-            label(c, "Menu", 816f, 653f, 42f, muted, LEFT)
+            if (home.hasSecondDisplay()) {
+                label(c, "Select", left + 4, 653f, 42f, ink, LEFT, draw.heavy)
+                label(c, "Swap screens", left + 164, 653f, 42f, muted, LEFT)
+                label(c, "Start", 680f, 653f, 42f, ink, LEFT, draw.heavy)
+                label(c, "Menu", 816f, 653f, 42f, muted, LEFT)
+            } else {
+                label(c, "Start", left + 4, 653f, 42f, ink, LEFT, draw.heavy)
+                label(c, "Menu", left + 140, 653f, 42f, muted, LEFT)
+            }
             val hint =
                 if (single) gestures
                 else "Up for tools   ·   Down for the dock   ·   Drag to rearrange"

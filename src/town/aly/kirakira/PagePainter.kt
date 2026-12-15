@@ -6,12 +6,28 @@ import android.graphics.Paint.Align
 import town.aly.kirakira.Palette.Companion.withAlpha
 
 /** Shared porcelain tiles, illustrations and focus marks for the two halves of Settings. */
-internal class PagePainter(context: Context, val colors: Palette) {
+internal class PagePainter(context: Context, colors: Palette) {
     val draw = Studio(context)
-    val ink = colors.ink
-    val muted = colors.muted
-    val accent = colors.accent
-    val highlight = colors.accentInk
+    var colors: Palette = colors
+        private set
+
+    val ink
+        get() = colors.ink
+
+    val muted
+        get() = colors.muted
+
+    val accent
+        get() = colors.accent
+
+    val highlight
+        get() = colors.accentInk
+
+    fun retheme(next: Palette) {
+        if (colors === next) return
+        colors = next
+        faces.clear()
+    }
 
     fun label(
         c: Canvas,

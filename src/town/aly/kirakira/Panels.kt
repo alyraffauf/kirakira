@@ -1,5 +1,6 @@
 package town.aly.kirakira
 
+import android.animation.ValueAnimator
 import android.app.*
 import android.content.*
 import android.graphics.*
@@ -31,22 +32,56 @@ class Panels(private val home: Home) {
 
     fun forward(event: KeyEvent): Boolean = current?.dispatchKeyEvent(event) == true
 
-    private fun builder(): AlertDialog.Builder =
-        AlertDialog.Builder(
-            home,
-            if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
-            else android.R.style.Theme_Material_Light_Dialog_Alert,
-        )
+    private fun dialogTheme(): Int =
+        if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
+        else android.R.style.Theme_Material_Light_Dialog_Alert
 
-    private fun show(builder: AlertDialog.Builder): AlertDialog {
+    private fun builder(ctx: Context): AlertDialog.Builder = AlertDialog.Builder(ctx, dialogTheme())
+
+    private fun hostMetrics(context: Context): Pair<Int, Int> {
+        val bounds =
+            context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        return bounds.width().coerceAtLeast(1) to bounds.height().coerceAtLeast(1)
+    }
+
+    private fun uiScale(context: Context): Float {
+        val (w, h) = hostMetrics(context)
+        return minOf(1f, w / 1920f, h / 1080f).coerceAtLeast(0.55f)
+    }
+
+    private fun px(base: Int, scale: Float): Int = Math.round(base * scale).coerceAtLeast(1)
+
+    private fun px(base: Float, scale: Float): Float = base * scale
+
+    private fun boundWindow(
+        dialog: AlertDialog,
+        desiredW: Int,
+        desiredH: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
+    ) {
+        val window = dialog.window ?: return
+        val (metricsW, metricsH) = hostMetrics(dialog.context)
+        val maxW = (metricsW * 0.92f).toInt()
+        val maxH = (metricsH * 0.90f).toInt()
+        val w = if (desiredW > 0) minOf(desiredW, maxW) else desiredW
+        val h = if (desiredH > 0) minOf(desiredH, maxH) else desiredH
+        window.setLayout(w, h)
+    }
+
+    private fun showDialog(
+        onSecond: Boolean = home.hasSecondDisplay() && !home.isSwapped,
+        build: (AlertDialog.Builder) -> Unit,
+    ): AlertDialog {
         home.pad.stop()
         if (home.tool >= 0) {
             home.toolbar(-1)
         }
         current?.dismiss()
-        val dialog = builder.create()
+        val ctx = if (onSecond) home.secondContext() ?: home else home
+        val b = builder(ctx)
+        build(b)
+        val dialog = b.create()
         current = dialog
-        dialog.setOnDismissListener { d ->
+        dialog.setOnDismissListener {
             if (current === dialog) {
                 home.pad.stop()
                 current = null
@@ -54,7 +89,13 @@ class Panels(private val home: Home) {
                 home.main.post(home::refreshAppearance)
             }
         }
-        dialog.show()
+        try {
+            dialog.show()
+        } catch (e: WindowManager.BadTokenException) {
+            if (ctx === home) throw e
+            current = null
+            return showDialog(onSecond = false, build = build)
+        }
         // Intercept joystick and hat-axis motion at the window level before ListView consumes it.
         dialog.window?.let { window ->
             val base = window.callback
@@ -75,47 +116,69 @@ class Panels(private val home: Home) {
             }
         }
         home.controlsChanged()
-        decorate(dialog, colors, type)
-        dialog.setOnKeyListener { d, code, event -> handle(dialog, code, event) }
+        decorate(dialog, colors, type, uiScale(dialog.context))
+        dialog.setOnKeyListener { _, code, event -> handle(dialog, code, event) }
         return dialog
     }
 
     private fun handle(dialog: AlertDialog, code: Int, event: KeyEvent): Boolean {
-        if (code == KeyEvent.KEYCODE_BUTTON_A) {
+        if (
+            home.isConfirm(code) &&
+                code != KeyEvent.KEYCODE_DPAD_CENTER &&
+                code != KeyEvent.KEYCODE_ENTER
+        ) {
             val mapped =
                 KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER).also {
                     it.source = InputDevice.SOURCE_DPAD
                 }
             return dialog.dispatchKeyEvent(mapped)
         }
-        if (code != KeyEvent.KEYCODE_BUTTON_B) return false
-        if (event.action == KeyEvent.ACTION_UP) {
-            dialog.dismiss()
+        if (
+            home.isCancel(code) &&
+                code != KeyEvent.KEYCODE_BACK &&
+                code != KeyEvent.KEYCODE_ESCAPE
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                dialog.dismiss()
+            }
+            return true
         }
-        return true
+        return false
     }
 
     fun permission() {
-        show(
-            builder()
-                .setTitle("Open your library")
+        showDialog { b ->
+            b.setTitle("Open your library")
                 .setMessage(
                     "Allow file access to read your games and ES-DE artwork. KiraKira" +
                         " keeps your favorites and play history separately."
                 )
-                .setPositiveButton(
-                    "File access",
-                    { d, button ->
+                .setPositiveButton("File access") { _, _ ->
+                    try {
                         home.startActivity(
                             Intent(
                                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                                 Uri.parse("package:" + home.packageName),
                             )
                         )
-                    },
-                )
+                    } catch (_: ActivityNotFoundException) {
+                        fallbackSettings("This device doesn’t provide that settings screen.")
+                    } catch (_: SecurityException) {
+                        fallbackSettings("Android blocked access to this setting.")
+                    }
+                }
                 .setNegativeButton("Later", null)
-        )
+        }
+    }
+
+    private fun fallbackSettings(errorMessage: String) {
+        try {
+            home.startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            home.message(errorMessage)
+        } catch (_: SecurityException) {
+            home.message(errorMessage)
+        }
     }
 
     private data class Choice(
@@ -126,59 +189,73 @@ class Panels(private val home: Home) {
 
     private fun choices(title: String, options: List<Choice>) {
         var selected = 0
-        val adapter: ArrayAdapter<Choice> =
-            object :
-                ArrayAdapter<Choice>(
-                    builder().getContext(),
-                    android.R.layout.simple_list_item_1,
-                    options,
-                ) {
-                override fun getView(i: Int, view: View?, parent: ViewGroup): View {
-                    val row = super.getView(i, view, parent) as TextView
-                    val option = options[i]
-                    row.setText(option.name)
-                    row.contentDescription = option.name
-                    row.typeface = type.bold
-                    row.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f)
-                    row.setSingleLine(true)
-                    row.ellipsize = android.text.TextUtils.TruncateAt.END
-                    row.setTextColor(colors.ink)
-                    row.setHeight(98)
-                    row.setPadding(36, 0, 33, 0)
-                    row.background =
-                        if (i == selected) surface(colors.selection, 32) else null
-                    val tint = iconColor(option.icon)
-                    val bubbleTint =
-                        (tint and 0x00ffffff) or (if (colors.dark) 0x2c000000 else 0x22000000)
-                    val bubble =
-                        GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(bubbleTint)
-                        }
-                    val glyph = type.glyphs.drawable(home, option.icon, tint, 44)
-                    val icon =
-                        LayerDrawable(arrayOf(bubble, glyph)).apply {
-                            setLayerInset(1, 12, 12, 12, 12)
-                            setBounds(0, 0, 68, 68)
-                        }
-                    row.setCompoundDrawables(icon, null, null, null)
-                    row.compoundDrawablePadding = 24
-                    return row
-                }
-            }
-        val name = text(title, 43, colors.ink, type.heavy)
-        name.maxLines = 2
-        name.ellipsize = android.text.TextUtils.TruncateAt.END
-        name.setPadding(36, 22, 30, 23)
+        lateinit var adapter: ArrayAdapter<Choice>
         val dialog =
-            show(
-                builder().setCustomTitle(name).setAdapter(adapter) { _, i ->
+            showDialog { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+                adapter =
+                    object :
+                        ArrayAdapter<Choice>(
+                            ctx,
+                            android.R.layout.simple_list_item_1,
+                            options,
+                        ) {
+                        override fun getView(i: Int, view: View?, parent: ViewGroup): View {
+                            val row = super.getView(i, view, parent) as TextView
+                            val option = options[i]
+                            row.setText(option.name)
+                            row.contentDescription = option.name
+                            row.typeface = type.bold
+                            row.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34f, scale))
+                            row.setSingleLine(true)
+                            row.ellipsize = android.text.TextUtils.TruncateAt.END
+                            row.setTextColor(colors.ink)
+                            row.setHeight(px(98, scale))
+                            row.setPadding(px(36, scale), 0, px(33, scale), 0)
+                            row.background =
+                                if (i == selected) surface(colors.selection, px(32, scale))
+                                else null
+                            val tint = iconColor(option.icon)
+                            val bubbleTint =
+                                (tint and 0x00ffffff) or
+                                    (if (colors.dark) 0x2c000000 else 0x22000000)
+                            val bubble =
+                                GradientDrawable().apply {
+                                    shape = GradientDrawable.OVAL
+                                    setColor(bubbleTint)
+                                }
+                            val glyph =
+                                type.glyphs.drawable(home, option.icon, tint, px(44, scale))
+                            val inset = px(12, scale)
+                            val box = px(68, scale)
+                            val icon =
+                                LayerDrawable(arrayOf(bubble, glyph)).apply {
+                                    setLayerInset(1, inset, inset, inset, inset)
+                                    setBounds(0, 0, box, box)
+                                }
+                            row.setCompoundDrawables(icon, null, null, null)
+                            row.compoundDrawablePadding = px(24, scale)
+                            return row
+                        }
+                    }
+                val name = text(title, px(43, scale), colors.ink, type.heavy, ctx)
+                name.maxLines = 2
+                name.ellipsize = android.text.TextUtils.TruncateAt.END
+                name.setPadding(
+                    px(36, scale),
+                    px(22, scale),
+                    px(30, scale),
+                    px(23, scale),
+                )
+                b.setCustomTitle(name).setAdapter(adapter) { _, i ->
                     if (i in options.indices) {
                         home.main.post { options[i].action() }
                     }
                 }
-            )
-        dialog.window?.setLayout(1020, -2)
+            }
+        val scale = uiScale(dialog.context)
+        boundWindow(dialog, px(1020, scale))
         val list = dialog.listView
         list.setSelector(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         list.setDivider(null)
@@ -190,20 +267,21 @@ class Panels(private val home: Home) {
         }
         dialog.setOnKeyListener { _, code, event ->
             if (options.isEmpty()) return@setOnKeyListener handle(dialog, code, event)
-            when (code) {
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
+            when {
+                code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
                         val delta = if (code == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
                         selected = Math.floorMod(selected + delta, options.size)
                         adapter.notifyDataSetChanged()
-                        list.smoothScrollToPosition(selected)
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            list.smoothScrollToPosition(selected)
+                        } else {
+                            list.setSelection(selected)
+                        }
                     }
                     true
                 }
-                KeyEvent.KEYCODE_BUTTON_A,
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER -> {
+                home.isConfirm(code) -> {
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         val picked = selected
                         dialog.dismiss()
@@ -228,8 +306,10 @@ class Panels(private val home: Home) {
             "push-pin",
             "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
             "squares-four",
+            "monitor-play-duotone",
             "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
             "game-controller",
+            "check-fat-duotone",
             "arrows-out-cardinal" -> colors.color(0xff009878.toInt(), 0xff57ebbc.toInt())
             else -> colors.muted
         }
@@ -354,15 +434,19 @@ class Panels(private val home: Home) {
                 )
             }
             actions.add(Choice("folder-open", "Add to folder", { chooseFolder(item) }))
-            if (item.app != null && PlaySession.supported(null, item.app.packageName)) {
-                val key = "dual/" + item.key
-                val dual = Library.dualScreen(item, home.prefs)
+            if (home.hasSecondDisplay()) {
+                val currentMode = PlaySession.mode(item, home.prefs)
+                val modeLabel =
+                    when (currentMode) {
+                        PlaySession.Mode.AUTO -> "Auto"
+                        PlaySession.Mode.COMPANION -> "Companion"
+                        PlaySession.Mode.BOTH -> "Both screens"
+                    }
                 actions.add(
                     Choice(
                         "monitor-play-duotone",
-                        if (dual) "Show companion for this app"
-                        else "Let this app use both screens",
-                        { home.prefs.edit().putBoolean(key, !dual).apply() },
+                        "Second screen: $modeLabel",
+                        { chooseDisplayMode(item) },
                     )
                 )
             }
@@ -371,6 +455,26 @@ class Panels(private val home: Home) {
             }
         }
         shelfChoices(item.title, actions)
+    }
+
+    private fun chooseDisplayMode(item: Entry) {
+        val current = PlaySession.mode(item, home.prefs)
+        val options =
+            listOf(
+                PlaySession.Mode.AUTO to "Auto",
+                PlaySession.Mode.COMPANION to "Companion",
+                PlaySession.Mode.BOTH to "Both screens",
+            ).map { (mode, label) ->
+                Choice(
+                    if (mode == current) "check-fat-duotone" else "monitor-play-duotone",
+                    label,
+                    {
+                        PlaySession.setMode(item, home.prefs, mode)
+                        home.message("Second screen: $label")
+                    },
+                )
+            }
+        shelfChoices("Second screen", options)
     }
 
     private fun artwork(game: Entry) {
@@ -437,24 +541,24 @@ class Panels(private val home: Home) {
 
     fun nameFolder(folder: Entry?, first: Entry?) {
         if (home.browser.moving()) return
-        val field = input("Folder name")
-        field.setFilters(arrayOf(android.text.InputFilter.LengthFilter(30)))
-        if (folder != null) {
-            field.setText(folder.title)
-        }
-        field.selectAll()
+        lateinit var field: EditText
         val dialog =
-            show(
-                builder()
-                    .setTitle(if (folder == null) "New folder" else "Rename folder")
+            showDialog { b ->
+                field = input("Folder name", b.context)
+                field.setFilters(arrayOf(android.text.InputFilter.LengthFilter(30)))
+                if (folder != null) {
+                    field.setText(folder.title)
+                }
+                field.selectAll()
+                b.setTitle(if (folder == null) "New folder" else "Rename folder")
                     .setView(field)
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton(if (folder == null) "Create" else "Save", null)
-            )
-        val ok = dialog.getButton(-1)
-        ok.setOnClickListener { v ->
+            }
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
             val value = field.text.toString().trim()
-            if (!dialog.isShowing()) return@setOnClickListener
+            if (!dialog.isShowing) return@setOnClickListener
             if (value.isEmpty()) {
                 field.setError("Enter a name")
                 return@setOnClickListener
@@ -465,12 +569,15 @@ class Panels(private val home: Home) {
             shelf.names.put(id, value)
             if (first != null) {
                 shelf.add(id, first.key)
+                home.updateShelf(home.browser.tab, first.key)
+                home.message("Added to $value")
+            } else {
+                home.updateShelf(Shelf.HOME, id)
             }
-            home.updateShelf(Shelf.HOME, id)
         }
-        field.setOnEditorActionListener { v, a, e ->
+        field.setOnEditorActionListener { _, _, _ ->
             ok.performClick()
-            return@setOnEditorActionListener true
+            true
         }
         field.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
@@ -478,64 +585,65 @@ class Panels(private val home: Home) {
 
     private fun confirmDelete(folder: Entry) {
         val dialog =
-            show(
-                builder()
-                    .setTitle("Delete " + folder.title + "?")
+            showDialog { b ->
+                b.setTitle("Delete " + folder.title + "?")
                     .setMessage(
                         "Only the folder and its shortcuts will be removed. Games," +
                             " apps and saves stay where they are."
                     )
                     .setNegativeButton("Cancel", null)
-                    .setPositiveButton(
-                        "Delete folder",
-                        { d, b ->
-                            home.browser.shelf.delete(folder.key)
-                            home.updateShelf(Shelf.HOME, "")
-                        },
-                    )
-            )
-        dialog.getButton(-2).requestFocus()
+                    .setPositiveButton("Delete folder") { _, _ ->
+                        home.browser.shelf.delete(folder.key)
+                        home.updateShelf(Shelf.HOME, "")
+                    }
+            }
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
     }
 
-    private fun input(hint: String): EditText {
-        val field = EditText(builder().getContext())
+    private fun input(hint: String, ctx: Context): EditText {
+        val scale = uiScale(ctx)
+        val field = EditText(ctx)
         field.setHint(hint)
         field.setHintTextColor(colors.muted)
         field.setSingleLine()
-        field.setPadding(54, 26, 54, 26)
+        field.setPadding(px(54, scale), px(26, scale), px(54, scale), px(26, scale))
         field.setTextColor(colors.ink)
+        field.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34f, scale))
         field.typeface = type.bold
         return field
     }
 
     fun search() {
-        val query = input("Game title")
-        query.setText(home.browser.query)
-        query.selectAll()
+        lateinit var query: EditText
         val dialog =
-            show(
-                builder()
-                    .setTitle("Search all systems")
+            showDialog { b ->
+                query = input("Game title", b.context)
+                query.setText(home.browser.query)
+                query.selectAll()
+                b.setTitle("Search all systems")
                     .setView(query)
-                    .setPositiveButton(
-                        "Search",
-                        { d, b ->
-                            home.browser.search(query.text.toString())
-                            home.changed()
-                        },
-                    )
+                    .setPositiveButton("Search") { _, _ ->
+                        home.browser.search(query.text.toString())
+                        home.changed()
+                    }
                     .setNegativeButton("Cancel", null)
-            )
-        query.setOnEditorActionListener { v, a, e ->
-            dialog.getButton(-1).performClick()
-            return@setOnEditorActionListener true
+            }
+        query.setOnEditorActionListener { _, _, _ ->
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            true
         }
         query.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
 
-    private fun text(value: String, size: Int, color: Int, face: Typeface): TextView {
-        val line = TextView(home)
+    private fun text(
+        value: String,
+        size: Int,
+        color: Int,
+        face: Typeface,
+        ctx: Context = home,
+    ): TextView {
+        val line = TextView(ctx)
         line.typeface = face
         line.setTextColor(color)
         line.setTextSize(TypedValue.COMPLEX_UNIT_PX, size.toFloat())
@@ -544,107 +652,127 @@ class Panels(private val home: Home) {
         return line
     }
 
-    private fun column(): LinearLayout {
-        val layout = LinearLayout(home)
+    private fun column(ctx: Context): LinearLayout {
+        val layout = LinearLayout(ctx)
         layout.orientation = LinearLayout.VERTICAL
         return layout
+    }
+
+    private fun findScrollView(view: View?): ScrollView? {
+        var current: ViewParent? = view?.parent
+        while (current != null) {
+            if (current is ScrollView) return current
+            current = current.parent
+        }
+        return null
     }
 
     fun details(item: Entry) {
         val system = requireNotNull(item.system)
         val progress = home.achievements.progress(item)
-        val card = LinearLayout(home)
-        card.setPadding(34, 37, 38, 17)
-        val left = column()
-        val image = ImageView(home)
-        image.setAdjustViewBounds(true)
-        image.setMaxHeight(510)
-        image.setBackground(surface(colors.tile, 24))
-        image.setClipToOutline(true)
-        image.setImageBitmap(home.art.tile(item))
-        left.addView(image, 398, -2)
-        home.loader.execute {
-            val cover = Artwork.decode(item.cover, 640)
-            if (cover != null) {
-                home.main.post {
-                    if (image.isAttachedToWindow()) {
-                        image.setImageBitmap(cover)
+        lateinit var scroll: ScrollView
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+                val leftWidth = px(398, scale)
+                val card = LinearLayout(ctx)
+                card.setPadding(px(34, scale), px(37, scale), px(38, scale), px(17, scale))
+                val left = column(ctx)
+                val image = ImageView(ctx)
+                image.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                image.setAdjustViewBounds(true)
+                image.setMaxHeight(px(510, scale))
+                image.setBackground(surface(colors.tile, px(24, scale)))
+                image.setClipToOutline(true)
+                image.setImageBitmap(home.art.tile(item))
+                left.addView(image, leftWidth, -2)
+                home.loader.execute {
+                    val cover = Artwork.decode(item.cover, 640)
+                    if (cover != null) {
+                        home.main.post {
+                            if (image.isAttachedToWindow) {
+                                image.setImageBitmap(cover)
+                            }
+                        }
                     }
                 }
-            }
-        }
-        val console = text(system.title, 32, colors.muted, type.bold)
-        console.gravity = Gravity.CENTER
-        console.setPadding(0, 21, 0, 1)
-        left.addView(console)
-        val emulator = text(Players.playerName(home, item), 27, colors.muted, type.regular)
-        emulator.gravity = Gravity.CENTER
-        left.addView(emulator)
-        card.addView(left, 398, -2)
-        val copy = column()
-        copy.setPadding(48, 0, 15, 0)
-        copy.addView(text(item.title, 51, colors.ink, type.heavy))
-        val data = StringJoiner("    ")
-        if (!item.year().isEmpty()) {
-            data.add(item.year())
-        }
-        if (!item.field("genre").isEmpty()) {
-            data.add(item.field("genre"))
-        }
-        if (!item.field("players").isEmpty()) {
-            val players = item.field("players")
-            data.add(players + if (players == "1") " player" else " players")
-        }
-        try {
-            val rating = item.field("rating").toFloat()
-            if (rating > 0 && rating <= 1) {
-                data.add("★ " + Math.round(rating * 100) + "%")
-            }
-        } catch (_: NumberFormatException) {}
-        if (data.length() > 0) {
-            copy.addView(text(data.toString(), 30, colors.muted, type.bold))
-        }
-        if (!item.field("desc").isEmpty()) {
-            val body = text(item.field("desc"), 32, colors.ink, type.regular)
-            body.setPadding(0, 24, 0, 24)
-            copy.addView(body)
-        }
-        val developer = item.field("developer")
-        val publisher = item.field("publisher")
-        if (developer.isNotEmpty()) {
-            copy.addView(text("Developed by " + developer, 29, colors.muted, type.bold))
-        }
-        if (publisher.isNotEmpty() && publisher != developer) {
-            copy.addView(text("Published by " + publisher, 29, colors.muted, type.bold))
-        }
-        val scroll = ScrollView(builder().getContext())
-        scroll.addView(copy)
-        scroll.setDefaultFocusHighlightEnabled(false)
-        scroll.setFocusable(false)
-        scroll.setVerticalScrollBarEnabled(true)
-        card.addView(scroll, LinearLayout.LayoutParams(0, -2, 1f))
-        val panel =
-            builder()
-                .setView(card)
-                .setNegativeButton("Back", null)
-                .setPositiveButton(
-                    "Play",
-                    { d, b ->
+                val console = text(system.title, px(32, scale), colors.muted, type.bold, ctx)
+                console.gravity = Gravity.CENTER
+                console.setPadding(0, px(21, scale), 0, px(1, scale))
+                left.addView(console)
+                val emulator =
+                    text(Players.playerName(home, item), px(27, scale), colors.muted, type.regular, ctx)
+                emulator.gravity = Gravity.CENTER
+                left.addView(emulator)
+                card.addView(left, leftWidth, -2)
+                val copy = column(ctx)
+                copy.setPadding(px(48, scale), 0, px(15, scale), 0)
+                copy.addView(text(item.title, px(51, scale), colors.ink, type.heavy, ctx))
+                val data = StringJoiner("    ")
+                if (!item.year().isEmpty()) {
+                    data.add(item.year())
+                }
+                if (!item.field("genre").isEmpty()) {
+                    data.add(item.field("genre"))
+                }
+                if (!item.field("players").isEmpty()) {
+                    val players = item.field("players")
+                    data.add(players + if (players == "1") " player" else " players")
+                }
+                try {
+                    val rating = item.field("rating").toFloat()
+                    if (rating > 0 && rating <= 1) {
+                        data.add("★ " + Math.round(rating * 100) + "%")
+                    }
+                } catch (_: NumberFormatException) {}
+                val playtimeMs = PlaySession.playtime(item, home.prefs)
+                if (playtimeMs > 0L) {
+                    data.add("Played " + PlaySession.formatPlaytime(playtimeMs))
+                }
+                if (data.length() > 0) {
+                    copy.addView(text(data.toString(), px(30, scale), colors.muted, type.bold, ctx))
+                }
+                if (!item.field("desc").isEmpty()) {
+                    val body = text(item.field("desc"), px(32, scale), colors.ink, type.regular, ctx)
+                    body.setPadding(0, px(24, scale), 0, px(24, scale))
+                    copy.addView(body)
+                }
+                val developer = item.field("developer")
+                val publisher = item.field("publisher")
+                if (developer.isNotEmpty()) {
+                    copy.addView(
+                        text("Developed by " + developer, px(29, scale), colors.muted, type.bold, ctx)
+                    )
+                }
+                if (publisher.isNotEmpty() && publisher != developer) {
+                    copy.addView(
+                        text("Published by " + publisher, px(29, scale), colors.muted, type.bold, ctx)
+                    )
+                }
+                scroll = ScrollView(ctx)
+                scroll.addView(copy)
+                scroll.setDefaultFocusHighlightEnabled(false)
+                scroll.setFocusable(false)
+                scroll.setVerticalScrollBarEnabled(true)
+                card.addView(scroll, LinearLayout.LayoutParams(0, -2, 1f))
+                b.setView(card)
+                    .setNegativeButton("Back", null)
+                    .setPositiveButton("Play") { _, _ ->
                         if (item === home.browser.highlighted()) {
                             home.launch()
                         } else {
                             home.message("Library refreshed. Choose the game again.")
                         }
-                    },
-                )
-        if (progress.isNotEmpty()) {
-            panel.setNeutralButton(
-                "Achievements    " + progress,
-                { d, b -> badges(item, progress) },
-            )
-        }
-        val dialog = show(panel)
-        dialog.window?.setLayout(1570, -2)
+                    }
+                if (progress.isNotEmpty()) {
+                    b.setNeutralButton("Achievements    " + progress) { _, _ ->
+                        badges(item, progress)
+                    }
+                }
+            }
+        val scale = uiScale(dialog.context)
+        boundWindow(dialog, px(1570, scale))
         val actions =
             listOfNotNull(
                 dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
@@ -653,6 +781,7 @@ class Panels(private val home: Home) {
             ).filter { it.visibility == View.VISIBLE }
         val first = actions.first()
         first.post { if (dialog.isShowing) first.requestFocusFromTouch() }
+        val scrollStep = px(180, scale)
         dialog.setOnKeyListener { _, code, event ->
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT,
@@ -668,7 +797,12 @@ class Panels(private val home: Home) {
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        scroll.smoothScrollBy(0, if (code == KeyEvent.KEYCODE_DPAD_UP) -180 else 180)
+                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroll.smoothScrollBy(0, dy)
+                        } else {
+                            scroll.scrollBy(0, dy)
+                        }
                     }
                     true
                 }
@@ -679,58 +813,100 @@ class Panels(private val home: Home) {
 
     private fun badges(game: Entry, progress: String) {
         val list =
-            show(
-                builder()
-                    .setTitle(game.title + "    " + progress)
+            showDialog { b ->
+                b.setTitle(game.title + "    " + progress)
                     .setMessage("Getting achievements…")
                     .setPositiveButton("Done", null)
-            )
-        list.window?.setLayout(1440, 932)
+            }
+        val scale = uiScale(list.context)
+        boundWindow(list, px(1440, scale), px(932, scale))
+        val scrollStep = px(180, scale)
+        list.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val scroller =
+                            findScrollView(list.findViewById<TextView>(android.R.id.message))
+                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroller?.smoothScrollBy(0, dy)
+                        } else {
+                            scroller?.scrollBy(0, dy)
+                        }
+                    }
+                    true
+                }
+                else -> handle(list, code, event)
+            }
+        }
         home.achievements.list(
             game,
             { rows ->
-                if (!list.isShowing()) return@list
+                if (!list.isShowing) return@list
                 list.setMessage(badgeLabels(rows, colors))
             },
         )
     }
 
     fun disconnect() {
-        show(
-            builder()
-                .setTitle("Disconnect RetroAchievements?")
+        showDialog { b ->
+            b.setTitle("Disconnect RetroAchievements?")
                 .setMessage("Remove the account from KiraKira on this device.")
                 .setPositiveButton("Disconnect") { _, _ -> home.achievements.disconnect() }
                 .setNegativeButton("Cancel", null)
-        ).getButton(-2).requestFocus()
+        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
     }
 
     fun signin() {
-        val fields = LinearLayout(home)
-        fields.orientation = LinearLayout.VERTICAL
-        val user = input("Username")
-        val key = input("Web API key")
-        key.setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-        user.setText(home.achievements.account.username())
-        fields.addView(user)
-        fields.addView(key)
+        lateinit var user: EditText
+        lateinit var key: EditText
         val dialog =
-            show(
-                builder()
-                    .setTitle("RetroAchievements")
+            showDialog { b ->
+                val ctx = b.context
+                val fields = LinearLayout(ctx)
+                fields.orientation = LinearLayout.VERTICAL
+                user = input("Username", ctx)
+                key = input("Web API key", ctx)
+                key.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                user.setText(home.achievements.account.username())
+                fields.addView(user)
+                fields.addView(key)
+                b.setTitle("RetroAchievements")
                     .setView(fields)
-                    .setPositiveButton(
-                        "Connect",
-                        { d, i ->
-                            home.achievements.connect(
-                                user.text.toString().trim(),
-                                key.text.toString().trim(),
-                            )
-                        },
-                    )
+                    .setPositiveButton("Connect", null)
                     .setNegativeButton("Cancel", null)
-            )
+            }
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val username = user.text.toString().trim()
+            val apiKey = key.text.toString().trim()
+            user.error = null
+            key.error = null
+            if (username.isEmpty()) {
+                user.error = "Enter a username"
+                user.requestFocus()
+                return@setOnClickListener
+            }
+            if (apiKey.isEmpty()) {
+                key.error = "Enter a Web API key"
+                key.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.achievements.connect(username, apiKey)
+        }
+        key.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        val firstEmpty = if (user.text.isNullOrBlank()) user else key
+        firstEmpty.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
 
     companion object {
@@ -741,12 +917,19 @@ class Panels(private val home: Home) {
             return shape
         }
 
-        internal fun style(button: Button?, tint: Int, colors: Palette, type: Studio) {
+        internal fun style(
+            button: Button?,
+            tint: Int,
+            colors: Palette,
+            type: Studio,
+            scale: Float = 1f,
+        ) {
             if (button == null) return
+            val s = scale.coerceAtLeast(0.55f)
             button.typeface = type.bold
             button.setTextColor(colors.ink)
             button.setAllCaps(false)
-            button.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f)
+            button.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f * s)
             val states = StateListDrawable()
             states.addState(
                 intArrayOf(android.R.attr.state_pressed),
@@ -758,29 +941,47 @@ class Panels(private val home: Home) {
             )
             states.addState(intArrayOf(), surface(tint, 999))
             button.background = states
-            button.setPadding(44, 16, 44, 16)
-            button.minimumWidth = 176
-            (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(10, 4, 10, 4)
+            val hPad = Math.round(44 * s).coerceAtLeast(16)
+            val vPad = Math.round(16 * s).coerceAtLeast(8)
+            button.setPadding(hPad, vPad, hPad, vPad)
+            button.minimumWidth = Math.round(176 * s).coerceAtLeast(96)
+            val hMargin = Math.round(10 * s).coerceAtLeast(4)
+            val vMargin = Math.round(4 * s).coerceAtLeast(2)
+            (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(
+                hMargin,
+                vMargin,
+                hMargin,
+                vMargin,
+            )
             (button.parent as? View)?.setDefaultFocusHighlightEnabled(false)
             button.setDefaultFocusHighlightEnabled(false)
         }
 
-        fun decorate(dialog: AlertDialog, colors: Palette, type: Studio) {
+        fun decorate(
+            dialog: AlertDialog,
+            colors: Palette,
+            type: Studio,
+            scale: Float = 1f,
+        ) {
             val window = dialog.window ?: return
-            val panel = surface(colors.panel, 54)
-            panel.setStroke(3, colors.color(Color.WHITE, 0x34ffffff))
-            panel.setPadding(28, 20, 28, 22)
+            val s = scale.coerceAtLeast(0.55f)
+            val panel = surface(colors.panel, Math.round(54 * s).coerceAtLeast(24))
+            panel.setStroke(Math.round(3 * s).coerceAtLeast(2), colors.color(Color.WHITE, 0x34ffffff))
+            val hPad = Math.round(28 * s).coerceAtLeast(12)
+            val topPad = Math.round(20 * s).coerceAtLeast(10)
+            val botPad = Math.round(22 * s).coerceAtLeast(10)
+            panel.setPadding(hPad, topPad, hPad, botPad)
             window.setBackgroundDrawable(panel)
             window.setDimAmount(.38f)
-            style(dialog.getButton(-1), colors.buttonPrimary, colors, type)
-            style(dialog.getButton(-2), colors.buttonSecondary, colors, type)
-            style(dialog.getButton(-3), colors.buttonSecondary, colors, type)
+            style(dialog.getButton(-1), colors.buttonPrimary, colors, type, s)
+            style(dialog.getButton(-2), colors.buttonSecondary, colors, type, s)
+            style(dialog.getButton(-3), colors.buttonSecondary, colors, type, s)
             val description = dialog.findViewById<TextView>(android.R.id.message)
             if (description != null) {
                 description.setTextColor(colors.ink)
-                description.setLineSpacing(3f, 1.07f)
+                description.setLineSpacing(3f * s, 1.07f)
                 description.typeface = type.regular
-                description.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f)
+                description.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f * s)
             }
         }
 
