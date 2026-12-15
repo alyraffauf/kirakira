@@ -221,5 +221,216 @@ object ScanTest {
         } finally {
             aliasRoot.toFile().deleteRecursively()
         }
+        unlistedZipFollowsActivePlatform()
+        alternativeEmulatorOrderingAndMalformedPaths()
+        nestedArtworkAndDirectoryGames()
+    }
+
+    private fun unlistedZipFollowsActivePlatform() {
+        val root = Files.createTempDirectory("kirakira-zip-veto")
+        try {
+            val n3dsDir = Files.createDirectories(root.resolve("roms/n3ds"))
+            Files.createFile(n3dsDir.resolve("Game.zip"))
+            Files.createFile(n3dsDir.resolve("Direct.3ds"))
+
+            // Offline n3ds profile does not list .zip, so unlisted Game.zip is excluded.
+            val offline =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    Fixtures.catalog(),
+                )
+            check(offline.games.map { it.key } == listOf("n3ds/Direct.3ds")) {
+                "Offline n3ds should reject unlisted .zip, got ${offline.games.map { it.key }}"
+            }
+
+            // Active ES-DE platform explicitly listing .zip must NOT be vetoed by stale offline profile.
+            val activeCatalog = Fixtures.catalog()
+            java.io.ByteArrayInputStream(
+                    """
+                    <systemList>
+                      <system>
+                        <name>n3ds</name>
+                        <fullname>Nintendo 3DS</fullname>
+                        <path>%ROMPATH%/n3ds</path>
+                        <extension>.3ds .zip</extension>
+                        <command label="Azahar">%EMULATOR_AZAHAR% %DATA%=%ROMSAF%</command>
+                      </system>
+                    </systemList>
+                    """
+                        .toByteArray()
+                )
+                .use { activeCatalog.read(it, KXmlParser()) }
+            val active =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    activeCatalog,
+                )
+            check(active.games.map { it.key } == listOf("n3ds/Direct.3ds", "n3ds/Game.zip")) {
+                "Active n3ds platform listing .zip was vetoed: ${active.games.map { it.key }}"
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    private fun alternativeEmulatorOrderingAndMalformedPaths() {
+        val root = Files.createTempDirectory("kirakira-alt-order")
+        try {
+            val gba = Files.createDirectories(root.resolve("roms/gba"))
+            Files.createFile(gba.resolve("First.gba"))
+            Files.createFile(gba.resolve("Second.gba"))
+            val lists = Files.createDirectories(root.resolve("ES-DE/gamelists/gba"))
+
+            // <alternativeEmulator> after </gameList>, plus sortname & playcount metadata.
+            lists.resolve("gamelist.xml").writeText(
+                """
+                <gameList>
+                  <game>
+                    <path>./First.gba</path>
+                    <name>Zeta</name>
+                    <sortname>AAA First</sortname>
+                    <playcount>7</playcount>
+                  </game>
+                  <game>
+                    <path>./Second.gba</path>
+                    <name>Beta</name>
+                  </game>
+                </gameList>
+                <alternativeEmulator>
+                  <label>mGBA</label>
+                </alternativeEmulator>
+                """
+            )
+            val afterLib =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    Fixtures.catalog(),
+                )
+            check(afterLib.warnings.isEmpty()) { "Unexpected warnings: ${afterLib.warnings}" }
+            check(afterLib.games.map { it.key } == listOf("gba/First.gba", "gba/Second.gba")) {
+                "sortname ordering failed: ${afterLib.games.map { it.key }}"
+            }
+            check(afterLib.games[0].field("playcount") == "7") { "playcount not kept" }
+            check(afterLib.games[0].system?.preferred == "mGBA") {
+                "Trailing alternativeEmulator was ignored: ${afterLib.games[0].system?.preferred}"
+            }
+
+            // Standalone <alternativeEmulator> without <gameList> preserves override without error.
+            lists.resolve("gamelist.xml").writeText(
+                "<alternativeEmulator><label>mGBA</label></alternativeEmulator>"
+            )
+            val onlyAlt =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    Fixtures.catalog(),
+                )
+            check(onlyAlt.warnings.isEmpty()) { "Standalone alternativeEmulator warned: ${onlyAlt.warnings}" }
+            check(onlyAlt.games.size == 2)
+            check(onlyAlt.games[0].system?.preferred == "mGBA") {
+                "Standalone alternativeEmulator override dropped"
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    private fun nestedArtworkAndDirectoryGames() {
+        val root = Files.createTempDirectory("kirakira-nested-dir")
+        try {
+            val catalog = Fixtures.catalog()
+            java.io.ByteArrayInputStream(
+                    """
+                    <systemList>
+                      <system>
+                        <name>scummvm</name>
+                        <fullname>ScummVM</fullname>
+                        <path>%ROMPATH%/scummvm</path>
+                        <extension>.scummvm .dos .ps3 .m3u</extension>
+                        <command label="ScummVM">%EMULATOR_SCUMMVM% %ROM%</command>
+                      </system>
+                    </systemList>
+                    """
+                        .toByteArray()
+                )
+                .use { catalog.read(it, KXmlParser()) }
+
+            // Directory-based games (.scummvm, .ps3, .dos, .m3u) are indexed without warnings.
+            val scumm = Files.createDirectories(root.resolve("roms/scummvm"))
+            Files.createDirectories(scumm.resolve("Monkey.scummvm"))
+            Files.createDirectories(scumm.resolve("Doom.dos"))
+            Files.createDirectories(scumm.resolve("Pack.m3u"))
+            val dirLib =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    catalog,
+                )
+            check(dirLib.warnings.isEmpty()) { "Directory games produced warnings: ${dirLib.warnings}" }
+            check(
+                dirLib.games.map { it.key } ==
+                    listOf("scummvm/Doom.dos", "scummvm/Monkey.scummvm", "scummvm/Pack.m3u")
+            ) {
+                "Expected directory-based games, got ${dirLib.games.map { it.key }}"
+            }
+
+            // Nested artwork matches per subfolder without colliding across same-named ROMs.
+            val gba = Files.createDirectories(root.resolve("roms/gba"))
+            val sub1 = Files.createDirectories(gba.resolve("usa"))
+            val sub2 = Files.createDirectories(gba.resolve("jpn"))
+            val sub3 = Files.createDirectories(gba.resolve("eur"))
+            Files.createFile(sub1.resolve("Hero.gba"))
+            Files.createFile(sub2.resolve("Hero.gba"))
+            Files.createFile(sub3.resolve("Hero.gba"))
+            Files.createFile(sub3.resolve("Solo.gba"))
+            val lists = Files.createDirectories(root.resolve("ES-DE/gamelists/gba"))
+            lists.resolve("gamelist.xml").writeText(
+                """
+                <gameList>
+                  <game><path>./usa/Hero.gba</path><name>Hero US</name></game>
+                  <game><path>./jpn/Hero.gba</path><name>Hero JP</name></game>
+                  <game><path>./eur/Hero.gba</path><name>Hero EU</name></game>
+                  <game><path>./eur/Solo.gba</path><name>Solo EU</name></game>
+                </gameList>
+                """
+            )
+            val covers = root.resolve("ES-DE/downloaded_media/gba/covers")
+            val usCover = Files.createFile(Files.createDirectories(covers.resolve("usa")).resolve("Hero.png"))
+            val jpCover = Files.createFile(Files.createDirectories(covers.resolve("jpn")).resolve("Hero.png"))
+            val soloCover = Files.createFile(covers.resolve("Solo.png"))
+
+            val artLib =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    Fixtures.catalog(),
+                )
+            val byKey = artLib.games.associateBy { it.key }
+            check(byKey.getValue("gba/usa/Hero.gba").cover == usCover.toFile()) { "USA nested cover mismatch" }
+            check(byKey.getValue("gba/jpn/Hero.gba").cover == jpCover.toFile()) { "JPN nested cover mismatch" }
+            check(byKey.getValue("gba/eur/Hero.gba").cover == null) {
+                "Ambiguous nested cover leaked to eur/Hero.gba: ${byKey.getValue("gba/eur/Hero.gba").cover}"
+            }
+            check(byKey.getValue("gba/eur/Solo.gba").cover == soloCover.toFile()) {
+                "Flat fallback cover failed for eur/Solo.gba"
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 }

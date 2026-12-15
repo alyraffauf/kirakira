@@ -16,10 +16,8 @@ class RomProvider : ContentProvider() {
     override fun onCreate() = true
 
     private fun resolve(uri: Uri): File {
-        val root =
-            Library.findLibrary(requireNotNull(context))
-                ?: throw FileNotFoundException("Game library unavailable")
-        return gameFile(root, uri.path.orEmpty())
+        val ctx = requireNotNull(context)
+        return resolvePath(uri.path.orEmpty()) { Library.findLibrary(ctx) }
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
@@ -59,6 +57,26 @@ class RomProvider : ContentProvider() {
         throw UnsupportedOperationException()
 
     companion object {
+        @Volatile private var cachedRoot: File? = null
+
+        internal fun clearCache() {
+            cachedRoot = null
+        }
+
+        internal fun resolvePath(path: String, finder: () -> File?): File {
+            val cached = cachedRoot
+            if (cached != null && cached.isDirectory) {
+                try {
+                    return gameFile(cached, path)
+                } catch (_: FileNotFoundException) {
+                    // Re-resolve in case romRoot changed or removable storage remounted.
+                }
+            }
+            val fresh = finder() ?: throw FileNotFoundException("Game library unavailable")
+            cachedRoot = fresh
+            return gameFile(fresh, path)
+        }
+
         internal fun uri(file: File): Uri =
             Uri.Builder()
                 .scheme("content")

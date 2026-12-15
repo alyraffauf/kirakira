@@ -27,5 +27,24 @@ object RomProviderTest {
                 error("Expected FileNotFoundException for $path")
             } catch (_: FileNotFoundException) {}
         }
+
+        // Root caching avoids repeated StorageManager enumeration while invalidating when root moves/disappears.
+        RomProvider.clearCache()
+        var lookups = 0
+        val first = RomProvider.resolvePath(game.toString()) { lookups++; root.toFile() }
+        val second = RomProvider.resolvePath(game.toString()) { lookups++; root.toFile() }
+        check(first == game.toFile().canonicalFile && second == first)
+        check(lookups == 1) { "Expected cached root lookup count 1, got $lookups" }
+
+        // Switching to a new library root refreshes the cache instead of staying stuck on stale root.
+        val movedRoot = Files.createDirectories(sd.resolve("roms-new"))
+        val movedGame = Files.createFile(Files.createDirectories(movedRoot.resolve("gba")).resolve("Moved.gba"))
+        val third = RomProvider.resolvePath(movedGame.toString()) { lookups++; movedRoot.toFile() }
+        check(third == movedGame.toFile().canonicalFile && lookups == 2) {
+            "Expected root cache refresh on new root, lookups=$lookups"
+        }
+        val fourth = RomProvider.resolvePath(movedGame.toString()) { lookups++; movedRoot.toFile() }
+        check(fourth == third && lookups == 2) { "Expected new root to stay cached, lookups=$lookups" }
+        RomProvider.clearCache()
     }
 }

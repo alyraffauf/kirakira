@@ -1,18 +1,47 @@
 {
   "emulators": {
-    "AZAHAR-RF": ["io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity"],
+    "AZAHAR-RF": [
+      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity",
+      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity"
+    ],
+    "AZAHAR": [
+      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity",
+      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity"
+    ],
     "SEEDLESSDS": ["com.seedlessds.app/.LaunchGame"],
+    "MELONDS": [
+      "me.magnum.melonds/.ui.emulator.EmulatorActivity",
+      "me.magnum.melondualds/.ui.emulator.EmulatorActivity"
+    ],
+    "DRASTIC": ["com.dsemu.drastic/.DraSticActivity"],
     "JOEY64": ["com.joeysretro.joey64/.MainActivity"],
-    "RETROARCH": ["com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture"]
+    "DOLPHIN": ["org.dolphinemu.dolphinemu/.ui.main.MainActivity"],
+    "NETHERSX2": ["xyz.aethersx2.android/.EmulationActivity"],
+    "DUCKSTATION": ["com.github.stenzek.duckstation/.EmulationActivity"],
+    "PPSSPP": [
+      "org.ppsspp.ppssppgold/org.ppsspp.ppsspp.PpssppActivity",
+      "org.ppsspp.ppsspp/.PpssppActivity"
+    ],
+    "FLYCAST": ["com.flycast.emulator/.MainActivity"],
+    "RETROARCH": [
+      "com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture",
+      "com.retroarch/com.retroarch.browser.retroactivity.RetroActivityFuture"
+    ]
   },
   "systems": [
-    {"id":"n3ds", "banner":"ultra sun", "name":"Nintendo 3DS", "extensions":"zcci cci 3ds 3dsx cxi zcxi", "dual":true, "label":"Azahar RF", "command":"%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%"},
+    {"id":"n3ds", "banner":"ultra sun", "name":"Nintendo 3DS", "extensions":"zcci cci cia 3ds 3dsx cxi zcxi", "dual":true, "label":"Azahar RF", "command":"%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%"},
     {"id":"nds", "banner":"chrono trigger", "name":"Nintendo DS", "extensions":"nds zip", "dual":true, "achievements":18, "label":"SeedlessDS", "command":"%EMULATOR_SEEDLESSDS% %EXTRA_rom_path%=%ROM%"},
-    {"id":"gba", "banner":"mother 3", "name":"Game Boy Advance", "extensions":"gba zip", "achievements":5, "label":"mGBA", "core":"mgba"},
-    {"id":"gbc", "banner":"gold version", "name":"Game Boy Color", "extensions":"gbc zip", "achievements":6, "label":"Gambatte", "core":"gambatte"},
-    {"id":"gb", "banner":"dream land 2", "name":"Game Boy", "extensions":"gb zip", "achievements":4, "label":"Gambatte", "core":"gambatte"},
+    {"id":"gba", "banner":"mother 3", "name":"Game Boy Advance", "extensions":"gba zip 7z", "achievements":5, "label":"mGBA", "core":"mgba"},
+    {"id":"gbc", "banner":"gold version", "name":"Game Boy Color", "extensions":"gbc zip 7z", "achievements":6, "label":"Gambatte", "core":"gambatte"},
+    {"id":"gb", "banner":"dream land 2", "name":"Game Boy", "extensions":"gb zip 7z", "achievements":4, "label":"Gambatte", "core":"gambatte"},
     {"id":"n64", "banner":"ocarina of time", "name":"Nintendo 64", "extensions":"n64 z64 v64 zip", "achievements":2, "label":"Joey64", "command":"%EMULATOR_JOEY64% %DATA%=%ROMSAF%"},
-    {"id":"snes", "banner":"yoshi's island", "name":"Super Nintendo Entertainment System", "extensions":"smc sfc zip", "achievements":3, "label":"Snes9x", "core":"snes9x"},
-    {"id":"nes", "name":"Nintendo Entertainment System", "extensions":"nes zip", "achievements":7, "label":"Nestopia", "core":"nestopia"}
+    {"id":"snes", "banner":"yoshi's island", "name":"Super Nintendo Entertainment System", "extensions":"smc sfc zip 7z", "achievements":3, "label":"Snes9x", "core":"snes9x"},
+    {"id":"nes", "name":"Nintendo Entertainment System", "extensions":"nes zip 7z", "achievements":7, "label":"Nestopia", "core":"nestopia"},
+    {"id":"psx", "name":"PlayStation", "extensions":"bin chd cue iso m3u pbp", "label":"DuckStation", "command":"%EMULATOR_DUCKSTATION% %EXTRA_bootPath%=%ROM%"},
+    {"id":"ps2", "name":"PlayStation 2", "extensions":"chd cso gz iso", "label":"NetherSX2", "command":"%EMULATOR_NETHERSX2% %EXTRA_bootPath%=%ROM%"},
+    {"id":"psp", "name":"PlayStation Portable", "extensions":"chd cso iso pbp", "label":"PPSSPP", "command":"%EMULATOR_PPSSPP% %DATA%=%ROMSAF%"},
+    {"id":"gc", "name":"Nintendo GameCube", "extensions":"ciso gcm gcz iso m3u rvz wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
+    {"id":"wii", "name":"Nintendo Wii", "extensions":"ciso gcz iso m3u rvz wbfs wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
+    {"id":"dreamcast", "name":"Sega Dreamcast", "extensions":"cdi chd cue gdi m3u", "label":"Flycast", "command":"%EMULATOR_FLYCAST% %DATA%=%ROMSAF%"}
   ]
 }

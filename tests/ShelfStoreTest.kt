@@ -61,9 +61,15 @@ object ShelfStoreTest {
         val recovered = ShelfStore.read(corruptPrefs)
         check(recovered.rows.isEmpty()) { "Corrupt tray entries were not rejected: ${recovered.rows}" }
         check(corruptPrefs.getString("shelf.v1.backup", null) == corrupt)
+        check(ShelfStore.lastCorruptBackup) { "lastCorruptBackup flag was not set on corrupt backup" }
+
+        // Subsequent clean read resets lastCorruptBackup back to false.
+        ShelfStore.read(prefs)
+        check(!ShelfStore.lastCorruptBackup) { "lastCorruptBackup flag did not reset on clean read" }
 
         val wrongType = Preferences.create()
         wrongType.edit().putBoolean("shelf.v1", true).apply()
         check(ShelfStore.read(wrongType).rows.isEmpty())
+        check(!ShelfStore.lastCorruptBackup)
     }
 }

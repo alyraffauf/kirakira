@@ -7,6 +7,7 @@ import android.os.storage.*
 import android.util.*
 import java.io.*
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.attribute.BasicFileAttributes
 import java.text.Normalizer
 import java.util.*
@@ -203,11 +204,15 @@ class Library {
 
         if (!listedOnly) {
             for (file in directory.listFiles().orEmpty()) {
-                if (system.playable(file.name) && file.isFile) register(file, false)
+                if (system.playable(file.name) && (file.isFile || isDirectoryGame(file, system))) {
+                    register(file, false)
+                }
             }
         }
         for (file in metadata.keys.toList()) {
-            if (!file.toPath().startsWith(base) || !file.isFile) continue
+            if (!file.toPath().startsWith(base)) continue
+            if (!file.isFile && !(file.isDirectory && (listedOnly || isDirectoryGame(file, system))))
+                continue
             if (file.relativeTo(directory).anyHidden()) continue
             if (listedOnly || system.playable(file.name)) register(file, true)
         }
@@ -230,7 +235,7 @@ class Library {
         }
 
         for (file in files) {
-            if (file.length() > 1024 * 1024) continue
+            if (!file.isFile || file.length() > 1024 * 1024) continue
             if (file.extension.equals("m3u", true)) {
                 try {
                     file.forEachLine { line ->
@@ -281,24 +286,21 @@ class Library {
         val covers = artwork(system, "icon", "covers", "miximages", "3dboxes")
         val heroes = artwork(system, "hero", "fanart")
         val logos = artwork(system, "logo", "marquees")
-        var shots: MutableMap<String, File>? = null
+        var shots: ArtworkIndex? = null
         val entries = ArrayList<Entry>(files.size)
-        val allowUnlistedZip =
-            system.catalog.profiles[system.folder]
-                ?.optString("extensions")
-                ?.split(" ")
-                ?.contains("zip") != false
+        val allowUnlistedZip = system.supportsExtension("zip")
         for (file in files) {
             val relative = file.relativeTo(directory).invariantSeparatorsPath
+            val relStem = relativeStem(relative)
             val name = Entry.stem(file)
             // A patch release beside its extracted executable isn't another game.
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
             val item = Entry(system, file, metadata[file].orEmpty(), relative)
             if ("true" == item.field("hidden")) continue
-            item.cover = covers[name]
-            item.hero = heroes[name]
-            item.logo = logos[name]
+            item.cover = covers.resolve(relStem, name)
+            item.hero = heroes.resolve(relStem, name)
+            item.logo = logos.resolve(relStem, name)
             if (item.hero == null) {
                 if (shots == null) {
                     shots = artwork(system, "screenshot_gameplay", "screenshots", "titlescreens")
@@ -308,23 +310,57 @@ class Library {
                         "screenshot_title",
                     )
                 }
-                item.hero = shots[name]
+                item.hero = shots.resolve(relStem, name)
             }
             readPreferences(item, prefs)
             entries.add(item)
         }
         if (entries.isEmpty()) return
-        entries.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        entries.sortWith(
+            compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) {
+                    it.field("sortname").ifEmpty { it.title }
+                }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+        )
         out.games.addAll(entries)
         out.systems.add(Entry(system.folder, system.title, system))
+    }
+
+    private class ArtworkIndex {
+        private val exact = hashMapOf<String, File>()
+        private val flat = hashMapOf<String, File>()
+        private val ambiguousFlat = hashSetOf<String>()
+
+        fun add(relativeStem: String, file: File) {
+            if (exact.containsKey(relativeStem)) return
+            exact[relativeStem] = file
+            val slash = relativeStem.lastIndexOf('/')
+            if (slash >= 0) {
+                val stem = relativeStem.substring(slash + 1)
+                if (flat.containsKey(stem)) {
+                    ambiguousFlat.add(stem)
+                } else {
+                    flat[stem] = file
+                }
+            }
+        }
+
+        fun resolve(relativeStem: String, flatStem: String): File? {
+            exact[relativeStem]?.let { return it }
+            if (relativeStem != flatStem) {
+                exact[flatStem]?.let { return it }
+                if (flatStem !in ambiguousFlat) return flat[flatStem]
+            }
+            return null
+        }
     }
 
     private fun artwork(
         system: Platform,
         fallback: String,
         vararg folders: String,
-    ): MutableMap<String, File> {
-        val index = hashMapOf<String, File>()
+    ): ArtworkIndex {
+        val index = ArtworkIndex()
         for (volume in roots) addArtwork(
             index,
             File(volume, "ES-DE/downloaded_media/" + system.folder),
@@ -338,18 +374,31 @@ class Library {
         return index
     }
 
-    private fun addArtwork(index: MutableMap<String, File>, media: File, vararg folders: String) {
+    private fun addArtwork(index: ArtworkIndex, media: File, vararg folders: String) {
         for (folder in folders) {
-            val list = File(media, folder).listFiles() ?: continue
-            for (file in list) {
-                val name = file.name
-                if (!hasImageExtension(name)) continue
-                val stem = Entry.stem(file)
-                if (index.containsKey(stem)) continue
-                if (file.isFile) {
-                    index[stem] = file
+            val base = File(media, folder)
+            if (!base.isDirectory) continue
+            scanArtworkDir(index, base, "", 0)
+        }
+    }
+
+    private fun scanArtworkDir(index: ArtworkIndex, dir: File, prefix: String, depth: Int) {
+        val list = dir.listFiles() ?: return
+        list.sortBy { it.name }
+        for (file in list) {
+            val name = file.name
+            if (name.startsWith(".")) continue
+            if (file.isDirectory) {
+                if (depth < MAX_ARTWORK_DEPTH) {
+                    val nextPrefix = if (prefix.isEmpty()) name else "$prefix/$name"
+                    scanArtworkDir(index, file, nextPrefix, depth + 1)
                 }
+                continue
             }
+            if (!hasImageExtension(name) || !file.isFile) continue
+            val stem = Entry.stem(file)
+            val relStem = if (prefix.isEmpty()) stem else "$prefix/$stem"
+            index.add(relStem, file)
         }
     }
 
@@ -365,12 +414,13 @@ class Library {
             file.inputStream().buffered().use { stream ->
                 val parser = parsers()
                 parser.setInput(wrapGameList(stream), "UTF-8")
-                readGameListHeader(parser, system)
-                parseGameList(directory, parser, records)
+                parseGameListDocument(directory, parser, system, records)
             }
         } catch (_: IOException) {
             scanWarnings.add("Check the ES-DE game list for " + system.title)
         } catch (_: XmlPullParserException) {
+            scanWarnings.add("Check the ES-DE game list for " + system.title)
+        } catch (_: InvalidPathException) {
             scanWarnings.add("Check the ES-DE game list for " + system.title)
         }
         return records
@@ -408,57 +458,80 @@ class Library {
         reset()
     }
 
-    private fun readGameListHeader(parser: XmlPullParser, system: Platform) {
-        var alternative = false
-        while (parser.next() != XmlPullParser.END_DOCUMENT) {
-            if (parser.eventType != XmlPullParser.START_TAG) continue
-            if (parser.depth == 2) {
-                if (parser.name == "gameList") return
-                alternative = parser.name == "alternativeEmulator"
-            } else if (alternative && parser.depth == 3 && parser.name == "label") {
-                system.preferred = parser.nextText().trim()
-            }
-        }
-        throw IOException("Missing gameList")
-    }
-
-    private fun parseGameList(
+    private fun parseGameListDocument(
         directory: File,
         parser: XmlPullParser,
+        system: Platform,
         records: MutableMap<File, Map<String, String>>,
     ) {
         val basePath = directory.toPath()
+        var sawRoot = false
+        var inAlternative = false
+        var inGameList = false
         var game: MutableMap<String, String>? = null
         var romPath: String? = null
         var event = parser.next()
         while (event != XmlPullParser.END_DOCUMENT) {
             val tag = parser.name
-            if (event == XmlPullParser.END_TAG && parser.depth == 2) break
-            if (event == XmlPullParser.START_TAG && parser.depth == 3 && "game" == tag) {
-                game = HashMap(6)
-                romPath = null
-            } else if (event == XmlPullParser.START_TAG && parser.depth == 4 && game != null) {
-                if ("path" == tag) {
-                    val text = parser.nextText().trim()
-                    if (text.isNotEmpty()) romPath = text
-                } else if (tag in KEPT_FIELDS) {
-                    val text = parser.nextText().trim()
-                    if (text.isNotEmpty()) {
-                        game[tag] = text
+            if (event == XmlPullParser.START_TAG && parser.depth == 2) {
+                when (tag) {
+                    "gameList" -> {
+                        sawRoot = true
+                        inGameList = true
+                        inAlternative = false
+                    }
+                    "alternativeEmulator" -> {
+                        sawRoot = true
+                        inAlternative = true
+                        inGameList = false
+                    }
+                    else -> {
+                        inAlternative = false
+                        inGameList = false
                     }
                 }
-            } else if (event == XmlPullParser.END_TAG && parser.depth == 3 && "game" == tag && game != null) {
-                // A hidden ZIP or a game in a subfolder must not mask a different ROM.
-                val path = romPath?.replace('\\', '/')
-                if (path != null && path.indexOf('\u0000') < 0) {
-                    records[basePath.resolve(path).normalize().toFile()] =
-                        if (game.isEmpty()) emptyMap() else game
+            } else if (event == XmlPullParser.END_TAG && parser.depth == 2) {
+                if (tag == "gameList") {
+                    inGameList = false
+                    game = null
+                    romPath = null
+                } else if (tag == "alternativeEmulator") {
+                    inAlternative = false
                 }
-                game = null
-                romPath = null
+            } else if (inAlternative && event == XmlPullParser.START_TAG && parser.depth == 3 && tag == "label") {
+                system.preferred = parser.nextText().trim()
+            } else if (inGameList) {
+                if (event == XmlPullParser.START_TAG && parser.depth == 3 && "game" == tag) {
+                    game = HashMap(6)
+                    romPath = null
+                } else if (event == XmlPullParser.START_TAG && parser.depth == 4 && game != null) {
+                    if ("path" == tag) {
+                        val text = parser.nextText().trim()
+                        if (text.isNotEmpty()) romPath = text
+                    } else if (tag in KEPT_FIELDS) {
+                        val text = parser.nextText().trim()
+                        if (text.isNotEmpty()) {
+                            game[tag] = text
+                        }
+                    }
+                } else if (event == XmlPullParser.END_TAG && parser.depth == 3 && "game" == tag && game != null) {
+                    // A hidden ZIP or a game in a subfolder must not mask a different ROM.
+                    val path = romPath?.replace('\\', '/')
+                    if (path != null && path.indexOf('\u0000') < 0) {
+                        try {
+                            records[basePath.resolve(path).normalize().toFile()] =
+                                if (game.isEmpty()) emptyMap() else game
+                        } catch (_: InvalidPathException) {
+                            // Skip a malformed path record rather than aborting the scan.
+                        }
+                    }
+                    game = null
+                    romPath = null
+                }
             }
             event = parser.next()
         }
+        if (!sawRoot) throw IOException("Missing gameList")
     }
 
     private fun readApps(context: Context, prefs: SharedPreferences) {
@@ -495,9 +568,27 @@ class Library {
             return cleaned.ifEmpty { null }
         }
 
+        private const val MAX_ARTWORK_DEPTH = 4
+
+        private val DIRECTORY_GAME_EXTENSIONS =
+            setOf("scummvm", "ps3", "dos", "m3u", "pc", "daphne", "singe", "wine", "xbox360", "wiiu")
+
+        private fun isDirectoryGame(file: File, system: Platform): Boolean {
+            if (!file.isDirectory || !system.playable(file.name)) return false
+            if (file.extension.lowercase(Locale.ROOT) in DIRECTORY_GAME_EXTENSIONS) return true
+            return file.listFiles()?.isNotEmpty() == true
+        }
+
+        private fun relativeStem(relativePath: String): String {
+            val slash = relativePath.lastIndexOf('/')
+            val dot = relativePath.lastIndexOf('.')
+            return if (dot > slash + 1) relativePath.substring(0, dot) else relativePath
+        }
+
         private val KEPT_FIELDS =
             setOf(
                 "name",
+                "sortname",
                 "hidden",
                 "favorite",
                 "altemulator",
@@ -508,6 +599,7 @@ class Library {
                 "developer",
                 "publisher",
                 "releasedate",
+                "playcount",
             )
 
         private fun hasImageExtension(name: String): Boolean {
@@ -525,10 +617,34 @@ class Library {
             }
         }
 
-        private fun storage(root: File?, internal: File): List<File> {
+        private fun hasFrontendDir(dir: File): Boolean =
+            dir.child("ES-DE")?.isDirectory == true || dir.child("Cocoon")?.isDirectory == true
+
+        internal fun storage(root: File?, internal: File): List<File> {
+            val candidates = ArrayList<File>(3)
             val parent = root?.parentFile
-            val volume = parent?.takeIf { it.name.equals("ROMs", true) }?.parentFile
-            return listOfNotNull(volume, internal).distinct()
+            if (parent != null) {
+                if (hasFrontendDir(parent)) {
+                    candidates.add(parent)
+                }
+                val grandParent = parent.parentFile
+                if (
+                    grandParent != null &&
+                        (hasFrontendDir(grandParent) ||
+                            parent.name.equals("ROMs", true) ||
+                            parent.name.equals("Emulation", true))
+                ) {
+                    candidates.add(grandParent)
+                } else if (
+                    candidates.isEmpty() &&
+                        !parent.name.equals("ROMs", true) &&
+                        !parent.name.equals("Emulation", true)
+                ) {
+                    candidates.add(parent)
+                }
+            }
+            candidates.add(internal)
+            return candidates.distinct()
         }
 
         // Document IDs preserve spelling even when the SD card filesystem folds case.
@@ -538,17 +654,38 @@ class Library {
                 ?: children.firstOrNull { it.name.equals(name, true) }
         }
 
+        internal fun resolveLibrary(volumes: List<File>, customRoot: String? = null): File? {
+            if (!customRoot.isNullOrBlank()) {
+                val configured = File(customRoot.trim())
+                if (configured.isDirectory) return configured
+            }
+            for (volume in volumes) {
+                val root = volume.child("ROMs")?.child("roms")
+                if (root?.isDirectory == true) return root
+            }
+            for (volume in volumes) {
+                val roms = volume.child("ROMs")
+                if (roms?.isDirectory == true) return roms
+                val emulation = volume.child("Emulation")?.child("roms")
+                if (emulation?.isDirectory == true) return emulation
+            }
+            return null
+        }
+
         internal fun findLibrary(context: Context): File? {
+            val custom =
+                try {
+                    context
+                        .getSharedPreferences("kirakira", Context.MODE_PRIVATE)
+                        .getString("romRoot", null)
+                } catch (_: Exception) {
+                    null
+                }
             val volumes = context.getSystemService(StorageManager::class.java).storageVolumes
             val roots =
                 volumes.filter { it.isRemovable }.mapNotNull { it.directory } +
                     Environment.getExternalStorageDirectory()
-            for (volume in roots) {
-                val parent = volume.child("ROMs") ?: continue
-                val root = parent.child("roms")
-                if (root?.isDirectory == true) return root
-            }
-            return null
+            return resolveLibrary(roots, custom)
         }
 
         fun dualScreen(item: Entry, prefs: SharedPreferences): Boolean {
@@ -556,6 +693,19 @@ class Library {
             if (prefs.contains(key)) return prefs.getBoolean(key, false)
             val legacy = item.app?.legacyKey ?: return false
             return prefs.getBoolean("dual/$legacy", false)
+        }
+
+        private val ANDROID_PACKAGE =
+            Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+")
+        private val ANDROID_CLASS =
+            Regex("\\.?[a-zA-Z_\$][a-zA-Z0-9_\$]*(\\.[a-zA-Z_\$][a-zA-Z0-9_\$]*)*")
+
+        internal fun looksLikeAppKey(key: String): Boolean {
+            val slash = key.indexOf('/')
+            if (slash <= 0 || slash != key.lastIndexOf('/')) return false
+            val pkg = key.substring(0, slash)
+            val cls = key.substring(slash + 1)
+            return ANDROID_PACKAGE.matches(pkg) && ANDROID_CLASS.matches(cls)
         }
 
         // Unprefixed ROM paths can also be legacy Android component names.
@@ -567,10 +717,26 @@ class Library {
             prefs.edit().putBoolean(favoriteKey(item), favorite).apply()
         }
 
-        fun readPreferences(item: Entry, prefs: SharedPreferences) {
-            val legacy = item.app?.legacyKey ?: item.key
-            val fallback = prefs.getBoolean("star/$legacy", item.field("favorite") == "true")
-            item.favorite = prefs.getBoolean(favoriteKey(item), fallback)
+        fun readPreferences(
+            item: Entry,
+            prefs: SharedPreferences,
+            appLegacyKeys: Set<String> = emptySet(),
+        ) {
+            val key = favoriteKey(item)
+            val defaultFav = item.field("favorite") == "true"
+            item.favorite =
+                if (prefs.contains(key)) {
+                    prefs.getBoolean(key, defaultFav)
+                } else {
+                    val app = item.app
+                    if (app != null) {
+                        prefs.getBoolean("star/${app.legacyKey}", defaultFav)
+                    } else if (item.key in appLegacyKeys || looksLikeAppKey(item.key)) {
+                        defaultFav
+                    } else {
+                        prefs.getBoolean("star/${item.key}", defaultFav)
+                    }
+                }
             if (item.rom == null) return
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
             item.lastPlayed = prefs.getLong("play/" + item.key, 0L)

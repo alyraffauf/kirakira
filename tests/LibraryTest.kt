@@ -358,33 +358,55 @@ object LibraryTest {
                 check(Theme.byName(theme.name, fallback) == expected, "restore $theme for $fallback")
             }
         }
-        // Menu icons are loaded by asset name. The Android linker cannot catch a missing one.
-        val menus = listOf("Panels.kt", "LauncherPages.kt").joinToString("\n") {
-            File("src/town/aly/kirakira", it).readText()
-        }
-        val icon =
-            Pattern.compile("(?:Choice|PageItem|section|palette)\\s*\\(\\s*\"([a-z-]+)\"").matcher(menus)
-        val icons: MutableSet<String> =
-            HashSet(listOf("push-pin", "push-pin-slash", "check-fat-duotone"))
-        while (icon.find()) {
-            icons.add(checkNotNull(icon.group(1)))
-        }
-        check(icons.contains("house-simple"), "Home settings icon missing from menu test")
-        icons.addAll(
+        // Menu and canvas glyphs are loaded by asset name. The Android linker cannot catch a missing one.
+        val sourceDir = File("src/town/aly/kirakira")
+        val sourceFiles =
+            sourceDir.listFiles { _, name -> name.endsWith(".kt") }?.sortedBy { it.name }.orEmpty()
+        check(sourceFiles.isNotEmpty(), "No Kotlin source files found for glyph audit")
+        val glyphPatterns =
             listOf(
-                "caret-right-bold",
-                "caret-left-bold",
-                "link-bold",
-                "link-break-bold",
-                "squares-four-fill",
-                "arrow-left-bold",
-                "timer-duotone",
-                "trophy-fill",
-                "moon-stars-duotone",
-                "sun-duotone",
-                "x-bold",
+                Pattern.compile(
+                    "(?:Choice|PageItem|section|palette)\\s*\\(\\s*(?:if\\s*\\([^)]*\\)\\s*\"([a-z0-9-]+)\"\\s*else\\s*\"([a-z0-9-]+)\"|\"([a-z0-9-]+)\")"
+                ),
+                Pattern.compile(
+                    "(?:glyphs\\.(?:draw|drawable|icon)|Glyphs\\.glyph)\\s*\\(\\s*(?:[^,\"]+,\\s*)?(?:if\\s*\\([^)]*\\)\\s*\"([a-z0-9-]+)\"\\s*else\\s*\"([a-z0-9-]+)\"|\"([a-z0-9-]+)\")"
+                ),
+                Pattern.compile("Glyphs\\.bitmap\\s*\\(\\s*[^,]+,\\s*\"glyphs/([a-z0-9-]+)\""),
+                Pattern.compile("\\bicon\\s*\\(\\s*c\\s*,\\s*\"([a-z0-9-]+)\""),
             )
-        )
+        val symbolsPattern =
+            Pattern.compile("SYMBOLS\\s*(?::\\s*Array<String>)?\\s*=\\s*arrayOf\\s*\\(([^)]+)\\)")
+        val gridNamePattern = Pattern.compile("\\bname\\s*=\\s*\"([a-z0-9-]+)\"")
+        val quotedGlyph = Pattern.compile("\"([a-z0-9-]+)\"")
+        val icons: MutableSet<String> = HashSet()
+        for (source in sourceFiles) {
+            val text = source.readText()
+            for (pattern in glyphPatterns) {
+                val matcher = pattern.matcher(text)
+                while (matcher.find()) {
+                    for (g in 1..matcher.groupCount()) {
+                        matcher.group(g)?.let(icons::add)
+                    }
+                }
+            }
+            val symbols = symbolsPattern.matcher(text)
+            while (symbols.find()) {
+                val item = quotedGlyph.matcher(checkNotNull(symbols.group(1)))
+                while (item.find()) {
+                    icons.add(checkNotNull(item.group(1)))
+                }
+            }
+            if (source.name == "Grid.kt") {
+                val gridName = gridNamePattern.matcher(text)
+                while (gridName.find()) {
+                    icons.add(checkNotNull(gridName.group(1)))
+                }
+            }
+        }
+        for (required in
+            listOf("house-simple", "grid-four-fill", "dots-nine-bold", "wifi-high-bold", "plus-bold")) {
+            check(icons.contains(required), "Glyph audit did not discover $required")
+        }
         for (system in Fixtures.values()) {
             check(
                 Files.size(Path.of("assets", "systems", system.folder + ".png")) > 0,
@@ -456,9 +478,96 @@ object LibraryTest {
             check(dw > 0 && dh > 0 && dw.toLong() * dh <= 4_194_304L, "$width x $height decoded at $dw x $dh")
         }
         hashTests()
+        searchAndSortTests()
+        libraryRootTests()
         println(
             "Library, folders, tray, artwork, D-pad, appearance, motion, navigation and ROM" +
                 " hash tests passed"
         )
+    }
+
+    private fun searchAndSortTests() {
+        val browser = Browser()
+        val library = Library()
+        val poke = Entry(Fixtures.ADVANCE, File("Emerald.gba"), mapOf("name" to "Pokémon Emerald"))
+        val zelda =
+            Entry(
+                Fixtures.ADVANCE,
+                File("Zelda.gba"),
+                mapOf("name" to "The Legend of Zelda", "sortname" to "Legend of Zelda, The"),
+            )
+        val alpha = Entry(Fixtures.ADVANCE, File("Alpha.gba"), mapOf("name" to "Alpha"))
+        val app = Entry.app("com.pokedaisy.app", "com.pokedaisy.app.Main", "PokéDaisy")
+        poke.lastPlayed = 100L
+        zelda.lastPlayed = 300L
+        alpha.lastPlayed = 200L
+        library.games.addAll(listOf(poke, zelda, alpha))
+        library.apps.add(app)
+        val folder = browser.shelf.create("Pokémon Favorites")
+        browser.rebuild(library)
+
+        // Diacritic folding + broader search scope (games, apps, and custom folders).
+        browser.search("pokemon")
+        check(
+            browser.items.map { it.key } == listOf(poke.key, folder),
+            "Accent-folded search failed: ${browser.items.map { it.key to it.title }}",
+        )
+        browser.search("pokedaisy")
+        check(
+            browser.items == listOf(app),
+            "Search did not match Android app with accent folding: ${browser.items.map { it.title }}",
+        )
+
+        // sortname controls alphabetical order, and SortOrder.RECENT sorts by lastPlayed descending.
+        browser.open(Browser.ALL)
+        check(
+            browser.items == listOf(alpha, zelda, poke),
+            "sortname did not order Legend of Zelda before Pokémon: ${browser.items.map { it.title }}",
+        )
+        browser.sortOrder = Browser.SortOrder.RECENT
+        browser.open(Browser.ALL)
+        check(
+            browser.items == listOf(zelda, alpha, poke),
+            "SortOrder.RECENT did not order by lastPlayed descending: ${browser.items.map { it.title }}",
+        )
+    }
+
+    private fun libraryRootTests() {
+        val root = Files.createTempDirectory("kirakira-roots")
+        try {
+            val vol1 = Files.createDirectories(root.resolve("sd"))
+            val vol2 = Files.createDirectories(root.resolve("internal"))
+            val custom = Files.createDirectories(root.resolve("custom/myroms"))
+            val emuRoms = Files.createDirectories(vol2.resolve("Emulation/roms"))
+            check(
+                Library.resolveLibrary(listOf(vol1.toFile(), vol2.toFile()), custom.toString()) ==
+                    custom.toFile(),
+                "Custom romRoot preference did not take priority",
+            )
+            check(
+                Library.resolveLibrary(listOf(vol1.toFile(), vol2.toFile()), "/nonexistent/path") ==
+                    emuRoms.toFile(),
+                "Emulation/roms fallback failed",
+            )
+            val flatRoms = Files.createDirectories(vol1.resolve("ROMs"))
+            check(
+                Library.resolveLibrary(listOf(vol1.toFile(), vol2.toFile())) == flatRoms.toFile(),
+                "ROMs fallback failed",
+            )
+            val nestedRoms = Files.createDirectories(flatRoms.resolve("roms"))
+            check(
+                Library.resolveLibrary(listOf(vol1.toFile(), vol2.toFile())) == nestedRoms.toFile(),
+                "ROMs/roms priority failed",
+            )
+            // storage() decouples ES-DE/Cocoon discovery from a hardcoded "ROMs" parent name.
+            Files.createDirectories(root.resolve("custom/ES-DE"))
+            val discovered = Library.storage(custom.toFile(), vol2.toFile())
+            check(
+                discovered.first() == root.resolve("custom").toFile() && vol2.toFile() in discovered,
+                "storage() failed to discover ES-DE in non-ROMs parent: $discovered",
+            )
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 }

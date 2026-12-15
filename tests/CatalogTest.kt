@@ -160,6 +160,56 @@ object CatalogTest {
         } finally {
             remapRoot.toFile().deleteRecursively()
         }
+
+        // Verified hardware-equivalent aliases inherit profiles without blindly inheriting artwork aliases.
+        val aliasCatalog = Fixtures.catalog()
+        load(
+            aliasCatalog,
+            """
+            <systemList>
+              <system><name>sfc</name><fullname>Super Famicom</fullname><path>%ROMPATH%/sfc</path><extension>.sfc</extension></system>
+              <system><name>snesna</name><fullname>SNES NA</fullname><path>%ROMPATH%/snesna</path><extension>.sfc</extension></system>
+              <system><name>famicom</name><fullname>Famicom</fullname><path>%ROMPATH%/famicom</path><extension>.nes</extension></system>
+              <system><name>sgb</name><fullname>Super Game Boy</fullname><path>%ROMPATH%/sgb</path><extension>.gb</extension></system>
+              <system><name>vic20</name><fullname>VIC-20</fullname><path>%ROMPATH%/vic20</path><extension>.prg</extension></system>
+            </systemList>
+            """,
+        )
+        val sfc = checkNotNull(aliasCatalog.systems["sfc"])
+        val snesna = checkNotNull(aliasCatalog.systems["snesna"])
+        val famicom = checkNotNull(aliasCatalog.systems["famicom"])
+        val sgb = checkNotNull(aliasCatalog.systems["sgb"])
+        val vic20 = checkNotNull(aliasCatalog.systems["vic20"])
+        check(sfc.consoleId == 3 && sfc.defaultBanner == "yoshi's island") { "sfc profile inheritance failed" }
+        check(snesna.consoleId == 3 && snesna.defaultBanner == "yoshi's island") { "snesna profile inheritance failed" }
+        check(famicom.consoleId == 7) { "famicom profile inheritance failed" }
+        check(sgb.consoleId == 4 && sgb.defaultBanner == "dream land 2") { "sgb profile inheritance failed" }
+        check(vic20.consoleId == 0 && vic20.defaultBanner.isEmpty()) { "Non-equivalent artwork alias inherited profile" }
+
+        // Expanded standalone.json emulators and safe extensions.
+        for (emu in
+            listOf(
+                "AZAHAR",
+                "AZAHAR-RF",
+                "MELONDS",
+                "DRASTIC",
+                "DOLPHIN",
+                "NETHERSX2",
+                "DUCKSTATION",
+                "PPSSPP",
+                "FLYCAST",
+                "RETROARCH",
+            )) {
+            check(aliasCatalog.packages[emu]?.isNotEmpty() == true) { "Missing standalone emulator $emu" }
+        }
+        check(
+            aliasCatalog.packages["RETROARCH"]?.any { it.startsWith("com.retroarch/") } == true
+        ) { "Missing 32-bit/fallback com.retroarch package" }
+        check(
+            aliasCatalog.packages["AZAHAR"]?.any { it.startsWith("org.azahar_emu.azahar/") } == true
+        ) { "Missing official Azahar package" }
+        check(Fixtures.THREE_DS.playable("Title.cia") && !Fixtures.THREE_DS.playable("Archive.zip"))
+        check(Fixtures.ADVANCE.playable("Game.7z") && Fixtures.SNES.playable("Game.7z"))
         println("Custom systems, emulator overrides, playlists and split storage passed")
     }
 }

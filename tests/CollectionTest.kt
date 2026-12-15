@@ -85,6 +85,16 @@ object CollectionTest {
         Library.readPreferences(freshApp, isolated)
         check(freshRom.favorite && !freshApp.favorite) { "ROM favorite leaked to the app on rescan" }
 
+        // An Android app's legacy "star/<pkg>/<cls>" favorite must NEVER bleed onto a ROM with the same key.
+        val appLegacyPrefs = Preferences.create()
+        appLegacyPrefs.edit().putBoolean("star/com.example/com.example.Main", true).apply()
+        val bleedRom = Entry(collidingPlatform, File("com.example.Main"), emptyMap())
+        val bleedApp = Entry.app("com.example", "com.example.Main", "Example App")
+        Library.readPreferences(bleedRom, appLegacyPrefs)
+        Library.readPreferences(bleedApp, appLegacyPrefs)
+        check(!bleedRom.favorite) { "Legacy app favorite bled onto ROM with matching key" }
+        check(bleedApp.favorite) { "Legacy app favorite failed to migrate to app" }
+
         // Legacy unprefixed app keys in shelf, star/, and dual/ migrate transparently.
         val migBrowser = Browser()
         migBrowser.shelf.add(Shelf.TRAY, "test.app/test.app.Main")

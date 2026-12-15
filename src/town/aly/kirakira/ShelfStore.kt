@@ -6,6 +6,8 @@ import org.json.*
 object ShelfStore {
     private const val KEY = "shelf.v1"
 
+    @Volatile var lastCorruptBackup: Boolean = false
+
     // Keep the v1 names for the built-in rows. A colon cannot occur in an ES-DE system ID.
     private fun decodeRow(name: String) =
         when (name) {
@@ -24,6 +26,7 @@ object ShelfStore {
         }
 
     fun read(prefs: SharedPreferences): Shelf {
+        lastCorruptBackup = false
         val result = Shelf()
         val raw =
             try {
@@ -44,6 +47,7 @@ object ShelfStore {
             }
         } catch (_: JSONException) {
             prefs.edit().putString(KEY + ".backup", raw).apply()
+            lastCorruptBackup = true
             return Shelf()
         }
         return result

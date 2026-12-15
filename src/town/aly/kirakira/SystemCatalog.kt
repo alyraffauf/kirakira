@@ -20,6 +20,9 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
     internal val profiles = mutableMapOf<String, JSONObject>()
     val warnings = mutableListOf<String>()
 
+    internal fun profile(folder: String): JSONObject? =
+        profiles[folder] ?: PROFILE_ALIASES[folder]?.let(profiles::get)
+
     init {
         val icons = JSONArray(artwork)
         for (i in 0 until icons.length()) {
@@ -135,6 +138,24 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
     }
 
     companion object {
+        // Only verified hardware-equivalent regional/branding aliases inherit offline profiles
+        // (RetroAchievements console ID, dual-screen flag, default banner).
+        internal val PROFILE_ALIASES =
+            mapOf(
+                "sfc" to "snes",
+                "snesna" to "snes",
+                "famicom" to "nes",
+                "sgb" to "gb",
+                "megadrive" to "genesis",
+                "megadrivejp" to "genesis",
+                "megacd" to "segacd",
+                "megacdjp" to "segacd",
+                "sega32xjp" to "sega32x",
+                "sega32xna" to "sega32x",
+                "saturnjp" to "saturn",
+                "neogeocdjp" to "neogeocd",
+            )
+
         private val idFormat = Regex("[a-zA-Z0-9_+.-]+")
 
         fun validId(value: String) = idFormat.matches(value) && !value.startsWith(".")

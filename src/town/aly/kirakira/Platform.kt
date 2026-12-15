@@ -13,14 +13,17 @@ internal constructor(
     val topDirectory = directory.substringBefore('/')
     val commands = templates.mapValues { (label, template) -> Command(label, template) }
     private val extensions =
-        formats.lowercase().split(WHITESPACE).map { it.removePrefix(".") }.toSet()
-    private val profile = catalog.profiles[folder]
+        formats.lowercase().split(WHITESPACE).map { it.removePrefix(".") }.filter { it.isNotEmpty() }.toSet()
+    private val profile = catalog.profile(folder)
     val consoleId = profile?.optInt("achievements") ?: 0
     val dual = profile?.optBoolean("dual") == true
     val defaultBanner = profile?.optString("banner").orEmpty()
     val portrait = catalog.portraits[folder]
     val label = portrait?.second ?: folder.uppercase()
     var preferred: String? = null
+
+    internal fun supportsExtension(ext: String): Boolean =
+        ext.lowercase().removePrefix(".") in extensions
 
     fun playable(name: String): Boolean {
         val dot = name.lastIndexOf('.')
@@ -35,8 +38,8 @@ internal constructor(
         val shortcutSource: String?
 
         init {
-            val words = template.trim().split(WHITESPACE)
-            launcher = words.first()
+            val words = tokenizeCommand(template)
+            launcher = words.firstOrNull().orEmpty()
             arguments = words.drop(1)
             shortcutSource =
                 if ("%EXTRA_shortcut_path%=%ROM%" in arguments) "DESKTOP"
@@ -82,5 +85,53 @@ internal constructor(
 
     companion object {
         private val WHITESPACE = Regex("\\s+")
+
+        internal fun tokenizeCommand(template: String): List<String> {
+            val result = ArrayList<String>()
+            val current = StringBuilder()
+            var quote = '\u0000'
+            var hasToken = false
+            var i = 0
+            while (i < template.length) {
+                val c = template[i]
+                when {
+                    quote != '\u0000' -> {
+                        if (c == quote) {
+                            quote = '\u0000'
+                        } else if (
+                            quote == '"' &&
+                                c == '\\' &&
+                                i + 1 < template.length &&
+                                (template[i + 1] == '"' || template[i + 1] == '\\')
+                        ) {
+                            i++
+                            current.append(template[i])
+                        } else {
+                            current.append(c)
+                        }
+                    }
+                    c == '\'' || c == '"' -> {
+                        quote = c
+                        hasToken = true
+                    }
+                    c.isWhitespace() -> {
+                        if (hasToken) {
+                            result.add(current.toString())
+                            current.setLength(0)
+                            hasToken = false
+                        }
+                    }
+                    else -> {
+                        current.append(c)
+                        hasToken = true
+                    }
+                }
+                i++
+            }
+            if (hasToken) {
+                result.add(current.toString())
+            }
+            return result
+        }
     }
 }

@@ -1,10 +1,16 @@
 package town.aly.kirakira
 
+import java.text.Normalizer
 import java.util.*
 import kotlin.math.abs
 
 /** Home and each folder have independent positions. A move is a preview until confirmed. */
 class Browser {
+    enum class SortOrder {
+        TITLE,
+        RECENT,
+    }
+
     // ES-DE identifiers cannot contain a colon. Keep raw system keys distinct from UI routes.
     companion object {
         const val APPS = ":apps"
@@ -12,6 +18,14 @@ class Browser {
         const val RECENT = ":recent"
         const val FAVORITES = ":favorites"
         const val SEARCH = ":search"
+
+        private val COMBINING_MARKS = Regex("\\p{InCombiningDiacriticalMarks}+")
+
+        internal fun foldSearch(text: String): String =
+            COMBINING_MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "")
+                .lowercase(Locale.ROOT)
+
+        internal fun sortKey(entry: Entry): String = entry.field("sortname").ifEmpty { entry.title }
     }
 
     val positions = hashMapOf<String, Int>()
@@ -43,6 +57,7 @@ class Browser {
     var tab: String = Shelf.HOME
     var query = ""
     var cursor = 0
+    var sortOrder: SortOrder = SortOrder.TITLE
     internal var layout = TileLayout.forPanel(wide = false, dense = false, overview = false)
         private set
     val columns
@@ -170,10 +185,24 @@ class Browser {
         return result
     }
 
+    private fun itemComparator(): Comparator<Entry> =
+        when (sortOrder) {
+            SortOrder.TITLE ->
+                compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            SortOrder.RECENT ->
+                compareByDescending<Entry> { it.lastPlayed }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+        }
+
     fun contents(folder: String): List<Entry> {
         val pins = shelf.resolve(folder, index)
         val platform = index[folder]?.system ?: return pins
-        val games = gamesBySystem[platform].orEmpty()
+        val raw = gamesBySystem[platform].orEmpty()
+        val games =
+            if (sortOrder == SortOrder.RECENT) raw.sortedWith(itemComparator())
+            else raw
         if (pins.isEmpty()) return games
         val pinned = pins.toHashSet()
         games.filterTo(pins) { it !in pinned }
@@ -201,10 +230,23 @@ class Browser {
                 items.sortByDescending { it.lastPlayed }
             }
             SEARCH -> {
-                val term = query.lowercase(Locale.ROOT)
+                val term = foldSearch(query)
                 for (e in library.games) {
-                    if (e.title.lowercase(Locale.ROOT).contains(term)) {
+                    if (foldSearch(e.title).contains(term)) {
                         items.add(e)
+                    }
+                }
+                for (e in library.apps) {
+                    if (foldSearch(e.title).contains(term)) {
+                        items.add(e)
+                    }
+                }
+                for (id in shelf.names.keys) {
+                    if (shelf.custom(id)) {
+                        val folder = index[id]
+                        if (folder != null && foldSearch(folder.title).contains(term)) {
+                            items.add(folder)
+                        }
                     }
                 }
             }
@@ -218,7 +260,7 @@ class Browser {
             }
         }
         if (tab == ALL || tab == FAVORITES || tab == SEARCH) {
-            items.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            items.sortWith(itemComparator())
         }
         cursor = maxOf(0, minOf(items.size - 1, positions.getOrDefault(tab, 0)))
     }

@@ -1,5 +1,6 @@
 package town.aly.kirakira
 
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -34,19 +35,32 @@ object Players {
         }
         val file = game.rom ?: throw IOException("Select a game or app")
         val system = requireNotNull(game.system)
-        if (!file.isFile) throw IOException("Check the SD card and rescan the library")
+        val valid = file.isFile || (file.isDirectory && system.playable(file.name))
+        if (!valid) throw IOException("Check the SD card and rescan the library")
         val pm = context.packageManager
         val command =
             system.player(game) { resolve(pm, system, it) != null }
                 ?: throw IOException("Check the emulator selection in ES-DE")
         if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") {
-            return pm.getLaunchIntentForPackage(readShortcut(file).substringBefore('/'))
+            val shortcut = readShortcut(file)
+            if ('/' in shortcut) {
+                val component =
+                    ComponentName.unflattenFromString(shortcut)
+                        ?: throw IOException("Invalid app shortcut")
+                if (!available(pm, component)) {
+                    throw IOException("This app is not installed")
+                }
+                return Intent.makeMainActivity(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return pm.getLaunchIntentForPackage(shortcut)
                 ?: throw IOException("This app is not installed")
         }
         val target =
             resolve(pm, system, command)
                 ?: throw IOException("Install " + command.label + " or change the emulator in ES-DE")
         val pkg = target.packageName
+        val internalData =
+            context.applicationInfo?.dataDir?.let { File(it).parent } ?: "/data/user/0"
         val intent =
             Intent(Intent.ACTION_VIEW)
                 .setComponent(target)
@@ -60,11 +74,18 @@ object Players {
         }
         fun value(text: String): String =
             when (text) {
-                "%ROM%" -> file.absolutePath
+                "%ROM%",
+                "%ROMRAW%" -> file.absolutePath
                 "%ROMSAF%" -> document.toString()
                 "%ROMPROVIDER%" -> {
+                    val uri = RomProvider.uri(file)
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    RomProvider.uri(file).toString()
+                    if (intent.clipData == null) {
+                        intent.clipData = ClipData.newRawUri("rom", uri)
+                    } else {
+                        intent.clipData?.addItem(ClipData.Item(uri))
+                    }
+                    uri.toString()
                 }
                 "%INJECT%=%ROM%" -> readShortcut(file)
                 else ->
@@ -76,6 +97,10 @@ object Players {
                         else "",
                         Entry.stem(file),
                         command.label,
+                        internalData,
+                        file.absolutePath,
+                        file.parentFile?.absolutePath.orEmpty(),
+                        file.name,
                     )
             }
 
@@ -87,16 +112,35 @@ object Players {
             when {
                 parameter == "ACTION" -> intent.action = argument
                 parameter == "CATEGORY" -> intent.addCategory(argument)
-                parameter == "DATA" -> intent.setDataAndType(Uri.parse(argument), intent.type)
+                parameter == "DATA" ->
+                    intent.setDataAndType(dataUri(rawArgument, argument), intent.type)
                 parameter == "MIMETYPE" -> intent.setDataAndType(intent.data, argument)
                 parameter.startsWith("EXTRA_") ->
                     intent.putExtra(extraKey(parameter, command.label), argument)
                 parameter.startsWith("EXTRABOOL_") ->
-                    intent.putExtra(extraKey(parameter, command.label), argument.toBoolean())
+                    intent.putExtra(
+                        extraKey(parameter, command.label),
+                        parseBool(argument, command.label),
+                    )
                 parameter.startsWith("EXTRAINTEGER_") ->
                     intent.putExtra(
                         extraKey(parameter, command.label),
                         argument.toIntOrNull() ?: throw IOException("Invalid numeric game ID"),
+                    )
+                parameter.startsWith("EXTRAFLOAT_") ->
+                    intent.putExtra(
+                        extraKey(parameter, command.label),
+                        parseFloat(argument, command.label),
+                    )
+                parameter.startsWith("EXTRALONG_") ->
+                    intent.putExtra(
+                        extraKey(parameter, command.label),
+                        parseLong(argument, command.label),
+                    )
+                parameter.startsWith("EXTRASTRINGARRAY_") ->
+                    intent.putExtra(
+                        extraKey(parameter, command.label),
+                        parseStringArray(rawArgument, argument),
                     )
                 else -> throw IOException("Unsupported ES-DE command for " + command.label)
             }
@@ -118,22 +162,85 @@ object Players {
         return key
     }
 
+    private val FILE_TOKENS =
+        Regex("%(?:BASENAME|ROMRAW|ROM|GAMEDIRRAW|GAMEDIR|ROMNAME|FILENAME)%")
+
+    internal fun parseBool(value: String, label: String): Boolean =
+        when (value.trim().lowercase()) {
+            "true",
+            "1" -> true
+            "false",
+            "0" -> false
+            else -> throw IOException("Invalid boolean argument for " + label)
+        }
+
+    internal fun parseFloat(value: String, label: String): Float {
+        val parsed = value.trim().toFloatOrNull()
+        if (parsed == null || !parsed.isFinite()) {
+            throw IOException("Invalid float argument for " + label)
+        }
+        return parsed
+    }
+
+    internal fun parseLong(value: String, label: String): Long =
+        value.trim().toLongOrNull() ?: throw IOException("Invalid numeric argument for " + label)
+
+    internal fun parseStringArray(rawArgument: String, value: String): Array<String> =
+        when {
+            rawArgument == "%ROM%" ||
+                rawArgument == "%ROMRAW%" ||
+                rawArgument == "%ROMSAF%" ||
+                rawArgument == "%ROMPROVIDER%" -> arrayOf(value)
+            value.isEmpty() -> emptyArray()
+            else -> value.split(',').toTypedArray()
+        }
+
+    internal fun fileDataPath(rawArgument: String, argument: String): String? =
+        when {
+            argument.startsWith("/") -> argument
+            argument.startsWith("file:///") &&
+                ("%ROM%" in rawArgument || "%ROMRAW%" in rawArgument) ->
+                argument.removePrefix("file://")
+            else -> null
+        }
+
+    private fun dataUri(rawArgument: String, argument: String): Uri {
+        val path = fileDataPath(rawArgument, argument)
+        return if (path != null) Uri.fromFile(File(path)) else Uri.parse(argument)
+    }
+
     internal fun expandValue(
         text: String,
         pkg: String,
         externalData: String,
         basename: String,
         label: String,
+        internalData: String = "/data/user/0",
+        romPath: String = "",
+        gameDir: String = "",
+        fileName: String = "",
     ): String {
         val expanded =
             text
                 .replace("%ANDROIDPACKAGE%", pkg)
-                .replace("%INTERNALDATA%", "/data/user/0")
+                .replace("%INTERNALDATA%", internalData)
                 .replace("%EXTERNALDATA%", externalData)
-        if (".." in expanded.split('/') || '%' in expanded.replace("%BASENAME%", "")) {
+        val stripped = FILE_TOKENS.replace(expanded, "")
+        if (".." in stripped.split('/') || '%' in stripped) {
             throw IOException("Unsupported ES-DE argument for " + label)
         }
-        return expanded.replace("%BASENAME%", basename)
+        return FILE_TOKENS.replace(expanded) { match ->
+            when (match.value) {
+                "%BASENAME%" -> basename
+                "%ROM%",
+                "%ROMRAW%" -> romPath
+                "%GAMEDIR%",
+                "%GAMEDIRRAW%" -> gameDir
+                "%ROMNAME%",
+                "%FILENAME%" -> fileName
+                else -> match.value
+            }
+        }
     }
 
     private fun available(pm: PackageManager, target: ComponentName): Boolean =
