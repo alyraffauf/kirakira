@@ -27,6 +27,14 @@ class AppDrawer(
         extra = extraHeight
     }
 
+    internal fun hasHoldablePress(): Boolean {
+        val current = pressed ?: return false
+        val appIndex = current.indexIn(apps)
+        if (appIndex >= 0) return !apps[appIndex].folder()
+        val trayIndex = current.indexIn(activity.home.browser.tray)
+        return trayIndex >= 0 && !activity.home.browser.tray[trayIndex].folder()
+    }
+
     fun refreshApps() {
         val currentPage = pages.selectedPage
         apps = activity.home.browser.library.apps
@@ -81,7 +89,7 @@ class AppDrawer(
     }
 
     fun render(c: Canvas) {
-        draw.hinge(c, 1280f, colors)
+        view.drawHinge(c)
         draw.glyphs.draw(c, "arrow-left-bold", 100f, 64f, 62f, 0xff9ab6d7.toInt())
         draw.glyphs.draw(c, "squares-four-fill", 572f, 64f, 58f, 0xffb28cff.toInt())
         draw.label(c, "Apps", 617f, 79f, 43f, colors.ink, draw.bold, Paint.Align.LEFT)
@@ -99,10 +107,13 @@ class AppDrawer(
         }
         val dx = pages.offset()
         val neighbor = if (dx < 0) 1 else -1
+        c.save()
+        c.clipRect(0f, 130f, AppPages.WIDTH.toFloat(), view.panel.height)
         page(c, pages.page(), dx)
         if (dx != 0f) {
             page(c, pages.relative(neighbor), dx + neighbor * AppPages.WIDTH)
         }
+        c.restore()
         if (pages.pages > 1) {
             c.save()
             c.translate(0f, extra)
@@ -183,13 +194,22 @@ class AppDrawer(
         if (drag.down) {
             backPressed = x < 200 && y < 130
             caught = pages.grab()
+            val appHit = if (caught) -1 else pages.hit(x, y - extra / 2)
+            val trayHit = if (caught || appHit >= 0) -1 else tray.hit(x, y)
             pressed =
-                if (caught) null
-                else PressedEntry.capture(apps, pages.hit(x, y - extra / 2))
-                    ?: PressedEntry.capture(activity.home.browser.tray, tray.hit(x, y))
+                if (appHit >= 0) PressedEntry.capture(apps, appHit)
+                else PressedEntry.capture(activity.home.browser.tray, trayHit)
+            val heldEntry =
+                when {
+                    appHit >= 0 -> apps[appHit]
+                    trayHit >= 0 -> activity.home.browser.tray[trayHit]
+                    else -> null
+                }
+            view.startHoldCue(heldEntry)
         }
         if (drag.horizontal || drag.vertical) {
             pressed = null
+            view.cancelHoldCue()
         }
         if (drag.horizontal) {
             pages.dragBy(drag.stepX)
@@ -197,11 +217,14 @@ class AppDrawer(
         // CompanionView owns the rest of a vertical gesture, including its UP.
         if (drag.ended || drag.vertical) {
             if (drag.cancelled || drag.horizontal || drag.vertical) {
+                view.cancelHoldCue()
                 pages.finish(drag.cancelled || drag.vertical, drag.speedX, drag.time)
             } else if (caught) {
+                view.cancelHoldCue()
                 pages.release(0f, drag.time)
             } else {
                 tap(x, y, tray, drag.time)
+                view.cancelHoldCue()
             }
             pressed = null
         }

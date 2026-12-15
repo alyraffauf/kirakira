@@ -14,9 +14,11 @@ object CompanionTest {
         for (setting in 1..255) {
             verifyLight(setting)
         }
+        verifyTouchGeometry()
+        verifySecondaryBrightnessReader()
         println(
-            "Companion app pages, swipes, touch targets, linking, blanking and idle levels" +
-                " passed"
+            "Companion app pages, swipes, touch targets, full-width geometry, linking, blanking" +
+                " and idle levels passed"
         )
     }
 
@@ -196,5 +198,82 @@ object CompanionTest {
         check(fixed.slide(Float.NaN) == -1 && fixed.level() == 1f && !fixed.bottom(false).isNaN())
         val linked = ScreenLevels(.5f, true, false)
         check(linked.slide(Float.NaN) == -1 && linked.level() == .5f)
+    }
+
+    private fun verifyTouchGeometry() {
+        for ((w, h) in listOf(1280 to 960, 1920 to 1080, 2560 to 960, 1280 to 1200)) {
+            val panel = PanelLayout(false, w, h)
+            val span = CompanionView.panelRight(panel) - CompanionView.panelLeft(panel)
+            check(Math.abs(span - panel.width) < .001f) { "Hinge span mismatch for ${w}x${h}" }
+            val leftMarginX = 1f
+            val rightMarginX = w - 1f
+            val midY = h / 2f
+            check(CompanionView.acceptsTouch(panel, leftMarginX, midY)) {
+                "Left margin touch rejected on ${w}x${h}"
+            }
+            check(CompanionView.acceptsTouch(panel, rightMarginX, midY)) {
+                "Right margin touch rejected on ${w}x${h}"
+            }
+            if (panel.inset > 0f) {
+                check(panel.contentX(leftMarginX) < 0f)
+                check(panel.contentX(rightMarginX) > 1280f)
+            }
+            check(!CompanionView.acceptsTouch(panel, -1f, midY))
+            check(!CompanionView.acceptsTouch(panel, w + 1f, midY))
+            check(!CompanionView.acceptsTouch(panel, w / 2f, -1f))
+            check(!CompanionView.acceptsTouch(panel, w / 2f, h + 1f))
+        }
+
+        val wide = PanelLayout(false, 1920, 1080)
+        check(wide.inset > 0f)
+        val leftX = wide.contentX(10f)
+        val rightX = wide.contentX(1910f)
+        check(leftX < 0f && rightX > 1280f)
+        check(CompanionView.headerTarget(leftX, 64f, false, false) === CompanionView.Target.HOME)
+        check(CompanionView.headerTarget(rightX, 64f, false, false) === CompanionView.Target.MOON)
+        check(CompanionView.headerTarget(rightX, 64f, true, false) === CompanionView.Target.CLOSE)
+        check(CompanionView.headerTarget(685f, 64f, false, false) === CompanionView.Target.NONE)
+        check(CompanionView.headerTarget(685f, 64f, false, true) === CompanionView.Target.SLIDER)
+        check(CompanionView.headerTarget(leftX, 300f, false, false) === CompanionView.Target.NONE)
+        check(CompanionView.headerTarget(rightX, 300f, false, false) === CompanionView.Target.NONE)
+
+        check(CompanionView.formatStatus("9:41 AM", 85) == "9:41 AM  ·  85%")
+        check(CompanionView.formatStatus("21:05", 0) == "21:05  ·  0%")
+        check(CompanionView.formatStatus("21:05", 100) == "21:05  ·  100%")
+        check(CompanionView.formatStatus("9:41 AM", -1) == "9:41 AM")
+        check(CompanionView.formatStatus("9:41 AM", 101) == "9:41 AM")
+    }
+
+    private fun verifySecondaryBrightnessReader() {
+        check(
+            CompanionLight.readSecondaryBrightness { key ->
+                if (key == "dual_screen_brightness_level") 50 else null
+            } == .5f
+        )
+        check(
+            CompanionLight.readSecondaryBrightness { key ->
+                if (key == "dual_screen_brightness_level") 0 else null
+            } == .01f
+        )
+        check(
+            CompanionLight.readSecondaryBrightness { key ->
+                when (key) {
+                    "dual_screen_brightness_level" -> -1
+                    "sub_screen_brightness" -> 128
+                    else -> null
+                }
+            } == ScreenLevels.primaryLevel(128)
+        )
+        check(
+            CompanionLight.readSecondaryBrightness { key ->
+                if (key == "secondary_screen_brightness") 255 else null
+            } == 1f
+        )
+        check(CompanionLight.readSecondaryBrightness { null } == null)
+        check(
+            CompanionLight.readSecondaryBrightness { key ->
+                if (key == "dual_screen_brightness_level") 101 else null
+            } == null
+        )
     }
 }

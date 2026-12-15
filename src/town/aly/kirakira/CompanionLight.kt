@@ -30,13 +30,18 @@ class CompanionLight(private val activity: GameCompanion) {
             Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 120)
         )
 
-    private fun secondary(): Float {
-        try {
-            val lower = Settings.System.getInt(resolver, "dual_screen_brightness_level", -1)
-            if (lower >= 0 && lower <= 100) return maxOf(.01f, lower / 100f)
-        } catch (_: SecurityException) {}
-        return primary()
-    }
+    private fun secondary(): Float = readSecondaryBrightness() ?: primary()
+
+    internal fun readSecondaryBrightness(): Float? =
+        readSecondaryBrightness { key ->
+            try {
+                Settings.System.getInt(resolver, key)
+            } catch (_: Settings.SettingNotFoundException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+        }
 
     fun toggle() {
         if (!Settings.System.canWrite(activity)) {
@@ -157,6 +162,29 @@ class CompanionLight(private val activity: GameCompanion) {
     companion object {
         private const val LINK = "linkBrightness"
         const val DIM = "dimCompanion"
+
+        private data class OemBrightnessKey(val key: String, val maxValue: Int)
+
+        private val SECONDARY_BRIGHTNESS_KEYS =
+            listOf(
+                OemBrightnessKey("dual_screen_brightness_level", 100),
+                OemBrightnessKey("sub_screen_brightness", 255),
+                OemBrightnessKey("secondary_screen_brightness", 255),
+            )
+
+        internal fun readSecondaryBrightness(readInt: (String) -> Int?): Float? {
+            for (spec in SECONDARY_BRIGHTNESS_KEYS) {
+                val raw = readInt(spec.key) ?: continue
+                if (raw in 0..spec.maxValue) {
+                    return if (spec.maxValue == 255) {
+                        ScreenLevels.primaryLevel(raw.coerceAtLeast(1))
+                    } else {
+                        maxOf(.01f, raw / spec.maxValue.toFloat())
+                    }
+                }
+            }
+            return null
+        }
 
         fun linked(home: Home): Boolean =
             home.prefs.getBoolean(LINK, true) && Settings.System.canWrite(home)

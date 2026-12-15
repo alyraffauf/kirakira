@@ -2,8 +2,11 @@ package town.aly.kirakira
 
 import android.graphics.*
 import android.graphics.Paint.Align.*
+import android.os.BatteryManager
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.view.*
+import java.util.Date
 import kotlin.math.abs
 import town.aly.kirakira.Companion as GameCompanion
 
@@ -33,12 +36,28 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private var drawerHeight: Float
     private var pulling = false
     private var wasOpen = false
+    private var holdCued = false
+    private val batteryManager: BatteryManager? =
+        activity.getSystemService(BatteryManager::class.java)
+    private var statusText = ""
+    private var statusMinute = Long.MIN_VALUE
+    private var statusAt = Long.MIN_VALUE
     private val hideSlider: Runnable = Runnable {
         slider = false
         controlsChanged()
     }
+    private val holdCue: Runnable = Runnable {
+        if (!isAttachedToWindow() || activity.sleeping() || activity.promptOpen()) return@Runnable
+        val pinHoldable =
+            pressedPin?.indexIn(home.browser.tray)?.let {
+                it >= 0 && !home.browser.tray[it].folder()
+            } == true
+        if (!pinHoldable && drawer?.hasHoldablePress() != true) return@Runnable
+        holdCued = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
 
-    private enum class Target {
+    internal enum class Target {
         NONE,
         WAKE,
         HOME,
@@ -107,6 +126,55 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         updateShade()
         access.resize(panel.width, panel.height, panel.inset)
         invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(hideSlider)
+        cancelHoldCue()
+        super.onDetachedFromWindow()
+    }
+
+    internal fun startHoldCue(entry: Entry?) {
+        cancelHoldCue()
+        if (entry != null && !entry.folder()) {
+            postDelayed(holdCue, TouchDrag.HOLD_MS.toLong())
+        }
+    }
+
+    internal fun removeHoldCue() {
+        removeCallbacks(holdCue)
+    }
+
+    internal fun cancelHoldCue() {
+        removeCallbacks(holdCue)
+        holdCued = false
+    }
+
+    internal fun drawHinge(c: Canvas) {
+        c.save()
+        c.translate(panelLeft(panel), 0f)
+        draw.hinge(c, panel.width, colors)
+        c.restore()
+    }
+
+    private fun statusText(): String {
+        val wall = System.currentTimeMillis()
+        val minute = wall / 60_000L
+        val now = SystemClock.uptimeMillis()
+        if (minute == statusMinute && statusAt != Long.MIN_VALUE && now - statusAt < 30_000L) {
+            return statusText
+        }
+        statusMinute = minute
+        statusAt = now
+        val time = DateFormat.getTimeFormat(context).format(Date(wall))
+        val level =
+            try {
+                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            } catch (_: RuntimeException) {
+                -1
+            }
+        statusText = formatStatus(time, level)
+        return statusText
     }
 
     override fun getAccessibilityNodeProvider(): CanvasAccess = access
@@ -271,7 +339,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
         }
         if (badgesOpen) {
-            draw.hinge(c, 1280f, colors)
+            drawHinge(c)
             draw.glyphs.draw(c, "trophy-fill", 94f, 64f, 56f, 0xffffb634.toInt())
             draw.fit(c, item.title, 153f, 79f, 44f, 926f, colors.ink, LEFT)
             draw.glyphs.draw(c, "x-bold", 1180f, 64f, 54f, colors.muted)
@@ -288,14 +356,14 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 c.save()
                 c.translate(0f, drawerY.position)
                 c.drawRect(
-                    -panel.inset,
+                    panelLeft(panel),
                     0f,
-                    1280f + panel.inset,
+                    panelRight(panel),
                     panel.height,
                     draw.fill(colors.canvas),
                 )
-                draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
-                c.clipRect(0f, 0f, 1280f, drawerHeight - drawerY.position)
+                draw.bitmap(c, field, panelLeft(panel), 0f, panelRight(panel), panel.height, true)
+                c.clipRect(panelLeft(panel), 0f, panelRight(panel), drawerHeight - drawerY.position)
                 drawer?.render(c)
                 c.restore()
             }
@@ -307,7 +375,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     private fun header(c: Canvas) {
-        draw.hinge(c, 1280f, colors)
+        drawHinge(c)
         draw.glyphs.draw(c, "house-simple", 100f, 64f, 64f, 0xff9ab6d7.toInt())
         c.drawRect(210f, 32f, 212f, 96f, draw.fill(colors.hairline))
         c.drawRect(1068f, 32f, 1070f, 96f, draw.fill(colors.hairline))
@@ -316,6 +384,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (!slider) {
             draw.glyphs.draw(c, "squares-four-fill", 309f, 64f, 63f, 0xffb28cff.toInt())
             draw.label(c, "Apps", 362f, 78f, 40f, colors.ink, draw.bold, LEFT)
+            val status = statusText()
+            if (status.isNotEmpty()) {
+                draw.fit(c, status, 685f, 75f, 32f, 390f, colors.muted, CENTER)
+            }
             return
         }
         val levels = activity.light.levels
@@ -435,14 +507,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun hit(x: Float, y: Float): Target {
         if (activity.sleeping()) return Target.WAKE
-        if (badgesOpen) return if (y < 145 && x > 1060) Target.CLOSE else Target.NONE
-        if (y < 135) {
-            if (x < 211) return Target.HOME
-            if (x > 1069) return Target.MOON
-            if (x >= 893) return Target.SUN
-            if (x < 478) return if (slider) Target.LINK else Target.APPS
-            if (slider) return Target.SLIDER
-        }
+        if (badgesOpen) return headerTarget(x, y, true, slider)
+        val header = headerTarget(x, y, false, slider)
+        if (header !== Target.NONE) return header
         if (tray.hit(x, y) >= 0) return Target.PIN
         if (y > 673 + extra && y < 790 + extra && x >= trophyLeft && x < trophyLeft + 620)
             return Target.TROPHY
@@ -450,9 +517,13 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     fun pick(entry: Entry) {
+        val cued = holdCued
+        cancelHoldCue()
         if (drag.held()) {
             if (!entry.folder()) {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (!cued) {
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
                 activity.askFavorite(entry)
             }
             return
@@ -479,6 +550,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     private fun closeDrawer() {
+        cancelHoldCue()
         drawerY.grab()
         drawerY.position = drawerHeight
         drawer = null
@@ -516,14 +588,26 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val x = panel.contentX(e.x)
         val y = e.y / panel.scale
         val action = e.actionMasked
-        if (action == MotionEvent.ACTION_DOWN && x !in 0f..1280f && !activity.sleeping())
+        if (
+            action == MotionEvent.ACTION_DOWN &&
+                !acceptsTouch(panel, e.x, e.y) &&
+                !activity.sleeping()
+        )
             return false
         if (!drag.read(this, e, panel.width, panel.height)) return true
         val tapped = pressedPin
-        if (drag.ended || drag.horizontal || drag.vertical) pressedPin = null
+        if (drag.ended || drag.horizontal || drag.vertical) {
+            pressedPin = null
+            if (drag.cancelled || drag.horizontal || drag.vertical) {
+                cancelHoldCue()
+            } else {
+                removeHoldCue()
+            }
+        }
         if (drag.down) {
             wasOpen = drawer != null && drawerY.position < drawerHeight / 2f
             pulling = drawerY.grab()
+            if (pulling) cancelHoldCue()
         }
         if (
             drag.vertical &&
@@ -532,6 +616,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 !badgesOpen &&
                 (drawer != null || down !== Target.SLIDER && drag.startY > 135 && drag.dy < 0)
         ) {
+            cancelHoldCue()
             if (drawer == null) {
                 slider = false
                 drawer = AppDrawer(this, activity, extra)
@@ -554,6 +639,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 drawerY.settle(if (open) 0f else drawerHeight, drag.time)
                 pulling = false
                 down = Target.NONE
+                cancelHoldCue()
                 access.changed()
             }
             invalidate()
@@ -567,10 +653,15 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(hideSlider)
                 down = hit(x, y)
-                pressedPin = PressedEntry.capture(home.browser.tray, tray.hit(x, y))
+                val pinHit = tray.hit(x, y)
+                pressedPin = PressedEntry.capture(home.browser.tray, pinHit)
+                startHoldCue(
+                    if (down === Target.PIN && pinHit >= 0) home.browser.tray[pinHit] else null
+                )
             }
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelHoldCue()
                 if (down === Target.SLIDER) {
                     activity.light.finishSlide()
                 }
@@ -603,11 +694,41 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 }
             }
             down = Target.NONE
+            cancelHoldCue()
             if (slider && !access.exploring()) {
                 postDelayed(hideSlider, 4000L)
             }
             invalidate()
         }
         return true
+    }
+
+    companion object {
+        internal fun acceptsTouch(panel: PanelLayout, rawX: Float, rawY: Float): Boolean =
+            rawX in 0f..panel.widthPx.toFloat() && rawY in 0f..panel.heightPx.toFloat()
+
+        internal fun panelLeft(panel: PanelLayout): Float = -panel.inset
+
+        internal fun panelRight(panel: PanelLayout): Float = 1280f + panel.inset
+
+        internal fun headerTarget(
+            x: Float,
+            y: Float,
+            badgesOpen: Boolean,
+            sliderOpen: Boolean,
+        ): Target {
+            if (badgesOpen) return if (y < 145f && x > 1060f) Target.CLOSE else Target.NONE
+            if (y < 135f) {
+                if (x < 211f) return Target.HOME
+                if (x > 1069f) return Target.MOON
+                if (x >= 893f) return Target.SUN
+                if (x < 478f) return if (sliderOpen) Target.LINK else Target.APPS
+                if (sliderOpen) return Target.SLIDER
+            }
+            return Target.NONE
+        }
+
+        internal fun formatStatus(time: String, battery: Int): String =
+            if (battery in 0..100) "$time  ·  $battery%" else time
     }
 }

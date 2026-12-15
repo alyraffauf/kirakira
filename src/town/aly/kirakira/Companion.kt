@@ -23,7 +23,9 @@ class Companion : Activity() {
     private var loading = false
     private var nextCheck = 0L
     private var badges: String? = null
+    private var badgeError: String? = null
     private var list: TextView? = null
+    private var lastRecordedElapsed = 0L
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(state: Bundle?) {
@@ -103,8 +105,19 @@ class Companion : Activity() {
         tick.run()
     }
 
+    private fun recordPlaytime() {
+        if (!::home.isInitialized || !::item.isInitialized) return
+        val elapsed = maxOf(0L, SystemClock.uptimeMillis() - started)
+        val delta = elapsed - lastRecordedElapsed
+        if (delta > 0L) {
+            lastRecordedElapsed = elapsed
+            PlaySession.recordPlaytime(item, home.prefs, delta)
+        }
+    }
+
     override fun onStop() {
         visible = false
+        recordPlaytime()
         dismissFavorite()
         if (::light.isInitialized) {
             light.stop()
@@ -114,6 +127,8 @@ class Companion : Activity() {
     }
 
     override fun onDestroy() {
+        recordPlaytime()
+        loading = false
         handler.removeCallbacksAndMessages(null)
         if (::view.isInitialized) {
             view.banner = null
@@ -153,21 +168,28 @@ class Companion : Activity() {
                 val now = SystemClock.uptimeMillis()
                 if (now >= nextCheck && !loading && home.achievements.score(item) != null) {
                     loading = true
-                    home.achievements.list(
-                        item,
-                        { result ->
-                            if (isDestroyed() || isFinishing()) return@list
-                            val changed = result != badges
-                            badges = result
-                            nextCheck = SystemClock.uptimeMillis() + 60_000
-                            loading = false
+                    home.achievements.listChecked(item) { ok, text ->
+                        loading = false
+                        if (isDestroyed() || isFinishing()) return@listChecked
+                        nextCheck = SystemClock.uptimeMillis() + 60_000
+                        if (ok) {
+                            val changed = text != badges || badgeError != null
+                            badges = text
+                            badgeError = null
                             if (changed) {
                                 controlsChanged()
-                                list?.setText(Panels.badgeLabels(result, view.colors))
+                                list?.setText(Panels.badgeLabels(text, view.colors))
                             }
                             refresh()
-                        },
-                    )
+                        } else if (badges.isNullOrEmpty() && text.isNotEmpty()) {
+                            val changed = text != badgeError
+                            badgeError = text
+                            if (changed) {
+                                list?.setText(Panels.badgeLabels(text, view.colors))
+                            }
+                            refresh()
+                        }
+                    }
                 }
                 if (!reading()) {
                     refresh()
@@ -219,8 +241,14 @@ class Companion : Activity() {
             list.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 34 * view.panel.scale)
             list.setTextColor(view.colors.muted)
             list.setLineSpacing(4 * view.panel.scale, 1.12f)
+            val displayed =
+                when {
+                    !badges.isNullOrEmpty() -> badges
+                    !badgeError.isNullOrEmpty() -> badgeError
+                    else -> badges
+                }
             list.text =
-                badges?.let { Panels.badgeLabels(it, view.colors) } ?: "Loading achievements…"
+                displayed?.let { Panels.badgeLabels(it, view.colors) } ?: "Loading achievements…"
             scroll.addView(list)
             val margins = FrameLayout.LayoutParams(-1, -1)
             val side = ((view.panel.inset + 68) * view.panel.scale).roundToInt()
@@ -347,7 +375,7 @@ class Companion : Activity() {
             PlaySession.shortcut(
                 intent.getStringExtra("running"),
                 entry.app?.packageName,
-                Library.dualScreen(entry, home.prefs),
+                PlaySession.usesBothScreens(entry, home.prefs),
             )
         ) {
             PlaySession.Destination.LIBRARY -> goHome(entry)
@@ -384,11 +412,19 @@ class Companion : Activity() {
         // After Back from an app, Android can leave the controller on a display with no
         // focusable window. Return focus without restarting the emulator or sending it a key.
         if (::home.isInitialized && home.companion === this) {
-            startActivity(
-                Intent(this, ReturnFocus::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
-                options(Display.DEFAULT_DISPLAY),
-            )
+            try {
+                startActivity(
+                    Intent(this, ReturnFocus::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                    options(Display.DEFAULT_DISPLAY),
+                )
+            } catch (_: ActivityNotFoundException) {
+                openingApp = false
+            } catch (_: SecurityException) {
+                openingApp = false
+            } catch (_: IllegalArgumentException) {
+                openingApp = false
+            }
         }
     }
 
