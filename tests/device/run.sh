@@ -7,6 +7,7 @@ case "${1:-home}" in
 esac
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
+command -v java >/dev/null 2>&1 || { echo "Missing JDK 21: install Java or set JAVA_HOME" >&2; exit 1; }
 export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
 platform="$sdk/platforms/android-35/android.jar"
 key="$HOME/.android/kirakira-dev.keystore"
@@ -21,12 +22,19 @@ mkdir -p build
 work=$(mktemp -d build/reader.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/classes" "$work/dex"
+# shellcheck source=kotlin.sh
 . ./kotlin.sh
 compile_kotlin "$work/classes" "$platform:$stdlib" tests/device/Reader.kt
 jar cf "$work/test.jar" -C "$work/classes" .
 aapt2 link -I "$platform" --manifest tests/device/AndroidManifest.xml -o "$work/reader.apk"
 d8 --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/test.jar" "$stdlib"
-(cd "$work/dex" && zip -q ../reader.apk classes.dex)
+(
+  cd "$work/dex"
+  shopt -s nullglob
+  dex=(classes*.dex)
+  (( ${#dex[@]} > 0 )) || { echo "d8 produced no dex files" >&2; exit 1; }
+  zip -q ../reader.apk "${dex[@]}"
+)
 zipalign -f 4 "$work/reader.apk" "$work/aligned.apk"
 apksigner sign --ks "$key" --ks-pass pass:android --out "$work/test.apk" "$work/aligned.apk"
 adb install -t --no-incremental "$work/test.apk"

@@ -23,6 +23,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Lint shell scripts
+        run: shellcheck -x build.sh test.sh kotlin.sh bench.sh art/render.sh tests/device/run.sh
+      - name: Check signing certificate pin consistency
+        run: |
+          ci_pin=$(sed -n 's/^[[:space:]]*expected=\([0-9a-f]\{64\}\)$/\1/p' .github/workflows/ci.yml)
+          release_pin=$(sed -n 's/^[[:space:]]*expected=\([0-9a-f]\{64\}\)$/\1/p' .github/workflows/release.yml)
+          if [[ -z "$ci_pin" || "$ci_pin" != "$release_pin" || "$(printf '%s\n' "$ci_pin" | wc -l)" -ne 1 ]]; then
+            echo "::error::Pinned signing certificate SHA-256 differs between ci.yml and release.yml"
+            exit 1
+          fi
       - name: Check version progression and release notes
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

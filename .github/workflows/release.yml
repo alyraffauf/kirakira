@@ -58,11 +58,18 @@ jobs:
                 elif .conclusion == "success" then .databaseId
                 else .conclusion end')
             if [[ "$result" =~ ^[0-9]+$ ]]; then
-              gh run download "$result" -R "$GITHUB_REPOSITORY" -n "kirakira-apk-$GITHUB_SHA"
+              if ! gh run download "$result" -R "$GITHUB_REPOSITORY" -n "kirakira-apk-$GITHUB_SHA"; then
+                echo "::error::Signed APK artifact kirakira-apk-$GITHUB_SHA from Android CI run $result is missing or expired (artifacts expire after 14 days). Rerun Android CI for commit $GITHUB_SHA (e.g. 'gh run rerun $result -R $GITHUB_REPOSITORY' or, if main is still at $GITHUB_SHA, 'gh workflow run ci.yml -R $GITHUB_REPOSITORY --ref main') and then rerun this release workflow."
+                exit 1
+              fi
               exit 0
             fi
             if [[ "$result" != pending && ( "$result" != missing || "$attempt" -ge 5 ) ]]; then
-              echo "::error::Android CI on main for $GITHUB_SHA was $result"
+              if [[ "$result" == missing ]]; then
+                echo "::error::No Android CI run on main was found for commit $GITHUB_SHA. Trigger Android CI on main for this commit (e.g. 'gh workflow run ci.yml -R $GITHUB_REPOSITORY --ref main') and then rerun this release workflow."
+              else
+                echo "::error::Android CI on main for $GITHUB_SHA was $result"
+              fi
               exit 1
             fi
             sleep 15

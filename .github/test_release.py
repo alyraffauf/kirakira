@@ -1,9 +1,21 @@
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from release import check, notes
+from release import check, notes, version
 
 
 class ReleaseTest(unittest.TestCase):
+    def _write_manifest(self, directory: str, attrs: str) -> Path:
+        manifest = Path(directory) / "AndroidManifest.xml"
+        manifest.write_text(
+            f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" {attrs}/>\n',
+            encoding="utf-8",
+        )
+        return manifest
+
     def test_ordinary_builds_can_keep_the_version(self):
         check(("0.6.0", 12), ("0.6.0", 12))
         with self.assertRaisesRegex(SystemExit, "versionName"):
@@ -25,6 +37,98 @@ class ReleaseTest(unittest.TestCase):
         for invalid in ("", "## 0.7.0\n\n", log + log):
             with self.assertRaisesRegex(SystemExit, "CHANGELOG"):
                 notes("0.7.0", invalid)
+
+    def test_version_parses_valid_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = self._write_manifest(
+                tmp,
+                'package="town.aly.kirakira" android:versionCode="16" android:versionName="0.7.3"',
+            )
+            self.assertEqual(version(manifest), ("0.7.3", 16))
+
+            zero_manifest = self._write_manifest(
+                tmp,
+                'package="town.aly.kirakira" android:versionCode="1" android:versionName="0.0.0"',
+            )
+            self.assertEqual(version(zero_manifest), ("0.0.0", 1))
+
+    def test_version_rejects_invalid_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wrong_pkg = self._write_manifest(
+                tmp,
+                'package="com.example.other" android:versionCode="16" android:versionName="0.7.3"',
+            )
+            with self.assertRaisesRegex(SystemExit, "Unexpected package"):
+                version(wrong_pkg)
+
+            for bad_name in ("v0.7.3", "01.2.3", "0.7", "0.7.3-rc1", ""):
+                bad_semver = self._write_manifest(
+                    tmp,
+                    f'package="town.aly.kirakira" android:versionCode="16" android:versionName="{bad_name}"',
+                )
+                with self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
+                    version(bad_semver)
+
+            for missing_attrs in (
+                'package="town.aly.kirakira" android:versionName="0.7.3"',
+                'package="town.aly.kirakira" android:versionCode="16"',
+                'android:versionCode="16" android:versionName="0.7.3"',
+            ):
+                missing = self._write_manifest(tmp, missing_attrs)
+                with self.assertRaises(KeyError):
+                    version(missing)
+
+            for bad_code in ("abc", "1.5", ""):
+                non_int = self._write_manifest(
+                    tmp,
+                    f'package="town.aly.kirakira" android:versionCode="{bad_code}" android:versionName="0.7.3"',
+                )
+                with self.assertRaises(ValueError):
+                    version(non_int)
+
+    def test_version_parses_valid_apk_badging(self):
+        badging = (
+            "package: name='town.aly.kirakira' versionCode='16' versionName='0.7.3' "
+            "platformBuildVersionName='15' platformBuildVersionCode='35'\n"
+            "sdkVersion:'33'\n"
+            "targetSdkVersion:'35'\n"
+        )
+        apk = Path("kirakira.apk")
+        with patch("release.subprocess.check_output", return_value=badging) as mock_run:
+            self.assertEqual(version(apk), ("0.7.3", 16))
+        mock_run.assert_called_once_with(["aapt2", "dump", "badging", apk], text=True)
+
+    def test_version_rejects_invalid_apk_badging(self):
+        apk = Path("kirakira.apk")
+
+        wrong_pkg = "package: name='com.example.other' versionCode='16' versionName='0.7.3'\n"
+        with patch("release.subprocess.check_output", return_value=wrong_pkg):
+            with self.assertRaisesRegex(SystemExit, "Unexpected package"):
+                version(apk)
+
+        bad_semver = "package: name='town.aly.kirakira' versionCode='16' versionName='v0.7.3'\n"
+        with patch("release.subprocess.check_output", return_value=bad_semver):
+            with self.assertRaisesRegex(SystemExit, "MAJOR.MINOR.PATCH"):
+                version(apk)
+
+        for missing_field in (
+            "package: name='town.aly.kirakira' versionCode='16'\n",
+            "package: name='town.aly.kirakira' versionName='0.7.3'\n",
+            "package: versionCode='16' versionName='0.7.3'\n",
+        ):
+            with patch("release.subprocess.check_output", return_value=missing_field):
+                with self.assertRaises(KeyError):
+                    version(apk)
+
+        non_int_code = "package: name='town.aly.kirakira' versionCode='not-an-int' versionName='0.7.3'\n"
+        with patch("release.subprocess.check_output", return_value=non_int_code):
+            with self.assertRaises(ValueError):
+                version(apk)
+
+        err = subprocess.CalledProcessError(1, ["aapt2", "dump", "badging", apk])
+        with patch("release.subprocess.check_output", side_effect=err):
+            with self.assertRaises(subprocess.CalledProcessError):
+                version(apk)
 
 
 if __name__ == "__main__":

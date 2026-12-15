@@ -9,6 +9,7 @@ sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 tools="$sdk/build-tools/35.0.0"
 platform="$sdk/platforms/android-35/android.jar"
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
+command -v java >/dev/null 2>&1 || { echo "Missing JDK 21: install Java or set JAVA_HOME" >&2; exit 1; }
 test -f "$platform" || { echo "Set ANDROID_HOME to the Android 35 SDK" >&2; exit 1; }
 mkdir -p build
 work=$(mktemp -d build/work.XXXXXX)
@@ -17,11 +18,18 @@ mkdir "$work/classes" "$work/dex"
 "$tools/aapt2" compile --dir res -o "$work/resources.zip"
 "$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -A assets \
   -o "$work/base.apk" "$work/resources.zip"
+# shellcheck source=kotlin.sh
 . ./kotlin.sh
 compile_kotlin "$work/classes" "$platform:$stdlib" src/town/aly/kirakira/*.kt
 jar cf "$work/kirakira.jar" -C "$work/classes" .
 "$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/kirakira.jar" "$stdlib"
-(cd "$work/dex" && zip -q ../base.apk classes.dex)
+(
+  cd "$work/dex"
+  shopt -s nullglob
+  dex=(classes*.dex)
+  (( ${#dex[@]} > 0 )) || { echo "d8 produced no dex files" >&2; exit 1; }
+  zip -q ../base.apk "${dex[@]}"
+)
 "$tools/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 if [[ ${1:-} == --unsigned ]]; then
   mv "$work/aligned.apk" build/kirakira-unsigned.apk

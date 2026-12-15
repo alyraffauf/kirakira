@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
+command -v java >/dev/null 2>&1 || { echo "Missing JDK 21: install Java or set JAVA_HOME" >&2; exit 1; }
 platform="$sdk/platforms/android-35/android.jar"
 test -f "$platform" || { echo 'Missing Android SDK Platform 35' >&2; exit 1; }
 mode=${1:---all}
@@ -16,6 +17,7 @@ mkdir -p build/test-deps
 work=$(mktemp -d build/test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 # Test jars precede the SDK's throwing JSON/XML stubs on the host JVM only.
+# shellcheck source=kotlin.sh
 . ./kotlin.sh
 cp="$work:$stdlib"
 dependency() {

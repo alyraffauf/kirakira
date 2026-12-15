@@ -7,6 +7,26 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <queries>
         <package android:name="org.es_de.frontend"/>
+        <package android:name="io.github.rfandango.azahar"/>
+        <package android:name="org.azahar_emu.azahar"/>
+        <package android:name="com.seedlessds.app"/>
+        <package android:name="com.joeysretro.joey64"/>
+        <package android:name="com.retroarch.aarch64"/>
+        <package android:name="com.retroarch"/>
+        <package android:name="me.magnum.melonds"/>
+        <package android:name="com.dsemu.drastic"/>
+        <package android:name="org.dolphinemu.dolphinemu"/>
+        <package android:name="xyz.aethersx2.android"/>
+        <package android:name="com.github.stenzek.duckstation"/>
+        <package android:name="org.ppsspp.ppsspp"/>
+        <package android:name="org.ppsspp.ppssppgold"/>
+        <package android:name="com.flycast.emulator"/>
+        <package android:name="org.citra.citra_emu.mmj"/>
+        <package android:name="io.github.lime3ds.android"/>
+        <package android:name="io.github.mandarine3ds.mandarine"/>
+        <package android:name="info.cemu.cemu"/>
+        <package android:name="app.gamenative"/>
+        <package android:name="com.winlator"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>

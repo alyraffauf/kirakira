@@ -1,4 +1,6 @@
+# shellcheck shell=bash
 # Sourced by the build and test scripts after creating their temporary work directory.
+# shellcheck disable=SC2154
 fetch_jar() {
   local path=$1 digest=$2 file=$3
   if [[ -f "$file" ]]; then
@@ -22,6 +24,7 @@ while read -r digest path; do
   file="build/kotlin-deps/${path##*/}"
   fetch_jar "$path" "$digest" "$file"
   compiler_cp="${compiler_cp:+$compiler_cp:}$file"
+  # shellcheck disable=SC2034
   if [[ "$path" == */kotlin-stdlib/* ]]; then stdlib=$file; fi
 done < kotlin.lock
 
