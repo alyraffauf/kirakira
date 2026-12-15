@@ -433,9 +433,11 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         var committing = false
         private var held = false
         private var caught = false
+        private var longPressed = false
         private var entries: MutableList<Entry>? = null
         private var tray = false
         val access: CanvasAccess
+        private val hold = Runnable { triggerLongPress() }
 
         init {
             painter = Studio(context)
@@ -451,20 +453,20 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             val b = home.browser
             if (home.pages.showing || home.panels.open() || !b.loaded() || b.moving()) return
             val top = panel.statusHeight
-            out.add("home", "Home", 0f, 0f, w / 2, top, { home.tab(Shelf.HOME) })
-                .extra("Menu", home.pages::menu)
             val total = if (home.progress.isEmpty()) home.achievements.total() else 0
             out.add(
+                    "home",
+                    StatusBar.homeLabel(home.online, home.progress, total),
+                    0f,
+                    0f,
+                    w / 2,
+                    top,
+                    { home.tab(Shelf.HOME) },
+                )
+                .extra("Menu", home.pages::menu)
+            out.add(
                 "settings",
-                "Settings, " +
-                    home.date +
-                    ", " +
-                    home.clock +
-                    ", battery " +
-                    home.battery +
-                    " percent, " +
-                    (if (home.online) "online" else "offline") +
-                    if (total > 0) ", " + total + " achievements on account" else "",
+                StatusBar.settingsLabel(home.date, home.clock, home.battery),
                 w / 2,
                 0f,
                 w,
@@ -501,9 +503,39 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             }
         }
 
+        private fun cancelHold() {
+            removeCallbacks(hold)
+        }
+
+        private fun triggerLongPress() {
+            if (
+                !held ||
+                    !isAttachedToWindow ||
+                    home.pages.showing ||
+                    home.panels.open() ||
+                    home.browser.moving() ||
+                    !home.browser.loaded()
+            )
+                return
+            val item = visible
+            if (item == null || item !== home.browser.highlighted()) return
+            longPressed = true
+            if (item.hero != null && item.logo != null) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                home.toggleLogo()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            cancelHold()
+            super.onDetachedFromWindow()
+        }
+
         fun reset() {
+            cancelHold()
             touch.stop()
             held = false
+            longPressed = false
             pager = null
             entries = null
             pull.grab()
@@ -620,9 +652,23 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             if (!touch.read(this, event, w, h)) return true
             held = !touch.ended
             if (touch.down) {
+                cancelHold()
+                longPressed = false
                 caught = pager?.grab() == true
                 if (pull.grab()) {
                     caught = true
+                }
+                if (!caught && touch.startY >= panel.statusHeight) {
+                    postDelayed(hold, LONG_PRESS_MS)
+                }
+                return true
+            }
+            if (touch.ended || touch.horizontal || touch.vertical) {
+                cancelHold()
+            }
+            if (longPressed) {
+                if (touch.ended) {
+                    longPressed = false
                 }
                 return true
             }
@@ -642,17 +688,18 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 }
                 invalidate()
             } else if (touch.ended && !touch.cancelled) {
-                val longPress = touch.time - event.downTime > 550
                 // Status controls work even when the collection is empty or its artwork is loading.
                 if (touch.startY < panel.statusHeight) {
-                    if (!longPress) {
-                        if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.pages.settings()
-                    }
+                    if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.pages.settings()
                 } else if (visible != null && visible === home.browser.highlighted()) {
-                    if (longPress) home.toggleLogo() else home.details()
+                    home.details()
                 }
             }
             return true
         }
+    }
+
+    companion object {
+        private const val LONG_PRESS_MS = 500L
     }
 }

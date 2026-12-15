@@ -127,5 +127,38 @@ object ArtTest {
         if (loaded.index[Fixtures.ADVANCE.folder] !== sysBoth || loaded.index[customId] !== customBoth) {
             throw AssertionError("Unchanged folder snapshots must be retained")
         }
+
+        // Porcelain backdrop uses uniform center-crop scaling so circles never squash on 4:3 panels.
+        for ((bw, bh) in listOf(1920 to 1080, 960 to 540, 1280 to 960, 640 to 480, 2560 to 1080, 800 to 800, 720 to 960)) {
+            val t = Porcelain.backdropTransform(bw, bh)
+            val expectedScale = maxOf(bw / 1920f, bh / 1080f)
+            if (kotlin.math.abs(t.scale - expectedScale) > 1e-5f) {
+                throw AssertionError("Expected uniform scale $expectedScale for ${bw}x$bh, got ${t.scale}")
+            }
+            val cx = t.tx + 960f * t.scale
+            val cy = t.ty + 540f * t.scale
+            if (kotlin.math.abs(cx - bw * 0.5f) > 1e-3f || kotlin.math.abs(cy - bh * 0.5f) > 1e-3f) {
+                throw AssertionError("Backdrop center misaligned for ${bw}x$bh: ($cx, $cy)")
+            }
+            if (t.tx > 1e-3f || t.ty > 1e-3f || t.tx + 1920f * t.scale < bw - 1e-3f || t.ty + 1080f * t.scale < bh - 1e-3f) {
+                throw AssertionError("Backdrop did not cover ${bw}x$bh: $t")
+            }
+        }
+
+        // Artwork foreground trim retains visible/active scenes and evicts non-visible entries.
+        val active = entries[0]
+        val swipeNeighbor = entries[1]
+        val currentScene = entries[2]
+        val offscreen = entries[3]
+        if (
+            !Artwork.shouldKeepOnTrim(active, active, swipeNeighbor, currentScene) ||
+                !Artwork.shouldKeepOnTrim(swipeNeighbor, active, swipeNeighbor, currentScene) ||
+                !Artwork.shouldKeepOnTrim(currentScene, active, swipeNeighbor, currentScene)
+        ) {
+            throw AssertionError("Visible/active scenes must be retained during trimVisible")
+        }
+        if (Artwork.shouldKeepOnTrim(offscreen, active, swipeNeighbor, currentScene)) {
+            throw AssertionError("Non-visible cached scenes must be evicted during trimVisible")
+        }
     }
 }

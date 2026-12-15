@@ -7,6 +7,8 @@ import org.quicktheories.generators.SourceDSL.*
 object InputProperties {
     private data class Sample(val hatX: Int, val hatY: Int, val x: Float, val y: Float)
 
+    private data class TriggerSample(val left: Float, val right: Float)
+
     fun run(seed: Long, cases: Int) {
         // Hit both sides of the press and release thresholds. Keep the stick active under the hat.
         val stick =
@@ -20,6 +22,59 @@ object InputProperties {
             .withExamples(cases)
             .forAll(lists().of(sample).ofSizeBetween(1, 48))
             .checkAssert(InputProperties::check)
+
+        val axis = arbitrary().pick(-0.1f, 0f, .24f, .25f, .26f, .40f, .54f, .55f, .56f, 1f)
+        val triggers = axis.zip(axis, ::TriggerSample)
+        qt()
+            .withFixedSeed(seed + 1L)
+            .withExamples(cases)
+            .forAll(lists().of(triggers).ofSizeBetween(1, 48))
+            .checkAssert(InputProperties::checkTriggers)
+    }
+
+    private fun checkTriggers(samples: List<TriggerSample>) {
+        var active = 0
+        for (s in samples) {
+            val next = Pad.triggerDirection(s.left, s.right, active)
+            val l = if (s.left > 0f) s.left else 0f
+            val r = if (s.right > 0f) s.right else 0f
+            val expected =
+                when (active) {
+                    -1 ->
+                        when {
+                            l >= Pad.TRIGGER_RELEASE -> -1
+                            r >= Pad.TRIGGER_PRESS -> 1
+                            else -> 0
+                        }
+                    1 ->
+                        when {
+                            r >= Pad.TRIGGER_RELEASE -> 1
+                            l >= Pad.TRIGGER_PRESS -> -1
+                            else -> 0
+                        }
+                    else ->
+                        when {
+                            l >= Pad.TRIGGER_PRESS && r >= Pad.TRIGGER_PRESS ->
+                                when {
+                                    l > r -> -1
+                                    r > l -> 1
+                                    else -> 0
+                                }
+                            l >= Pad.TRIGGER_PRESS -> -1
+                            r >= Pad.TRIGGER_PRESS -> 1
+                            else -> 0
+                        }
+                }
+            if (next != expected) {
+                throw AssertionError(
+                    "active $active sample $s expected $expected actual $next"
+                )
+            }
+            active = next
+        }
+        if (Pad.triggerDirection(0f, 0f, active) != 0) {
+            throw AssertionError("trigger release")
+        }
     }
 
     private fun check(samples: List<InputProperties.Sample>) {

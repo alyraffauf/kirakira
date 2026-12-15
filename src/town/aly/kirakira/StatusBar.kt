@@ -72,4 +72,20 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
             draw.box(c, x + 11, y - 9, x + charge + 2, y - 4, 3f, 0x88ffffff.toInt())
         }
     }
+
+    companion object {
+        internal fun homeLabel(online: Boolean, progress: String, totalAchievements: Int): String {
+            val network = if (online) "online" else "offline"
+            val trophies =
+                when {
+                    progress.isNotEmpty() -> ", " + progress.replace(" / ", " of ")
+                    totalAchievements > 0 -> ", $totalAchievements achievements on account"
+                    else -> ""
+                }
+            return "Home, $network$trophies"
+        }
+
+        internal fun settingsLabel(date: String, clock: String, battery: Int): String =
+            "Settings, $date, $clock, battery $battery percent"
+    }
 }

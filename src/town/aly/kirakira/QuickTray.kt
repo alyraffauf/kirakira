@@ -52,8 +52,14 @@ class QuickTray(
         return closest(px)
     }
 
-    fun render(c: Canvas, progress: Float, previous: Int = -1, pressed: Int = -1) {
-        render(c, progress, browser.quick, home.art.glass, previous, pressed)
+    fun render(
+        c: Canvas,
+        progress: Float,
+        previous: Int = -1,
+        pressed: Int = -1,
+        emptyFocused: Boolean = false,
+    ) {
+        render(c, progress, browser.quick, home.art.glass, previous, pressed, emptyFocused)
     }
 
     fun render(
@@ -63,12 +69,42 @@ class QuickTray(
         base: Bitmap?,
         previous: Int = -1,
         pressed: Int = -1,
+        emptyFocused: Boolean = false,
     ) {
         val count = browser.tray.size
         if (count == 0) {
             if (browser.selected() == null) return
             empty.draw(c, middle, y, 84f)
-            draw.glyphs.draw(c, "plus-bold", middle, y, 42f, colors.muted)
+            if (emptyFocused) {
+                val r = 42f
+                pillClip.rewind()
+                pillClip.addCircle(middle, y, r, Path.Direction.CW)
+                c.save()
+                c.clipPath(pillClip)
+                glow.alpha = 255
+                c.translate(middle, y + 22f)
+                c.drawCircle(0f, 0f, 76f, glow)
+                c.restore()
+                draw.box(c, middle - r, y - r, middle + r, y + r, r, colors.selection)
+                draw.edge(
+                    c,
+                    middle - r,
+                    y - r,
+                    middle + r,
+                    y + r,
+                    r,
+                    Palette.withAlpha(colors.accent, if (colors.dark) 0xd8 else 0xc0),
+                    3.5f,
+                )
+            }
+            draw.glyphs.draw(
+                c,
+                "plus-bold",
+                middle,
+                y,
+                if (emptyFocused) 45f else 42f,
+                if (emptyFocused) colors.accentInk else colors.muted,
+            )
             return
         }
         val radius = step * (count - 1) / 2 + 68

@@ -750,6 +750,18 @@ class Artwork(
         )
     }
 
+    fun trimVisible() {
+        clearScratchPool()
+        predicted = null
+        cancelUnusedScenes()
+        val activeItem = current?.item
+        for (key in cache.snapshot().keys) {
+            if (!shouldKeepOnTrim(key, wanted, neighbor, activeItem)) {
+                cache.remove(key)
+            }
+        }
+    }
+
     fun stopHome(keepCompanion: Boolean = false) {
         ++backgroundGeneration
         arrangement = null
@@ -937,6 +949,13 @@ class Artwork(
     }
 
     companion object {
+        internal fun shouldKeepOnTrim(
+            key: Entry,
+            wanted: Entry?,
+            neighbor: Entry?,
+            currentItem: Entry?,
+        ): Boolean = key === wanted || key === neighbor || key === currentItem
+
         private fun bytes(b: Bitmap?): Int = if (b == null) 0 else b.allocationByteCount
 
         private fun isLowRam(context: Context): Boolean {

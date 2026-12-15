@@ -68,7 +68,9 @@ class Porcelain(private val colors: Palette) {
         val bh = if (top) h else maxOf(1, h / 2)
         val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
-        c.scale(bw / 1920f, bh / 1080f)
+        val transform = backdropTransform(bw, bh)
+        c.translate(transform.tx, transform.ty)
+        c.scale(transform.scale, transform.scale)
         c.drawPaint(ramp(0f, 1080f, *colors.backdropRamp))
         val w0 = colors.backdropWashes[0]
         val w1 = colors.backdropWashes[1]
@@ -261,7 +263,14 @@ class Porcelain(private val colors: Palette) {
         return b
     }
 
+    internal data class BackdropTransform(val scale: Float, val tx: Float, val ty: Float)
+
     companion object {
+        internal fun backdropTransform(bw: Int, bh: Int): BackdropTransform {
+            val s = maxOf(bw / 1920f, bh / 1080f)
+            return BackdropTransform(s, (bw - 1920f * s) * 0.5f, (bh - 1080f * s) * 0.5f)
+        }
+
         private const val WHITE = 0xffffffff.toInt()
         // Tuples of (x, y, radius, rotationDeg) in 1920x1080 reference space.
         private val TOP_STARS =
