@@ -26,7 +26,8 @@ object TaskSnapshotHelper {
                         val taskId =
                             args.getOrNull(1)?.toIntOrNull()
                                 ?: throw IllegalArgumentException("Missing task id")
-                        focusTask(taskId)
+                        val expectedPackage = args.getOrNull(2).orEmpty().trim()
+                        focusTask(taskId, expectedPackage)
                         return
                     }
                     else -> throw IllegalArgumentException("Unknown helper command")
@@ -41,10 +42,34 @@ object TaskSnapshotHelper {
         }
     }
 
-    private fun focusTask(taskId: Int) {
+    private fun focusTask(taskId: Int, expectedPackage: String) {
+        if (!NowPlaying.isValidPackageName(expectedPackage)) {
+            throw IllegalArgumentException("Invalid package")
+        }
+        val service = taskManagerService()
+        val target =
+            taskList(service).filterNotNull().firstOrNull {
+                (field(it, "taskId") as? Number)?.toInt() == taskId
+            } ?: throw IllegalStateException("Task not found")
+        if ((field(target, "isRunning") as? Boolean) == false) {
+            throw IllegalStateException("Task not running")
+        }
+        if (packageOf(target) != expectedPackage) {
+            throw IllegalStateException("Task package mismatch")
+        }
         val api = Class.forName("android.app.IActivityTaskManager")
         val method = api.getMethod("setFocusedTask", Integer.TYPE)
-        method.invoke(taskManagerService(), taskId)
+        method.invoke(service, taskId)
+    }
+
+    private fun packageOf(item: Any): String? {
+        val top = componentName(field(item, "topActivity"))
+        val base = componentName(field(item, "baseActivity"))
+        val intent = field(item, "baseIntent") as? Intent
+        return top?.packageName
+            ?: base?.packageName
+            ?: intent?.component?.packageName
+            ?: intent?.`package`
     }
 
     private fun snapshotJson(): String {
@@ -60,12 +85,7 @@ object TaskSnapshotHelper {
             val top = componentName(field(item, "topActivity"))
             val base = componentName(field(item, "baseActivity"))
             val intent = field(item, "baseIntent") as? Intent
-            val pkg =
-                top?.packageName
-                    ?: base?.packageName
-                    ?: intent?.component?.packageName
-                    ?: intent?.`package`
-                    ?: continue
+            val pkg = packageOf(item) ?: continue
             if (!NowPlaying.isValidPackageName(pkg)) continue
             val obj = JSONObject()
             obj.put("id", intField(item, "taskId", -1))

@@ -258,7 +258,14 @@ object SystemTrackingTest {
                     return ShizukuBridge.CommandResult(0)
                 }
             }
-        check(ShizukuBridge.focusTask(42, "/data/app/example/base.apk", focusBackend))
+        check(
+            ShizukuBridge.focusTask(
+                42,
+                "/data/app/example/base.apk",
+                "com.retroarch.aarch64",
+                focusBackend,
+            )
+        )
         check(
             focusArgs ==
                 listOf(
@@ -268,9 +275,25 @@ object SystemTrackingTest {
                     TaskSnapshotHelper.CLASS_NAME,
                     "focus",
                     "42",
+                    "com.retroarch.aarch64",
                 )
         )
-        check(!ShizukuBridge.focusTask(0, "/data/app/example/base.apk", focusBackend))
+        check(
+            !ShizukuBridge.focusTask(
+                0,
+                "/data/app/example/base.apk",
+                "com.retroarch.aarch64",
+                focusBackend,
+            )
+        )
+        check(
+            !ShizukuBridge.focusTask(
+                42,
+                "/data/app/example/base.apk",
+                "bad package",
+                focusBackend,
+            )
+        )
         val focusFailure =
             object : ShizukuBridge.Backend {
                 override fun isReady(): Boolean = true
@@ -280,7 +303,14 @@ object SystemTrackingTest {
                 ): ShizukuBridge.CommandResult =
                     ShizukuBridge.CommandResult(1, "", "denied")
             }
-        check(!ShizukuBridge.focusTask(42, "/data/app/example/base.apk", focusFailure))
+        check(
+            !ShizukuBridge.focusTask(
+                42,
+                "/data/app/example/base.apk",
+                "com.retroarch.aarch64",
+                focusFailure,
+            )
+        )
     }
 
     private fun adoption(
@@ -464,6 +494,10 @@ object SystemTrackingTest {
                 )
             )
         check(readopted.generation > newerReplacement.generation)
+        check(store.recordCompanionApp("n64/Other.z64", "com.spotify.music"))
+        val withCompanion = checkNotNull(store.findByPackage("com.joeysretro.joey64"))
+
+        // Same task and game: newer activity updates the activity watermark without churn.
         check(
             store.adoptExternal(
                 adoption(
@@ -477,12 +511,49 @@ object SystemTrackingTest {
                 )
             ) == null
         )
-        check(store.findByPackage("com.joeysretro.joey64")?.generation == readopted.generation)
+        val watermarkUpdated = checkNotNull(store.findByPackage("com.joeysretro.joey64"))
+        check(watermarkUpdated.generation == withCompanion.generation)
+        check(watermarkUpdated.taskLastActiveMs == 10000L)
+
+        // Same game in a new task/display refreshes metadata while preserving session state.
+        val refreshed =
+            checkNotNull(
+                store.adoptExternal(
+                    adoption(
+                        entryKey = "n64/Other.z64",
+                        title = "Other",
+                        packageName = "com.joeysretro.joey64",
+                        exact = true,
+                        taskId = 22,
+                        displayId = 4,
+                        taskLastActiveMs = 10001L,
+                    )
+                )
+            )
+        check(refreshed.taskId == 22 && refreshed.displayId == 4)
+        check(refreshed.companionPackages == listOf("com.spotify.music"))
+        check(refreshed.startedWallMs == withCompanion.startedWallMs)
+        check(refreshed.generation > watermarkUpdated.generation)
+        check(
+            store.adoptExternal(
+                adoption(
+                    entryKey = "n64/Other.z64",
+                    title = "Other",
+                    packageName = "com.joeysretro.joey64",
+                    exact = true,
+                    taskId = 22,
+                    displayId = 4,
+                    taskLastActiveMs = 10001L,
+                )
+            ) == null
+        )
+        check(store.findByPackage("com.joeysretro.joey64")?.generation == refreshed.generation)
 
         // External task metadata survives persistence; legacy JSON defaults safely.
-        val roundtrip = checkNotNull(SuspendedGame.fromJson(readopted.toJson()))
-        check(roundtrip.external && roundtrip.taskId == 21 && roundtrip.displayId == 2)
-        check(roundtrip.taskLastActiveMs == 9001L)
+        val roundtrip = checkNotNull(SuspendedGame.fromJson(refreshed.toJson()))
+        check(roundtrip.external && roundtrip.taskId == 22 && roundtrip.displayId == 4)
+        check(roundtrip.taskLastActiveMs == 10001L)
+        check(roundtrip.companionPackages == listOf("com.spotify.music"))
         val legacy =
             checkNotNull(
                 SuspendedGame.fromJson(
@@ -495,5 +566,88 @@ object SystemTrackingTest {
             )
         check(!legacy.external && legacy.taskId == -1 && legacy.displayId == -1)
         check(legacy.taskLastActiveMs == 0L)
+
+        verifyCapacityProtection()
+    }
+
+    private fun verifyCapacityProtection() {
+        val fullOwned = NowPlayingStore(Preferences.create(), bootCount = 1)
+        for (i in 0 until NowPlaying.MAX_SUSPENDED) {
+            fullOwned.recordLaunch(
+                entryKey = "sys$i/Game$i.rom",
+                title = "Game $i",
+                systemLabel = "SYS",
+                packageName = "com.emu.owned$i",
+                componentName = "com.emu.owned$i/.Main",
+                playerName = "Emu $i",
+                nowWallMs = 1000L + i,
+                usesCompanion = false,
+                isRom = true,
+            )
+        }
+        fullOwned.recordCompanionApp("sys0/Game0.rom", "com.spotify.music")
+        val blocked =
+            fullOwned.adoptExternal(
+                adoption(
+                    entryKey = "gba/Extra.gba",
+                    title = "Extra",
+                    packageName = "com.ext.extra",
+                    exact = true,
+                    taskId = 90,
+                    taskLastActiveMs = 2000L,
+                    nowWallMs = 2000L,
+                )
+            )
+        check(blocked == null)
+        check(fullOwned.count() == NowPlaying.MAX_SUSPENDED)
+        check(fullOwned.sessions().none { it.external })
+        check(fullOwned.findByKey("sys0/Game0.rom")?.companionPackages == listOf("com.spotify.music"))
+
+        val withExternal = NowPlayingStore(Preferences.create(), bootCount = 1)
+        for (i in 0 until NowPlaying.MAX_SUSPENDED - 1) {
+            withExternal.recordLaunch(
+                entryKey = "sys$i/Game$i.rom",
+                title = "Game $i",
+                systemLabel = "SYS",
+                packageName = "com.emu.owned$i",
+                componentName = "com.emu.owned$i/.Main",
+                playerName = "Emu $i",
+                nowWallMs = 1000L + i,
+                usesCompanion = false,
+                isRom = true,
+            )
+        }
+        withExternal.recordCompanionApp("sys0/Game0.rom", "com.spotify.music")
+        check(
+            withExternal.adoptExternal(
+                adoption(
+                    entryKey = "gba/One.gba",
+                    title = "One",
+                    packageName = "com.ext.one",
+                    exact = true,
+                    taskId = 80,
+                    taskLastActiveMs = 1000L,
+                    nowWallMs = 1000L,
+                )
+            ) != null
+        )
+        check(withExternal.count() == NowPlaying.MAX_SUSPENDED)
+        check(
+            withExternal.adoptExternal(
+                adoption(
+                    entryKey = "gba/Two.gba",
+                    title = "Two",
+                    packageName = "com.ext.two",
+                    exact = true,
+                    taskId = 81,
+                    taskLastActiveMs = 2000L,
+                    nowWallMs = 2000L,
+                )
+            ) != null
+        )
+        check(withExternal.findByPackage("com.ext.one") == null)
+        check(withExternal.findByPackage("com.ext.two") != null)
+        check(withExternal.sessions().count { !it.external } == NowPlaying.MAX_SUSPENDED - 1)
+        check(withExternal.findByKey("sys0/Game0.rom")?.companionPackages == listOf("com.spotify.music"))
     }
 }

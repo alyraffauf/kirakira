@@ -455,12 +455,46 @@ class NowPlayingStore(
             if (dismissedAt != null && taskLastActive <= dismissedAt) return null
             val existingByPackage = entries.firstOrNull { it.packageName == pkg }
             if (existingByPackage != null) {
-                if (existingByPackage.entryKey == item.entryKey) return null
                 if (!existingByPackage.external) return null
+                if (existingByPackage.entryKey == item.entryKey) {
+                    val newTaskId =
+                        if (item.taskId > 0) item.taskId else existingByPackage.taskId
+                    val newDisplayId =
+                        if (item.displayId >= 0) item.displayId else existingByPackage.displayId
+                    val newLastActive =
+                        maxOf(existingByPackage.taskLastActiveMs, taskLastActive)
+                    val metadataChanged =
+                        newTaskId != existingByPackage.taskId ||
+                            newDisplayId != existingByPackage.displayId
+                    val idx = entries.indexOfFirst { it.entryKey == item.entryKey }
+                    if (idx < 0) return null
+                    if (metadataChanged) {
+                        val refreshed =
+                            existingByPackage.copy(
+                                taskId = newTaskId,
+                                displayId = newDisplayId,
+                                taskLastActiveMs = newLastActive,
+                                generation = allocateGenerationLocked(),
+                            )
+                        entries[idx] = refreshed
+                        saveLocked()
+                        return refreshed
+                    }
+                    if (newLastActive != existingByPackage.taskLastActiveMs) {
+                        entries[idx] = existingByPackage.copy(taskLastActiveMs = newLastActive)
+                        saveLocked()
+                    }
+                    return null
+                }
                 if (taskLastActive <= existingByPackage.taskLastActiveMs) return null
             }
             if (entries.any { it.entryKey == item.entryKey && it.packageName != pkg }) return null
             entries.removeAll { it.packageName == pkg }
+            if (entries.size >= NowPlaying.MAX_SUSPENDED) {
+                val evictIndex = entries.indexOfLast { it.external }
+                if (evictIndex < 0) return null
+                entries.removeAt(evictIndex)
+            }
             if (dismissedAt != null && taskLastActive > dismissedAt) dismissedExternal.remove(pkg)
             val updated =
                 SuspendedGame(
@@ -482,9 +516,6 @@ class NowPlayingStore(
                     taskLastActiveMs = taskLastActive,
                 )
             entries.add(0, updated)
-            while (entries.size > NowPlaying.MAX_SUSPENDED) {
-                entries.removeAt(entries.lastIndex)
-            }
             saveLocked()
             return updated
         }

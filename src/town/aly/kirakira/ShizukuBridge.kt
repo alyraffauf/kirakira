@@ -879,13 +879,21 @@ object ShizukuBridge {
     fun focusTask(
         taskId: Int,
         sourceDir: String,
+        expectedPackage: String,
         backend: Backend = defaultBackend,
         timeoutMs: Long = 3000L,
     ): Boolean {
-        if (taskId <= 0 || sourceDir.isBlank() || !backend.isReady()) return false
+        if (
+            taskId <= 0 ||
+                sourceDir.isBlank() ||
+                !NowPlaying.isValidPackageName(expectedPackage) ||
+                !backend.isReady()
+        ) {
+            return false
+        }
         val result =
             backend.runCommand(
-                helperCommand(sourceDir, "focus", taskId.toString()),
+                helperCommand(sourceDir, "focus", taskId.toString(), expectedPackage),
                 timeoutMs,
             ) ?: return false
         if (!result.succeeded || result.truncated || result.incomplete) {

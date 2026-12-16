@@ -1986,7 +1986,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 val sourceDir = applicationInfo.sourceDir
                 try {
                     processWorker.execute {
-                        val focused = ShizukuBridge.focusTask(session.taskId, sourceDir)
+                        val focused =
+                            ShizukuBridge.focusTask(session.taskId, sourceDir, session.packageName)
                         if (!focused) {
                             main.post {
                                 if (!isDestroyed()) startResumeIntent(session, liveEntry, resumeIntent)
