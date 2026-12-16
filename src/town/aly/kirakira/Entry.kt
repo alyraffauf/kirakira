@@ -20,9 +20,11 @@ class Entry {
     internal var originalsCaptured = false
     var originalCover: File? = null
     var originalHero: File? = null
+    var originalAmbient: File? = null
     var ambient: File? = null
     var logo: File? = null
     val previews: MutableList<File> = ArrayList(4)
+    val previewFallbacks: MutableList<File?> = ArrayList(4)
     var favorite = false
     var hideLogo = false
     var count = 0

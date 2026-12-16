@@ -130,7 +130,9 @@ class Artwork(
                 edge = null
                 clipPath = null
                 logo = null
-                wash = ambientWash(item.ambient ?: item.hero, palette)
+                wash =
+                    ambientWash(item.ambient ?: item.hero, palette)
+                        ?: ambientWash(item.originalAmbient ?: item.originalHero, palette)
                 backdrop = gallery(item, wide, palette)
                 return
             }
@@ -141,11 +143,7 @@ class Artwork(
                 RectF(margin, panel.statusHeight + 2, panel.width - margin, panel.height - margin)
             val posterW = maxOf(1, Math.round(frame.width() * panel.scale))
             val posterH = maxOf(1, Math.round(frame.height() * panel.scale))
-            val source =
-                decodeCover(item.hero, posterW, posterH, false)
-                    ?: item.originalHero
-                        ?.takeIf { it != item.hero }
-                        ?.let { decodeCover(it, posterW, posterH, false) }
+            val source = decodeEntryHero(item, posterW, posterH, false)
             val mark = if (hideLogo) null else decode(item.logo, if (wide) 760 else 645, false)
             if (source == null) {
                 bounds = null
@@ -402,13 +400,15 @@ class Artwork(
                     val width = size
                     val height = size
                     val file = if (main) folder.hero else folder.previews[i]
+                    val fallbackFile =
+                        if (main) folder.originalHero else folder.previewFallbacks.getOrNull(i)
+                    val targetW = Math.ceil(width.toDouble()).toInt()
+                    val targetH = Math.ceil(height.toDouble()).toInt()
                     val b =
-                        decodeCover(
-                            file,
-                            Math.ceil(width.toDouble()).toInt(),
-                            Math.ceil(height.toDouble()).toInt(),
-                            false,
-                        )
+                        decodeCover(file, targetW, targetH, false)
+                            ?: fallbackFile
+                                ?.takeIf { it != file }
+                                ?.let { decodeCover(it, targetW, targetH, false) }
                     if (b == null) continue
                     rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
                     val corner = height * .135f
@@ -862,12 +862,13 @@ class Artwork(
         val wideGrid = arrangement?.first?.wide == true
         tiles.execute {
             var cover: Bitmap? =
-                if (item.folder()) decodeCover(item.cover, 178, 167, false)
-                else {
-                    decode(item.cover, 244, false)
+                if (item.folder()) {
+                    decodeCover(item.cover, 178, 167, false)
                         ?: item.originalCover
                             ?.takeIf { it != item.cover }
-                            ?.let { decode(it, 244, false) }
+                            ?.let { decodeCover(it, 178, 167, false) }
+                } else {
+                    decodeEntryCover(item, 244, false)
                 }
             if (item.app != null && cover == null) {
                 try {
@@ -1032,6 +1033,23 @@ class Artwork(
                 name,
             )
         }
+
+        fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
+            decode(item.cover, max, lowRam)
+                ?: item.originalCover
+                    ?.takeIf { it != item.cover }
+                    ?.let { decode(it, max, lowRam) }
+
+        fun decodeEntryHero(
+            item: Entry,
+            targetW: Int,
+            targetH: Int,
+            lowRam: Boolean = false,
+        ): Bitmap? =
+            decodeCover(item.hero, targetW, targetH, lowRam)
+                ?: item.originalHero
+                    ?.takeIf { it != item.hero }
+                    ?.let { decodeCover(it, targetW, targetH, lowRam) }
 
         fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? =
             decode(file, lowRam) { width, height -> max.toFloat() / maxOf(width, height) }
