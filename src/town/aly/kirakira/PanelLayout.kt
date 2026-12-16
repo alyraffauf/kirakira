@@ -48,27 +48,30 @@ internal data class PanelLayout(
             xdpi: Float = 0f,
             ydpi: Float = 0f,
         ): Boolean {
-            if (!wide || dualScreen) return false
+            if (!wide) return false
             if (widthPx < 1920 || heightPx < 1080) return false
             if (
-                externalDisplay ||
-                    uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
                     uiModeType == Configuration.UI_MODE_TYPE_DESK
             ) {
                 return true
             }
+            if (externalDisplay) return true
+            if (xdpi in 50f..1000f && ydpi in 50f..1000f) {
+                val widthIn = widthPx / xdpi
+                val heightIn = heightPx / ydpi
+                val diagSq = widthIn * widthIn + heightIn * heightIn
+                // Credible physical size takes precedence over logical DPI heuristics.
+                if (diagSq >= 100f && diagSq <= 14_400f) return true
+                if (diagSq in 9f..72.25f) return false
+            }
+            if (widthPx >= 2560 && heightPx >= 1440) return true
+            if (dualScreen) return false
             if (densityDpi > 0) {
                 val density = densityDpi / 160f
                 val widthDp = widthPx / density
                 val heightDp = heightPx / density
                 if (widthDp >= 1200f && heightDp >= 675f) return true
-            } else if (widthPx >= 2560 && heightPx >= 1440) {
-                return true
-            }
-            if (xdpi >= 50f && ydpi >= 50f) {
-                val widthIn = widthPx / xdpi
-                val heightIn = heightPx / ydpi
-                if (widthIn * widthIn + heightIn * heightIn >= 100f) return true
             }
             return false
         }

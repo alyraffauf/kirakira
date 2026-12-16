@@ -26,11 +26,22 @@ private constructor(
             const val LEGACY_PREF_KEY = "dense"
 
             fun read(prefs: SharedPreferences): Density {
-                val saved = prefs.getString(PREF_KEY, null)
+                val saved =
+                    try {
+                        prefs.getString(PREF_KEY, null)
+                    } catch (_: ClassCastException) {
+                        null
+                    }
                 if (saved != null) {
                     entries.firstOrNull { it.name == saved }?.let { return it }
                 }
-                return if (prefs.getBoolean(LEGACY_PREF_KEY, false)) COMPACT else MEDIUM
+                val legacyDense =
+                    try {
+                        prefs.getBoolean(LEGACY_PREF_KEY, false)
+                    } catch (_: ClassCastException) {
+                        false
+                    }
+                return if (legacyDense) COMPACT else MEDIUM
             }
 
             fun write(prefs: SharedPreferences, density: Density) {
@@ -78,8 +89,8 @@ private constructor(
         const val TICK_OFFSET = .668f
         const val TICK_HALF = .108f
 
-        private val largeHome = TileLayout(3, 2, 248f, 354f, 324f, 294f, true)
-        private val largeWideHome = TileLayout(4, 2, 292f, 406f, 382f, 326f, true)
+        private val largeHome = TileLayout(3, 2, 236f, 354f, 292f, 284f, true)
+        private val largeWideHome = TileLayout(4, 2, 280f, 406f, 356f, 314f, true)
         private val largeGames = TileLayout(4, 2, 200f, 278f, 262f, 266f, false)
         private val largeWideGames = TileLayout(5, 2, 248f, 334f, 330f, 310f, false)
 
@@ -89,7 +100,7 @@ private constructor(
         private val wideGames = TileLayout(7, 3, 168f, 247f, 216f, 237f, false)
 
         private val denseHome = TileLayout(6, 3, 137f, 196f, 177f, 264f, true)
-        private val denseWideHome = TileLayout(9, 4, 130f, 197f, 173f, 261f, true)
+        private val denseWideHome = TileLayout(9, 4, 130f, 197f, 170f, 254f, true)
         private val denseGames = TileLayout(6, 3, 137f, 196f, 177f, 221f, false)
         private val denseWideGames = TileLayout(9, 4, 130f, 197f, 173f, 218f, false)
 
@@ -97,7 +108,7 @@ private constructor(
         private val dockedLargeGames = TileLayout(6, 3, 172f, 278f, 228f, 249f, false)
         private val dockedMediumHome = TileLayout(7, 3, 176f, 248f, 236f, 266f, true)
         private val dockedMediumGames = TileLayout(8, 4, 132f, 218f, 172f, 219f, false)
-        private val dockedCompactHome = TileLayout(10, 5, 110f, 176f, 144f, 212f, true)
+        private val dockedCompactHome = TileLayout(10, 5, 110f, 176f, 143f, 206f, true)
         private val dockedCompactGames = TileLayout(10, 5, 104f, 176f, 138f, 201f, false)
 
         fun forPanel(

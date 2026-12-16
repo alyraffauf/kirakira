@@ -311,7 +311,11 @@ internal class LauncherPages(private val home: Home) {
 
     fun density(density: TileLayout.Density) {
         nav.focus(GRID_SIZE_INDEX)
-        home.setDensity(density)
+        if (home.density == density) {
+            refresh()
+        } else {
+            home.setDensity(density)
+        }
     }
 
     private fun cycleDensity(delta: Int) {

@@ -431,7 +431,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         if (isExcludedBackupPref(key)) continue
                         val item = prefsObj.optJSONObject(key) ?: continue
                         val value = item.opt("value") ?: continue
-                        when (item.optString("type")) {
+                        val type = item.optString("type")
+                        if (key == TileLayout.Density.PREF_KEY && type != "string") continue
+                        if (key == TileLayout.Density.LEGACY_PREF_KEY && type != "boolean") continue
+                        when (type) {
                             "boolean" -> if (value is Boolean) parsedPrefs[key] = value
                             "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
                             "long" -> if (value is Number) parsedPrefs[key] = value.toLong()
@@ -727,9 +730,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private fun panelFor(context: Context, dualScreen: Boolean): PanelLayout {
         val wide = isWideDisplay(context)
-        val externalDisplay =
-            !dualScreen &&
-                (context.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        val display = context.display
+        val isNonDefaultDisplay = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        val externalDisplay = !dualScreen && isNonDefaultDisplay
         return PanelLayout.forWindow(
             context,
             wide,

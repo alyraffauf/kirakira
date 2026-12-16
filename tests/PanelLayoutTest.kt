@@ -49,9 +49,23 @@ object PanelLayoutTest {
                         check(y + radius < layout.height - barEdge) {
                             "QuickTray overlap: y=$y r=$radius h=${layout.height} ($density, wide=${layout.wide}, docked=${layout.docked}, overview=$overview)"
                         }
+                        val tickBottom =
+                            y + tiles.tile * (TileLayout.TICK_OFFSET - TileLayout.LIFT) + 6f
                         if (!overview) {
                             check(y + radius < gamesTitleTop) {
                                 "Caption overlap: y=$y r=$radius titleTop=$gamesTitleTop ($density, wide=${layout.wide}, docked=${layout.docked})"
+                            }
+                        } else {
+                            val pinnedBaseline = layout.height - 182f
+                            val pinnedPillTop = pinnedBaseline - titleSize * .36f - 22f
+                            if (density == TileLayout.Density.LARGE || layout.docked) {
+                                check(tickBottom <= pinnedPillTop) {
+                                    "Pinned caption pill overlap: tickBottom=$tickBottom pinnedPillTop=$pinnedPillTop ($density, wide=${layout.wide}, docked=${layout.docked})"
+                                }
+                            } else {
+                                check(tickBottom <= pinnedBaseline - 22f) {
+                                    "Pinned caption overlap: tickBottom=$tickBottom pinnedBaseline=$pinnedBaseline ($density, wide=${layout.wide}, docked=${layout.docked})"
+                                }
                             }
                         }
                     }
@@ -87,6 +101,8 @@ object PanelLayoutTest {
         check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, dualScreen = true))
         check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 400, dualScreen = false))
         check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, dualScreen = false, xdpi = 367f, ydpi = 367f))
+        // Credible physical handheld dimensions override low logical DPI.
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 240, dualScreen = false, xdpi = 367f, ydpi = 367f))
         // High-DPI smartphones must stay handheld.
         check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 2400, heightPx = 1080, densityDpi = 420, dualScreen = false, xdpi = 395f, ydpi = 395f))
         check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 3120, heightPx = 1440, densityDpi = 560, dualScreen = false, xdpi = 512f, ydpi = 512f))
@@ -103,6 +119,9 @@ object PanelLayoutTest {
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, xdpi = 147f, ydpi = 147f))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 2560, heightPx = 1440, densityDpi = 320))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3840, heightPx = 2160, densityDpi = 480))
+        // 4K external presentation gets docked scaling even while dual-screen presentation is attached.
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3840, heightPx = 2160, densityDpi = 480, dualScreen = true))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 160, dualScreen = true, xdpi = 96f, ydpi = 96f))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3440, heightPx = 1440, densityDpi = 320))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 2560, heightPx = 1600, densityDpi = 320))
 
@@ -134,6 +153,14 @@ object PanelLayoutTest {
         check(TileLayout.Density.read(fresh) == TileLayout.Density.COMPACT)
         fresh.edit().putBoolean(TileLayout.Density.LEGACY_PREF_KEY, false).apply()
         check(TileLayout.Density.read(fresh) == TileLayout.Density.MEDIUM)
+
+        // Malformed stored preference types must fall back safely without throwing ClassCastException.
+        val malformed = Preferences.create()
+        malformed.edit().putBoolean(TileLayout.Density.PREF_KEY, true).apply()
+        check(TileLayout.Density.read(malformed) == TileLayout.Density.MEDIUM)
+        val malformedLegacy = Preferences.create()
+        malformedLegacy.edit().putString(TileLayout.Density.LEGACY_PREF_KEY, "yes").apply()
+        check(TileLayout.Density.read(malformedLegacy) == TileLayout.Density.MEDIUM)
 
         // Cycling order: LARGE -> MEDIUM -> COMPACT -> LARGE.
         check(TileLayout.Density.LARGE.next() == TileLayout.Density.MEDIUM)
