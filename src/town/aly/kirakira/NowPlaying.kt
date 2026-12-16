@@ -23,6 +23,10 @@ data class SuspendedGame(
     val usesCompanion: Boolean = false,
     val isRom: Boolean = true,
     val generation: Long = 1L,
+    val external: Boolean = false,
+    val taskId: Int = -1,
+    val displayId: Int = -1,
+    val taskLastActiveMs: Long = 0L,
 ) {
     fun toJson(): JSONObject =
         JSONObject().apply {
@@ -37,6 +41,12 @@ data class SuspendedGame(
             put("companion", usesCompanion)
             put("rom", isRom)
             put("gen", generation)
+            if (external) {
+                put("external", true)
+                put("taskId", taskId)
+                put("displayId", displayId)
+                put("taskLastActive", taskLastActiveMs)
+            }
             if (companionPackages.isNotEmpty()) {
                 val arr = JSONArray()
                 for (pkg in companionPackages) arr.put(pkg)
@@ -81,6 +91,10 @@ data class SuspendedGame(
                 usesCompanion = obj.optBoolean("companion", false),
                 isRom = obj.optBoolean("rom", true),
                 generation = obj.optLong("gen", 1L).coerceAtLeast(1L),
+                external = obj.optBoolean("external", false),
+                taskId = obj.optInt("taskId", -1),
+                displayId = obj.optInt("displayId", -1),
+                taskLastActiveMs = obj.optLong("taskLastActive", 0L).coerceAtLeast(0L),
             )
         }
     }
@@ -248,6 +262,20 @@ object NowPlaying {
         val extra = sessions.size - 1
         return if (extra > 0) "${top.title} (+$extra)" else top.title
     }
+
+    data class ExternalAdoption(
+        val entryKey: String,
+        val title: String,
+        val systemLabel: String,
+        val packageName: String,
+        val componentName: String,
+        val playerName: String,
+        val exact: Boolean,
+        val taskId: Int,
+        val displayId: Int,
+        val taskLastActiveMs: Long,
+        val nowWallMs: Long,
+    )
 }
 
 /** Snapshot of sessions and packages taken before an asynchronous liveness probe. */
@@ -268,6 +296,7 @@ class NowPlayingStore(
 ) {
     private val lock = Any()
     private val entries = ArrayList<SuspendedGame>()
+    private val dismissedExternal = HashMap<String, Long>()
     private var nextGeneration: Long = 1L
 
     init {
@@ -405,6 +434,76 @@ class NowPlayingStore(
             }
             saveLocked()
             return updated
+        }
+    }
+
+    /**
+     * Add a game or emulator detected outside KiraKira. Existing KiraKira-owned sessions stay
+     * authoritative, replacements require newer task activity, and sessions for the same game in
+     * another emulator are never evicted by an external probe.
+     */
+    fun adoptExternal(item: NowPlaying.ExternalAdoption): SuspendedGame? {
+        val pkg = item.packageName
+        if (item.entryKey.isBlank() || item.title.isBlank() || !NowPlaying.isValidPackageName(pkg)) {
+            return null
+        }
+        if (pkg == NowPlaying.SELF_PACKAGE) return null
+        val taskLastActive = item.taskLastActiveMs.coerceAtLeast(0L)
+        val now = item.nowWallMs.coerceAtLeast(0L)
+        synchronized(lock) {
+            val dismissedAt = dismissedExternal[pkg]
+            if (dismissedAt != null && taskLastActive <= dismissedAt) return null
+            val existingByPackage = entries.firstOrNull { it.packageName == pkg }
+            if (existingByPackage != null) {
+                if (existingByPackage.entryKey == item.entryKey) return null
+                if (!existingByPackage.external) return null
+                if (taskLastActive <= existingByPackage.taskLastActiveMs) return null
+            }
+            if (entries.any { it.entryKey == item.entryKey && it.packageName != pkg }) return null
+            entries.removeAll { it.packageName == pkg }
+            if (dismissedAt != null && taskLastActive > dismissedAt) dismissedExternal.remove(pkg)
+            val updated =
+                SuspendedGame(
+                    entryKey = item.entryKey,
+                    title = item.title,
+                    systemLabel = item.systemLabel,
+                    packageName = pkg,
+                    componentName = item.componentName,
+                    playerName = item.playerName,
+                    companionPackages = emptyList(),
+                    startedWallMs = now,
+                    suspendedWallMs = now,
+                    usesCompanion = false,
+                    isRom = item.exact,
+                    generation = allocateGenerationLocked(),
+                    external = true,
+                    taskId = item.taskId,
+                    displayId = item.displayId,
+                    taskLastActiveMs = taskLastActive,
+                )
+            entries.add(0, updated)
+            while (entries.size > NowPlaying.MAX_SUSPENDED) {
+                entries.removeAt(entries.lastIndex)
+            }
+            saveLocked()
+            return updated
+        }
+    }
+
+    /** Remove a session on explicit user dismissal and suppress re-adoption until new activity. */
+    fun dismiss(entryKey: String, nowElapsedMs: Long): SuspendedGame? {
+        synchronized(lock) {
+            val idx = entries.indexOfFirst { it.entryKey == entryKey }
+            if (idx < 0) return null
+            val removed = entries.removeAt(idx)
+            val dismissedAt = nowElapsedMs.coerceAtLeast(0L)
+            val previous = dismissedExternal[removed.packageName] ?: 0L
+            if (dismissedAt > previous) dismissedExternal[removed.packageName] = dismissedAt
+            if (dismissedExternal.size > 32) {
+                dismissedExternal.entries.minByOrNull { it.value }?.key?.let(dismissedExternal::remove)
+            }
+            saveLocked()
+            return removed
         }
     }
 

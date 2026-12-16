@@ -832,6 +832,17 @@ object ShizukuBridge {
         return alive
     }
 
+    private fun helperCommand(sourceDir: String, vararg extra: String): Array<String> {
+        val base =
+            arrayOf(
+                "/system/bin/app_process",
+                "-Djava.class.path=$sourceDir",
+                "/system/bin",
+                TaskSnapshotHelper.CLASS_NAME,
+            )
+        return if (extra.isEmpty()) base else base + extra
+    }
+
     /**
      * Ask the privileged helper to snapshot the current activity task stack across displays.
      * Returns null when Enhanced Access is unavailable or the helper fails.
@@ -842,16 +853,7 @@ object ShizukuBridge {
         timeoutMs: Long = 4500L,
     ): SystemTracking.Snapshot? {
         if (sourceDir.isBlank() || !backend.isReady()) return null
-        val result =
-            backend.runCommand(
-                arrayOf(
-                    "/system/bin/app_process",
-                    "-Djava.class.path=$sourceDir",
-                    "/system/bin",
-                    TaskSnapshotHelper.CLASS_NAME,
-                ),
-                timeoutMs,
-            )
+        val result = backend.runCommand(helperCommand(sourceDir), timeoutMs)
         if (result == null) {
             logWarning("Task snapshot helper returned no result")
             return null
@@ -871,6 +873,29 @@ object ShizukuBridge {
             )
         }
         return snapshot
+    }
+
+    /** Bring an existing task to the foreground without relaunching its activity. */
+    fun focusTask(
+        taskId: Int,
+        sourceDir: String,
+        backend: Backend = defaultBackend,
+        timeoutMs: Long = 3000L,
+    ): Boolean {
+        if (taskId <= 0 || sourceDir.isBlank() || !backend.isReady()) return false
+        val result =
+            backend.runCommand(
+                helperCommand(sourceDir, "focus", taskId.toString()),
+                timeoutMs,
+            ) ?: return false
+        if (!result.succeeded || result.truncated || result.incomplete) {
+            logWarning(
+                "Task focus helper failed: exit=${result.exitCode} incomplete=${result.incomplete} " +
+                    "err=${result.stderr.take(160)}",
+            )
+            return false
+        }
+        return true
     }
 
     private fun logWarning(message: String) {

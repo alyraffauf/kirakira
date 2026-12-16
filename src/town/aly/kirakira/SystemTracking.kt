@@ -145,6 +145,18 @@ object SystemTracking {
         return age in 0..maxAgeMs
     }
 
+    /** Pick the highest-priority task in [tasks] that resolves to a game candidate. */
+    fun findBestMatch(
+        tasks: List<TaskSnapshot>,
+        candidates: List<GameCandidate>,
+    ): Pair<TaskSnapshot, GameCandidate>? {
+        for (task in tasks) {
+            val match = matchGame(task, candidates) ?: continue
+            return task to match
+        }
+        return null
+    }
+
     /**
      * Resolve a foreground task to a library game. Intent data URIs are the strongest signal,
      * followed by a task label matching a title or ROM stem; ambiguous matches return null so

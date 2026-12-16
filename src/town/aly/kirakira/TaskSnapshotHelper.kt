@@ -20,6 +20,18 @@ object TaskSnapshotHelper {
     @JvmStatic
     fun main(args: Array<String>) {
         try {
+            if (args.isNotEmpty()) {
+                when (args[0]) {
+                    "focus" -> {
+                        val taskId =
+                            args.getOrNull(1)?.toIntOrNull()
+                                ?: throw IllegalArgumentException("Missing task id")
+                        focusTask(taskId)
+                        return
+                    }
+                    else -> throw IllegalArgumentException("Unknown helper command")
+                }
+            }
             println(snapshotJson())
             System.out.flush()
         } catch (t: Throwable) {
@@ -27,6 +39,12 @@ object TaskSnapshotHelper {
             System.out.flush()
             exitProcess(1)
         }
+    }
+
+    private fun focusTask(taskId: Int) {
+        val api = Class.forName("android.app.IActivityTaskManager")
+        val method = api.getMethod("setFocusedTask", Integer.TYPE)
+        method.invoke(taskManagerService(), taskId)
     }
 
     private fun snapshotJson(): String {

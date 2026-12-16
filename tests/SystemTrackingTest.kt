@@ -1,5 +1,7 @@
 package town.aly.kirakira
 
+import org.json.JSONObject
+
 object SystemTrackingTest {
     @JvmStatic
     fun main(args: Array<String>) {
@@ -7,7 +9,10 @@ object SystemTrackingTest {
         verifyPercentDecodingAndMatching()
         verifyRecency()
         verifyHelperBridge()
-        println("System-wide task snapshot parsing, game matching, recency, and helper bridge passed")
+        verifyAdoptionPolicy()
+        println(
+            "System-wide task parsing, game matching, adoption policy, dismissal, and helper bridge passed"
+        )
     }
 
     private fun verifySnapshotParsing() {
@@ -146,6 +151,13 @@ object SystemTrackingTest {
 
         val stillAmbiguous = tieWithLabel.copy(label = "")
         check(SystemTracking.matchGame(stillAmbiguous, listOf(gameA, gameB)) == null)
+
+        // Multiple tasks for one emulator package prefer a task that identifies a game.
+        val menuTask = byData.copy(taskId = 1, data = "", label = "", lastActiveMs = 2000L)
+        val gameTask = byData.copy(taskId = 2, data = byData.data, label = "", lastActiveMs = 1000L)
+        val best = SystemTracking.findBestMatch(listOf(menuTask, gameTask), candidates)
+        check(best?.first == gameTask && best.second == aria)
+        check(SystemTracking.findBestMatch(listOf(menuTask), candidates) == null)
     }
 
     private fun verifyRecency() {
@@ -233,5 +245,255 @@ object SystemTrackingTest {
         check(Players.launcherKey(StreamingShortcuts.LAUNCHER_ARTEMIS) == "ARTEMIS")
         check(Players.launcherKey(StreamingShortcuts.LAUNCHER_MOONLIGHT) == "MOONLIGHT")
         check(Players.launcherKey(StreamingShortcuts.LAUNCHER_GAMEHUB) == "GAMEHUB")
+
+        var focusArgs: List<String>? = null
+        val focusBackend =
+            object : ShizukuBridge.Backend {
+                override fun isReady(): Boolean = true
+                override fun runCommand(
+                    cmd: Array<String>,
+                    timeoutMs: Long,
+                ): ShizukuBridge.CommandResult {
+                    focusArgs = cmd.toList()
+                    return ShizukuBridge.CommandResult(0)
+                }
+            }
+        check(ShizukuBridge.focusTask(42, "/data/app/example/base.apk", focusBackend))
+        check(
+            focusArgs ==
+                listOf(
+                    "/system/bin/app_process",
+                    "-Djava.class.path=/data/app/example/base.apk",
+                    "/system/bin",
+                    TaskSnapshotHelper.CLASS_NAME,
+                    "focus",
+                    "42",
+                )
+        )
+        check(!ShizukuBridge.focusTask(0, "/data/app/example/base.apk", focusBackend))
+        val focusFailure =
+            object : ShizukuBridge.Backend {
+                override fun isReady(): Boolean = true
+                override fun runCommand(
+                    cmd: Array<String>,
+                    timeoutMs: Long,
+                ): ShizukuBridge.CommandResult =
+                    ShizukuBridge.CommandResult(1, "", "denied")
+            }
+        check(!ShizukuBridge.focusTask(42, "/data/app/example/base.apk", focusFailure))
+    }
+
+    private fun adoption(
+        entryKey: String,
+        title: String,
+        packageName: String,
+        exact: Boolean,
+        taskId: Int,
+        displayId: Int = 0,
+        taskLastActiveMs: Long,
+        nowWallMs: Long = 5000L,
+    ): NowPlaying.ExternalAdoption =
+        NowPlaying.ExternalAdoption(
+            entryKey = entryKey,
+            title = title,
+            systemLabel = "GBA",
+            packageName = packageName,
+            componentName = "$packageName/.Main",
+            playerName = "RetroArch",
+            exact = exact,
+            taskId = taskId,
+            displayId = displayId,
+            taskLastActiveMs = taskLastActiveMs,
+            nowWallMs = nowWallMs,
+        )
+
+    private fun verifyAdoptionPolicy() {
+        val prefs = Preferences.create()
+        val store = NowPlayingStore(prefs, bootCount = 1)
+        store.recordLaunch(
+            entryKey = "gba/GameB.gba",
+            title = "Game B",
+            systemLabel = "GBA",
+            packageName = "com.retroarch.aarch64",
+            componentName = "com.retroarch.aarch64/.Retro",
+            playerName = "RetroArch",
+            nowWallMs = 1000L,
+            usesCompanion = true,
+            isRom = true,
+        )
+        store.recordCompanionApp("gba/GameB.gba", "com.spotify.music")
+        val ownedBefore = checkNotNull(store.findByKey("gba/GameB.gba"))
+
+        // A stale task intent must not replace a KiraKira-owned session or its companion state.
+        val stale =
+            store.adoptExternal(
+                adoption(
+                    entryKey = "gba/GameA.gba",
+                    title = "Game A",
+                    packageName = "com.retroarch.aarch64",
+                    exact = true,
+                    taskId = 10,
+                    taskLastActiveMs = 5000L,
+                    nowWallMs = 2000L,
+                )
+            )
+        check(stale == null)
+        val afterStale = checkNotNull(store.findByKey("gba/GameB.gba"))
+        check(afterStale.generation == ownedBefore.generation)
+        check(afterStale.companionPackages == listOf("com.spotify.music"))
+        check(afterStale.startedWallMs == 1000L)
+
+        // Same game key in another emulator must not evict the existing owner.
+        val conflict =
+            store.adoptExternal(
+                adoption(
+                    entryKey = "gba/GameB.gba",
+                    title = "Game B",
+                    packageName = "org.ppsspp.ppsspp",
+                    exact = true,
+                    taskId = 11,
+                    taskLastActiveMs = 6000L,
+                    nowWallMs = 2100L,
+                )
+            )
+        check(conflict == null)
+        check(store.findByKey("gba/GameB.gba")?.packageName == "com.retroarch.aarch64")
+
+        // Fallback emulator sessions are not ROM sessions and must never be auto-closed.
+        val fallback =
+            checkNotNull(
+                store.adoptExternal(
+                    adoption(
+                        entryKey = "app:com.joeysretro.joey64/.Main",
+                        title = "Joey64",
+                        packageName = "com.joeysretro.joey64",
+                        exact = false,
+                        taskId = 20,
+                        displayId = 2,
+                        taskLastActiveMs = 7000L,
+                        nowWallMs = 2200L,
+                    )
+                )
+            )
+        check(!fallback.isRom)
+        check(fallback.external && fallback.taskId == 20 && fallback.displayId == 2)
+        check(fallback.taskLastActiveMs == 7000L)
+        check(
+            store.previousGamesToAutoClose("io.github.rfandango.azahar").none {
+                it.packageName == "com.joeysretro.joey64"
+            }
+        )
+
+        // External replacement requires newer task activity.
+        val olderReplacement =
+            store.adoptExternal(
+                adoption(
+                    entryKey = "n64/Other.z64",
+                    title = "Other",
+                    packageName = "com.joeysretro.joey64",
+                    exact = true,
+                    taskId = 20,
+                    displayId = 2,
+                    taskLastActiveMs = 6500L,
+                    nowWallMs = 2300L,
+                )
+            )
+        check(olderReplacement == null)
+        check(store.findByPackage("com.joeysretro.joey64")?.entryKey == "app:com.joeysretro.joey64/.Main")
+
+        val newerReplacement =
+            checkNotNull(
+                store.adoptExternal(
+                    adoption(
+                        entryKey = "n64/Other.z64",
+                        title = "Other",
+                        packageName = "com.joeysretro.joey64",
+                        exact = true,
+                        taskId = 21,
+                        displayId = 2,
+                        taskLastActiveMs = 8000L,
+                        nowWallMs = 2400L,
+                    )
+                )
+            )
+        check(newerReplacement.external && newerReplacement.isRom)
+        val autoClose = store.previousGamesToAutoClose("io.github.rfandango.azahar")
+        check(autoClose.any { it.packageName == "com.joeysretro.joey64" })
+        check(autoClose.any { it.packageName == "com.retroarch.aarch64" })
+
+        // Dismissal suppresses re-adoption until the task records newer activity.
+        check(store.dismiss("n64/Other.z64", nowElapsedMs = 9000L)?.entryKey == "n64/Other.z64")
+        check(
+            store.adoptExternal(
+                adoption(
+                    entryKey = "n64/Other.z64",
+                    title = "Other",
+                    packageName = "com.joeysretro.joey64",
+                    exact = true,
+                    taskId = 21,
+                    displayId = 2,
+                    taskLastActiveMs = 9000L,
+                )
+            ) == null
+        )
+        check(
+            store.adoptExternal(
+                adoption(
+                    entryKey = "n64/Other.z64",
+                    title = "Other",
+                    packageName = "com.joeysretro.joey64",
+                    exact = true,
+                    taskId = 21,
+                    displayId = 2,
+                    taskLastActiveMs = 8999L,
+                )
+            ) == null
+        )
+        val readopted =
+            checkNotNull(
+                store.adoptExternal(
+                    adoption(
+                        entryKey = "n64/Other.z64",
+                        title = "Other",
+                        packageName = "com.joeysretro.joey64",
+                        exact = true,
+                        taskId = 21,
+                        displayId = 2,
+                        taskLastActiveMs = 9001L,
+                    )
+                )
+            )
+        check(readopted.generation > newerReplacement.generation)
+        check(
+            store.adoptExternal(
+                adoption(
+                    entryKey = "n64/Other.z64",
+                    title = "Other",
+                    packageName = "com.joeysretro.joey64",
+                    exact = true,
+                    taskId = 21,
+                    displayId = 2,
+                    taskLastActiveMs = 10000L,
+                )
+            ) == null
+        )
+        check(store.findByPackage("com.joeysretro.joey64")?.generation == readopted.generation)
+
+        // External task metadata survives persistence; legacy JSON defaults safely.
+        val roundtrip = checkNotNull(SuspendedGame.fromJson(readopted.toJson()))
+        check(roundtrip.external && roundtrip.taskId == 21 && roundtrip.displayId == 2)
+        check(roundtrip.taskLastActiveMs == 9001L)
+        val legacy =
+            checkNotNull(
+                SuspendedGame.fromJson(
+                    JSONObject()
+                        .put("key", "gba/Old.gba")
+                        .put("title", "Old")
+                        .put("pkg", "com.emu.old")
+                        .put("gen", 3)
+                )
+            )
+        check(!legacy.external && legacy.taskId == -1 && legacy.displayId == -1)
+        check(legacy.taskLastActiveMs == 0L)
     }
 }
