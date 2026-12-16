@@ -66,13 +66,13 @@ internal data class PanelLayout(
                 if (diagSq in 9f..72.25f) return false
             }
             if (widthPx >= 2560 && heightPx >= 1440) return true
-            if (dualScreen) return false
             if (densityDpi > 0) {
                 val density = densityDpi / 160f
                 val widthDp = widthPx / density
                 val heightDp = heightPx / density
                 if (widthDp >= 1200f && heightDp >= 675f) return true
             }
+            if (dualScreen) return false
             return false
         }
 

@@ -122,6 +122,8 @@ object PanelLayoutTest {
         // 4K external presentation gets docked scaling even while dual-screen presentation is attached.
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3840, heightPx = 2160, densityDpi = 480, dualScreen = true))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 160, dualScreen = true, xdpi = 96f, ydpi = 96f))
+        // 1080p external presentation at 160 logical DPI with unknown physical DPI gets docked scaling.
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 160, dualScreen = true))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3440, heightPx = 1440, densityDpi = 320))
         check(PanelLayout.isDockedDisplay(wide = true, widthPx = 2560, heightPx = 1600, densityDpi = 320))
 
