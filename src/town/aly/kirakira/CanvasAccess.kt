@@ -33,7 +33,9 @@ class CanvasAccess(
     private var dirty = true
     private var measuredWidth = 0
     private var measuredHeight = 0
-    private var scroll: ((Int) -> Unit)? = null
+    private var scroll: ((Int) -> Boolean)? = null
+    private var canScrollForward = true
+    private var canScrollBackward = true
     private var collectionRows = 0
     private var collectionCols = 0
     private val selectionGate = SelectionGate()
@@ -193,6 +195,15 @@ class CanvasAccess(
     }
 
     fun pages(changePage: (Int) -> Unit) {
+        pages(canBackward = true, canForward = true) { step ->
+            changePage(step)
+            true
+        }
+    }
+
+    fun pages(canBackward: Boolean, canForward: Boolean, changePage: (Int) -> Boolean) {
+        canScrollBackward = canBackward
+        canScrollForward = canForward
         scroll = changePage
     }
 
@@ -240,6 +251,8 @@ class CanvasAccess(
         val previousHover = controls[hovered]
         controls.clear()
         scroll = null
+        canScrollForward = true
+        canScrollBackward = true
         collectionRows = 0
         collectionCols = 0
         populate(this)
@@ -271,10 +284,14 @@ class CanvasAccess(
             if (collectionRows > 0 && collectionCols > 0) {
                 root.setCollectionInfo(CollectionInfo(collectionRows, collectionCols, false))
             }
-            if (scroll != null) {
+            if (scroll != null && (canScrollForward || canScrollBackward)) {
                 root.setScrollable(true)
-                root.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
-                root.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                if (canScrollForward) {
+                    root.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
+                }
+                if (canScrollBackward) {
+                    root.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                }
             }
             return root
         }
@@ -383,7 +400,10 @@ class CanvasAccess(
             else if (action == ACTION_SCROLL_BACKWARD) -1 else 0
         if (id == HOST_VIEW_ID) {
             if (direction == 0 || scroll == null) return false
-            scroll?.invoke(direction)
+            if ((direction > 0 && !canScrollForward) || (direction < 0 && !canScrollBackward)) {
+                return false
+            }
+            if (scroll?.invoke(direction) != true) return false
             event(HOST_VIEW_ID, TYPE_VIEW_SCROLLED)
             return true
         }

@@ -105,7 +105,7 @@ internal class PageView(
         }
         val max = maxScroll(page)
         if (max > 0f) {
-            out.pages { step ->
+            out.pages(canBackward = scrollY > 0.5f, canForward = scrollY < max - 0.5f) { step ->
                 val jump = maxOf(166f, (contentBottom - contentTop) * 0.75f)
                 val next = (scrollY + step * jump).coerceIn(0f, max)
                 if (next != scrollY) {
@@ -113,6 +113,9 @@ internal class PageView(
                     rebuildTargets(page)
                     access.changed()
                     invalidate()
+                    true
+                } else {
+                    false
                 }
             }
         }
@@ -193,7 +196,7 @@ internal class PageView(
                 val minTop = contentTop + 56f + 16f
                 maxOf(naturalTop, minTop) + i * 134f
             }
-            page == Page.APPEARANCE -> 236f + 166 * i
+            page == Page.APPEARANCE -> 234f + i * 164f
             page == Page.LIBRARY || (page == Page.ACHIEVEMENTS && pages.account.isNotEmpty()) ->
                 347f + 166 * i
             page == Page.SYSTEM -> 281f + 166 * i
@@ -229,7 +232,10 @@ internal class PageView(
             val pad = 20f
             val y = rowY(page, pages.index)
             val top = y - h - pad
-            val bottom = y + h + pad
+            var bottom = y + h + pad
+            if (page == Page.SYSTEM && pages.index == pages.items.lastIndex && info(page) != null) {
+                bottom = maxOf(bottom, infoY(page) + 46f)
+            }
             if (top - scrollY < contentTop) {
                 scrollY = top - contentTop
             } else if (bottom - scrollY > contentBottom) {
@@ -270,14 +276,38 @@ internal class PageView(
         modeLabels.maxOf { paint.draw.measure(it, 40f, paint.draw.heavy) } + checkSpace + 60f
     private val modeWidth = modeStep * modeLabels.size
     private val modeLeft = right - 35f - modeWidth
+    private val densityLabels = TileLayout.Density.entries.map { it.label }
+    private val densityTextSize = if (panel.wide) 40f else 34f
+    private val densityCheckSize = if (panel.wide) 32f else 26f
+    private val densityCheckSpace = densityCheckSize + 8f
+    private val densityStep =
+        run {
+            val maxLabel =
+                densityLabels.maxOf { paint.draw.measure(it, densityTextSize, paint.draw.heavy) }
+            val natural = maxLabel + densityCheckSpace + if (panel.wide) 60f else 40f
+            val labelEnd = left + 130f + paint.draw.measure("Grid size", 46f, paint.draw.bold) + 26f
+            val available = (right - 35f - labelEnd) / densityLabels.size
+            minOf(natural, available)
+        }
+    private val densityWidth = densityStep * densityLabels.size
+    private val densityLeft = right - 35f - densityWidth
     private val chosenTheme
         get() = if (pages.page == Page.DARK) home.darkTheme else home.lightTheme
 
     private fun info(page: Page): String? =
         when (page) {
-            Page.SYSTEM -> "Systematic icons by baxysquare  ·  MIT"
+            Page.SYSTEM ->
+                home.updateStatus.ifEmpty {
+                    val ver = home.appVersion ?: "version unknown"
+                    "KiraKira $ver  ·  Systematic icons by baxysquare  ·  MIT"
+                }
             Page.LIBRARY ->
-                if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"
+                when {
+                    home.reading -> "Scanning library…"
+                    home.screenshotFolder().isNotEmpty() ->
+                        "Screenshots: " + Screenshots.shortFolderLabel(home.screenshotFolder())
+                    else -> "Refresh games and ES-DE artwork"
+                }
             Page.ACHIEVEMENTS -> {
                 val user = pages.account
                 val status = home.achievements.status
@@ -397,6 +427,31 @@ internal class PageView(
                 }
                 continue
             }
+            if (page == Page.APPEARANCE && i == LauncherPages.GRID_SIZE_INDEX) {
+                val y = rowY(page, i) - scrollY
+                val top = maxOf(y - 82f, contentTop)
+                val bottom = minOf(y + 82f, contentBottom)
+                if (bottom > top) {
+                    for (density in TileLayout.Density.entries) {
+                        val x = densityLeft + density.ordinal * densityStep
+                        val isActive = home.density == density
+                        val state = if (isActive) ", active" else ""
+                        targets +=
+                            Target(
+                                "density/$density",
+                                "${density.label} grid size$state",
+                                RectF(x, top, x + densityStep, bottom),
+                                index = if (isActive) LauncherPages.GRID_SIZE_INDEX else -1,
+                                checkable = true,
+                                checked = isActive,
+                                role = CanvasAccess.Role.RADIO,
+                            ) {
+                                pages.density(density)
+                            }
+                    }
+                }
+                continue
+            }
             val rect =
                 when {
                     page == Page.MENU && i == count -> RectF(418f, footerY - 74, 862f, footerY + 74)
@@ -421,6 +476,7 @@ internal class PageView(
                     page.isPalette -> if (item.theme == chosenTheme) ", active" else ""
                     item.theme != null -> ", " + item.theme.label
                     item.detail != null -> ", " + item.detail
+                    item.value != null -> ", " + item.value
                     else -> ""
                 }
             val isSwitch = item.toggle != null
@@ -544,7 +600,10 @@ internal class PageView(
                     continue
                 }
                 val on = pages.index == i
-                val isPressed = pressed?.index == i && !(page == Page.APPEARANCE && i == 0)
+                val isPressed =
+                    pressed?.index == i &&
+                        !(page == Page.APPEARANCE &&
+                            (i == 0 || i == LauncherPages.GRID_SIZE_INDEX))
                 if (on) {
                     c.drawRoundRect(left, y - h, right, y + h, 48f, 48f, focus)
                     draw.edge(c, left, y - h, right, y + h, 48f, withAlpha(accent, 154), 3f)
@@ -558,6 +617,7 @@ internal class PageView(
                 label(c, item.label, left + 130, y, if (page.isPalette) 43f else 46f, ink, LEFT)
                 when {
                     page == Page.APPEARANCE && i == 0 -> modes(c, y)
+                    page == Page.APPEARANCE && i == LauncherPages.GRID_SIZE_INDEX -> densities(c, y)
                     item.theme != null -> {
                         val name = item.theme.shortName
                         val end = right - 133
@@ -581,6 +641,17 @@ internal class PageView(
                     item.toggle != null -> toggle(c, y, item.toggle)
                     item.detail != null -> {
                         label(c, item.detail, right - 110, y, 40f, if (on) ink else muted, RIGHT)
+                        icon(
+                            c,
+                            "caret-right-bold",
+                            right - 64,
+                            y,
+                            28f,
+                            if (on) colors.accentInk else muted,
+                        )
+                    }
+                    item.value != null -> {
+                        label(c, item.value, right - 118, y, 43f, if (on) ink else muted, RIGHT)
                         icon(
                             c,
                             "caret-right-bold",
@@ -677,6 +748,53 @@ internal class PageView(
                     x + if (on) checkSpace / 2 else 0f,
                     y,
                     40f,
+                    if (on) ink else muted,
+                    CENTER,
+                    if (on) draw.heavy else draw.bold,
+                )
+            }
+        }
+
+    private fun densities(c: Canvas, y: Float) =
+        with(paint) {
+            dock.draw(c, densityLeft + densityWidth / 2, y, densityWidth)
+            for ((i, name) in densityLabels.withIndex()) {
+                val density = TileLayout.Density.entries[i]
+                val x = densityLeft + densityStep * (i + .5f)
+                val half = densityStep / 2 - 9
+                val on = density == home.density
+                if (on) {
+                    draw.box(c, x - half, y - 47, x + half, y + 47, 47f, colors.selection)
+                    draw.edge(
+                        c,
+                        x - half,
+                        y - 47,
+                        x + half,
+                        y + 47,
+                        47f,
+                        withAlpha(accent, 148),
+                        3f,
+                    )
+                    val start =
+                        x - (draw.measure(name, densityTextSize, draw.heavy) + densityCheckSpace) / 2
+                    icon(
+                        c,
+                        "check-fat-duotone",
+                        start + densityCheckSize / 2,
+                        y,
+                        densityCheckSize,
+                        highlight,
+                    )
+                }
+                if (pressed?.id == "density/$density") {
+                    c.drawRoundRect(x - half, y - 47, x + half, y + 47, 47f, 47f, pressFill)
+                }
+                label(
+                    c,
+                    name,
+                    x + if (on) densityCheckSpace / 2 else 0f,
+                    y,
+                    densityTextSize,
                     if (on) ink else muted,
                     CENTER,
                     if (on) draw.heavy else draw.bold,

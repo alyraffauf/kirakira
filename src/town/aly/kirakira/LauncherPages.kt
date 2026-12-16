@@ -13,6 +13,7 @@ internal class PageItem(
     val icon: String,
     val label: String,
     val toggle: Boolean? = null,
+    val value: String? = null,
     val theme: Palette.Theme? = null,
     val destination: Page? = null,
     val detail: String? = null,
@@ -35,8 +36,11 @@ internal class LauncherPages(private val home: Home) {
         get() = page != null
 
     private lateinit var panel: PanelLayout
+    val gridPanel
+        get() = panel
+
     val layout
-        get() = TileLayout.forPanel(panel.wide, home.dense, overview = true)
+        get() = TileLayout.forPanel(panel, home.density, overview = true)
 
     private lateinit var controls: FrameLayout
     private var artwork: FrameLayout? = null
@@ -74,7 +78,13 @@ internal class LauncherPages(private val home: Home) {
             when (page) {
                 Page.CONTROLS -> "Done"
                 Page.COMPANION -> "Toggle"
-                Page.LIBRARY -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Rescan"
+                Page.LIBRARY ->
+                    when {
+                        items.getOrNull(index)?.toggle != null -> "Toggle"
+                        items.getOrNull(index)?.value != null -> "Change"
+                        index == 0 -> "Rescan"
+                        else -> "Open"
+                    }
                 Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
                 Page.LIGHT,
                 Page.DARK,
@@ -151,6 +161,7 @@ internal class LauncherPages(private val home: Home) {
                     },
                     PageItem("magnifying-glass-bold", "Search") { leave(home.panels::search) },
                     PageItem("squares-four-fill", "Apps") { leave { home.tab(Browser.APPS) } },
+                    PageItem("timer-duotone", "Activity log") { leave(home.panels::activityLog) },
                     PageItem("folder-simple-plus", "New folder") {
                         leave { home.panels.nameFolder(null, null) }
                     },
@@ -172,6 +183,7 @@ internal class LauncherPages(private val home: Home) {
                     add(PageItem("circle-half-duotone", "Mode") { cycleMode(1) })
                     add(palette("sun-duotone", Page.LIGHT, home.lightTheme))
                     add(palette("moon-stars-duotone", Page.DARK, home.darkTheme))
+                    add(PageItem("grid-four-fill", "Grid size") { cycleDensity(1) })
                     val dual = home.hasSecondDisplay()
                     val lowerLabel = if (dual) "Lower screen wallpaper" else "Home wallpaper"
                     val hasLower = home.hasCustomWallpaper(CustomArt.WallpaperSlot.LOWER)
@@ -251,10 +263,13 @@ internal class LauncherPages(private val home: Home) {
                     },
                     PageItem(
                         "clock-counter-clockwise-bold",
-                        "Sort games by recent",
-                        home.browser.sortOrder == Browser.SortOrder.RECENT,
+                        "Sort games",
+                        value = home.browser.sortOrder.label,
                     ) {
                         home.toggleSortOrder()
+                    },
+                    PageItem("folder-open", "Screenshots folder") {
+                        home.panels.screenshotFolder()
                     },
                 )
             Page.ACHIEVEMENTS ->
@@ -294,6 +309,13 @@ internal class LauncherPages(private val home: Home) {
                     )
                     add(PageItem("folder-open", "Export backup", select = home::exportBackup))
                     add(PageItem("folder-open-fill", "Import backup", select = home::importBackup))
+                    add(
+                        PageItem(
+                            "arrows-clockwise",
+                            "Check for updates",
+                            select = home::checkForUpdates,
+                        )
+                    )
                     add(
                         PageItem("house-simple", "Choose Home app") {
                             androidSettings(Settings.ACTION_HOME_SETTINGS)
@@ -351,6 +373,19 @@ internal class LauncherPages(private val home: Home) {
         mode(modes[Math.floorMod(home.appearance.ordinal + delta, modes.size)])
     }
 
+    fun density(density: TileLayout.Density) {
+        nav.focus(GRID_SIZE_INDEX)
+        if (home.density == density) {
+            refresh()
+        } else {
+            home.setDensity(density)
+        }
+    }
+
+    private fun cycleDensity(delta: Int) {
+        density(home.density.next(delta))
+    }
+
     fun key(code: Int): Boolean {
         when {
             home.isCancel(code) -> back()
@@ -375,6 +410,10 @@ internal class LauncherPages(private val home: Home) {
                     }
                 if (page == Page.APPEARANCE && index == 0 && dx != 0) {
                     cycleMode(dx)
+                } else if (page == Page.APPEARANCE && index == GRID_SIZE_INDEX && dx != 0) {
+                    cycleDensity(dx)
+                } else if (page == Page.LIBRARY && items.getOrNull(index)?.value != null && dx != 0) {
+                    home.toggleSortOrder(dx)
                 } else {
                     val previous = index
                     nav.move(dx, if (page?.isPalette == true) dx + dy else dy, items.size, layout)
@@ -468,6 +507,7 @@ internal class LauncherPages(private val home: Home) {
     }
 
     companion object {
+        internal const val GRID_SIZE_INDEX = 3
         private const val STATE_PAGES = "pages.stack"
         private const val STATE_INDICES = "pages.indices"
     }

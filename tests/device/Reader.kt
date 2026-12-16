@@ -180,6 +180,29 @@ class Reader : Instrumentation() {
         val selected = game().label
         key(KeyEvent.KEYCODE_BUTTON_X)
         find("Play")
+        val screenshots =
+            nodes.firstOrNull { it.isClickable && it.label.startsWith("Screenshots,") }
+        if (screenshots != null) {
+            focused(screenshots.label)
+            key(KeyEvent.KEYCODE_BUTTON_A)
+            find("Close screenshot viewer")
+            val total =
+                Regex("""Screenshots, (\d+) available""")
+                    .find(screenshots.label)
+                    ?.groupValues
+                    ?.get(1)
+                    ?.toIntOrNull() ?: 1
+            find("Screenshot 1 of $total")
+            if (total > 1) {
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                find("Screenshot 2 of $total")
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                find("Screenshot 1 of $total")
+            }
+            key(KeyEvent.KEYCODE_BUTTON_B)
+            focused(screenshots.label)
+            stick(1f)
+        }
         val achievements = nodes.firstOrNull { it.label.startsWith("Achievements ") }
         if (achievements != null) {
             focused(achievements.label)

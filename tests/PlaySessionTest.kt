@@ -149,5 +149,13 @@ object PlaySessionTest {
         check(PlaySession.formatPlaytime(7_200_000L) == "2h")
         check(PlaySession.formatPlaytime(7_320_000L) == "2h 2m")
         check(PlaySession.formatPlaytime(86_400_000L) == "24h")
+
+        check(PlaySession.playCount(gbaGame, prefs) == 0)
+        check(PlaySession.formatPlayStats(0L, 0) == "")
+        check(PlaySession.formatPlayStats(8_100_000L, 0) == "Played 2h 15m")
+        check(PlaySession.formatPlayStats(8_100_000L, 1) == "Played 2h 15m · 1 session")
+        check(PlaySession.formatPlayStats(8_100_000L, 4) == "Played 2h 15m · 4 sessions")
+        check(PlaySession.formatPlayStats(30_000L, 1) == "Played <1m · 1 session")
+        check(PlaySession.formatPlayStats(0L, 3) == "3 sessions")
     }
 }
