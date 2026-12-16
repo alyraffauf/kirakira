@@ -17,6 +17,7 @@ object PropertySuite {
                 "art" to ArtProperties::run,
                 "scan" to { _, _ -> ScanProperties.run() },
                 "manual" to ManualProperties::run,
+                "embedded" to EmbeddedArtProperties::run,
             )
         require(selected == "all" || selected in suites) { "Choose a suite from ${suites.keys}" }
         for ((name, run) in suites) {
