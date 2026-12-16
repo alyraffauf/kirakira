@@ -348,6 +348,26 @@ object NowPlayingTest {
         check(some == NowPlayingStore.CloseResult(1, 0, 1))
         check("org.shared" !in commands)
         check(partial.sessions().single().entryKey == "first")
+
+        // The second game closes first. Its launch callback can run during a later remote stop.
+        for (relaunchDuring in listOf("org.first", "org.shared")) {
+            val relaunched = games()
+            relaunched.recordCompanionApp("second", "org.reused")
+            commands.clear()
+            val closed = relaunched.closeAll(relaunched.sessions(), true) { pkg ->
+                commands.add(pkg)
+                if (pkg == relaunchDuring) {
+                    relaunched.recordLaunch("second", "second", "", "org.second", "", "", 2L, true, true)
+                    check(relaunched.recordCompanionApp("second", "org.reused"))
+                }
+                true
+            }
+            check(commands == listOf("org.second", "org.first", "org.shared")) {
+                "Relaunch during $relaunchDuring stopped $commands"
+            }
+            check(closed == NowPlayingStore.CloseResult(2, 1, 0))
+            check(relaunched.sessions().single().entryKey == "second")
+        }
     }
 
     private fun verifyGenerationScopedPruneDead() {
