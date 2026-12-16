@@ -199,7 +199,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val item = snapshot.item
         if (
             item != null &&
-                (item.hero != null || item.logo != null) &&
+                home.art.expectsScene(item) &&
                 (snapshot.scene == null || snapshot.scene.item !== item)
         ) {
             snapshot.release()

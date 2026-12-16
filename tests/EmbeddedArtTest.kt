@@ -456,6 +456,59 @@ object EmbeddedArtTest {
         check(romDir.listFiles()?.map { it.name }?.sorted() == listOf("Dynamic.pbp", "Recover.pbp")) {
             "ROM directory was modified: ${romDir.listFiles()?.map { it.name }}"
         }
+
+        // Disk cache budget evicts oldest PNGs when ROM updates accumulate.
+        val boundedDir = File(root, "bounded-cache")
+        val smallBudget = (redPng.size + greenPng.size + 10).toLong()
+        val bounded = EmbeddedArt(boundedDir, maxCacheBytes = smallBudget)
+        val r1 = File(romDir, "Cap1.pbp").apply {
+            writeBytes(buildPbp(icon0 = redPng, pic1 = ByteArray(0)))
+            setLastModified(t0)
+        }
+        val r2 = File(romDir, "Cap2.pbp").apply {
+            writeBytes(buildPbp(icon0 = greenPng, pic1 = ByteArray(0)))
+            setLastModified(t0 + 1_000L)
+        }
+        val r3 = File(romDir, "Cap3.pbp").apply {
+            writeBytes(buildPbp(icon0 = bluePng, pic1 = ByteArray(0)))
+            setLastModified(t0 + 2_000L)
+        }
+        val c1 = checkNotNull(bounded.resolve(r1, EmbeddedArt.Kind.COVER))
+        c1.setLastModified(t0)
+        val c2 = checkNotNull(bounded.resolve(r2, EmbeddedArt.Kind.COVER))
+        c2.setLastModified(t0 + 1_000L)
+        val c3 = checkNotNull(bounded.resolve(r3, EmbeddedArt.Kind.COVER))
+        check(c3.isFile) { "Most recently extracted file must survive eviction" }
+        val totalCached = boundedDir.listFiles().orEmpty().filter { it.name.endsWith(".png") }.sumOf { it.length() }
+        check(totalCached <= smallBudget) { "Cache exceeded budget: $totalCached > $smallBudget" }
+        check(!c1.exists()) { "Oldest cached PNG should have been evicted" }
+
+        // Truncated 33-byte PNG header without IDAT/IEND must be rejected before caching.
+        val truncatedHeader = ByteArray(33)
+        System.arraycopy(redPng, 0, truncatedHeader, 0, 33)
+        check(!EmbeddedArt.isValidPngPayload(truncatedHeader)) {
+            "33-byte header-only PNG without IDAT/IEND must be rejected"
+        }
+        val truncPbp = File(romDir, "TruncPng.pbp").apply {
+            writeBytes(buildPbp(icon0 = truncatedHeader, pic1 = ByteArray(0)))
+        }
+        check(art.resolve(truncPbp, EmbeddedArt.Kind.COVER) == null) {
+            "Truncated PNG inside PBP must not be cached"
+        }
+
+        // Oversized ZIP central directory rejected before opening ZipFile.
+        val badZip = File(romDir, "HugeDir.zip")
+        val eocd = ByteArray(22)
+        eocd[0] = 0x50; eocd[1] = 0x4B; eocd[2] = 0x05; eocd[3] = 0x06
+        // totalEntries = 2000 (> MAX_ZIP_ENTRIES 1024)
+        eocd[8] = 0xD0.toByte(); eocd[9] = 0x07
+        eocd[10] = 0xD0.toByte(); eocd[11] = 0x07
+        badZip.writeBytes(eocd)
+        check(!EmbeddedArt.hasSafeZipCentralDirectory(badZip)) {
+            "ZIP with >1024 central directory entries must fail pre-check"
+        }
+        check(art.resolve(badZip, EmbeddedArt.Kind.COVER) == null)
+        r1.delete(); r2.delete(); r3.delete(); truncPbp.delete(); badZip.delete()
     }
 
     private fun testExternalArtworkPrecedence(root: File) {

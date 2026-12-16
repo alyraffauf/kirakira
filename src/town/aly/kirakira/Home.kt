@@ -519,6 +519,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         hero?.bind()
+                        hero?.controlsChanged()
                     }
                 },
                 { paper ->

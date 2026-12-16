@@ -903,6 +903,9 @@ class Artwork(
         loading.entries.removeIf { !isStillNeeded(it.key) && scenes.remove(it.value) }
     }
 
+    fun expectsScene(item: Entry): Boolean =
+        item.hero != null || item.logo != null || embedded.mayHaveHero(item)
+
     private fun preload(item: Entry?, priority: Int) {
         if (
             closed ||
@@ -936,10 +939,9 @@ class Artwork(
                             ready.release()
                             return@post
                         }
-                        val hadExternalScene = item.hero != null || item.logo != null
                         if (item === wanted) setCurrent(ready)
                         cache.put(item, ready)
-                        if (item === wanted && (!ready.usesTile || hadExternalScene)) sceneReady()
+                        if (item === wanted) sceneReady()
                         else if (item === neighbor && !ready.usesTile) pageChanged()
                     }
                 },

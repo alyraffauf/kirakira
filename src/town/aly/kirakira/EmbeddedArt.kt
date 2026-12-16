@@ -18,11 +18,16 @@ import java.util.zip.ZipFile
  * ROM path, size, and mtime. External ES-DE/Cocoon artwork always takes precedence and ROM
  * directories are never modified.
  */
-internal class EmbeddedArt(private val cacheDir: File) {
+internal class EmbeddedArt(
+    private val cacheDir: File,
+    private val maxCacheBytes: Long = DEFAULT_MAX_CACHE_BYTES,
+) {
     enum class Kind(val tag: String) {
         COVER("cover"),
         HERO("hero"),
     }
+
+    private val cacheLock = Any()
 
     // Bounded in-memory negative cache keyed by (path, size, mtime, kind) so ROMs without
     // embedded art are never re-parsed while scrolling, yet invalidate when the ROM changes.
@@ -101,7 +106,10 @@ internal class EmbeddedArt(private val cacheDir: File) {
 
             val key = cacheKey(rom, size, mtime, kind)
             val cached = File(cacheDir, "${key}_${kind.tag}.png")
-            if (cached.isFile && cached.length() > 0L) return cached
+            if (cached.isFile && cached.length() > 0L) {
+                cached.setLastModified(System.currentTimeMillis())
+                return cached
+            }
             if (misses.containsKey(key)) return null
 
             val pngBytes: ByteArray? =
@@ -131,36 +139,69 @@ internal class EmbeddedArt(private val cacheDir: File) {
         if (!cacheDir.isDirectory && !cacheDir.mkdirs() && !cacheDir.isDirectory) return null
         val temp = File.createTempFile("art-", ".tmp", cacheDir)
         var moved = false
+        var written: File? = null
         try {
             FileOutputStream(temp).use { out ->
                 out.write(bytes)
             }
             if (temp.renameTo(target)) {
                 moved = true
-                return target
+                written = target
+            } else if (target.isFile && target.length() > 0L) {
+                written = target
+            } else {
+                // Fallback replace when renameTo cannot overwrite an empty/stale file on some filesystems.
+                target.delete()
+                if (temp.renameTo(target)) {
+                    moved = true
+                    written = target
+                }
             }
-            if (target.isFile && target.length() > 0L) {
-                return target
-            }
-            // Fallback replace when renameTo cannot overwrite an empty/stale file on some filesystems.
-            target.delete()
-            if (temp.renameTo(target)) {
-                moved = true
-                return target
-            }
-            return null
         } finally {
             if (!moved) temp.delete()
+        }
+        if (written != null) {
+            written.setLastModified(System.currentTimeMillis())
+            pruneCache(keep = written)
+        }
+        return written
+    }
+
+    private fun pruneCache(keep: File) {
+        if (maxCacheBytes <= 0L) return
+        synchronized(cacheLock) {
+            val files = cacheDir.listFiles() ?: return
+            val pngs = ArrayList<File>(files.size)
+            var total = 0L
+            for (file in files) {
+                if (!file.isFile) continue
+                if (file.name.endsWith(".png")) {
+                    pngs.add(file)
+                    total += file.length().coerceAtLeast(0L)
+                }
+            }
+            if (total <= maxCacheBytes) return
+            pngs.sortBy { it.lastModified() }
+            for (file in pngs) {
+                if (total <= maxCacheBytes) break
+                if (file == keep) continue
+                val len = file.length().coerceAtLeast(0L)
+                if (file.delete()) {
+                    total -= len
+                }
+            }
         }
     }
 
     companion object {
         private const val CACHE_VERSION = "v1"
         private const val MAX_MISS_CACHE = 512
+        internal const val DEFAULT_MAX_CACHE_BYTES = 32L * 1024L * 1024L
 
         internal const val MAX_EMBEDDED_PNG_BYTES = 4L * 1024L * 1024L
-        private const val PNG_MIN_BYTES = 33L
+        private const val PNG_MIN_BYTES = 57L // 8 sig + 25 IHDR + 12 IDAT + 12 IEND
         private const val MAX_PNG_DIMENSION = 4096
+        private const val MAX_PNG_CHUNKS = 4096
 
         private const val NDS_HEADER_MIN = 0x6C
         private const val NDS_HEADER_READ = 0x200
@@ -174,6 +215,9 @@ internal class EmbeddedArt(private val cacheDir: File) {
         private const val MAX_NDS_ROM_BYTES = 512L * 1024L * 1024L
         private const val MAX_ZIP_NDS_READ_BYTES = 128L * 1024L * 1024L
         private const val MAX_ZIP_ENTRIES = 1024
+        private const val MAX_ZIP_CENTRAL_DIR_BYTES = 2L * 1024L * 1024L
+        private const val ZIP_EOCD_MIN_SIZE = 22
+        private const val ZIP_EOCD_MAX_SEARCH = 65_535 + ZIP_EOCD_MIN_SIZE
         private const val MAX_ZIP_EXPANSION_RATIO = 100L
         private const val ZIP_UNCONDITIONAL_ALLOW_BYTES = 1024L * 1024L
 
@@ -250,32 +294,109 @@ internal class EmbeddedArt(private val cacheDir: File) {
 
         private fun isValidPngFile(file: File, size: Long): Boolean {
             if (size < PNG_MIN_BYTES || size > MAX_EMBEDDED_PNG_BYTES) return false
-            val header = ByteArray(PNG_MIN_BYTES.toInt())
+            val bytes = ByteArray(size.toInt())
             FileInputStream(file).use { input ->
-                if (readFullyBounded(input, header, 0, header.size) != header.size) return false
+                if (readFullyBounded(input, bytes, 0, bytes.size) != bytes.size) return false
             }
-            return isValidPngHeader(header)
+            return isValidPngPayload(bytes)
         }
 
-        internal fun isValidPngHeader(bytes: ByteArray): Boolean {
-            if (bytes.size < PNG_MIN_BYTES.toInt()) return false
+        internal fun isValidPngPayload(bytes: ByteArray): Boolean {
+            if (bytes.size < PNG_MIN_BYTES.toInt() || bytes.size.toLong() > MAX_EMBEDDED_PNG_BYTES) {
+                return false
+            }
             for (i in PNG_SIGNATURE.indices) {
                 if (bytes[i] != PNG_SIGNATURE[i]) return false
             }
-            // PNG spec mandates IHDR as the first chunk with length 13.
-            val ihdrLen = be32(bytes, 8)
-            if (ihdrLen != 13) return false
-            if (
-                bytes[12] != 'I'.code.toByte() ||
-                    bytes[13] != 'H'.code.toByte() ||
-                    bytes[14] != 'D'.code.toByte() ||
-                    bytes[15] != 'R'.code.toByte()
-            ) {
+            var pos = 8
+            var chunkIndex = 0
+            var hasIdat = false
+            while (pos + 12 <= bytes.size && chunkIndex < MAX_PNG_CHUNKS) {
+                val len = be32(bytes, pos)
+                if (len < 0) return false
+                val dataStart = pos + 8
+                val nextPos = dataStart.toLong() + len.toLong() + 4L
+                if (nextPos > bytes.size.toLong()) return false
+                val type0 = bytes[pos + 4]
+                val type1 = bytes[pos + 5]
+                val type2 = bytes[pos + 6]
+                val type3 = bytes[pos + 7]
+                if (chunkIndex == 0) {
+                    if (
+                        len != 13 ||
+                            type0 != 'I'.code.toByte() ||
+                            type1 != 'H'.code.toByte() ||
+                            type2 != 'D'.code.toByte() ||
+                            type3 != 'R'.code.toByte()
+                    ) {
+                        return false
+                    }
+                    val width = be32(bytes, dataStart)
+                    val height = be32(bytes, dataStart + 4)
+                    if (width !in 1..MAX_PNG_DIMENSION || height !in 1..MAX_PNG_DIMENSION) {
+                        return false
+                    }
+                } else if (
+                    type0 == 'I'.code.toByte() &&
+                        type1 == 'D'.code.toByte() &&
+                        type2 == 'A'.code.toByte() &&
+                        type3 == 'T'.code.toByte()
+                ) {
+                    if (len > 0) hasIdat = true
+                } else if (
+                    type0 == 'I'.code.toByte() &&
+                        type1 == 'E'.code.toByte() &&
+                        type2 == 'N'.code.toByte() &&
+                        type3 == 'D'.code.toByte()
+                ) {
+                    return len == 0 && hasIdat
+                }
+                pos = nextPos.toInt()
+                chunkIndex++
+            }
+            return false
+        }
+
+        internal fun hasSafeZipCentralDirectory(zipFile: File): Boolean {
+            RandomAccessFile(zipFile, "r").use { raf ->
+                val fileLen = raf.length()
+                if (fileLen < ZIP_EOCD_MIN_SIZE.toLong()) return false
+                val readLen = minOf(fileLen, ZIP_EOCD_MAX_SEARCH.toLong()).toInt()
+                val tail = ByteArray(readLen)
+                raf.seek(fileLen - readLen)
+                raf.readFully(tail)
+                var pos = readLen - ZIP_EOCD_MIN_SIZE
+                while (pos >= 0) {
+                    if (
+                        tail[pos] == 0x50.toByte() &&
+                            tail[pos + 1] == 0x4B.toByte() &&
+                            tail[pos + 2] == 0x05.toByte() &&
+                            tail[pos + 3] == 0x06.toByte()
+                    ) {
+                        val commentLen = le16Unsigned(tail, pos + 20)
+                        if (pos + ZIP_EOCD_MIN_SIZE + commentLen == readLen) {
+                            val entriesOnDisk = le16Unsigned(tail, pos + 8)
+                            val totalEntries = le16Unsigned(tail, pos + 10)
+                            val cdSize = le32Unsigned(tail, pos + 12)
+                            val cdOffset = le32Unsigned(tail, pos + 16)
+                            if (
+                                entriesOnDisk == 0xFFFF ||
+                                    totalEntries == 0xFFFF ||
+                                    cdSize == 0xFFFFFFFFL ||
+                                    cdOffset == 0xFFFFFFFFL
+                            ) {
+                                return false
+                            }
+                            if (totalEntries == 0 || totalEntries > MAX_ZIP_ENTRIES) return false
+                            if (cdSize == 0L || cdSize > MAX_ZIP_CENTRAL_DIR_BYTES) return false
+                            if (cdOffset > fileLen || cdSize > fileLen - cdOffset) return false
+                            return true
+                        }
+                    }
+                    pos--
+                }
                 return false
             }
-            val width = be32(bytes, 16)
-            val height = be32(bytes, 20)
-            return width in 1..MAX_PNG_DIMENSION && height in 1..MAX_PNG_DIMENSION
         }
 
         private fun extractNdsIconPng(rom: File): ByteArray? {
@@ -315,6 +436,7 @@ internal class EmbeddedArt(private val cacheDir: File) {
         }
 
         private fun extractZippedNdsIconPng(zipFile: File): ByteArray? {
+            if (!hasSafeZipCentralDirectory(zipFile)) return null
             try {
                 ZipFile(zipFile).use { zip ->
                     val entries = zip.entries()
@@ -461,7 +583,7 @@ internal class EmbeddedArt(private val cacheDir: File) {
                 val payload = ByteArray(size.toInt())
                 raf.seek(start)
                 raf.readFully(payload)
-                return if (isValidPngHeader(payload)) payload else null
+                return if (isValidPngPayload(payload)) payload else null
             }
         }
 
@@ -522,7 +644,7 @@ internal class EmbeddedArt(private val cacheDir: File) {
                 val payload = ByteArray(artEntry.size.toInt())
                 raf.seek(offset)
                 raf.readFully(payload)
-                return if (isValidPngHeader(payload)) payload else null
+                return if (isValidPngPayload(payload)) payload else null
             }
         }
 
