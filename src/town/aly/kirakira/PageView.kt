@@ -181,7 +181,9 @@ internal class PageView(
                 maxOf(naturalTop, minTop) + i * 134f
             }
             page == Page.APPEARANCE -> 480f + (i - 1) * 204
-            page == Page.LIBRARY || (page == Page.ACHIEVEMENTS && pages.account.isNotEmpty()) ->
+            page == Page.LIBRARY ||
+                page == Page.SCRAPER ||
+                (page == Page.ACHIEVEMENTS && pages.account.isNotEmpty()) ->
                 347f + 166 * i
             page == Page.SYSTEM -> 281f + 166 * i
             else -> 272f + 195 * i
@@ -265,6 +267,7 @@ internal class PageView(
             Page.SYSTEM -> "Systematic icons by baxysquare  ·  MIT"
             Page.LIBRARY ->
                 if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"
+            Page.SCRAPER -> home.scraper.summaryStatus()
             Page.ACHIEVEMENTS -> {
                 val user = pages.account
                 val status = home.achievements.status

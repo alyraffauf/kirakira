@@ -129,6 +129,7 @@ internal class PagePreview(
                     else -> "Stays bright while idle"
                 }
             Page.LIBRARY -> if (home.reading) "Scanning library…" else "Scan games and artwork"
+            Page.SCRAPER -> home.scraper.summaryStatus()
             Page.ACHIEVEMENTS -> pages.account.ifEmpty { "Connect to RetroAchievements" }
             Page.CONTROLS -> "Controller and touch shortcuts"
             else -> "Displays, Home app and Android settings"
@@ -227,6 +228,7 @@ internal class PagePreview(
             val glyph =
                 when (section) {
                     Page.LIBRARY -> "folder-open-fill"
+                    Page.SCRAPER -> "sparkle-duotone"
                     Page.ACHIEVEMENTS -> "trophy-fill"
                     Page.CONTROLS -> "game-controller-fill"
                     else -> "gear-six-fill"

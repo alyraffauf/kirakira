@@ -63,6 +63,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
+    lateinit var scraper: Scraper
     lateinit var panels: Panels
     var subtitle = ""
     var clock = ""
@@ -210,6 +211,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         prepareUi()
         achievements = Achievements(this)
+        scraper = Scraper(this)
         immersive(window)
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, ::back)
     }
@@ -321,21 +323,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
-    private fun isExcludedBackupPref(key: String): Boolean {
-        val lower = key.lowercase(Locale.ROOT)
-        return key == "shelf.v1" ||
-            key == "shelf.v1.backup" ||
-            lower.contains("account") ||
-            lower.contains("apikey") ||
-            lower.contains("api_key") ||
-            lower.contains("token") ||
-            lower.contains("secret") ||
-            lower.contains("password") ||
-            lower.startsWith("ra.") ||
-            lower.startsWith("ra_") ||
-            lower == "key" ||
-            lower == "iv"
-    }
+    private fun isExcludedBackupPref(key: String): Boolean =
+        Companion.isExcludedBackupPref(key)
 
     private fun writeBackup(uri: Uri) {
         ShelfStore.save(prefs, browser.shelf)
@@ -890,6 +879,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         main.removeCallbacksAndMessages(null)
         loader.shutdown()
         achievements.close()
+        if (::scraper.isInitialized) scraper.close()
         art.close()
         heroRenderer.shutdown()
         super.onDestroy()
@@ -1376,6 +1366,61 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    fun scrapeGame(target: Entry) {
+        val item = browser.index[target.key] ?: target
+        scraper.scrapeSingle(item) { entry, result ->
+            applyScrapeResult(entry, result, showFeedback = true)
+        }
+    }
+
+    fun scrapeMissingArtwork() {
+        if (!browser.loaded()) {
+            message("Scan your library first.")
+            return
+        }
+        scraper.scrapeMissing(
+            browser.library.games,
+            onGameUpdated = { entry, result ->
+                applyScrapeResult(entry, result, showFeedback = false)
+            },
+            onFinished = { summary ->
+                changed()
+                companion?.refreshLibrary()
+                message(summary)
+            },
+        )
+    }
+
+    private fun applyScrapeResult(
+        entry: Entry,
+        result: Scraper.GameScrapeResult,
+        showFeedback: Boolean,
+    ) {
+        val live = browser.index[entry.key] ?: entry
+        if (result.coverUpdated) live.cover = result.cover
+        if (result.heroUpdated) live.hero = result.hero
+        if (result.logoUpdated) live.logo = result.logo
+        if (result.metadataUpdated) live.mergeMetadata(result.metadata)
+        if (result.anyArtworkUpdated) {
+            art.forget(live)
+            browser.refreshFoldersFor(live)
+            changed()
+            companion?.refreshLibrary()
+        }
+        if (showFeedback) {
+            val feedback =
+                when {
+                    result.anyArtworkUpdated && result.metadataUpdated ->
+                        "Updated artwork and metadata for ${entry.title}"
+                    result.anyArtworkUpdated -> "Updated artwork for ${entry.title}"
+                    result.metadataUpdated -> "Updated metadata for ${entry.title}"
+                    result.error != null -> result.error
+                    else -> "No new artwork found for ${entry.title}"
+                }
+            message(feedback)
+        }
+    }
+
     fun message(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
@@ -1452,6 +1497,34 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        internal fun isExcludedBackupPref(key: String): Boolean {
+            val lower = key.lowercase(Locale.ROOT)
+            return key == "shelf.v1" ||
+                key == "shelf.v1.backup" ||
+                lower.contains("account") ||
+                lower.contains("apikey") ||
+                lower.contains("api_key") ||
+                lower.contains("token") ||
+                lower.contains("secret") ||
+                lower.contains("password") ||
+                lower.contains("scraper") ||
+                lower.contains("steamgrid") ||
+                lower.contains("sgdb") ||
+                lower.contains("screenscraper") ||
+                lower.contains("devid") ||
+                lower.contains("dev_id") ||
+                lower.contains("devpass") ||
+                lower.contains("dev_pass") ||
+                lower.startsWith("ra.") ||
+                lower.startsWith("ra_") ||
+                lower.startsWith("ss.") ||
+                lower.startsWith("ss_") ||
+                lower.endsWith("_iv") ||
+                lower.endsWith("_key") ||
+                lower == "key" ||
+                lower == "iv"
+        }
 
         @Suppress("DEPRECATION")
         fun immersive(w: Window) {

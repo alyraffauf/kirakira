@@ -73,7 +73,14 @@ internal class LauncherPages(private val home: Home) {
             when (page) {
                 Page.CONTROLS -> "Done"
                 Page.COMPANION -> "Toggle"
-                Page.LIBRARY -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Rescan"
+                Page.LIBRARY ->
+                    when {
+                        items.getOrNull(index)?.toggle != null -> "Toggle"
+                        items.getOrNull(index)?.destination != null -> "Open"
+                        else -> "Rescan"
+                    }
+                Page.SCRAPER ->
+                    if (home.scraper.batchRunning && index == 0) "Cancel" else "Select"
                 Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
                 Page.LIGHT,
                 Page.DARK,
@@ -209,6 +216,45 @@ internal class LauncherPages(private val home: Home) {
                         home.browser.sortOrder == Browser.SortOrder.RECENT,
                     ) {
                         home.toggleSortOrder()
+                    },
+                    PageItem("sparkle-duotone", "Scraper", destination = Page.SCRAPER) {
+                        enter(Page.SCRAPER)
+                    },
+                )
+            Page.SCRAPER ->
+                listOf(
+                    if (home.scraper.batchRunning) {
+                        PageItem("x-bold", "Cancel scraping") { home.scraper.cancelBatch() }
+                    } else {
+                        PageItem("arrows-clockwise", "Scrape missing artwork") {
+                            home.scrapeMissingArtwork()
+                        }
+                    },
+                    if (home.scraper.account.hasSteamGridDb()) {
+                        PageItem(
+                            "check-fat-duotone",
+                            "SteamGridDB  ·  Connected",
+                            select = home.panels::steamGridDbManage,
+                        )
+                    } else {
+                        PageItem(
+                            "link-bold",
+                            "Connect SteamGridDB",
+                            select = home.panels::steamGridDbSignin,
+                        )
+                    },
+                    if (home.scraper.account.hasScreenScraper()) {
+                        PageItem(
+                            "check-fat-duotone",
+                            "ScreenScraper  ·  ${home.scraper.account.screenScraperUsername()}",
+                            select = home.panels::screenScraperManage,
+                        )
+                    } else {
+                        PageItem(
+                            "link-bold",
+                            "Connect ScreenScraper",
+                            select = home.panels::screenScraperSignin,
+                        )
                     },
                 )
             Page.ACHIEVEMENTS ->
@@ -374,6 +420,13 @@ internal class LauncherPages(private val home: Home) {
             if (section == Page.ACHIEVEMENTS && account.isEmpty() != (items.size == 1)) {
                 refresh()
                 return
+            }
+            if (section == Page.SCRAPER) {
+                val updated = options(Page.SCRAPER)
+                if (updated.map { it.label } != items.map { it.label }) {
+                    refresh()
+                    return
+                }
             }
             content?.accessibilityNodeProvider?.changed()
             content?.invalidate()

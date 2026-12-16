@@ -862,6 +862,7 @@ class Artwork(
     }
 
     fun forget(item: Entry) {
+        icons.forget(item)
         cache.remove(item)
         if (current?.item === item) {
             setCurrent(null)

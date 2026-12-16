@@ -100,6 +100,13 @@ internal class TileCache<Icon : Any>(
         schedule()
     }
 
+    fun forget(item: Entry) {
+        icons.remove(item)
+        if (decoding === item) {
+            generation++
+        }
+    }
+
     fun clear() {
         generation++
         visible.clear()

@@ -22,9 +22,11 @@ class Library {
     var fingerprint: String = ""
         private set
     private val roots: List<File>
+    private val scrapedStore: ScraperStore?
 
     constructor() {
         roots = emptyList()
+        scrapedStore = null
     }
 
     constructor(
@@ -33,14 +35,17 @@ class Library {
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
+        scrapedRoot: File? = null,
     ) {
         roots = storage(root, internal)
+        scrapedStore = scrapedRoot?.let(::ScraperStore)
         scan(root, prefs, parsers, catalog)
     }
 
     constructor(context: Context, prefs: SharedPreferences) {
         val root = findLibrary(context)
         roots = storage(root, Environment.getExternalStorageDirectory())
+        scrapedStore = ScraperStore(context.filesDir)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
         val appScan = Thread({ readApps(context, prefs) }, "KiraKira-Apps")
         appScan.start()
@@ -283,9 +288,10 @@ class Library {
         val metadata = parse(system, directory, parsers, out.warnings)
         val files = candidates(directory, system, metadata, out.warnings)
         if (files.isEmpty()) return
-        val covers = artwork(system, "icon", "covers", "miximages", "3dboxes")
-        val heroes = artwork(system, "hero", "fanart")
-        val logos = artwork(system, "logo", "marquees")
+        val covers = artwork(system, "icon", ScraperStore.Slot.COVER, "covers", "miximages", "3dboxes")
+        val heroes = artwork(system, "hero", null, "fanart")
+        val logos = artwork(system, "logo", ScraperStore.Slot.LOGO, "marquees")
+        val scrapedMeta = scrapedStore?.readMetadata(system.folder).orEmpty()
         var shots: ArtworkIndex? = null
         val entries = ArrayList<Entry>(files.size)
         val allowUnlistedZip = system.supportsExtension("zip")
@@ -296,19 +302,27 @@ class Library {
             // A patch release beside its extracted executable isn't another game.
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
-            val item = Entry(system, file, metadata[file].orEmpty(), relative)
+            val mergedMeta =
+                ScraperStore.mergeMetadata(
+                    metadata[file].orEmpty(),
+                    scrapedMeta[relative].orEmpty(),
+                )
+            val item = Entry(system, file, mergedMeta, relative)
             if ("true" == item.field("hidden")) continue
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
             item.logo = logos.resolve(relStem, name)
             if (item.hero == null) {
                 if (shots == null) {
-                    shots = artwork(system, "screenshot_gameplay", "screenshots", "titlescreens")
+                    shots = artwork(system, "screenshot_gameplay", null, "screenshots", "titlescreens")
                     for (volume in roots) addArtwork(
                         shots,
                         File(volume, "Cocoon/downloaded_media/" + system.folder),
                         "screenshot_title",
                     )
+                    scrapedStore?.let { store ->
+                        addArtwork(shots, store.mediaDir(system.folder), ScraperStore.Slot.HERO.folder)
+                    }
                 }
                 item.hero = shots.resolve(relStem, name)
             }
@@ -358,6 +372,7 @@ class Library {
     private fun artwork(
         system: Platform,
         fallback: String,
+        scrapedSlot: ScraperStore.Slot?,
         vararg folders: String,
     ): ArtworkIndex {
         val index = ArtworkIndex()
@@ -371,6 +386,11 @@ class Library {
             File(volume, "Cocoon/downloaded_media/" + system.folder),
             fallback,
         )
+        if (scrapedSlot != null) {
+            scrapedStore?.let { store ->
+                addArtwork(index, store.mediaDir(system.folder), scrapedSlot.folder)
+            }
+        }
         return index
     }
 
