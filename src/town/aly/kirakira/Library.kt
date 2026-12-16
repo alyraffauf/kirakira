@@ -457,6 +457,7 @@ class Library {
                                     index,
                                     scrapedStore.mediaDir(system.folder),
                                     ScraperStore.Slot.HERO.folder,
+                                    maxDepth = Int.MAX_VALUE,
                                 )
                             }
                     }
@@ -540,31 +541,47 @@ class Library {
         if (scrapedSlot != null) {
             scrapedStore?.let { store ->
                 val scraped = ArtworkIndex()
-                addArtwork(scraped, store.mediaDir(system.folder), scrapedSlot.folder)
+                addArtwork(
+                    scraped,
+                    store.mediaDir(system.folder),
+                    scrapedSlot.folder,
+                    maxDepth = Int.MAX_VALUE,
+                )
                 tiers.add(scraped)
             }
         }
         return TieredArtworkIndex(tiers)
     }
 
-    private fun addArtwork(index: ArtworkIndex, media: File, vararg folders: String) {
+    private fun addArtwork(
+        index: ArtworkIndex,
+        media: File,
+        vararg folders: String,
+        maxDepth: Int = MAX_ARTWORK_DEPTH,
+    ) {
         for (folder in folders) {
             val base = File(media, folder)
             if (!base.isDirectory) continue
-            scanArtworkDir(index, base, "", 0)
+            scanArtworkDir(index, base, "", 0, maxDepth)
         }
     }
 
-    private fun scanArtworkDir(index: ArtworkIndex, dir: File, prefix: String, depth: Int) {
+    private fun scanArtworkDir(
+        index: ArtworkIndex,
+        dir: File,
+        prefix: String,
+        depth: Int,
+        maxDepth: Int = MAX_ARTWORK_DEPTH,
+    ) {
         val list = dir.listFiles() ?: return
         list.sortBy { it.name }
         for (file in list) {
             val name = file.name
             if (name.startsWith(".")) continue
             if (file.isDirectory) {
-                if (depth < MAX_ARTWORK_DEPTH) {
+                if (depth < maxDepth && !Files.isSymbolicLink(file.toPath())) {
                     val nextPrefix = if (prefix.isEmpty()) name else "$prefix/$name"
-                    scanArtworkDir(index, file, nextPrefix, depth + 1)
+                    scanArtworkDir(index, file, nextPrefix, depth + 1, maxDepth)
                 }
                 continue
             }

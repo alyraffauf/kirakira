@@ -7,19 +7,23 @@ import java.lang.reflect.Proxy
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.security.GeneralSecurityException
+import java.util.Base64
 import org.json.JSONObject
 import org.kxml2.io.KXmlParser
 
 object ScraperTest {
     private val SAMPLE_PNG =
-        byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D)
-    private val SAMPLE_JPG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        Base64.getDecoder()
+            .decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+            )
+    private val SAMPLE_JPG =
+        Base64.getDecoder()
+            .decode(
+                "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z"
+            )
     private val SAMPLE_WEBP =
-        byteArrayOf(
-            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
-            0x12, 0x00, 0x00, 0x00,
-            'W'.code.toByte(), 'E'.code.toByte(), 'B'.code.toByte(), 'P'.code.toByte(),
-        )
+        Base64.getDecoder().decode("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
 
     private fun fullPrefs(): SharedPreferences {
         val lock = Any()
@@ -887,6 +891,196 @@ object ScraperTest {
     private val Fixtures.GBA: Platform
         get() = Fixtures.ADVANCE
 
+    private fun testHardeningRegressions(work: File) {
+        val dir = File(work, "hardening").apply { mkdirs() }
+        val appPrivate = File(dir, "private").apply { mkdirs() }
+        val store = ScraperStore(appPrivate)
+
+        // 1. Truncated PNG / JPEG / WebP payloads are rejected by detectImageExtension and do not
+        //    overwrite an existing cached cover on rescrape.
+        val truncatedPng = SAMPLE_PNG.copyOf(16)
+        val truncatedJpg = SAMPLE_JPG.copyOf(24)
+        val truncatedWebp = SAMPLE_WEBP.copyOf(16)
+        check(Scraper.detectImageExtension(truncatedPng) == null) { "Truncated PNG was accepted" }
+        check(Scraper.detectImageExtension(truncatedJpg) == null) { "Truncated JPEG was accepted" }
+        check(Scraper.detectImageExtension(truncatedWebp) == null) { "Truncated WebP was accepted" }
+
+        val existingCover = store.saveMedia("snes", ScraperStore.Slot.COVER, "KeepMe", "png", SAMPLE_PNG)
+        val originalBytes = existingCover.readBytes()
+        val rom = File(dir, "KeepMe.sfc").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val rescrapeEntry = Entry(Fixtures.SNES, rom, emptyMap()).apply { cover = existingCover }
+        val truncatedTransport =
+            object : Scraper.Transport {
+                override fun getText(url: String, headers: Map<String, String>, provider: String): String =
+                    when {
+                        "/search/autocomplete/" in url -> """{"success":true,"data":[{"id":7,"name":"KeepMe"}]}"""
+                        "/grids/game/7" in url -> """{"success":true,"data":[{"url":"https://cdn2.steamgriddb.com/grid/trunc.png","width":600,"height":900}]}"""
+                        else -> """{"success":true,"data":[]}"""
+                    }
+
+                override fun getBytes(url: String, maxBytes: Int, provider: String): ByteArray = truncatedPng
+            }
+        val truncRes =
+            Scraper.scrapeEntry(
+                entry = rescrapeEntry,
+                store = store,
+                transport = truncatedTransport,
+                steamGridKey = "key",
+                screenScraper = null,
+                allowRescrapeScrapedSlots = true,
+            )
+        check(!truncRes.coverUpdated) { "Truncated download should not report coverUpdated" }
+        check(existingCover.isFile && existingCover.readBytes().contentEquals(originalBytes)) {
+            "Truncated download overwrote existing cached cover"
+        }
+        check(truncRes.error != null) { "Truncated download should report an error instead of missing candidate" }
+
+        // 2. Failed cache write reports a storage error rather than "No new artwork found".
+        val blockedPrivate = File(dir, "blocked-private").apply { mkdirs() }
+        // Place a regular file where scraped_media/snes/covers directory would be created.
+        val blocker = File(blockedPrivate, "scraped_media/snes/covers").apply {
+            parentFile?.mkdirs()
+            writeText("not-a-directory")
+        }
+        check(blocker.isFile)
+        val blockedStore = ScraperStore(blockedPrivate)
+        val validTransport =
+            object : Scraper.Transport {
+                override fun getText(url: String, headers: Map<String, String>, provider: String): String =
+                    when {
+                        "/search/autocomplete/" in url -> """{"success":true,"data":[{"id":8,"name":"SaveFail"}]}"""
+                        "/grids/game/8" in url -> """{"success":true,"data":[{"url":"https://cdn2.steamgriddb.com/grid/ok.png","width":600,"height":900}]}"""
+                        else -> """{"success":true,"data":[]}"""
+                    }
+
+                override fun getBytes(url: String, maxBytes: Int, provider: String): ByteArray = SAMPLE_PNG
+            }
+        val saveFailEntry =
+            Entry(Fixtures.SNES, File(dir, "SaveFail.sfc").apply { writeBytes(byteArrayOf(4)) }, emptyMap())
+        val saveFailRes =
+            Scraper.scrapeEntry(
+                entry = saveFailEntry,
+                store = blockedStore,
+                transport = validTransport,
+                steamGridKey = "key",
+                screenScraper = null,
+                allowRescrapeScrapedSlots = false,
+            )
+        check(!saveFailRes.coverUpdated && saveFailRes.error?.contains("save", ignoreCase = true) == true) {
+            "Expected save error, got: $saveFailRes"
+        }
+
+        // 3. Preserves trailing/leading spaces in ROM stems without colliding with trimmed stems.
+        val trimmedFile = store.saveMedia("gba", ScraperStore.Slot.COVER, "SpaceGame", "png", SAMPLE_PNG)
+        val spacedFile = store.saveMedia("gba", ScraperStore.Slot.COVER, "SpaceGame ", "png", SAMPLE_PNG)
+        check(trimmedFile != spacedFile && trimmedFile.isFile && spacedFile.isFile) {
+            "Space-suffixed ROM stem collided with trimmed stem: $trimmedFile vs $spacedFile"
+        }
+
+        // 4. Deeply nested ROM (> 4 directories deep) reloads scraped cover and hero on Library scan.
+        val deepRoot = File(dir, "deep-lib").apply { mkdirs() }
+        val deepRoms = File(deepRoot, "roms/gba/a/b/c/d/e").apply { mkdirs() }
+        File(deepRoms, "Deep.gba").writeBytes(byteArrayOf(7, 8, 9))
+        File(deepRoot, "ES-DE/gamelists/gba").mkdirs()
+        File(deepRoot, "ES-DE/gamelists/gba/gamelist.xml").writeText(
+            """<gameList><game><path>./a/b/c/d/e/Deep.gba</path><name>Deep Game</name></game></gameList>"""
+        )
+        val deepStoreDir = File(deepRoot, "private").apply { mkdirs() }
+        val deepStore = ScraperStore(deepStoreDir)
+        val deepCover = deepStore.saveMedia("gba", ScraperStore.Slot.COVER, "a/b/c/d/e/Deep", "png", SAMPLE_PNG)
+        val deepHero = deepStore.saveMedia("gba", ScraperStore.Slot.HERO, "a/b/c/d/e/Deep", "jpg", SAMPLE_JPG)
+        val deepLib =
+            Library(
+                File(deepRoot, "roms"),
+                deepRoot,
+                Preferences.create(),
+                ::KXmlParser,
+                Fixtures.catalog(),
+                scrapedRoot = deepStoreDir,
+            )
+        val deepEntry = deepLib.games.first { it.key == "gba/a/b/c/d/e/Deep.gba" }
+        check(deepEntry.cover == deepCover) { "Deeply nested scraped cover was not loaded: ${deepEntry.cover}" }
+        check(deepEntry.hero == deepHero) { "Deeply nested scraped hero was not loaded: ${deepEntry.hero}" }
+
+        // 5. Unreadable existing metadata sidecar propagates IOException without wiping entries.
+        val metaDir = File(dir, "meta-preserve").apply { mkdirs() }
+        val metaStore = ScraperStore(metaDir)
+        metaStore.saveMetadata("gba", "First.gba", mapOf("developer" to "Nintendo"))
+        val sidecar = metaStore.metadataFile("gba")
+        val beforeBytes = sidecar.readBytes()
+        if (sidecar.setReadable(false, false)) {
+            try {
+                // Only assert if the OS actually blocks reads (non-root user).
+                val readBlocked =
+                    try {
+                        Files.readAllBytes(sidecar.toPath())
+                        false
+                    } catch (_: java.io.IOException) {
+                        true
+                    }
+                if (readBlocked) {
+                    var threwIo = false
+                    try {
+                        metaStore.saveMetadata("gba", "Second.gba", mapOf("developer" to "Capcom"))
+                    } catch (_: java.io.IOException) {
+                        threwIo = true
+                    }
+                    check(threwIo) { "Expected IOException when existing metadata sidecar is unreadable" }
+                }
+            } finally {
+                sidecar.setReadable(true, false)
+            }
+            check(sidecar.readBytes().contentEquals(beforeBytes)) {
+                "Unreadable sidecar was overwritten!"
+            }
+        }
+
+        // 6. Mid-game cancellation preserves artwork already committed before cancel arrives.
+        var cancelNow = false
+        val partialCancelTransport =
+            object : Scraper.Transport {
+                override fun getText(url: String, headers: Map<String, String>, provider: String): String =
+                    when {
+                        "/search/autocomplete/" in url -> """{"success":true,"data":[{"id":11,"name":"Partial"}]}"""
+                        "/grids/game/11" in url -> """{"success":true,"data":[{"url":"https://cdn2.steamgriddb.com/grid/p.png","width":600,"height":900}]}"""
+                        "/heroes/game/11" in url -> {
+                            cancelNow = true
+                            throw InterruptedException("Cancelled mid-game")
+                        }
+                        else -> """{"success":true,"data":[]}"""
+                    }
+
+                override fun getBytes(url: String, maxBytes: Int, provider: String): ByteArray = SAMPLE_PNG
+            }
+        val partialEntry =
+            Entry(Fixtures.SNES, File(dir, "Partial.sfc").apply { writeBytes(byteArrayOf(5)) }, emptyMap())
+        val partialRes =
+            Scraper.scrapeEntry(
+                entry = partialEntry,
+                store = store,
+                transport = partialCancelTransport,
+                steamGridKey = "key",
+                screenScraper = null,
+                allowRescrapeScrapedSlots = false,
+                shouldContinue = { !cancelNow },
+            )
+        check(partialRes.cancelled && partialRes.coverUpdated && partialRes.cover?.isFile == true) {
+            "Expected cancelled result to preserve already-committed cover: $partialRes"
+        }
+
+        // 7. GameScrapeResult.merge combines updates across multiple scrapes during an in-flight scan.
+        val merged =
+            partialRes.merge(
+                Scraper.GameScrapeResult(
+                    metadata = mapOf("genre" to "RPG"),
+                    metadataUpdated = true,
+                )
+            )
+        check(merged.coverUpdated && merged.cover == partialRes.cover && merged.metadataUpdated && merged.metadata["genre"] == "RPG") {
+            "GameScrapeResult.merge dropped prior cover update: $merged"
+        }
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
         val work = Files.createTempDirectory("kirakira-scraper-test").toFile()
@@ -898,6 +1092,7 @@ object ScraperTest {
             testPrivateStoragePrecedenceAndMetadataMerge(work)
             testEndToEndScrapeAndRateLimitErrors(work)
             testAccountEncryptionAndBackupExclusion()
+            testHardeningRegressions(work)
             println("Scraper title normalization, SteamGridDB, ScreenScraper, cache precedence, rate limits and backup exclusion passed")
         } finally {
             work.deleteRecursively()

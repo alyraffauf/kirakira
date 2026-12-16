@@ -111,11 +111,13 @@ class ScraperStore(baseDir: File) {
         val file = metadataFile(systemFolder)
         synchronized(metaLock) {
             val root =
-                if (file.isFile) {
+                if (file.exists()) {
+                    if (!file.isFile) {
+                        throw IOException("Metadata sidecar is not a regular file")
+                    }
+                    val raw = String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
                     try {
-                        JSONObject(String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8))
-                    } catch (_: IOException) {
-                        JSONObject()
+                        JSONObject(raw)
                     } catch (_: JSONException) {
                         JSONObject()
                     }
@@ -248,13 +250,18 @@ class ScraperStore(baseDir: File) {
         }
 
         internal fun sanitizeRelativeStem(relativeStem: String): String {
-            val normalized = relativeStem.replace('\\', '/').trim()
-            if (normalized.isEmpty() || normalized.startsWith("/") || '\u0000' in normalized) {
+            val normalized = relativeStem.replace('\\', '/')
+            if (
+                normalized.isBlank() ||
+                    normalized.startsWith("/") ||
+                    normalized.endsWith("/") ||
+                    '\u0000' in normalized
+            ) {
                 throw IllegalArgumentException("Invalid relative stem")
             }
             val segments = normalized.split('/')
             for (seg in segments) {
-                if (seg.isEmpty() || seg == "." || seg == ".." || seg.startsWith(".")) {
+                if (seg.isBlank() || seg == "." || seg == ".." || seg.startsWith(".")) {
                     throw IllegalArgumentException("Unsafe path segment in relative stem")
                 }
             }

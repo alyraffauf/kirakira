@@ -121,6 +121,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var lastMove = 0L
     private var scannedAt = 0L
     private val pendingEdits: MutableSet<String> = HashSet()
+    private val pendingScraped: MutableMap<String, Scraper.GameScrapeResult> = LinkedHashMap()
     private var stride = 1
 
     private val displaySync = Runnable {
@@ -1069,9 +1070,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 }
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
                 // Replay edits made while the worker was scanning before building folder art once.
-                if (pendingEdits.isNotEmpty()) {
+                if (pendingEdits.isNotEmpty() || pendingScraped.isNotEmpty()) {
                     val customDir = CustomArt.dir(this)
                     for (entry in library.games) {
+                        pendingScraped[entry.key]?.let { scraped ->
+                            applyScrapeToEntry(entry, scraped, customDir)
+                        }
                         if (entry.key in pendingEdits) {
                             Library.readPreferences(entry, prefs, customArtDir = customDir)
                         }
@@ -1082,6 +1086,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         }
                     }
                     pendingEdits.clear()
+                    pendingScraped.clear()
                 }
                 val migrated = browser.rebuild(library)
                 if (firstTray || migrated) {
@@ -1832,22 +1837,53 @@ class Home : Activity(), DisplayManager.DisplayListener {
         )
     }
 
+    private fun applyScrapeToEntry(
+        target: Entry,
+        result: Scraper.GameScrapeResult,
+        customDir: File,
+    ) {
+        if (!target.originalsCaptured) {
+            target.captureOriginalArtwork()
+        }
+        var artChanged = false
+        if (
+            result.coverUpdated &&
+                (target.originalCover == null || scraper.store.isScrapedFile(target.originalCover))
+        ) {
+            target.originalCover = result.cover
+            artChanged = true
+        }
+        if (
+            result.heroUpdated &&
+                (target.originalHero == null || scraper.store.isScrapedFile(target.originalHero))
+        ) {
+            target.originalHero = result.hero
+            artChanged = true
+        }
+        if (artChanged) {
+            CustomArt.apply(target, prefs, customDir)
+        }
+        if (
+            result.logoUpdated &&
+                (target.logo == null || scraper.store.isScrapedFile(target.logo))
+        ) {
+            target.logo = result.logo
+        }
+        if (result.metadataUpdated) target.mergeMetadata(result.metadata)
+    }
+
     private fun applyScrapeResult(
         entry: Entry,
         result: Scraper.GameScrapeResult,
         showFeedback: Boolean,
     ) {
+        val customDir = CustomArt.dir(this)
         val live = browser.index[entry.key] ?: entry
-        if (!live.originalsCaptured) {
-            live.captureOriginalArtwork()
+        applyScrapeToEntry(live, result, customDir)
+        if (reading && result.anyUpdated) {
+            val prev = pendingScraped[entry.key]
+            pendingScraped[entry.key] = if (prev != null) prev.merge(result) else result
         }
-        if (result.coverUpdated) live.originalCover = result.cover
-        if (result.heroUpdated) live.originalHero = result.hero
-        if (result.coverUpdated || result.heroUpdated) {
-            CustomArt.apply(live, prefs, CustomArt.dir(this))
-        }
-        if (result.logoUpdated) live.logo = result.logo
-        if (result.metadataUpdated) live.mergeMetadata(result.metadata)
         if (result.anyArtworkUpdated) {
             art.forget(live)
             for (folder in browser.refreshFoldersFor(live, force = true)) {

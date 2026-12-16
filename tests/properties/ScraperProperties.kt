@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import java.io.File
 import java.nio.file.Files
+import java.util.Base64
 import org.kxml2.io.KXmlParser
 import org.quicktheories.QuickTheory.qt
 import org.quicktheories.generators.SourceDSL.*
@@ -16,40 +17,17 @@ import org.quicktheories.generators.SourceDSL.*
  */
 object ScraperProperties {
     private val PNG_BYTES =
-        byteArrayOf(
-            0x89.toByte(),
-            0x50,
-            0x4E,
-            0x47,
-            0x0D,
-            0x0A,
-            0x1A,
-            0x0A,
-            0,
-            0,
-            0,
-            13,
-            0x49,
-            0x48,
-            0x44,
-            0x52,
-        )
-    private val JPG_BYTES = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 16)
+        Base64.getDecoder()
+            .decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+            )
+    private val JPG_BYTES =
+        Base64.getDecoder()
+            .decode(
+                "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDi6KKK+ZP3E//Z"
+            )
     private val WEBP_BYTES =
-        byteArrayOf(
-            'R'.code.toByte(),
-            'I'.code.toByte(),
-            'F'.code.toByte(),
-            'F'.code.toByte(),
-            0,
-            0,
-            0,
-            0,
-            'W'.code.toByte(),
-            'E'.code.toByte(),
-            'B'.code.toByte(),
-            'P'.code.toByte(),
-        )
+        Base64.getDecoder().decode("UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=")
 
     private enum class ProviderOutcome {
         OK,
@@ -277,29 +255,36 @@ object ScraperProperties {
                             }
 
                         val res =
-                            try {
-                                Scraper.scrapeEntry(
-                                    entry = entry,
-                                    store = store,
-                                    transport = transport,
-                                    steamGridKey = "key",
-                                    screenScraper = ssCreds,
-                                    allowRescrapeScrapedSlots = true,
-                                    sgdbLimiter = sgdbLimiter,
-                                    ssLimiter = ssLimiter,
-                                    shouldContinue = { !cancelled },
-                                    sleepMs = { now += it },
-                                )
-                            } catch (_: InterruptedException) {
-                                check(sgdbOut == ProviderOutcome.CANCELLED || ssOut == ProviderOutcome.CANCELLED)
-                                return@checkAssert
-                            }
+                            Scraper.scrapeEntry(
+                                entry = entry,
+                                store = store,
+                                transport = transport,
+                                steamGridKey = "key",
+                                screenScraper = ssCreds,
+                                allowRescrapeScrapedSlots = true,
+                                sgdbLimiter = sgdbLimiter,
+                                ssLimiter = ssLimiter,
+                                shouldContinue = { !cancelled },
+                                sleepMs = { now += it },
+                            )
 
                         // Curated ES-DE cover is NEVER overwritten.
                         if (hasCuratedCover) {
                             check(!res.coverUpdated && res.cover == curated) {
                                 "Curated cover was overwritten!"
                             }
+                        }
+                        if (res.cancelled) {
+                            check(sgdbOut == ProviderOutcome.CANCELLED || ssOut == ProviderOutcome.CANCELLED) {
+                                "Unexpected cancelled flag without CANCELLED provider outcome: $res"
+                            }
+                            // Any artwork committed by SteamGridDB before ScreenScraper cancelled must be preserved.
+                            if (sgdbOut == ProviderOutcome.OK && ssOut == ProviderOutcome.CANCELLED) {
+                                check(res.anyArtworkUpdated) {
+                                    "Committed SteamGridDB artwork was lost when ScreenScraper cancelled: $res"
+                                }
+                            }
+                            return@checkAssert
                         }
                         // Fatal auth errors are ALWAYS reported even when the other provider succeeded.
                         if (sgdbOut == ProviderOutcome.DENIED) {
