@@ -158,6 +158,28 @@ object SystemTrackingTest {
         val best = SystemTracking.findBestMatch(listOf(menuTask, gameTask), candidates)
         check(best?.first == gameTask && best.second == aria)
         check(SystemTracking.findBestMatch(listOf(menuTask), candidates) == null)
+
+        // Absolute ROM paths outrank a logical entry key whose system folder differs.
+        val aliasGame =
+            aria.copy(
+                entryKey = "alias/Game.gba",
+                title = "Alias Game",
+                romName = "Game.gba",
+                romPath = "/Roms/gba/Game.gba",
+            )
+        val wrongKeyGame =
+            aria.copy(
+                entryKey = "gba/Game.gba",
+                title = "Wrong Key Game",
+                romName = "Game.gba",
+                romPath = "/Roms/other/Game.gba",
+            )
+        val absolutePathTask =
+            byData.copy(
+                data = "file:///Roms/gba/Game.gba",
+                label = "",
+            )
+        check(SystemTracking.matchGame(absolutePathTask, listOf(aliasGame, wrongKeyGame)) == aliasGame)
     }
 
     private fun verifyRecency() {

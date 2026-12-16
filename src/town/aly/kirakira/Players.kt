@@ -208,13 +208,25 @@ object Players {
      */
     fun packagesForSystem(system: Platform): Set<String> {
         val packages = LinkedHashSet<String>()
-        for (command in system.commands.values) {
-            if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") continue
-            val key = launcherKey(command.launcher)
+        fun addCatalogPackages(key: String) {
             for (entry in system.catalog.packages[key].orEmpty()) {
                 val pkg = entry.substringBefore('/').trim()
                 if (NowPlaying.isValidPackageName(pkg)) packages.add(pkg)
             }
+        }
+        for (command in system.commands.values) {
+            if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") continue
+            val key = launcherKey(command.launcher)
+            addCatalogPackages(key)
+            val sibling =
+                when (key) {
+                    "AZAHAR" -> "AZAHAR-RF"
+                    "AZAHAR-RF" -> "AZAHAR"
+                    else -> null
+                } ?: continue
+            val siblingToken = "%EMULATOR_$sibling%"
+            if (system.commands.values.any { it.launcher == siblingToken }) continue
+            addCatalogPackages(sibling)
         }
         return packages
     }

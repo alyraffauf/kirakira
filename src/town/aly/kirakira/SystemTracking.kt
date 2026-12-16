@@ -170,11 +170,20 @@ object SystemTracking {
         var tied = ArrayList<GameCandidate>()
         if (rawData.isNotEmpty()) {
             val decoded = fold(percentDecode(rawData)).replace('\\', '/')
+            val decodedTail = decoded.substringAfterLast(':')
             for (candidate in candidates) {
+                val romPath = fold(candidate.romPath).replace('\\', '/')
                 val romName = fold(candidate.romName)
                 val key = fold(candidate.entryKey).replace('\\', '/')
                 var score = 0
-                if (key.isNotEmpty() && (decoded.endsWith("/$key") || decoded.endsWith(":$key"))) {
+                val pathMatches =
+                    romPath.isNotEmpty() &&
+                        (decoded.endsWith(romPath) ||
+                            decoded.endsWith(":$romPath") ||
+                            (decodedTail.contains('/') && romPath.endsWith("/$decodedTail")))
+                if (pathMatches) {
+                    score = 4
+                } else if (key.isNotEmpty() && (decoded.endsWith("/$key") || decoded.endsWith(":$key"))) {
                     score = 2
                 } else if (
                     romName.isNotEmpty() &&

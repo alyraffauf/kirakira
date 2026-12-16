@@ -2032,6 +2032,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun quickKill(session: SuspendedGame, onComplete: (() -> Unit)? = null) {
+        systemProbeGeneration++
         if (!ShizukuBridge.isReadyCached()) {
             panels.closeGameFallback(session)
             return
@@ -2088,6 +2089,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun quickKillAll() {
+        systemProbeGeneration++
         val snapshot = nowPlaying.sessions()
         if (snapshot.isEmpty()) return
         if (!ShizukuBridge.isReadyCached()) {
@@ -2140,6 +2142,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun dismissSuspended(entryKey: String) {
+        systemProbeGeneration++
         val removed = nowPlaying.dismiss(entryKey, SystemClock.elapsedRealtime()) ?: return
         if (visible) {
             changed()
@@ -2249,7 +2252,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val out = ArrayList<ResolvedExternalTask>()
         for ((pkg, tasks) in tasksByPackage) {
             val candidates = candidatesByPackage[pkg].orEmpty()
-            if (candidates.isEmpty()) continue
+            val appEntry = library.apps.firstOrNull { it.app?.packageName == pkg }
+            if (candidates.isEmpty() && pkg !in library.supportedGamePackages) continue
             val best = SystemTracking.findBestMatch(tasks, candidates)
             val task = best?.first ?: tasks.first()
             val matched = best?.second
@@ -2267,7 +2271,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 )
                 continue
             }
-            val appEntry = library.apps.firstOrNull { it.app?.packageName == pkg }
             val systemLabels = candidates.map { it.systemLabel }.filter { it.isNotBlank() }.distinct()
             val systemLabel = if (systemLabels.size == 1) systemLabels[0] else ""
             val topClass = task.topComponent.substringAfter('/', "").ifBlank { "activity" }
