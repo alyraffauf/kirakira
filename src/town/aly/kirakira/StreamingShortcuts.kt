@@ -95,7 +95,13 @@ object StreamingShortcuts {
     fun parseMoonlight(text: String, fallbackAppName: String = ""): MoonlightSpec {
         val trimmed = text.removePrefix("\uFEFF").trim()
         if (trimmed.isEmpty()) throw IOException("Empty streaming shortcut")
-        val kv = parseKeyValues(trimmed)
+        // Delimiters in a single-line title belong to the title, not to a key-value pair.
+        val shorthand =
+            !trimmed.startsWith('{') &&
+                trimmed.indexOfAny(charArrayOf('|', '=', ':', '\n', '\r')).let { index ->
+                    index >= 0 && trimmed[index] == '|' && '\n' !in trimmed && '\r' !in trimmed
+                }
+        val kv = if (shorthand) null else parseKeyValues(trimmed)
         val spec =
             if (kv != null) {
                 MoonlightSpec(
@@ -110,7 +116,7 @@ object StreamingShortcuts {
                 val first = parts[0]
                 val second = parts.getOrNull(1).orEmpty()
                 val firstIsUuid = isValidUuid(first)
-                val secondIsId = second.toIntOrNull() != null
+                val secondIsId = firstIsUuid && second.toIntOrNull() != null
                 MoonlightSpec(
                     hostName = if (firstIsUuid) "" else first,
                     hostUuid = if (firstIsUuid) first else "",

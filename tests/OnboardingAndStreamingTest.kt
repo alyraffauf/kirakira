@@ -2,6 +2,9 @@ package town.aly.kirakira
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import org.xmlpull.v1.XmlPullParserFactory
 
 object OnboardingAndStreamingTest {
@@ -9,10 +12,42 @@ object OnboardingAndStreamingTest {
     fun main(args: Array<String>) {
         val work = File(args[0], "onboarding-streaming")
         work.mkdirs()
+        verifyAppDiscoveryFailureAndCancellation()
         verifyMultiRootLibrary(work)
         verifyStreamingShortcuts()
         verifyStandaloneStreamingProfiles()
         println("Multi-root ROM setup, volume detection, and Moonlight/Artemis/GameHub shortcut tests passed")
+    }
+
+    private fun verifyAppDiscoveryFailureAndCancellation() {
+        val error = IOException("Package scan failed")
+        val failure = runCatching { Library.scanWithApps({ throw error }) {} }.exceptionOrNull()
+        check(failure is ExecutionException && failure.cause === error)
+
+        val started = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            val interrupted = runCatching {
+                Library.scanWithApps({
+                    started.countDown()
+                    try {
+                        release.await()
+                        emptyList()
+                    } finally {
+                        stopped.countDown()
+                    }
+                }) {
+                    check(started.await(5, TimeUnit.SECONDS))
+                    Thread.currentThread().interrupt()
+                }
+            }.exceptionOrNull()
+            check(Thread.interrupted())
+            check(interrupted is InterruptedException)
+            check(stopped.await(5, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+        }
     }
 
     private fun verifyMultiRootLibrary(work: File) {
@@ -30,7 +65,7 @@ object OnboardingAndStreamingTest {
         File(sd, "ES-DE/gamelists/gba").apply { mkdirs() }
         File(sd, "ES-DE/gamelists/gba/gamelist.xml")
             .writeText(
-                """<gameList><game><path>./Aria.gba</path><name>Castlevania: Aria of Sorrow</name></game></gameList>"""
+                """<alternativeEmulator><label>gpSP</label></alternativeEmulator><gameList><game><path>./Aria.gba</path><name>Castlevania: Aria of Sorrow</name></game></gameList>"""
             )
         File(sdSnes, "Chrono.sfc").apply { writeText("chrono") }
         File(intGba, "Aria.gba").apply { writeText("dup-internal-aria") }
@@ -40,7 +75,7 @@ object OnboardingAndStreamingTest {
         File(internal, "ES-DE/gamelists/gba").apply { mkdirs() }
         File(internal, "ES-DE/gamelists/gba/gamelist.xml")
             .writeText(
-                """<gameList><game><path>./hacks/ZeroHack.gba</path><name>Metroid Zero Hack</name></game></gameList>"""
+                """<alternativeEmulator><label>VBA-M</label></alternativeEmulator><gameList><game><path>./hacks/ZeroHack.gba</path><name>Metroid Zero Hack</name></game></gameList>"""
             )
         File(intN3ds, "Bravely.3ds").apply { writeText("bravely") }
 
@@ -99,6 +134,12 @@ object OnboardingAndStreamingTest {
         // Extra root's local gamelist.xml resolves nested games and metadata independently.
         check(byKey["gba/hacks/ZeroHack.gba"]?.title == "Metroid Zero Hack")
 
+        check(Players.resolvePlayer(byKey.getValue("gba/Aria.gba"), prefs)?.label == "gpSP")
+        check(Players.resolvePlayer(byKey.getValue("gba/Fusion.gba"), prefs)?.label == "VBA-M")
+        val gba = checkNotNull(library.systems.single { it.key == "gba" }.system)
+        check(Players.resolveSystemPlayer(gba, prefs)?.label == "gpSP")
+        check(Browser().apply { rebuild(library) }.contents("gba").size == 3)
+
         check(LibraryRoots.removeExtra(prefs, intRoms.absolutePath))
         check(LibraryRoots.readExtra(prefs).isEmpty())
         check(Home.isExcludedBackupPref(LibraryRoots.PREF_SETUP_SEEN))
@@ -130,6 +171,13 @@ object OnboardingAndStreamingTest {
 
         val shortMoonlight = StreamingShortcuts.parseMoonlight("StudioPC|Steam Big Picture")
         check(shortMoonlight.hostName == "StudioPC" && shortMoonlight.appName == "Steam Big Picture")
+
+        for (title in listOf("Portal: Prelude", "2=2", "2048")) {
+            val shortcut = StreamingShortcuts.parseMoonlight("StudioPC|$title")
+            check(shortcut == StreamingShortcuts.parseMoonlight("Name=StudioPC\nAppName=$title"))
+        }
+        val uuid = "12345678-1234-1234-1234-1234567890ab"
+        check(StreamingShortcuts.parseMoonlight("$uuid|123").appId == "123")
 
         val fallbackName = StreamingShortcuts.parseMoonlight("StudioPC", fallbackAppName = "Balatro")
         check(fallbackName.hostName == "StudioPC" && fallbackName.appName == "Balatro")

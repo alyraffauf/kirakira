@@ -62,18 +62,14 @@ class Library {
         scrapedStore = ScraperStore(context.filesDir)
         customArtDir = CustomArt.dir(context)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
-        val appScan = Thread({ readApps(context, prefs) }, "KiraKira-Apps")
-        appScan.start()
-        if (romRoots.isEmpty()) {
-            warnings.add("No ROM folder found. Open Settings → Library → ROM folders & setup.")
-        } else {
-            scanAll(romRoots, prefs, Xml::newPullParser, SystemCatalog.load(context, roots))
+        val discoveredApps = scanWithApps({ readApps(context, prefs) }) {
+            if (romRoots.isEmpty()) {
+                warnings.add("No ROM folder found. Open Settings → Library → ROM folders & setup.")
+            } else {
+                scanAll(romRoots, prefs, Xml::newPullParser, SystemCatalog.load(context, roots))
+            }
         }
-        try {
-            appScan.join()
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-        }
+        apps.addAll(discoveredApps)
         Log.i(
             "KiraKira",
             "${games.size} games, ${systems.size} systems, ${apps.size} apps, " +
@@ -133,6 +129,8 @@ class Library {
                         }
                         .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
                 )
+            // Keep the folder default on the first contributing root. Each game retains its own.
+            sysEntry.system?.preferred = sysGames.first().rootPlayer?.ifBlank { null }
             systems.add(sysEntry)
             games.addAll(sortedGames)
         }
@@ -460,7 +458,8 @@ class Library {
     ) {
         val directory = rawDirectory.toPath().normalize().toFile()
         if (!directory.isDirectory) return
-        val metadata = parse(romRoot, system, directory, parsers, out.warnings)
+        val gameList = parse(romRoot, system, directory, parsers, out.warnings)
+        val metadata = gameList.records
         val files = candidates(directory, system, metadata, out.warnings)
         if (files.isEmpty()) return
         val covers = artwork(system, "icon", ScraperStore.Slot.COVER, "covers", "miximages", "3dboxes")
@@ -500,7 +499,7 @@ class Library {
                     metadata[file].orEmpty(),
                     scrapedMeta[relative].orEmpty(),
                 )
-            val item = Entry(system, file, mergedMeta, relative)
+            val item = Entry(system, file, mergedMeta, relative, rootPlayer = gameList.preferred)
             if ("true" == item.field("hidden")) continue
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
@@ -748,20 +747,26 @@ class Library {
         }
     }
 
+    private class GameList {
+        val records = linkedMapOf<File, Map<String, String>>()
+        // Empty selects automatic resolution, even when another root specifies a player.
+        var preferred = ""
+    }
+
     private fun parse(
         romRoot: File,
         system: Platform,
         directory: File,
         parsers: () -> XmlPullParser,
         scanWarnings: MutableList<String>,
-    ): MutableMap<File, Map<String, String>> {
-        val records: MutableMap<File, Map<String, String>> = LinkedHashMap()
-        val file = gameList(system.folder, romRoot, directory) ?: return records
+    ): GameList {
+        val result = GameList()
+        val file = gameList(system.folder, romRoot, directory) ?: return result
         try {
             file.inputStream().buffered().use { stream ->
                 val parser = parsers()
                 parser.setInput(wrapGameList(stream), "UTF-8")
-                parseGameListDocument(directory, parser, system, records)
+                parseGameListDocument(directory, parser, result)
             }
         } catch (_: IOException) {
             scanWarnings.add("Check the ES-DE game list for " + system.title)
@@ -770,7 +775,7 @@ class Library {
         } catch (_: InvalidPathException) {
             scanWarnings.add("Check the ES-DE game list for " + system.title)
         }
-        return records
+        return result
     }
 
     // ES-DE emits alternativeEmulator and gameList as sibling roots. Wrap both for the XML
@@ -808,8 +813,7 @@ class Library {
     private fun parseGameListDocument(
         directory: File,
         parser: XmlPullParser,
-        system: Platform,
-        records: MutableMap<File, Map<String, String>>,
+        result: GameList,
     ) {
         val basePath = directory.toPath()
         var sawRoot = false
@@ -846,7 +850,7 @@ class Library {
                     inAlternative = false
                 }
             } else if (inAlternative && event == XmlPullParser.START_TAG && parser.depth == 3 && tag == "label") {
-                system.preferred = parser.nextText().trim()
+                result.preferred = parser.nextText().trim()
             } else if (inGameList) {
                 if (event == XmlPullParser.START_TAG && parser.depth == 3 && "game" == tag) {
                     game = HashMap(6)
@@ -866,7 +870,7 @@ class Library {
                     val path = romPath?.replace('\\', '/')
                     if (path != null && path.indexOf('\u0000') < 0) {
                         try {
-                            records[basePath.resolve(path).normalize().toFile()] =
+                            result.records[basePath.resolve(path).normalize().toFile()] =
                                 if (game.isEmpty()) emptyMap() else game
                         } catch (_: InvalidPathException) {
                             // Skip a malformed path record rather than aborting the scan.
@@ -881,7 +885,8 @@ class Library {
         if (!sawRoot) throw IOException("Missing gameList")
     }
 
-    private fun readApps(context: Context, prefs: SharedPreferences) {
+    private fun readApps(context: Context, prefs: SharedPreferences): List<Entry> {
+        val discovered = ArrayList<Entry>()
         val packages = context.packageManager
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         for (info in
@@ -892,12 +897,26 @@ class Library {
                 Entry.app(activity.packageName, activity.name, info.loadLabel(packages).toString())
             app.captureOriginalArtwork()
             readPreferences(app, prefs, customArtDir = customArtDir)
-            apps.add(app)
+            discovered.add(app)
         }
-        apps.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        return discovered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }
 
     companion object {
+        internal fun scanWithApps(discover: () -> List<Entry>, scanGames: () -> Unit): List<Entry> {
+            val task = FutureTask(Callable(discover))
+            Thread(task, "KiraKira-Apps").start()
+            try {
+                scanGames()
+                return task.get()
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw interrupted
+            } finally {
+                task.cancel(true)
+            }
+        }
+
         private fun cueFileTarget(line: String): String? {
             val trimmed = line.removePrefix("\uFEFF").trim()
             if (trimmed.length < 6 || !trimmed.regionMatches(0, "FILE", 0, 4, true)) return null

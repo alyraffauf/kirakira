@@ -13,6 +13,7 @@ class Entry {
     val title: String
     val system: Platform?
     val rom: File?
+    internal val rootPlayer: String?
     val app: App?
     var metadata: Map<String, String>
         private set
@@ -49,8 +50,10 @@ class Entry {
         rom: File,
         metadata: Map<String, String>,
         relativePath: String = rom.name,
+        rootPlayer: String? = null,
     ) {
         this.rom = rom
+        this.rootPlayer = rootPlayer
         this.system = system
         this.metadata = metadata
         key = system.folder + "/" + relativePath
@@ -67,6 +70,7 @@ class Entry {
         this.app = app
         metadata = emptyMap()
         rom = null
+        rootPlayer = null
     }
 
     fun field(name: String): String = metadata[name].orEmpty()

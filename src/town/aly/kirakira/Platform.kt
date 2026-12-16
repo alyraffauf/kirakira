@@ -134,7 +134,7 @@ internal constructor(
         }
         val override = game.field("altemulator")
         if (override.isNotBlank()) return commands[override]
-        val preference = preferred
+        val preference = game.rootPlayer ?: preferred
         val preferredPlayer =
             if (preference.isNullOrBlank()) null else commands[preference] ?: return null
         if (matches == null) {
