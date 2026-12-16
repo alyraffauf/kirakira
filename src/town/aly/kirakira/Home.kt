@@ -214,7 +214,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         super.onCreate(state)
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             StrictMode.setThreadPolicy(
-                StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy())
+                StrictMode.ThreadPolicy.Builder()
                     .detectDiskReads()
                     .detectDiskWrites()
                     .detectNetwork()
