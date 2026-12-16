@@ -518,6 +518,7 @@ object ScraperTest {
         val snesEntry = Entry(Fixtures.SNES, romFile, mapOf("desc" to "Keep ES-DE desc")).apply {
             cover = curatedCover
         }
+        var developer = "Square"
         val comboTransport =
             object : Scraper.Transport {
                 override fun getText(url: String, headers: Map<String, String>, provider: String): String {
@@ -535,7 +536,7 @@ object ScraperTest {
                               "response": {
                                 "jeu": {
                                   "synopsis": [{"langue": "en", "text": "Scraped desc"}],
-                                  "developpeur": {"text": "Square"},
+                                  "developpeur": {"text": "$developer"},
                                   "editeur": {"text": "Square"},
                                   "note": {"text": "20"},
                                   "medias": [
@@ -573,6 +574,24 @@ object ScraperTest {
         check(snesEntry.field("desc") == "Keep ES-DE desc")
         check(snesEntry.field("developer") == "Square")
         check(snesEntry.field("rating") == "1.00")
+
+        developer = "Square Enix"
+        val refreshed =
+            Scraper.scrapeEntry(
+                entry = snesEntry,
+                store = store,
+                transport = comboTransport,
+                steamGridKey = null,
+                screenScraper = ssCreds,
+                allowRescrapeScrapedSlots = true,
+            )
+        check(refreshed.metadataUpdated)
+        snesEntry.mergeMetadata(refreshed.metadata)
+        val reloaded = Entry(Fixtures.SNES, romFile, mapOf("desc" to "Keep ES-DE desc"))
+        reloaded.mergeMetadata(store.readMetadata("snes").getValue(romFile.name))
+        check(snesEntry.field("developer") == "Square Enix")
+        check(snesEntry.field("desc") == "Keep ES-DE desc")
+        check(snesEntry.metadata == reloaded.metadata)
 
         // 4. Rate-limit classification & backoff retries.
         check(Scraper.classifyHttpStatus(200) == Scraper.HttpStatus.OK)
@@ -905,6 +924,8 @@ object ScraperTest {
         check(Scraper.detectImageExtension(truncatedJpg) == null) { "Truncated JPEG was accepted" }
         check(Scraper.detectImageExtension(truncatedWebp) == null) { "Truncated WebP was accepted" }
 
+        check(Scraper.detectImageExtension(SAMPLE_PNG) { error("Decoder failed") } == null)
+
         val existingCover = store.saveMedia("snes", ScraperStore.Slot.COVER, "KeepMe", "png", SAMPLE_PNG)
         val originalBytes = existingCover.readBytes()
         val rom = File(dir, "KeepMe.sfc").apply { writeBytes(byteArrayOf(1, 2, 3)) }
@@ -1006,7 +1027,7 @@ object ScraperTest {
         val metaDir = File(dir, "meta-preserve").apply { mkdirs() }
         val metaStore = ScraperStore(metaDir)
         metaStore.saveMetadata("gba", "First.gba", mapOf("developer" to "Nintendo"))
-        val sidecar = metaStore.metadataFile("gba")
+        val sidecar = metaStore.metadataFile("gba", "First.gba")
         val beforeBytes = sidecar.readBytes()
         if (sidecar.setReadable(false, false)) {
             try {
@@ -1021,7 +1042,7 @@ object ScraperTest {
                 if (readBlocked) {
                     var threwIo = false
                     try {
-                        metaStore.saveMetadata("gba", "Second.gba", mapOf("developer" to "Capcom"))
+                        metaStore.saveMetadata("gba", "First.gba", mapOf("developer" to "Capcom"))
                     } catch (_: java.io.IOException) {
                         threwIo = true
                     }
@@ -1034,6 +1055,27 @@ object ScraperTest {
                 "Unreadable sidecar was overwritten!"
             }
         }
+
+        val legacy = File(metaStore.metaRoot, "gba.json")
+        val snapshot = """{"First.gba":{"genre":"RPG","developer":"Unknown"},"Second.gba":{"genre":"Racing"}}"""
+        legacy.writeText(snapshot)
+        val restored = metaStore.readMetadata("gba")
+        check(restored["First.gba"] == mapOf("genre" to "RPG", "developer" to "Nintendo"))
+        check(restored["Second.gba"] == mapOf("genre" to "Racing"))
+
+        val original = beforeBytes.decodeToString()
+        for (damaged in listOf(original.dropLast(1), original + "junk", "[]", """{"First.gba":42}""")) {
+            sidecar.writeText(damaged)
+            val failure = runCatching {
+                metaStore.saveMetadata("gba", "First.gba", mapOf("developer" to "Capcom"))
+            }.exceptionOrNull()
+            check(failure is IOException)
+            check(sidecar.readText() == damaged)
+        }
+        metaStore.saveMetadata("gba", "Second.gba", mapOf("developer" to "Capcom"))
+        check(legacy.readText() == snapshot)
+        val second = metaStore.readMetadata("gba")["Second.gba"]
+        check(second == mapOf("genre" to "Racing", "developer" to "Capcom"))
 
         // 6. Mid-game cancellation preserves artwork already committed before cancel arrives.
         var cancelNow = false

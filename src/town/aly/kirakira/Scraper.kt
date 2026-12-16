@@ -929,7 +929,7 @@ class Scraper(private val home: Home) {
             return parsed > 0L
         }
 
-        internal fun classifyHttpStatus(code: Int, provider: String = ""): HttpStatus =
+        internal fun classifyHttpStatus(code: Int): HttpStatus =
             when (code) {
                 200 -> HttpStatus.OK
                 401,
@@ -941,7 +941,10 @@ class Scraper(private val home: Home) {
                 else -> HttpStatus.UNAVAILABLE
             }
 
-        internal fun detectImageExtension(bytes: ByteArray): String? {
+        internal fun detectImageExtension(
+            bytes: ByteArray,
+            decode: (ByteArray) -> Boolean = ::verifyAndroidDecode,
+        ): String? {
             val ext =
                 when {
                     validatePng(bytes) -> "png"
@@ -949,35 +952,34 @@ class Scraper(private val home: Home) {
                     validateWebp(bytes) -> "webp"
                     else -> return null
                 }
-            if (!verifyAndroidDecode(bytes)) return null
-            return ext
+            return try {
+                ext.takeIf { decode(bytes) }
+            } catch (_: RuntimeException) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
         }
 
         private fun verifyAndroidDecode(bytes: ByteArray): Boolean {
             if (Build.VERSION.SDK_INT <= 0) return true
-            return try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
-                var sample = 1
-                var maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-                while (maxDim / sample > 256) {
-                    sample *= 2
-                }
-                val opts =
-                    BitmapFactory.Options().apply {
-                        inSampleSize = sample
-                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                    }
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return false
-                val ok = bmp.width > 0 && bmp.height > 0
-                bmp.recycle()
-                ok
-            } catch (_: OutOfMemoryError) {
-                false
-            } catch (_: RuntimeException) {
-                true
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
+            var sample = 1
+            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+            while (maxDim / sample > 256) {
+                sample *= 2
             }
+            val opts =
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return false
+            val ok = bmp.width > 0 && bmp.height > 0
+            bmp.recycle()
+            return ok
         }
 
         private fun readIntBE(b: ByteArray, off: Int): Int =
@@ -1764,7 +1766,7 @@ class Scraper(private val home: Home) {
                         if (parsed.metadata.isNotEmpty() && shouldContinue()) {
                             try {
                                 val saved = store.saveMetadata(system.folder, relPath, parsed.metadata)
-                                val merged = ScraperStore.mergeMetadata(entry.metadata, saved)
+                                val merged = entry.withScrapedMetadata(saved)
                                 if (merged != entry.metadata) {
                                     scrapedMeta = saved
                                     metadataUpdated = true
@@ -1945,7 +1947,7 @@ class Scraper(private val home: Home) {
                         redirects++
                         continue
                     }
-                    when (classifyHttpStatus(code, provider)) {
+                    when (classifyHttpStatus(code)) {
                         HttpStatus.OK -> {}
                         HttpStatus.NOT_FOUND -> throw NotFound()
                         HttpStatus.DENIED -> throw Denied(provider)

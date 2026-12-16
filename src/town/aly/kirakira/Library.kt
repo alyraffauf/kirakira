@@ -494,12 +494,9 @@ class Library {
             // A patch release beside its extracted executable isn't another game.
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
-            val mergedMeta =
-                ScraperStore.mergeMetadata(
-                    metadata[file].orEmpty(),
-                    scrapedMeta[relative].orEmpty(),
-                )
-            val item = Entry(system, file, mergedMeta, relative, rootPlayer = gameList.preferred)
+            val item =
+                Entry(system, file, metadata[file].orEmpty(), relative, rootPlayer = gameList.preferred)
+            scrapedMeta[relative]?.let(item::mergeMetadata)
             if ("true" == item.field("hidden")) continue
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
