@@ -14,6 +14,8 @@ object NowPlayingProperties {
         ADD_COMPANION,
         MARK_SUSPENDED,
         REMOVE_IF_GEN,
+        QUEUE_CLOSE_ALL,
+        RUN_CLOSE_ALL,
         START_PROBE,
         COMPLETE_PROBE,
         RELOAD_SAME_BOOT,
@@ -81,6 +83,7 @@ object NowPlayingProperties {
         var bootCount = 1
         var store = NowPlayingStore(prefs, bootCount)
         var now = 10_000L
+        var queuedClose: List<SuspendedGame>? = null
         var pendingProbe: ProbeSnapshot? = null
         var savedGenKey: String? = null
         var savedGenValue: Long = 0L
@@ -127,6 +130,21 @@ object NowPlayingProperties {
                         }
                     }
                 }
+                Op.QUEUE_CLOSE_ALL -> queuedClose = store.sessions()
+                Op.RUN_CLOSE_ALL -> {
+                    val snapshot = queuedClose ?: continue
+                    queuedClose = null
+                    val before = store.sessions()
+                    val survivors = before.filter { live ->
+                        snapshot.none { it.entryKey == live.entryKey && it.generation == live.generation }
+                    }
+                    val protected = survivors.flatMap { it.companionPackages + it.packageName }
+                    val commands = mutableListOf<String>()
+                    store.closeAll(snapshot, step.compIdx % 2 == 0, commands::add)
+                    check(commands.none { it in protected || it == NowPlaying.SELF_PACKAGE })
+                    check(commands.distinct() == commands)
+                    check(store.sessions().containsAll(survivors))
+                }
                 Op.START_PROBE -> {
                     pendingProbe = store.captureProbeSnapshot()
                 }
@@ -148,6 +166,7 @@ object NowPlayingProperties {
                     }
                 }
                 Op.RELOAD_SAME_BOOT -> {
+                    queuedClose = null
                     val before = store.sessions()
                     store = NowPlayingStore(prefs, bootCount)
                     check(store.sessions() == before) {
@@ -155,6 +174,7 @@ object NowPlayingProperties {
                     }
                 }
                 Op.REBOOT -> {
+                    queuedClose = null
                     bootCount++
                     pendingProbe = null
                     store = NowPlayingStore(prefs, bootCount)

@@ -2063,38 +2063,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     }
                     return@execute
                 }
-                var closedGames = 0
-                var closedCompanions = 0
-                var failedGames = 0
-                val stoppedPackages = HashSet<String>()
-                val currentAll = nowPlaying.sessions()
-                val snapshotKeys = snapshot.mapTo(HashSet()) { it.entryKey }
-                val untouchedSessions = currentAll.filter { it.entryKey !in snapshotKeys }
-                for (session in snapshot) {
-                    val live = nowPlaying.findByKey(session.entryKey)
-                    if (live == null || live.generation != session.generation) continue
-                    val targets =
-                        NowPlaying.packagesToStop(
-                            session = live,
-                            closeCompanionOnQuit = closeCompanions,
-                            otherSessions = untouchedSessions,
-                        )
-                    var gameStopped = false
-                    for (pkg in targets) {
-                        val ok =
-                            if (pkg in stoppedPackages) true
-                            else ShizukuBridge.forceStopPackage(pkg).also { if (it) stoppedPackages.add(pkg) }
-                        if (ok) {
-                            if (pkg == live.packageName) gameStopped = true else closedCompanions++
-                        }
-                    }
-                    if (gameStopped) {
-                        nowPlaying.removeIfGeneration(live.entryKey, live.generation)
-                        closedGames++
-                    } else {
-                        failedGames++
-                    }
-                }
+                val (closedGames, closedCompanions, failedGames) =
+                    nowPlaying.closeAll(snapshot, closeCompanions) { ShizukuBridge.forceStopPackage(it) }
                 main.post {
                     if (isDestroyed()) return@post
                     if (visible) {
@@ -2114,7 +2084,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                                 "Closed $closedGames $gameWord$extra ($failedGames failed)"
                             closedGames > 0 -> "Closed $closedGames $gameWord$extra"
                             failedGames > 0 -> "Could not close running games"
-                            else -> "Cleared Now Playing"
+                            else -> "No matching sessions to close"
                         }
                     message(msg)
                 }
