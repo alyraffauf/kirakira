@@ -77,9 +77,22 @@ class Scraper(private val home: Home) {
         val metadataUpdated: Boolean = false,
         val error: String? = null,
         val fatalProviderError: Boolean = false,
+        val fatalSteamGridDb: Boolean = false,
+        val fatalScreenScraper: Boolean = false,
+        val fatalErrorMessage: String? = null,
     ) {
         val anyArtworkUpdated: Boolean get() = coverUpdated || heroUpdated || logoUpdated
         val anyUpdated: Boolean get() = anyArtworkUpdated || metadataUpdated
+    }
+
+    private val activeConnection = java.util.concurrent.atomic.AtomicReference<HttpsURLConnection?>(null)
+
+    private fun abortActiveConnection() {
+        activeConnection.getAndSet(null)?.let { conn ->
+            try {
+                conn.disconnect()
+            } catch (_: Exception) {}
+        }
     }
 
     internal enum class HttpStatus {
@@ -177,6 +190,8 @@ class Scraper(private val home: Home) {
                         maxBytes = MAX_API_BYTES,
                         allowRedirects = false,
                         userAgent = userAgent,
+                        activeConnection = activeConnection,
+                        shouldContinue = { !cancelBatchFlag.get() },
                     )
                 return String(bytes, StandardCharsets.UTF_8)
             }
@@ -191,6 +206,8 @@ class Scraper(private val home: Home) {
                     maxBytes = maxBytes,
                     allowRedirects = true,
                     userAgent = userAgent,
+                    activeConnection = activeConnection,
+                    shouldContinue = { !cancelBatchFlag.get() },
                 )
         }
 
@@ -260,6 +277,7 @@ class Scraper(private val home: Home) {
     fun disconnectSteamGridDb() {
         generation.incrementAndGet()
         cancelBatchFlag.set(true)
+        abortActiveConnection()
         batchRunning = false
         connecting = false
         statusText = ""
@@ -280,12 +298,8 @@ class Scraper(private val home: Home) {
         val pass = password.trim()
         val dev = devId.trim()
         val devPass = devPassword.trim()
-        if (user.isEmpty() || pass.isEmpty()) {
-            home.message("Enter both ScreenScraper username and password.")
-            return
-        }
-        if (dev.isEmpty() != devPass.isEmpty()) {
-            home.message("Provide both dev ID and dev password, or leave both blank.")
+        if (user.isEmpty() || pass.isEmpty() || dev.isEmpty() || devPass.isEmpty()) {
+            home.message("Enter ScreenScraper username, password, developer ID and developer password.")
             return
         }
         val ticket = generation.incrementAndGet()
@@ -328,6 +342,7 @@ class Scraper(private val home: Home) {
     fun disconnectScreenScraper() {
         generation.incrementAndGet()
         cancelBatchFlag.set(true)
+        abortActiveConnection()
         batchRunning = false
         connecting = false
         statusText = ""
@@ -341,6 +356,7 @@ class Scraper(private val home: Home) {
     fun cancelBatch() {
         if (!batchRunning) return
         cancelBatchFlag.set(true)
+        abortActiveConnection()
         statusText = "Cancelling…"
         home.pages.statusChanged(Page.SCRAPER)
     }
@@ -385,19 +401,23 @@ class Scraper(private val home: Home) {
                         return@execute
                     }
                 val result =
-                    scrapeEntry(
-                        entry = entry,
-                        store = store,
-                        transport = liveTransport,
-                        steamGridKey = sgdbKey,
-                        screenScraper = ssCreds,
-                        allowRescrapeScrapedSlots = true,
-                        sgdbLimiter = sgdbLimiter,
-                        ssLimiter = ssLimiter,
-                        shouldContinue = { ticket == generation.get() },
-                    )
+                    try {
+                        scrapeEntry(
+                            entry = entry,
+                            store = store,
+                            transport = liveTransport,
+                            steamGridKey = sgdbKey,
+                            screenScraper = ssCreds,
+                            allowRescrapeScrapedSlots = true,
+                            sgdbLimiter = sgdbLimiter,
+                            ssLimiter = ssLimiter,
+                            shouldContinue = { ticket == generation.get() && !Thread.currentThread().isInterrupted },
+                        )
+                    } catch (_: InterruptedException) {
+                        return@execute
+                    }
                 home.main.post {
-                    if (home.isDestroyed()) return@post
+                    if (ticket != generation.get() || home.isDestroyed()) return@post
                     onUpdated(entry, result)
                 }
             }
@@ -476,25 +496,23 @@ class Scraper(private val home: Home) {
                             break
                         }
                     processed++
+                    if (result.fatalSteamGridDb) {
+                        sgdbKey = null
+                    }
+                    if (result.fatalScreenScraper) {
+                        ssCreds = null
+                    }
                     if (result.anyUpdated) {
                         updated++
                         home.main.post {
-                            if (!home.isDestroyed()) onGameUpdated(entry, result)
+                            if (shouldRun() && !home.isDestroyed()) onGameUpdated(entry, result)
                         }
                     } else if (result.error != null) {
                         failed++
-                        if (result.fatalProviderError) {
-                            if (result.error.contains("SteamGridDB", ignoreCase = true)) {
-                                sgdbKey = null
-                            }
-                            if (result.error.contains("ScreenScraper", ignoreCase = true)) {
-                                ssCreds = null
-                            }
-                            if (sgdbKey == null && ssCreds == null) {
-                                stopReason = result.error
-                                break
-                            }
-                        }
+                    }
+                    if (sgdbKey == null && ssCreds == null && result.fatalProviderError) {
+                        stopReason = result.fatalErrorMessage ?: result.error
+                        break
                     }
                     val progressMsg =
                         "Scraping $processed / ${targets.size}  ·  $updated updated"
@@ -531,6 +549,7 @@ class Scraper(private val home: Home) {
     fun close() {
         generation.incrementAndGet()
         cancelBatchFlag.set(true)
+        abortActiveConnection()
         batchRunning = false
         worker.shutdownNow()
     }
@@ -821,10 +840,31 @@ class Scraper(private val home: Home) {
         private fun isHttpsUrl(url: String): Boolean =
             try {
                 val uri = URI.create(url.trim())
-                uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+                uri.scheme.equals("https", ignoreCase = true) &&
+                    !uri.host.isNullOrBlank() &&
+                    uri.rawUserInfo == null &&
+                    uri.userInfo == null &&
+                    (uri.port == -1 || uri.port == 443)
             } catch (_: Exception) {
                 false
             }
+
+        internal fun isTrustedProviderUrl(url: String, provider: String): Boolean {
+            if (!isHttpsUrl(url)) return false
+            val host =
+                try {
+                    URI.create(url.trim()).host?.lowercase(Locale.ROOT)
+                } catch (_: Exception) {
+                    null
+                } ?: return false
+            return when {
+                provider.equals("SteamGridDB", ignoreCase = true) ->
+                    host == "steamgriddb.com" || host.endsWith(".steamgriddb.com")
+                provider.equals("ScreenScraper", ignoreCase = true) ->
+                    host == "screenscraper.fr" || host.endsWith(".screenscraper.fr")
+                else -> false
+            }
+        }
 
         private fun encodePathSegment(segment: String): String =
             URLEncoder.encode(segment, StandardCharsets.UTF_8.name()).replace("+", "%20")
@@ -896,7 +936,7 @@ class Scraper(private val home: Home) {
                     continue
                 }
                 val url = item.optString("url", "").trim()
-                if (!isHttpsUrl(url)) continue
+                if (!isTrustedProviderUrl(url, "SteamGridDB")) continue
                 val mime = item.optString("mime", "").trim().lowercase(Locale.ROOT)
                 val ext = resolveStaticExtension(mime, url) ?: continue
                 val width = item.optInt("width", 0)
@@ -1078,7 +1118,7 @@ class Scraper(private val home: Home) {
                 val typeIdx = typeOrder.indexOfFirst { it.equals(type, ignoreCase = true) }
                 if (typeIdx < 0) continue
                 val url = obj.optString("url", "").trim()
-                if (!isHttpsUrl(url)) continue
+                if (!isTrustedProviderUrl(url, "ScreenScraper")) continue
                 val format = obj.optString("format", "").trim()
                 val ext =
                     ScraperStore.normalizeExtension(format)
@@ -1117,6 +1157,9 @@ class Scraper(private val home: Home) {
             creds: ScraperAccount.ScreenScraperCredentials,
             transport: Transport,
         ) {
+            if (creds.devId.isBlank() || creds.devPassword.isBlank()) {
+                throw IllegalArgumentException("ScreenScraper developer credentials required")
+            }
             val url = buildScreenScraperUrl("ssuserInfos.php", creds)
             val body = transport.getText(url = url, provider = "ScreenScraper")
             val json =
@@ -1151,6 +1194,21 @@ class Scraper(private val home: Home) {
             return sb.toString()
         }
 
+        private fun sleepCancellable(
+            totalMs: Long,
+            shouldContinue: () -> Boolean,
+            sleepMs: (Long) -> Unit,
+        ) {
+            var remaining = totalMs
+            while (remaining > 0L) {
+                if (!shouldContinue()) throw InterruptedException("Cancelled")
+                val slice = minOf(remaining, 200L)
+                sleepMs(slice)
+                remaining -= slice
+            }
+            if (!shouldContinue()) throw InterruptedException("Cancelled")
+        }
+
         internal fun <T> executeWithBackoff(
             limiter: RateLimiter,
             shouldContinue: () -> Boolean,
@@ -1170,13 +1228,13 @@ class Scraper(private val home: Home) {
                     if (attempt >= MAX_BACKOFF_ATTEMPTS || limited.retryAfterMs > MAX_INLINE_WAIT_MS) {
                         throw limited
                     }
-                    sleepMs(minOf(limited.retryAfterMs, MAX_INLINE_WAIT_MS))
+                    sleepCancellable(minOf(limited.retryAfterMs, MAX_INLINE_WAIT_MS), shouldContinue, sleepMs)
                 } catch (unavailable: Unavailable) {
                     attempt++
                     if (attempt >= MAX_BACKOFF_ATTEMPTS || unavailable.code in 400..499) {
                         throw unavailable
                     }
-                    sleepMs(delayMs)
+                    sleepCancellable(delayMs, shouldContinue, sleepMs)
                     delayMs = minOf(delayMs * 2L, MAX_INLINE_WAIT_MS)
                 }
             }
@@ -1219,13 +1277,22 @@ class Scraper(private val home: Home) {
             var scrapedMeta: Map<String, String> = emptyMap()
             var metadataUpdated = false
             var lastError: String? = null
-            var fatalError = false
+            var fatalSteamGridDb = false
+            var fatalScreenScraper = false
+            var fatalErrorMessage: String? = null
 
-            fun downloadAndSave(slot: ScraperStore.Slot, candidate: MediaCandidate?): File? {
+            fun downloadAndSave(
+                slot: ScraperStore.Slot,
+                candidate: MediaCandidate?,
+                provider: String,
+            ): File? {
                 if (candidate == null || !shouldContinue()) return null
+                if (!isTrustedProviderUrl(candidate.url, provider)) return null
                 return try {
-                    val bytes = transport.getBytes(candidate.url, MAX_IMAGE_BYTES)
+                    val bytes = transport.getBytes(candidate.url, MAX_IMAGE_BYTES, provider)
+                    if (!shouldContinue()) throw InterruptedException("Cancelled")
                     val detectedExt = detectImageExtension(bytes) ?: return null
+                    if (!shouldContinue()) throw InterruptedException("Cancelled")
                     store.saveMedia(system.folder, slot, relStem, detectedExt, bytes)
                 } catch (interrupted: InterruptedException) {
                     throw interrupted
@@ -1264,7 +1331,7 @@ class Scraper(private val home: Home) {
                                     shouldContinue,
                                     sleepMs,
                                 )
-                            downloadAndSave(ScraperStore.Slot.COVER, cand)?.let {
+                            downloadAndSave(ScraperStore.Slot.COVER, cand, "SteamGridDB")?.let {
                                 coverFile = it
                                 coverUpdated = true
                                 needCover = false
@@ -1281,7 +1348,7 @@ class Scraper(private val home: Home) {
                                     shouldContinue,
                                     sleepMs,
                                 )
-                            downloadAndSave(ScraperStore.Slot.HERO, cand)?.let {
+                            downloadAndSave(ScraperStore.Slot.HERO, cand, "SteamGridDB")?.let {
                                 heroFile = it
                                 heroUpdated = true
                                 needHero = false
@@ -1298,7 +1365,7 @@ class Scraper(private val home: Home) {
                                     shouldContinue,
                                     sleepMs,
                                 )
-                            downloadAndSave(ScraperStore.Slot.LOGO, cand)?.let {
+                            downloadAndSave(ScraperStore.Slot.LOGO, cand, "SteamGridDB")?.let {
                                 logoFile = it
                                 logoUpdated = true
                                 needLogo = false
@@ -1307,10 +1374,14 @@ class Scraper(private val home: Home) {
                     }
                 } catch (e: Denied) {
                     lastError = "SteamGridDB API key was declined."
-                    fatalError = true
+                    fatalSteamGridDb = true
+                    fatalErrorMessage = lastError
                 } catch (e: Limited) {
                     lastError = "SteamGridDB rate limit reached. Try again later."
-                    fatalError = sgdbLimiter.isBackedOffLong()
+                    if (sgdbLimiter.isBackedOffLong()) {
+                        fatalSteamGridDb = true
+                        fatalErrorMessage = lastError
+                    }
                 } catch (_: NotFound) {
                     // Normal miss; fall through to ScreenScraper if available.
                 } catch (e: InterruptedException) {
@@ -1348,27 +1419,27 @@ class Scraper(private val home: Home) {
                         }
                     if (parsed != null) {
                         if (needCover && shouldContinue()) {
-                            downloadAndSave(ScraperStore.Slot.COVER, parsed.cover)?.let {
+                            downloadAndSave(ScraperStore.Slot.COVER, parsed.cover, "ScreenScraper")?.let {
                                 coverFile = it
                                 coverUpdated = true
                                 needCover = false
                             }
                         }
                         if (needHero && shouldContinue()) {
-                            downloadAndSave(ScraperStore.Slot.HERO, parsed.hero)?.let {
+                            downloadAndSave(ScraperStore.Slot.HERO, parsed.hero, "ScreenScraper")?.let {
                                 heroFile = it
                                 heroUpdated = true
                                 needHero = false
                             }
                         }
                         if (needLogo && shouldContinue()) {
-                            downloadAndSave(ScraperStore.Slot.LOGO, parsed.logo)?.let {
+                            downloadAndSave(ScraperStore.Slot.LOGO, parsed.logo, "ScreenScraper")?.let {
                                 logoFile = it
                                 logoUpdated = true
                                 needLogo = false
                             }
                         }
-                        if (parsed.metadata.isNotEmpty()) {
+                        if (parsed.metadata.isNotEmpty() && shouldContinue()) {
                             val saved = store.saveMetadata(system.folder, relPath, parsed.metadata)
                             val merged = ScraperStore.mergeMetadata(entry.metadata, saved)
                             if (merged != entry.metadata) {
@@ -1379,10 +1450,14 @@ class Scraper(private val home: Home) {
                     }
                 } catch (e: Denied) {
                     lastError = "ScreenScraper declined the account credentials."
-                    fatalError = true
+                    fatalScreenScraper = true
+                    fatalErrorMessage = lastError
                 } catch (e: Limited) {
                     lastError = "ScreenScraper rate limit or daily quota reached."
-                    fatalError = ssLimiter.isBackedOffLong()
+                    if (ssLimiter.isBackedOffLong()) {
+                        fatalScreenScraper = true
+                        fatalErrorMessage = lastError
+                    }
                 } catch (_: NotFound) {
                     // Game not in ScreenScraper DB; not an error.
                 } catch (e: InterruptedException) {
@@ -1402,7 +1477,10 @@ class Scraper(private val home: Home) {
                 logoUpdated = logoUpdated,
                 metadataUpdated = metadataUpdated,
                 error = if (coverUpdated || heroUpdated || logoUpdated || metadataUpdated) null else lastError,
-                fatalProviderError = fatalError,
+                fatalProviderError = fatalSteamGridDb || fatalScreenScraper,
+                fatalSteamGridDb = fatalSteamGridDb,
+                fatalScreenScraper = fatalScreenScraper,
+                fatalErrorMessage = fatalErrorMessage,
             )
         }
 
@@ -1479,17 +1557,21 @@ class Scraper(private val home: Home) {
             maxBytes: Int,
             allowRedirects: Boolean,
             userAgent: String,
+            activeConnection: java.util.concurrent.atomic.AtomicReference<HttpsURLConnection?>? = null,
+            shouldContinue: () -> Boolean = { true },
         ): ByteArray {
             var currentUrl = url
             var redirects = 0
             while (true) {
-                if (!isHttpsUrl(currentUrl)) {
-                    throw IOException("HTTPS required for scraper requests")
+                if (!shouldContinue()) throw InterruptedException("Cancelled")
+                if (!isTrustedProviderUrl(currentUrl, provider)) {
+                    throw IOException("Untrusted HTTPS host for $provider")
                 }
                 val parsed = URI.create(currentUrl).toURL()
                 val connection =
                     (parsed.openConnection() as? HttpsURLConnection)
                         ?: throw IOException("HTTPS connection required")
+                activeConnection?.set(connection)
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = connectTimeoutMs
                 connection.readTimeout = readTimeoutMs
@@ -1507,8 +1589,8 @@ class Scraper(private val home: Home) {
                             throw Unavailable(provider, code)
                         }
                         val resolved = URI.create(currentUrl).resolve(location).toString()
-                        if (!isHttpsUrl(resolved)) {
-                            throw IOException("Refused non-HTTPS redirect")
+                        if (!isTrustedProviderUrl(resolved, provider)) {
+                            throw IOException("Refused untrusted redirect for $provider")
                         }
                         currentUrl = resolved
                         redirects++
@@ -1535,6 +1617,7 @@ class Scraper(private val home: Home) {
                         val out = ByteArrayOutputStream()
                         val buffer = ByteArray(16384)
                         while (true) {
+                            if (!shouldContinue()) throw InterruptedException("Cancelled")
                             val n = input.read(buffer)
                             if (n == -1) break
                             if (out.size() + n > maxBytes) {
@@ -1545,6 +1628,7 @@ class Scraper(private val home: Home) {
                         return out.toByteArray()
                     }
                 } finally {
+                    activeConnection?.compareAndSet(connection, null)
                     connection.disconnect()
                 }
             }
@@ -1552,7 +1636,7 @@ class Scraper(private val home: Home) {
 
         internal fun connectError(provider: String, failure: Throwable): String =
             when (failure) {
-                is IllegalArgumentException -> failure.message ?: "Check the $provider fields."
+                is IllegalArgumentException -> "Check the $provider credentials and try again."
                 is ScraperAccount.KeystoreException ->
                     "Could not save $provider credentials securely on this device."
                 is Denied -> "$provider declined the credentials. Check and try again."

@@ -163,19 +163,20 @@ object ScraperTest {
                 {
                   "success": true,
                   "data": [
-                    {"id":1,"score":99,"width":600,"height":900,"nsfw":true,"mime":"image/png","url":"https://cdn.example/nsfw.png"},
-                    {"id":2,"score":99,"width":600,"height":900,"humor":true,"mime":"image/png","url":"https://cdn.example/humor.png"},
-                    {"id":3,"score":99,"width":600,"height":900,"mime":"image/gif","url":"https://cdn.example/anim.gif"},
+                    {"id":1,"score":99,"width":600,"height":900,"nsfw":true,"mime":"image/png","url":"https://cdn2.steamgriddb.com/nsfw.png"},
+                    {"id":2,"score":99,"width":600,"height":900,"humor":true,"mime":"image/png","url":"https://cdn2.steamgriddb.com/humor.png"},
+                    {"id":3,"score":99,"width":600,"height":900,"mime":"image/gif","url":"https://cdn2.steamgriddb.com/anim.gif"},
                     {"id":4,"score":99,"width":600,"height":900,"mime":"image/png","url":"http://insecure.example/cover.png"},
-                    {"id":5,"score":50,"width":920,"height":430,"mime":"image/png","url":"https://cdn.example/wide.png"},
-                    {"id":6,"score":10,"width":600,"height":900,"mime":"image/webp","url":"https://cdn.example/portrait.webp"},
-                    {"id":7,"score":25,"width":600,"height":900,"mime":"image/png","url":"https://cdn.example/portrait-best.png"}
+                    {"id":8,"score":99,"width":600,"height":900,"mime":"image/png","url":"https://evil.example/untrusted.png"},
+                    {"id":5,"score":50,"width":920,"height":430,"mime":"image/png","url":"https://cdn2.steamgriddb.com/wide.png"},
+                    {"id":6,"score":10,"width":600,"height":900,"mime":"image/webp","url":"https://cdn2.steamgriddb.com/portrait.webp"},
+                    {"id":7,"score":25,"width":600,"height":900,"mime":"image/png","url":"https://cdn2.steamgriddb.com/portrait-best.png"}
                   ]
                 }
                 """
             )
         val cover = Scraper.selectSteamGridCandidate(gridsResp, ScraperStore.Slot.COVER)
-        check(cover != null && cover.url == "https://cdn.example/portrait-best.png" && cover.extension == "png")
+        check(cover != null && cover.url == "https://cdn2.steamgriddb.com/portrait-best.png" && cover.extension == "png")
 
         // Hero selection: prefers landscape high-res image.
         val heroesResp =
@@ -184,14 +185,14 @@ object ScraperTest {
                 {
                   "success": true,
                   "data": [
-                    {"id":1,"score":5,"width":800,"height":1200,"mime":"image/jpeg","url":"https://cdn.example/tall.jpg"},
-                    {"id":2,"score":12,"width":1920,"height":620,"mime":"image/jpeg","url":"https://cdn.example/hero.jpg"}
+                    {"id":1,"score":5,"width":800,"height":1200,"mime":"image/jpeg","url":"https://cdn2.steamgriddb.com/tall.jpg"},
+                    {"id":2,"score":12,"width":1920,"height":620,"mime":"image/jpeg","url":"https://cdn2.steamgriddb.com/hero.jpg"}
                   ]
                 }
                 """
             )
         val hero = Scraper.selectSteamGridCandidate(heroesResp, ScraperStore.Slot.HERO)
-        check(hero != null && hero.url == "https://cdn.example/hero.jpg" && hero.extension == "jpg")
+        check(hero != null && hero.url == "https://cdn2.steamgriddb.com/hero.jpg" && hero.extension == "jpg")
 
         // Logo selection: prefers transparent PNG over JPEG.
         val logosResp =
@@ -200,14 +201,14 @@ object ScraperTest {
                 {
                   "success": true,
                   "data": [
-                    {"id":1,"score":20,"width":800,"height":300,"mime":"image/jpeg","url":"https://cdn.example/logo.jpg"},
-                    {"id":2,"score":15,"width":800,"height":300,"mime":"image/png","url":"https://cdn.example/logo.png"}
+                    {"id":1,"score":20,"width":800,"height":300,"mime":"image/jpeg","url":"https://cdn2.steamgriddb.com/logo.jpg"},
+                    {"id":2,"score":15,"width":800,"height":300,"mime":"image/png","url":"https://cdn2.steamgriddb.com/logo.png"}
                   ]
                 }
                 """
             )
         val logo = Scraper.selectSteamGridCandidate(logosResp, ScraperStore.Slot.LOGO)
-        check(logo != null && logo.url == "https://cdn.example/logo.png" && logo.extension == "png")
+        check(logo != null && logo.url == "https://cdn2.steamgriddb.com/logo.png" && logo.extension == "png")
     }
 
     private fun testScreenScraperSystemIdsAndParsing() {
@@ -266,14 +267,15 @@ object ScraperTest {
                       "note": {"text": "19"},
                       "joueurs": {"text": "1-2"},
                       "medias": [
-                        {"type": "box-3D", "region": "us", "format": "png", "url": "https://ss.example/box3d.png"},
-                        {"type": "box-2D", "region": "jp", "format": "png", "url": "https://ss.example/box2d-jp.png"},
-                        {"type": "box-2D", "region": "us", "format": "png", "url": "https://ss.example/box2d-us.png"},
+                        {"type": "box-3D", "region": "us", "format": "png", "url": "https://media.screenscraper.fr/box3d.png"},
+                        {"type": "box-2D", "region": "jp", "format": "png", "url": "https://media.screenscraper.fr/box2d-jp.png"},
+                        {"type": "box-2D", "region": "us", "format": "png", "url": "https://media.screenscraper.fr/box2d-us.png"},
                         {"type": "box-2D", "region": "us", "format": "png", "url": "http://insecure.example/box.png"},
-                        {"type": "ss", "region": "wor", "format": "png", "url": "https://ss.example/ss.png"},
-                        {"type": "fanart", "region": "wor", "format": "jpg", "url": "https://ss.example/fanart.jpg"},
-                        {"type": "wheel", "region": "us", "format": "png", "url": "https://ss.example/wheel.png"},
-                        {"type": "wheel-hd", "region": "us", "format": "png", "url": "https://ss.example/wheel-hd.png"}
+                        {"type": "box-2D", "region": "us", "format": "png", "url": "https://evil.example/box.png"},
+                        {"type": "ss", "region": "wor", "format": "png", "url": "https://media.screenscraper.fr/ss.png"},
+                        {"type": "fanart", "region": "wor", "format": "jpg", "url": "https://media.screenscraper.fr/fanart.jpg"},
+                        {"type": "wheel", "region": "us", "format": "png", "url": "https://media.screenscraper.fr/wheel.png"},
+                        {"type": "wheel-hd", "region": "us", "format": "png", "url": "https://media.screenscraper.fr/wheel-hd.png"}
                       ]
                     }
                   }
@@ -288,9 +290,9 @@ object ScraperTest {
         check(parsed.metadata["releasedate"] == "19910813T000000")
         check(parsed.metadata["rating"] == "0.95")
         check(parsed.metadata["players"] == "1-2")
-        check(parsed.cover?.url == "https://ss.example/box2d-us.png")
-        check(parsed.hero?.url == "https://ss.example/fanart.jpg")
-        check(parsed.logo?.url == "https://ss.example/wheel-hd.png")
+        check(parsed.cover?.url == "https://media.screenscraper.fr/box2d-us.png")
+        check(parsed.hero?.url == "https://media.screenscraper.fr/fanart.jpg")
+        check(parsed.logo?.url == "https://media.screenscraper.fr/wheel-hd.png")
         check(Scraper.normalizeReleaseDate("1995") == "19950101T000000")
         check(Scraper.normalizeReleaseDate("0000-00-00") == null)
     }
@@ -314,6 +316,10 @@ object ScraperTest {
                 <name>Alpha Curated</name>
                 <desc>ES-DE curated description</desc>
                 <favorite>true</favorite>
+              </game>
+              <game>
+                <path>./usa/Delta.gba</path>
+                <name>Delta</name>
               </game>
             </gameList>
             """
@@ -385,6 +391,15 @@ object ScraperTest {
         }
         check(rejectedTraversal) { "Path traversal stem was not rejected" }
 
+        // Nested ROM with flat ES-DE cover must NOT be overridden by nested scraped cover.
+        val nestedDir = File(romsDir, "usa").apply { mkdirs() }
+        File(nestedDir, "Delta.gba").writeBytes(byteArrayOf(10, 11, 12))
+        val esdeFlatDelta = File(root, "ES-DE/downloaded_media/gba/covers/Delta.png").apply {
+            parentFile?.mkdirs()
+            writeBytes(SAMPLE_PNG)
+        }
+        store.saveMedia("gba", ScraperStore.Slot.COVER, "usa/Delta", "png", SAMPLE_PNG)
+
         val library =
             Library(
                 File(root, "roms"),
@@ -398,8 +413,10 @@ object ScraperTest {
         val alpha = checkNotNull(byKey["gba/Alpha.gba"])
         val beta = checkNotNull(byKey["gba/Beta.gba"])
         val gamma = checkNotNull(byKey["gba/Gamma.gba"])
+        val delta = checkNotNull(byKey["gba/usa/Delta.gba"])
 
-        // Precedence: ES-DE > Cocoon > KiraKira scraped.
+        // Precedence: ES-DE > Cocoon > KiraKira scraped (strict tier precedence even across nested vs flat).
+        check(delta.cover == esdeFlatDelta) { "Nested scraped cover must NOT override flat ES-DE cover" }
         check(alpha.cover == esdeCover) { "ES-DE cover must take precedence over scraped cover" }
         check(alpha.hero == esdeHero) { "ES-DE fanart must take precedence over scraped hero" }
         check(alpha.logo == alphaScrapedLogo) { "Scraped logo must fill missing ES-DE logo" }
@@ -449,11 +466,11 @@ object ScraperTest {
                         url.endsWith("/games/steam/620") ->
                             """{"success":true,"data":{"id":9001,"name":"Portal 2"}}"""
                         url.contains("/grids/game/9001") ->
-                            """{"success":true,"data":[{"id":1,"score":10,"width":600,"height":900,"mime":"image/png","url":"https://cdn.example/p2-cover.png"}]}"""
+                            """{"success":true,"data":[{"id":1,"score":10,"width":600,"height":900,"mime":"image/png","url":"https://cdn2.steamgriddb.com/p2-cover.png"}]}"""
                         url.contains("/heroes/game/9001") ->
-                            """{"success":true,"data":[{"id":2,"score":10,"width":1920,"height":620,"mime":"image/jpeg","url":"https://cdn.example/p2-hero.jpg"}]}"""
+                            """{"success":true,"data":[{"id":2,"score":10,"width":1920,"height":620,"mime":"image/jpeg","url":"https://cdn2.steamgriddb.com/p2-hero.jpg"}]}"""
                         url.contains("/logos/game/9001") ->
-                            """{"success":true,"data":[{"id":3,"score":10,"width":800,"height":300,"mime":"image/webp","url":"https://cdn.example/p2-logo.webp"}]}"""
+                            """{"success":true,"data":[{"id":3,"score":10,"width":800,"height":300,"mime":"image/webp","url":"https://cdn2.steamgriddb.com/p2-logo.webp"}]}"""
                         else -> throw AssertionError("Unexpected URL: $url")
                     }
                 }
@@ -504,7 +521,7 @@ object ScraperTest {
                         url.contains("/search/autocomplete/") ->
                             """{"success":true,"data":[{"id":77,"name":"Chrono Trigger","verified":true}]}"""
                         url.contains("/heroes/game/77") ->
-                            """{"success":true,"data":[{"id":1,"score":5,"width":1920,"height":620,"mime":"image/jpeg","url":"https://cdn.example/ct-hero.jpg"}]}"""
+                            """{"success":true,"data":[{"id":1,"score":5,"width":1920,"height":620,"mime":"image/jpeg","url":"https://cdn2.steamgriddb.com/ct-hero.jpg"}]}"""
                         url.contains("/logos/game/77") ->
                             """{"success":true,"data":[]}"""
                         url.contains("jeuInfos.php") -> {
@@ -518,7 +535,7 @@ object ScraperTest {
                                   "editeur": {"text": "Square"},
                                   "note": {"text": "20"},
                                   "medias": [
-                                    {"type": "wheel-hd", "region": "us", "format": "png", "url": "https://ss.example/ct-logo.png"}
+                                    {"type": "wheel-hd", "region": "us", "format": "png", "url": "https://media.screenscraper.fr/ct-logo.png"}
                                   ]
                                 }
                               }
@@ -609,6 +626,60 @@ object ScraperTest {
             )
         check(!deniedRes.anyUpdated && deniedRes.fatalProviderError && deniedRes.error != null)
 
+        // Denied SteamGridDB credentials STILL report fatalSteamGridDb even when ScreenScraper succeeds.
+        val fallbackWithFatalTransport =
+            object : Scraper.Transport {
+                override fun getText(url: String, headers: Map<String, String>, provider: String): String {
+                    if (provider == "SteamGridDB") throw Scraper.Denied("SteamGridDB")
+                    return """{"response":{"jeu":{"developpeur":{"text":"Capcom"},"medias":[{"type":"box-2D","region":"us","format":"png","url":"https://media.screenscraper.fr/fallback.png"}]}}}"""
+                }
+
+                override fun getBytes(url: String, maxBytes: Int, provider: String): ByteArray = SAMPLE_PNG
+            }
+        val fallbackEntry = Entry(Fixtures.SNES, File(dir, "Mega Man X.sfc").apply { writeBytes(byteArrayOf(9)) }, emptyMap())
+        val fallbackRes =
+            Scraper.scrapeEntry(
+                entry = fallbackEntry,
+                store = store,
+                transport = fallbackWithFatalTransport,
+                steamGridKey = "revoked-key",
+                screenScraper = ssCreds,
+                allowRescrapeScrapedSlots = true,
+            )
+        check(fallbackRes.coverUpdated && fallbackRes.fatalSteamGridDb && fallbackRes.fatalProviderError) {
+            "Fatal SteamGridDB error must not be suppressed when ScreenScraper succeeds"
+        }
+        check(fallbackRes.fatalErrorMessage?.contains("SteamGridDB") == true)
+
+        // Provider host allowlist validation.
+        check(Scraper.isTrustedProviderUrl("https://www.steamgriddb.com/api/v2/games/steam/620", "SteamGridDB"))
+        check(Scraper.isTrustedProviderUrl("https://cdn2.steamgriddb.com/file/sgdb-cdn/grid/abc.png", "SteamGridDB"))
+        check(!Scraper.isTrustedProviderUrl("https://evil.example/abc.png", "SteamGridDB"))
+        check(!Scraper.isTrustedProviderUrl("https://steamgriddb.com.evil.example/abc.png", "SteamGridDB"))
+        check(!Scraper.isTrustedProviderUrl("https://media.screenscraper.fr/abc.png", "SteamGridDB"))
+        check(Scraper.isTrustedProviderUrl("https://api.screenscraper.fr/api2/jeuInfos.php", "ScreenScraper"))
+        check(Scraper.isTrustedProviderUrl("https://media.screenscraper.fr/image.png", "ScreenScraper"))
+        check(!Scraper.isTrustedProviderUrl("https://evil.example/image.png", "ScreenScraper"))
+        check(!Scraper.isTrustedProviderUrl("https://screenscraper.fr.evil.example/image.png", "ScreenScraper"))
+
+        // Strict HTTPS & provider host check rejects untrusted HTTPS hosts without connecting.
+        var rejectedUntrusted = false
+        try {
+            Scraper.httpGet(
+                url = "https://evil.example/cover.png",
+                headers = emptyMap(),
+                provider = "SteamGridDB",
+                connectTimeoutMs = 1000,
+                readTimeoutMs = 1000,
+                maxBytes = 1024,
+                allowRedirects = true,
+                userAgent = "KiraKira-Test",
+            )
+        } catch (_: IOException) {
+            rejectedUntrusted = true
+        }
+        check(rejectedUntrusted) { "Untrusted HTTPS host must be rejected" }
+
         // Strict HTTPS check rejects cleartext http:// URLs.
         var rejectedHttp = false
         try {
@@ -678,14 +749,16 @@ object ScraperTest {
         check(prefs.all.values.none { it.toString().contains("ss-pass-99") })
         check(prefs.all.values.none { it.toString().contains("dev-secret-77") })
 
-        // Partial dev credentials must fail validation.
-        var rejectedPartial = false
-        try {
-            account.prepareSaveScreenScraper("player1", "pass", "devOnly", "")
-        } catch (_: IllegalArgumentException) {
-            rejectedPartial = true
+        // Blank or partial dev credentials must fail validation (ScreenScraper v2 API requires devid/devpassword).
+        for (pair in listOf("" to "", "devOnly" to "", "" to "passOnly")) {
+            var rejectedDev = false
+            try {
+                account.prepareSaveScreenScraper("player1", "pass", pair.first, pair.second)
+            } catch (_: IllegalArgumentException) {
+                rejectedDev = true
+            }
+            check(rejectedDev) { "Expected dev credentials $pair to be rejected" }
         }
-        check(rejectedPartial)
 
         // Corrupted ciphertext must throw KeystoreException rather than returning bogus data.
         prefs.edit().putString(ScraperAccount.KEY_SGDB_IV, "!!!not-base64!!!").apply()

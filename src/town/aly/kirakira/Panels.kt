@@ -996,8 +996,8 @@ class Panels(private val home: Home) {
                 pass.setInputType(
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 )
-                devId = input("Dev ID (optional)", ctx)
-                devPass = input("Dev password (optional)", ctx)
+                devId = input("Developer ID", ctx)
+                devPass = input("Developer password", ctx)
                 devPass.setInputType(
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 )
@@ -1036,14 +1036,14 @@ class Panels(private val home: Home) {
                 pass.requestFocus()
                 return@setOnClickListener
             }
-            if (dev.isEmpty() != devPassword.isEmpty()) {
-                if (dev.isEmpty()) {
-                    devId.error = "Enter dev ID or clear dev password"
-                    devId.requestFocus()
-                } else {
-                    devPass.error = "Enter dev password or clear dev ID"
-                    devPass.requestFocus()
-                }
+            if (dev.isEmpty()) {
+                devId.error = "Enter a developer ID"
+                devId.requestFocus()
+                return@setOnClickListener
+            }
+            if (devPassword.isEmpty()) {
+                devPass.error = "Enter a developer password"
+                devPass.requestFocus()
                 return@setOnClickListener
             }
             dialog.dismiss()

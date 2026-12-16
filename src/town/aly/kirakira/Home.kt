@@ -1403,7 +1403,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (result.metadataUpdated) live.mergeMetadata(result.metadata)
         if (result.anyArtworkUpdated) {
             art.forget(live)
-            browser.refreshFoldersFor(live)
+            for (folder in browser.refreshFoldersFor(live, force = true)) {
+                art.forget(folder)
+            }
             changed()
             companion?.refreshLibrary()
         }

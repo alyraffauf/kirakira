@@ -83,7 +83,10 @@ internal constructor(
         synchronized(lock) {
             prefs.getString(KEY_SS_USER, "").orEmpty().isNotEmpty() &&
                 prefs.getString(KEY_SS_PASS_IV, "").orEmpty().isNotEmpty() &&
-                prefs.getString(KEY_SS_PASS, "").orEmpty().isNotEmpty()
+                prefs.getString(KEY_SS_PASS, "").orEmpty().isNotEmpty() &&
+                prefs.getString(KEY_SS_DEVID, "").orEmpty().isNotEmpty() &&
+                prefs.getString(KEY_SS_DEVPASS_IV, "").orEmpty().isNotEmpty() &&
+                prefs.getString(KEY_SS_DEVPASS, "").orEmpty().isNotEmpty()
         }
 
     fun screenScraperUsername(): String =
@@ -106,26 +109,19 @@ internal constructor(
             if (user.isEmpty() || pass.isEmpty()) {
                 throw IllegalArgumentException("ScreenScraper username and password are required")
             }
-            if (dev.isEmpty() != devPass.isEmpty()) {
-                throw IllegalArgumentException("Provide both dev ID and dev password, or leave both blank")
+            if (dev.isEmpty() || devPass.isEmpty()) {
+                throw IllegalArgumentException("ScreenScraper developer ID and password are required")
             }
             val (passIv, passEnc) = encryptor(pass)
-            val editor =
-                prefs
-                    .edit()
-                    .putString(KEY_SS_USER, user)
-                    .putString(KEY_SS_PASS_IV, Base64.getEncoder().encodeToString(passIv))
-                    .putString(KEY_SS_PASS, Base64.getEncoder().encodeToString(passEnc))
-            if (dev.isNotEmpty()) {
-                val (devIv, devEnc) = encryptor(devPass)
-                editor
-                    .putString(KEY_SS_DEVID, dev)
-                    .putString(KEY_SS_DEVPASS_IV, Base64.getEncoder().encodeToString(devIv))
-                    .putString(KEY_SS_DEVPASS, Base64.getEncoder().encodeToString(devEnc))
-            } else {
-                editor.remove(KEY_SS_DEVID).remove(KEY_SS_DEVPASS_IV).remove(KEY_SS_DEVPASS)
-            }
-            editor
+            val (devIv, devEnc) = encryptor(devPass)
+            prefs
+                .edit()
+                .putString(KEY_SS_USER, user)
+                .putString(KEY_SS_PASS_IV, Base64.getEncoder().encodeToString(passIv))
+                .putString(KEY_SS_PASS, Base64.getEncoder().encodeToString(passEnc))
+                .putString(KEY_SS_DEVID, dev)
+                .putString(KEY_SS_DEVPASS_IV, Base64.getEncoder().encodeToString(devIv))
+                .putString(KEY_SS_DEVPASS, Base64.getEncoder().encodeToString(devEnc))
         }
 
     fun screenScraper(): ScreenScraperCredentials? =
@@ -139,19 +135,15 @@ internal constructor(
             }
             val pass = decryptField(passIv, passEnc)
             val devId = prefs.getString(KEY_SS_DEVID, "").orEmpty()
-            val devPass =
-                if (devId.isNotEmpty()) {
-                    val devIv = prefs.getString(KEY_SS_DEVPASS_IV, "").orEmpty()
-                    val devEnc = prefs.getString(KEY_SS_DEVPASS, "").orEmpty()
-                    if (devIv.isEmpty() || devEnc.isEmpty()) {
-                        throw KeystoreException(
-                            IllegalStateException("Missing encrypted ScreenScraper dev password")
-                        )
-                    }
-                    decryptField(devIv, devEnc)
-                } else {
-                    ""
-                }
+            if (devId.isEmpty()) return null
+            val devIv = prefs.getString(KEY_SS_DEVPASS_IV, "").orEmpty()
+            val devEnc = prefs.getString(KEY_SS_DEVPASS, "").orEmpty()
+            if (devIv.isEmpty() || devEnc.isEmpty()) {
+                throw KeystoreException(
+                    IllegalStateException("Missing encrypted ScreenScraper dev password")
+                )
+            }
+            val devPass = decryptField(devIv, devEnc)
             ScreenScraperCredentials(user, pass, devId, devPass)
         }
 

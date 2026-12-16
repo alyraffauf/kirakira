@@ -292,7 +292,7 @@ class Library {
         val heroes = artwork(system, "hero", null, "fanart")
         val logos = artwork(system, "logo", ScraperStore.Slot.LOGO, "marquees")
         val scrapedMeta = scrapedStore?.readMetadata(system.folder).orEmpty()
-        var shots: ArtworkIndex? = null
+        var shots: TieredArtworkIndex? = null
         val entries = ArrayList<Entry>(files.size)
         val allowUnlistedZip = system.supportsExtension("zip")
         for (file in files) {
@@ -314,15 +314,33 @@ class Library {
             item.logo = logos.resolve(relStem, name)
             if (item.hero == null) {
                 if (shots == null) {
-                    shots = artwork(system, "screenshot_gameplay", null, "screenshots", "titlescreens")
+                    val esdeShots = ArtworkIndex()
                     for (volume in roots) addArtwork(
-                        shots,
+                        esdeShots,
+                        File(volume, "ES-DE/downloaded_media/" + system.folder),
+                        "screenshots",
+                        "titlescreens",
+                    )
+                    val cocoonShots = ArtworkIndex()
+                    for (volume in roots) addArtwork(
+                        cocoonShots,
                         File(volume, "Cocoon/downloaded_media/" + system.folder),
+                        "screenshot_gameplay",
                         "screenshot_title",
                     )
+                    val tiers = ArrayList<ArtworkIndex>(3)
+                    tiers.add(esdeShots)
+                    tiers.add(cocoonShots)
                     scrapedStore?.let { store ->
-                        addArtwork(shots, store.mediaDir(system.folder), ScraperStore.Slot.HERO.folder)
+                        val scrapedHeroes = ArtworkIndex()
+                        addArtwork(
+                            scrapedHeroes,
+                            store.mediaDir(system.folder),
+                            ScraperStore.Slot.HERO.folder,
+                        )
+                        tiers.add(scrapedHeroes)
                     }
+                    shots = TieredArtworkIndex(tiers)
                 }
                 item.hero = shots.resolve(relStem, name)
             }
@@ -369,29 +387,44 @@ class Library {
         }
     }
 
+    private class TieredArtworkIndex(private val tiers: List<ArtworkIndex>) {
+        fun resolve(relativeStem: String, flatStem: String): File? {
+            for (tier in tiers) {
+                tier.resolve(relativeStem, flatStem)?.let { return it }
+            }
+            return null
+        }
+    }
+
     private fun artwork(
         system: Platform,
         fallback: String,
         scrapedSlot: ScraperStore.Slot?,
         vararg folders: String,
-    ): ArtworkIndex {
-        val index = ArtworkIndex()
+    ): TieredArtworkIndex {
+        val esde = ArtworkIndex()
         for (volume in roots) addArtwork(
-            index,
+            esde,
             File(volume, "ES-DE/downloaded_media/" + system.folder),
             *folders,
         )
+        val cocoon = ArtworkIndex()
         for (volume in roots) addArtwork(
-            index,
+            cocoon,
             File(volume, "Cocoon/downloaded_media/" + system.folder),
             fallback,
         )
+        val tiers = ArrayList<ArtworkIndex>(3)
+        tiers.add(esde)
+        tiers.add(cocoon)
         if (scrapedSlot != null) {
             scrapedStore?.let { store ->
-                addArtwork(index, store.mediaDir(system.folder), scrapedSlot.folder)
+                val scraped = ArtworkIndex()
+                addArtwork(scraped, store.mediaDir(system.folder), scrapedSlot.folder)
+                tiers.add(scraped)
             }
         }
-        return index
+        return TieredArtworkIndex(tiers)
     }
 
     private fun addArtwork(index: ArtworkIndex, media: File, vararg folders: String) {
