@@ -210,7 +210,7 @@ class Panels(private val home: Home) {
         val muted: Boolean = false,
     )
 
-    private fun choices(title: String, options: List<Choice>, initialSelection: Int = 0) {
+    private fun choices(title: String, options: List<Choice>, initialSelection: Int = 0): AlertDialog {
         var selected = initialSelection.coerceIn(0, (options.size - 1).coerceAtLeast(0))
         lateinit var adapter: ArrayAdapter<Choice>
         val dialog =
@@ -318,6 +318,7 @@ class Panels(private val home: Home) {
                 else -> handle(dialog, code, event)
             }
         }
+        return dialog
     }
 
     private fun iconColor(name: String): Int {
@@ -2879,17 +2880,18 @@ class Panels(private val home: Home) {
                 Choice("minus-circle", "Dismiss from Now Playing", {
                     home.dismissSuspended(session.entryKey)
                 }),
-                Choice("sparkle-duotone", "Set up Enhanced access (Shizuku)", {
+                Choice("sparkle-duotone", "Set up Enhanced access", {
                     enhancedAccess()
                 }),
             )
         choices("Close ${session.title}", options)
     }
 
-    fun enhancedAccess() {
-        home.refreshShizukuStatus()
+    fun enhancedAccess(refresh: Boolean = true) {
         val status = ShizukuBridge.cachedStatus()
+        val provider = ShizukuBridge.activeProvider()
         val statusText = ShizukuBridge.statusLabel(status)
+        val usingAyn = provider == ShizukuBridge.Provider.AYN
         val closeCompanion = NowPlaying.closeCompanionOnQuit(home.prefs)
         val autoClose = NowPlaying.autoClosePrevious(home.prefs)
         val options = mutableListOf<Choice>()
@@ -2898,7 +2900,10 @@ class Panels(private val home: Home) {
                 options.add(
                     Choice("check-fat-duotone", "Status: $statusText", {
                         home.probeRunningGames()
-                        home.message("Enhanced access is active.")
+                        home.message(
+                            if (usingAyn) "Enhanced access is active via AYN's built-in service."
+                            else "Enhanced access is active."
+                        )
                     }, active = true)
                 )
             }
@@ -2918,14 +2923,16 @@ class Panels(private val home: Home) {
             }
             ShizukuBridge.Status.NOT_INSTALLED -> {
                 options.add(
-                    Choice("sparkle-duotone", "About Enhanced access (Shizuku)", {
+                    Choice("sparkle-duotone", "About Enhanced access", {
                         showDialog { b ->
                             b.setTitle("Enhanced access")
                                 .setMessage(
                                     "Now Playing and Resume work without extra permissions.\n\n" +
-                                        "Installing and starting Shizuku unlocks one-press Quick-Kill " +
-                                        "for emulators and companion apps, live process detection, " +
-                                        "and automatic cleanup when switching emulators."
+                                        "On AYN handhelds (Thor, Odin), KiraKira automatically uses " +
+                                        "the built-in AYN service when available.\n\n" +
+                                        "On other devices, installing and starting Shizuku unlocks " +
+                                        "one-press Quick-Kill for emulators and companion apps, live " +
+                                        "process detection, and automatic cleanup when switching emulators."
                                 )
                                 .setPositiveButton("Done", null)
                         }
@@ -2963,7 +2970,18 @@ class Panels(private val home: Home) {
                 )
             )
         }
-        choices("Enhanced access  ·  $statusText", options)
+        val dialog = choices("Enhanced access  ·  $statusText", options)
+        if (refresh) {
+            home.refreshShizukuStatus {
+                val changed =
+                    ShizukuBridge.cachedStatus() != status ||
+                        ShizukuBridge.activeProvider() != provider
+                if (dialog.isShowing && changed && !home.isDestroyed && !home.isFinishing) {
+                    dialog.dismiss()
+                    enhancedAccess(refresh = false)
+                }
+            }
+        }
     }
 
     fun librarySetup(detected: List<LibraryRoots.DetectedRoot> = emptyList()) {

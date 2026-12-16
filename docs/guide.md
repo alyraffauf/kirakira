@@ -54,7 +54,7 @@ Pressing Home while playing suspends the game in **Now playing** instead of losi
 - Press **Y** on a suspended tile to **Resume**, **Launch again**, or **Close game**.
 - In **Now playing**, press **A** to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch.
 
-**Enhanced access (optional, via Shizuku):** Now playing and Resume work with zero extra permissions. If you install and start [Shizuku](https://shizuku.rikka.app/), open **Start → Settings → System → Enhanced access** to grant permission and unlock:
+**Enhanced access (AYN built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin), KiraKira automatically uses AYN's built-in privileged service when present — **Start → Settings → System → Enhanced access** shows **Connected (AYN)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
 
 - **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
 - **Automatic liveness checks** when returning Home so games closed inside an emulator disappear from Now playing automatically.

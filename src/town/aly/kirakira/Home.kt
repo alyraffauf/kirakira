@@ -2126,8 +2126,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
-    fun refreshShizukuStatus() {
-        ShizukuBridge.refreshStatusAsync(this, processWorker)
+    fun refreshShizukuStatus(onComplete: (() -> Unit)? = null) {
+        ShizukuBridge.refreshStatusAsync(this, processWorker, onComplete)
     }
 
     fun openAppSettingsForPackage(packageName: String) {

@@ -19,7 +19,13 @@ class ShizukuProvider : ContentProvider() {
     }
 
     override fun onCreate(): Boolean {
-        val pkg = context?.packageName
+        val appContext = context
+        val pkg = appContext?.packageName
+        if (appContext != null) {
+            try {
+                AynBridge.bind(appContext)
+            } catch (_: Throwable) {}
+        }
         if (!pkg.isNullOrEmpty()) {
             ShizukuBridge.tryInitSui(pkg)
         }
