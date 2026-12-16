@@ -103,6 +103,22 @@ internal class PageView(
                 out.add("$page/info", it, left, ay - 38, right, ay + 38, null)
             }
         }
+        val max = maxScroll(page)
+        if (max > 0f) {
+            out.pages(canBackward = scrollY > 0.5f, canForward = scrollY < max - 0.5f) { step ->
+                val jump = maxOf(166f, (contentBottom - contentTop) * 0.75f)
+                val next = (scrollY + step * jump).coerceIn(0f, max)
+                if (next != scrollY) {
+                    scrollY = next
+                    rebuildTargets(page)
+                    access.changed()
+                    invalidate()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
     }
 
     private fun hit(e: MotionEvent): Target? {
@@ -216,7 +232,10 @@ internal class PageView(
             val pad = 20f
             val y = rowY(page, pages.index)
             val top = y - h - pad
-            val bottom = y + h + pad
+            var bottom = y + h + pad
+            if (page == Page.SYSTEM && pages.index == pages.items.lastIndex && info(page) != null) {
+                bottom = maxOf(bottom, infoY(page) + 46f)
+            }
             if (top - scrollY < contentTop) {
                 scrollY = top - contentTop
             } else if (bottom - scrollY > contentBottom) {
@@ -277,7 +296,11 @@ internal class PageView(
 
     private fun info(page: Page): String? =
         when (page) {
-            Page.SYSTEM -> "Systematic icons by baxysquare  ·  MIT"
+            Page.SYSTEM ->
+                home.updateStatus.ifEmpty {
+                    val ver = home.appVersion ?: "version unknown"
+                    "KiraKira $ver  ·  Systematic icons by baxysquare  ·  MIT"
+                }
             Page.LIBRARY ->
                 if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"
             Page.ACHIEVEMENTS -> {

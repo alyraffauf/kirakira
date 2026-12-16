@@ -23,6 +23,8 @@ import town.aly.kirakira.Companion as GameCompanion
 class Home : Activity(), DisplayManager.DisplayListener {
     val browser = Browser()
     val loader: ExecutorService = Executors.newSingleThreadExecutor()
+    private val updateWorker: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "KiraKira-Updates") }
     val heroRenderer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(
@@ -93,8 +95,18 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
     private var receiversRegistered = false
+    private var cachedAppVersion: String? = null
+    val appVersion: String?
+        get() =
+            cachedAppVersion
+                ?: UpdateCheck.installedVersion(this)?.also { cachedAppVersion = it }
     internal var reading = false
         private set
+    internal var checkingUpdates = false
+        private set
+    internal var updateStatus = ""
+        private set
+    private var updateGeneration = 0
     private var fileAccess = false
     private var filePromptPending = false
     private var gridWindowBackgroundCleared = false
@@ -277,6 +289,70 @@ class Home : Activity(), DisplayManager.DisplayListener {
             else -> false
         }
 
+    fun checkForUpdates() {
+        if (checkingUpdates) {
+            message("Checking for updates…")
+            return
+        }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        if (connectivity?.activeNetwork == null) {
+            val offline = "You’re offline. Connect to the internet to check for updates."
+            updateStatus = offline
+            pages.statusChanged(Page.SYSTEM)
+            message(offline)
+            return
+        }
+        val ticket = ++updateGeneration
+        checkingUpdates = true
+        updateStatus = "Checking for updates…"
+        pages.statusChanged(Page.SYSTEM)
+        message("Checking for updates…")
+        val version = appVersion.orEmpty()
+        try {
+            updateWorker.execute {
+                val outcome = UpdateCheck.check(version)
+                main.post {
+                    if (isDestroyed() || ticket != updateGeneration) return@post
+                    checkingUpdates = false
+                    when (outcome) {
+                        is UpdateCheck.Outcome.UpdateAvailable -> {
+                            updateStatus =
+                                "Update available: ${outcome.current} → ${outcome.release.version}"
+                            pages.statusChanged(Page.SYSTEM)
+                            if (visible && !panels.open()) {
+                                panels.updateAvailable(outcome.current, outcome.release)
+                            } else {
+                                message("KiraKira ${outcome.release.version} is available")
+                            }
+                        }
+                        is UpdateCheck.Outcome.UpToDate -> {
+                            val msg = "KiraKira ${outcome.current} is up to date"
+                            updateStatus = msg
+                            pages.statusChanged(Page.SYSTEM)
+                            message(msg)
+                        }
+                        is UpdateCheck.Outcome.AheadOfRelease -> {
+                            val msg =
+                                "Development build (${outcome.current}) is ahead of latest release"
+                            updateStatus = msg
+                            pages.statusChanged(Page.SYSTEM)
+                            message(msg)
+                        }
+                        is UpdateCheck.Outcome.Error -> {
+                            updateStatus = outcome.message
+                            pages.statusChanged(Page.SYSTEM)
+                            message(outcome.message)
+                        }
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            checkingUpdates = false
+            updateStatus = ""
+            pages.statusChanged(Page.SYSTEM)
+        }
+    }
+
     @Suppress("DEPRECATION")
     fun exportBackup() {
         val intent =
@@ -319,22 +395,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
             REQUEST_EXPORT_BACKUP -> writeBackup(uri)
             REQUEST_IMPORT_BACKUP -> readBackup(uri)
         }
-    }
-
-    private fun isExcludedBackupPref(key: String): Boolean {
-        val lower = key.lowercase(Locale.ROOT)
-        return key == "shelf.v1" ||
-            key == "shelf.v1.backup" ||
-            lower.contains("account") ||
-            lower.contains("apikey") ||
-            lower.contains("api_key") ||
-            lower.contains("token") ||
-            lower.contains("secret") ||
-            lower.contains("password") ||
-            lower.startsWith("ra.") ||
-            lower.startsWith("ra_") ||
-            lower == "key" ||
-            lower == "iv"
     }
 
     private fun writeBackup(uri: Uri) {
@@ -434,6 +494,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         val type = item.optString("type")
                         if (key == TileLayout.Density.PREF_KEY && type != "string") continue
                         if (key == TileLayout.Density.LEGACY_PREF_KEY && type != "boolean") continue
+                        if (key.startsWith(Players.PREF_PREFIX) && type != "string") continue
                         when (type) {
                             "boolean" -> if (value is Boolean) parsedPrefs[key] = value
                             "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
@@ -528,6 +589,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         hero?.bind()
+                        hero?.controlsChanged()
                     }
                 },
                 { paper ->
@@ -905,6 +967,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         unregisterReceivers()
         GameCompanion.close(this)
         main.removeCallbacksAndMessages(null)
+        updateGeneration++
+        updateWorker.shutdownNow()
         loader.shutdown()
         achievements.close()
         art.close()
@@ -1239,7 +1303,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun toggleLogo() {
         val item = browser.highlighted()
-        if (item == null || item.hero == null || item.logo == null) return
+        val hasHero =
+            item != null &&
+                (item.hero != null || art.current?.takeIf { it.item === item }?.backdrop != null)
+        if (item == null || !hasHero || item.logo == null) return
         item.hideLogo = !item.hideLogo
         prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply()
         if (reading) {
@@ -1299,7 +1366,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         loader.execute {
             val resolved =
                 try {
-                    Result.success(Players.intent(this, item))
+                    Result.success(Players.intent(this, item, prefs))
                 } catch (e: Exception) {
                     Result.failure(e)
                 }
@@ -1351,14 +1418,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } catch (_: ActivityNotFoundException) {
             failLaunch(
                 "Could not start " +
-                    (if (item.app == null) Players.playerName(this, item)
+                    (if (item.app == null) Players.playerName(this, item, prefs)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
         } catch (_: SecurityException) {
             failLaunch(
                 "Could not start " +
-                    (if (item.app == null) Players.playerName(this, item)
+                    (if (item.app == null) Players.playerName(this, item, prefs)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
@@ -1478,6 +1545,23 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        internal fun isExcludedBackupPref(key: String): Boolean {
+            if (key.startsWith(Players.PREF_PREFIX)) return false
+            val lower = key.lowercase(Locale.ROOT)
+            return key == "shelf.v1" ||
+                key == "shelf.v1.backup" ||
+                lower.contains("account") ||
+                lower.contains("apikey") ||
+                lower.contains("api_key") ||
+                lower.contains("token") ||
+                lower.contains("secret") ||
+                lower.contains("password") ||
+                lower.startsWith("ra.") ||
+                lower.startsWith("ra_") ||
+                lower == "key" ||
+                lower == "iv"
+        }
 
         @Suppress("DEPRECATION")
         fun immersive(w: Window) {

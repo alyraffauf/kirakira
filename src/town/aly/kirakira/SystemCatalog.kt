@@ -41,25 +41,40 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
             val array = players.getJSONArray(key)
             packages[key] = List(array.length()) { array.getString(it) }
         }
+        fun standaloneCommand(obj: JSONObject): String =
+            if (obj.has("core")) {
+                "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg " +
+                    "%EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/" +
+                    obj.getString("core") +
+                    "_libretro_android.so %EXTRA_ROM%=%ROM%"
+            } else obj.getString("command")
+
         val entries = defaults.getJSONArray("systems")
         for (i in 0 until entries.length()) {
             val entry = entries.getJSONObject(i)
             val id = entry.getString("id")
             profiles[id] = entry
-            val command =
-                if (entry.has("core")) {
-                    "%EMULATOR_RETROARCH% %EXTRA_CONFIGFILE%=%EXTERNALDATA%/Android/data/%ANDROIDPACKAGE%/files/retroarch.cfg " +
-                        "%EXTRA_LIBRETRO%=%INTERNALDATA%/%ANDROIDPACKAGE%/cores/" +
-                        entry.getString("core") +
-                        "_libretro_android.so %EXTRA_ROM%=%ROM%"
-                } else entry.getString("command")
+            val templates = linkedMapOf<String, String>()
+            if (entry.has("label") && (entry.has("core") || entry.has("command"))) {
+                templates[entry.getString("label")] = standaloneCommand(entry)
+            }
+            val extra = entry.optJSONArray("commands")
+            if (extra != null) {
+                for (j in 0 until extra.length()) {
+                    val cmd = extra.getJSONObject(j)
+                    val label = cmd.optString("label").trim()
+                    if (label.isNotEmpty() && !templates.containsKey(label)) {
+                        templates[label] = standaloneCommand(cmd)
+                    }
+                }
+            }
             systems[id] =
                 Platform(
                     id,
                     entry.getString("name"),
                     id,
                     entry.getString("extensions"),
-                    mapOf(entry.getString("label") to command),
+                    templates,
                     this,
                 )
         }

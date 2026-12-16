@@ -224,6 +224,7 @@ object ScanTest {
         unlistedZipFollowsActivePlatform()
         alternativeEmulatorOrderingAndMalformedPaths()
         nestedArtworkAndDirectoryGames()
+        manualDiscovery()
     }
 
     private fun unlistedZipFollowsActivePlatform() {
@@ -428,6 +429,111 @@ object ScanTest {
             }
             check(byKey.getValue("gba/eur/Solo.gba").cover == soloCover.toFile()) {
                 "Flat fallback cover failed for eur/Solo.gba"
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    private fun manualDiscovery() {
+        val root = Files.createTempDirectory("kirakira-manuals")
+        try {
+            val gba = Files.createDirectories(root.resolve("roms/gba"))
+            val usa = Files.createDirectories(gba.resolve("usa"))
+            val jpn = Files.createDirectories(gba.resolve("jpn"))
+            val eur = Files.createDirectories(gba.resolve("eur"))
+            Files.createFile(usa.resolve("Hero.gba"))
+            Files.createFile(jpn.resolve("Hero.gba"))
+            Files.createFile(eur.resolve("Hero.gba"))
+            Files.createFile(eur.resolve("FlatFallback.gba"))
+            Files.createFile(gba.resolve("PdfOverImage.gba"))
+            Files.createFile(gba.resolve("ImageOnly.gba"))
+            Files.createFile(gba.resolve("CocoonOnly.gba"))
+            Files.createFile(gba.resolve("EsdeWins.gba"))
+            Files.createFile(gba.resolve("FilteredOut.gba"))
+            Files.createFile(gba.resolve("UpperPdf.gba"))
+
+            val lists = Files.createDirectories(root.resolve("ES-DE/gamelists/gba"))
+            lists.resolve("gamelist.xml").writeText(
+                """
+                <gameList>
+                  <game><path>./usa/Hero.gba</path><name>Hero US</name></game>
+                  <game><path>./jpn/Hero.gba</path><name>Hero JP</name></game>
+                  <game><path>./eur/Hero.gba</path><name>Hero EU</name></game>
+                  <game><path>./eur/FlatFallback.gba</path><name>Flat Fallback</name></game>
+                </gameList>
+                """
+            )
+
+            val esdeManuals = Files.createDirectories(root.resolve("ES-DE/downloaded_media/gba/manuals"))
+            val cocoonManuals = Files.createDirectories(root.resolve("Cocoon/downloaded_media/gba/manuals"))
+
+            // Nested PDF manuals match per region without leaking ambiguous stems to eur/.
+            val usManual = Files.createFile(Files.createDirectories(esdeManuals.resolve("usa")).resolve("Hero.pdf"))
+            val jpManual = Files.createFile(Files.createDirectories(esdeManuals.resolve("jpn")).resolve("Hero.pdf"))
+            val flatManual = Files.createFile(esdeManuals.resolve("FlatFallback.pdf"))
+
+            // PDF takes precedence over image manual for the same game.
+            val pdfPreferred = Files.createFile(esdeManuals.resolve("PdfOverImage.pdf"))
+            Files.createFile(esdeManuals.resolve("PdfOverImage.png"))
+
+            // Image manual works when no PDF exists.
+            val imageManual = Files.createFile(esdeManuals.resolve("ImageOnly.webp"))
+
+            // Uppercase .PDF extension matches.
+            val upperPdf = Files.createFile(esdeManuals.resolve("UpperPdf.PDF"))
+
+            // ES-DE beats Cocoon; Cocoon is used as fallback when ES-DE lacks a manual.
+            val esdePdf = Files.createFile(esdeManuals.resolve("EsdeWins.pdf"))
+            Files.createFile(cocoonManuals.resolve("EsdeWins.pdf"))
+            val cocoonPdf = Files.createFile(cocoonManuals.resolve("CocoonOnly.pdf"))
+
+            // Hidden files, hidden directories, non-manual files, and directories named *.pdf are ignored.
+            Files.createFile(esdeManuals.resolve(".FilteredOut.pdf"))
+            Files.createFile(Files.createDirectories(esdeManuals.resolve(".hidden")).resolve("FilteredOut.pdf"))
+            Files.createFile(esdeManuals.resolve("FilteredOut.txt"))
+            Files.createFile(esdeManuals.resolve("FilteredOut.zip"))
+            Files.createFile(esdeManuals.resolve("FilteredOut.xml"))
+            Files.createDirectories(esdeManuals.resolve("FilteredOut.pdf"))
+
+            val lib =
+                Library(
+                    root.resolve("roms").toFile(),
+                    root.toFile(),
+                    Preferences.create(),
+                    ::KXmlParser,
+                    Fixtures.catalog(),
+                )
+            val byKey = lib.games.associateBy { it.key }
+            check(byKey.getValue("gba/usa/Hero.gba").manual == usManual.toFile()) {
+                "Nested USA PDF manual mismatch"
+            }
+            check(byKey.getValue("gba/jpn/Hero.gba").manual == jpManual.toFile()) {
+                "Nested JPN PDF manual mismatch"
+            }
+            check(byKey.getValue("gba/eur/Hero.gba").manual == null) {
+                "Ambiguous nested manual leaked to eur/Hero.gba: ${byKey.getValue("gba/eur/Hero.gba").manual}"
+            }
+            check(byKey.getValue("gba/eur/FlatFallback.gba").manual == flatManual.toFile()) {
+                "Flat PDF fallback failed for nested ROM"
+            }
+            check(byKey.getValue("gba/PdfOverImage.gba").manual == pdfPreferred.toFile()) {
+                "PDF manual should take priority over image manual"
+            }
+            check(byKey.getValue("gba/ImageOnly.gba").manual == imageManual.toFile()) {
+                "Optional image manual fallback failed"
+            }
+            check(byKey.getValue("gba/UpperPdf.gba").manual == upperPdf.toFile()) {
+                "Uppercase .PDF extension failed to match"
+            }
+            check(byKey.getValue("gba/EsdeWins.gba").manual == esdePdf.toFile()) {
+                "ES-DE manual should take priority over Cocoon manual"
+            }
+            check(byKey.getValue("gba/CocoonOnly.gba").manual == cocoonPdf.toFile()) {
+                "Cocoon fallback manual failed to match"
+            }
+            check(byKey.getValue("gba/FilteredOut.gba").manual == null) {
+                "Hidden, non-PDF, or directory entry leaked as manual: ${byKey.getValue("gba/FilteredOut.gba").manual}"
             }
         } finally {
             root.toFile().deleteRecursively()
