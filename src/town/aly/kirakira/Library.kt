@@ -96,7 +96,7 @@ class Library {
                 }
             for (system in definitions) {
                 val folder = File(directory, system.directory.substringAfter('/', ""))
-                readGames(folder, system, prefs, parsers, userScreenshots, out)
+                readGames(folder, system, prefs, parsers, out)
             }
             if (definitions.isEmpty() && !catalog.systems.containsKey(directory.name)) {
                 val list = gameList(directory.name)
@@ -109,7 +109,7 @@ class Library {
                     // An exported collection may outlive its custom system definition.
                     val id = directory.name
                     val system = Platform(id, id, id, "", emptyMap(), catalog)
-                    readGames(directory, system, prefs, parsers, userScreenshots, out)
+                    readGames(directory, system, prefs, parsers, out)
                 }
             }
             return out
@@ -120,6 +120,9 @@ class Library {
                 games.addAll(result.games)
                 systems.addAll(result.systems)
                 warnings.addAll(result.warnings)
+            }
+            if (userScreenshots != null) {
+                resolveUserScreenshots(userScreenshots)
             }
             fingerprint = Achievements.libraryFingerprint(games)
             return
@@ -136,7 +139,99 @@ class Library {
         } finally {
             pool.shutdownNow()
         }
+        if (userScreenshots != null) {
+            resolveUserScreenshots(userScreenshots)
+        }
         fingerprint = Achievements.libraryFingerprint(games)
+    }
+
+    private fun resolveUserScreenshots(userScreenshots: Screenshots.UserFolderIndex) {
+        if (games.isEmpty()) return
+        val globalRomStems = HashSet<String>(games.size * 2)
+        val globalFlatCounts = hashMapOf<String, Int>()
+        val globalRelCounts = hashMapOf<String, Int>()
+        val globalParentCounts = hashMapOf<String, Int>()
+        val systemRomStems = hashMapOf<String, MutableSet<String>>()
+        val systemFlatCounts = hashMapOf<String, MutableMap<String, Int>>()
+        val systemParentCounts = hashMapOf<String, MutableMap<String, Int>>()
+
+        for (item in games) {
+            val sys = item.system?.folder ?: continue
+            val file = item.rom ?: continue
+            val rel = item.key.removePrefix("$sys/")
+            val relKey = Screenshots.normalizeKey(relativeStem(rel))
+            val flatKey = Screenshots.normalizeKey(Entry.stem(file))
+            globalRomStems.add(relKey)
+            globalRomStems.add(flatKey)
+            globalFlatCounts[flatKey] = (globalFlatCounts[flatKey] ?: 0) + 1
+            globalRelCounts[relKey] = (globalRelCounts[relKey] ?: 0) + 1
+            val sysStems = systemRomStems.getOrPut(sys) { HashSet() }
+            sysStems.add(relKey)
+            sysStems.add(flatKey)
+            val sysFlats = systemFlatCounts.getOrPut(sys) { hashMapOf() }
+            sysFlats[flatKey] = (sysFlats[flatKey] ?: 0) + 1
+            val rawParent = rel.substringBeforeLast('/', "").substringAfterLast('/')
+            if (rawParent.isNotEmpty()) {
+                val parentKey = Screenshots.normalizeKey(rawParent)
+                globalParentCounts[parentKey] = (globalParentCounts[parentKey] ?: 0) + 1
+                val sysParents = systemParentCounts.getOrPut(sys) { hashMapOf() }
+                sysParents[parentKey] = (sysParents[parentKey] ?: 0) + 1
+            }
+        }
+
+        val globalAmbiguousFlats =
+            globalFlatCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+        val globalAmbiguousRels =
+            globalRelCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+        val systemAmbiguousFlats =
+            systemFlatCounts.mapValues { (_, counts) ->
+                counts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+            }
+
+        for (item in games) {
+            val sys = item.system?.folder ?: continue
+            val file = item.rom ?: continue
+            val rel = item.key.removePrefix("$sys/")
+            val relStem = relativeStem(rel)
+            val name = Entry.stem(file)
+            val rawParent =
+                rel.substringBeforeLast('/', "").substringAfterLast('/').ifEmpty { null }
+            val parentKey = rawParent?.let { Screenshots.normalizeKey(it) }
+            val systemParentUnique =
+                parentKey != null && systemParentCounts[sys]?.get(parentKey) == 1
+            val globalParentUnique = parentKey != null && globalParentCounts[parentKey] == 1
+            val seenIds = HashSet<Any>(item.screenshots.size + 4)
+            val seenPaths = HashSet<String>(item.screenshots.size + 4)
+            for (existing in item.screenshots) {
+                fileIdentity(existing)?.let { seenIds.add(it) }
+                seenPaths.add(
+                    try {
+                        existing.canonicalPath
+                    } catch (_: IOException) {
+                        existing.absolutePath
+                    }
+                )
+            }
+            userScreenshots.collect(
+                systemFolder = sys,
+                relativeStem = relStem,
+                flatStem = name,
+                romParentFolder = rawParent,
+                systemParentUnique = systemParentUnique,
+                globalParentUnique = globalParentUnique,
+                systemRomStems = systemRomStems[sys].orEmpty(),
+                globalRomStems = globalRomStems,
+                out = item.screenshots,
+                seenIds = seenIds,
+                seenPaths = seenPaths,
+                systemAmbiguousRomStems = systemAmbiguousFlats[sys].orEmpty(),
+                globalAmbiguousRomStems = globalAmbiguousFlats,
+                globalAmbiguousRelStems = globalAmbiguousRels,
+            )
+            if (item.hero == null) {
+                item.hero = item.screenshots.firstOrNull()
+            }
+        }
     }
 
     private fun gameList(id: String) =
@@ -281,7 +376,6 @@ class Library {
         system: Platform,
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
-        userScreenshots: Screenshots.UserFolderIndex?,
         out: SystemScan,
     ) {
         val directory = rawDirectory.toPath().normalize().toFile()
@@ -297,7 +391,6 @@ class Library {
         val allowUnlistedZip = system.supportsExtension("zip")
         val romStems = HashSet<String>(files.size * 2)
         val romFlatStemCounts = hashMapOf<String, Int>()
-        val parentDirCounts = hashMapOf<String, Int>()
         for (file in files) {
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
@@ -308,12 +401,6 @@ class Library {
             romStems.add(relKey)
             romStems.add(flatKey)
             romFlatStemCounts[flatKey] = (romFlatStemCounts[flatKey] ?: 0) + 1
-            val parentDir =
-                relative.substringBeforeLast('/', "").substringAfterLast('/')
-            if (parentDir.isNotEmpty()) {
-                val parentKey = Screenshots.normalizeKey(parentDir)
-                parentDirCounts[parentKey] = (parentDirCounts[parentKey] ?: 0) + 1
-            }
         }
         val ambiguousRomStems =
             romFlatStemCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
@@ -341,26 +428,6 @@ class Library {
                 seenPaths,
                 ambiguousRomStems,
             )
-            if (userScreenshots != null) {
-                val rawParent =
-                    relative
-                        .substringBeforeLast('/', "")
-                        .substringAfterLast('/')
-                        .ifEmpty { null }
-                val parentDir =
-                    rawParent?.takeIf { parentDirCounts[Screenshots.normalizeKey(it)] == 1 }
-                userScreenshots.collect(
-                    system.folder,
-                    relStem,
-                    name,
-                    parentDir,
-                    romStems,
-                    item.screenshots,
-                    seenIds,
-                    seenPaths,
-                    ambiguousRomStems,
-                )
-            }
             if (item.hero == null) {
                 item.hero = item.screenshots.firstOrNull()
             }

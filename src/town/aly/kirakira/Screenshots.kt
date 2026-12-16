@@ -239,6 +239,7 @@ object Screenshots {
             val file: File,
             val systemScope: String?,
             val exactStemKey: String,
+            val variantBaseKey: String?,
             val isVariant: Boolean,
             val sortRank: Long,
         )
@@ -248,54 +249,83 @@ object Screenshots {
             relativeStem: String,
             flatStem: String,
             romParentFolder: String?,
-            otherRomStems: Set<String>,
+            systemParentUnique: Boolean,
+            globalParentUnique: Boolean,
+            systemRomStems: Set<String>,
+            globalRomStems: Set<String>,
             out: MutableList<File>,
             seenIds: MutableSet<Any>,
             seenPaths: MutableSet<String>,
-            ambiguousRomStems: Set<String> = emptySet(),
+            systemAmbiguousRomStems: Set<String> = emptySet(),
+            globalAmbiguousRomStems: Set<String> = emptySet(),
+            globalAmbiguousRelStems: Set<String> = emptySet(),
         ) {
             val sysKey = normalizeKey(systemFolder)
             val relKey = normalizeKey(relativeStem)
             val stemKey = normalizeKey(flatStem)
-            val stemAmbiguous = stemKey in ambiguousRomStems
             val candidates = ArrayList<UserShot>(4)
 
-            fun addMatching(shots: List<UserShot>?) {
+            fun belongsToOtherRom(shot: UserShot, romStems: Set<String>, allowKey: String? = null): Boolean {
+                val exact = shot.exactStemKey
+                if (exact != stemKey && exact != relKey && exact != allowKey && exact in romStems) {
+                    return true
+                }
+                val base = shot.variantBaseKey
+                return base != null &&
+                    base != stemKey &&
+                    base != relKey &&
+                    base != allowKey &&
+                    base in romStems
+            }
+
+            fun addMatching(shots: List<UserShot>?, requireUnambiguousStem: Boolean, isRelLookup: Boolean = false) {
                 shots?.forEach { shot ->
-                    if (shot.systemScope != null && shot.systemScope != sysKey) return@forEach
-                    if (
-                        shot.isVariant &&
-                            shot.exactStemKey != stemKey &&
-                            shot.exactStemKey != relKey &&
-                            shot.exactStemKey in otherRomStems
-                    ) {
-                        return@forEach
+                    val scoped = shot.systemScope != null
+                    if (scoped) {
+                        if (shot.systemScope != sysKey) return@forEach
+                        if (requireUnambiguousStem && stemKey in systemAmbiguousRomStems) return@forEach
+                        if (shot.isVariant && belongsToOtherRom(shot, systemRomStems)) return@forEach
+                    } else {
+                        if (isRelLookup && relKey in globalAmbiguousRelStems) return@forEach
+                        if (requireUnambiguousStem && stemKey in globalAmbiguousRomStems) return@forEach
+                        if (shot.isVariant && belongsToOtherRom(shot, globalRomStems)) return@forEach
                     }
                     candidates.add(shot)
                 }
             }
 
             if (relKey != stemKey) {
-                addMatching(byExactRel[relKey])
+                addMatching(byExactRel[relKey], requireUnambiguousStem = false, isRelLookup = true)
             }
-            if (!stemAmbiguous) {
-                addMatching(byStem[stemKey])
-                if (stemKey !in ambiguousNestedStems) {
-                    addMatching(byNestedStem[stemKey])
+            addMatching(byStem[stemKey], requireUnambiguousStem = true)
+            if (stemKey !in ambiguousNestedStems) {
+                addMatching(byNestedStem[stemKey], requireUnambiguousStem = true)
+            }
+            byGameDir[stemKey]?.forEach { shot ->
+                val scoped = shot.systemScope != null
+                if (scoped) {
+                    if (shot.systemScope != sysKey) return@forEach
+                    if (stemKey in systemAmbiguousRomStems) return@forEach
+                    if (belongsToOtherRom(shot, systemRomStems)) return@forEach
+                } else {
+                    if (stemKey in globalAmbiguousRomStems) return@forEach
+                    if (belongsToOtherRom(shot, globalRomStems)) return@forEach
                 }
-                byGameDir[stemKey]?.forEach { shot ->
-                    if (shot.systemScope == null || shot.systemScope == sysKey) {
-                        candidates.add(shot)
-                    }
-                }
+                candidates.add(shot)
             }
             if (!romParentFolder.isNullOrEmpty()) {
                 val parentKey = normalizeKey(romParentFolder)
                 if (parentKey != stemKey && parentKey != sysKey) {
                     byGameDir[parentKey]?.forEach { shot ->
-                        if (shot.systemScope == null || shot.systemScope == sysKey) {
-                            candidates.add(shot)
+                        val scoped = shot.systemScope != null
+                        if (scoped) {
+                            if (shot.systemScope != sysKey || !systemParentUnique) return@forEach
+                            if (belongsToOtherRom(shot, systemRomStems, allowKey = parentKey)) return@forEach
+                        } else {
+                            if (!globalParentUnique) return@forEach
+                            if (belongsToOtherRom(shot, globalRomStems, allowKey = parentKey)) return@forEach
                         }
+                        candidates.add(shot)
                     }
                 }
             }
@@ -362,15 +392,25 @@ object Screenshots {
                 ) {
                     if (scanned >= MAX_USER_FILES || visitedEntries >= maxVisitedEntries) return
                     if (!markDirVisited(dir)) return
-                    val list = dir.listFiles() ?: return
-                    if (list.size > maxVisitedEntries - visitedEntries) {
-                        list.sortBy { it.name }
-                    } else {
-                        list.sortBy { it.name }
+                    val remaining = maxVisitedEntries - visitedEntries
+                    if (remaining <= 0) return
+                    val entries = ArrayList<File>(minOf(remaining, 256))
+                    try {
+                        Files.newDirectoryStream(dir.toPath()).use { stream ->
+                            for (path in stream) {
+                                entries.add(path.toFile())
+                                visitedEntries++
+                                if (entries.size >= remaining) break
+                            }
+                        }
+                    } catch (_: IOException) {
+                        return
+                    } catch (_: SecurityException) {
+                        return
                     }
-                    for (file in list) {
-                        if (scanned >= MAX_USER_FILES || visitedEntries >= maxVisitedEntries) return
-                        visitedEntries++
+                    entries.sortBy { it.name }
+                    for (file in entries) {
+                        if (scanned >= MAX_USER_FILES) return
                         val name = file.name
                         if (name.startsWith(".")) continue
                         if (file.isDirectory) {
@@ -402,35 +442,39 @@ object Screenshots {
                         scanned++
                         val stem = Entry.stem(file)
                         val exactKey = normalizeKey(stem)
-                        val baseShot =
-                            UserShot(file, systemScope, exactKey, isVariant = false, sortRank = 0L)
                         val variant = parseVariant(stem)
+                        val baseVarKey = variant?.let { normalizeKey(it.baseStem) }
+                        val baseShot =
+                            UserShot(
+                                file,
+                                systemScope,
+                                exactKey,
+                                variantBaseKey = baseVarKey,
+                                isVariant = false,
+                                sortRank = 0L,
+                            )
                         val varShot =
                             variant?.let {
                                 UserShot(
                                     file,
                                     systemScope,
                                     exactKey,
+                                    variantBaseKey = baseVarKey,
                                     isVariant = true,
                                     sortRank = it.sortRank,
                                 )
                             }
                         if (relPrefix.isEmpty()) {
                             byStem.getOrPut(exactKey) { ArrayList(2) }.add(baseShot)
-                            if (variant != null && varShot != null) {
-                                byStem
-                                    .getOrPut(normalizeKey(variant.baseStem)) { ArrayList(2) }
-                                    .add(varShot)
+                            if (baseVarKey != null && varShot != null) {
+                                byStem.getOrPut(baseVarKey) { ArrayList(2) }.add(varShot)
                             }
                         } else {
                             val relExactKey = "$relPrefix/$exactKey"
                             byExactRel.getOrPut(relExactKey) { ArrayList(2) }.add(baseShot)
                             recordNestedStem(exactKey, relPrefix, baseShot)
-                            if (variant != null && varShot != null) {
-                                val baseVarKey = normalizeKey(variant.baseStem)
-                                byExactRel
-                                    .getOrPut("$relPrefix/$baseVarKey") { ArrayList(2) }
-                                    .add(varShot)
+                            if (baseVarKey != null && varShot != null) {
+                                byExactRel.getOrPut("$relPrefix/$baseVarKey") { ArrayList(2) }.add(varShot)
                                 recordNestedStem(baseVarKey, relPrefix, varShot)
                             }
                         }
@@ -443,6 +487,7 @@ object Screenshots {
                                         file,
                                         systemScope,
                                         exactKey,
+                                        variantBaseKey = baseVarKey,
                                         isVariant = true,
                                         sortRank = dirRank,
                                     )

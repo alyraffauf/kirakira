@@ -203,6 +203,7 @@ object ScreenshotsTest {
                 <gameList>
                   <game><path>./Mario.gba</path><name>Mario GBA</name></game>
                   <game><path>./Saga/Disc1.gba</path><name>Saga</name></game>
+                  <game><path>./usa/Hero.gba</path><name>Hero</name></game>
                 </gameList>
                 """
             )
@@ -210,9 +211,14 @@ object ScreenshotsTest {
             val userDir = Files.createDirectories(root.resolve("EmuShots"))
             val gbaMario = Files.createFile(Files.createDirectories(userDir.resolve("gba")).resolve("Mario_01.png"))
             val snesMario = Files.createFile(Files.createDirectories(userDir.resolve("snes")).resolve("Mario_01.png"))
+            val unscopedMario = Files.createFile(userDir.resolve("Mario.png"))
             val sagaBoss = Files.createFile(Files.createDirectories(userDir.resolve("Saga")).resolve("boss.png"))
             val marioFolderShot =
                 Files.createFile(Files.createDirectories(userDir.resolve("gba/Mario")).resolve("ending.png"))
+            // Parent-folder fallback isolation: usa/Hero.gba must NOT pick up shots/usa/Mario.png (belongs to Mario).
+            Files.createFile(Files.createDirectories(gba.resolve("usa")).resolve("Hero.gba"))
+            val usaMarioShot =
+                Files.createFile(Files.createDirectories(userDir.resolve("usa")).resolve("Mario.png"))
 
             val prefs = Preferences.create()
             prefs.edit().putString(Screenshots.PREF_DIR, userDir.toString()).apply()
@@ -232,11 +238,17 @@ object ScreenshotsTest {
             ) {
                 "GBA Mario user folder mismatch: ${byKey.getValue("gba/Mario.gba").screenshots}"
             }
+            check(unscopedMario.toFile() !in byKey.getValue("gba/Mario.gba").screenshots) {
+                "Unscoped ambiguous Mario.png leaked into GBA Mario"
+            }
             check(byKey.getValue("snes/Mario.sfc").screenshots == listOf(snesMario.toFile())) {
-                "SNES Mario leaked GBA screenshots: ${byKey.getValue("snes/Mario.sfc").screenshots}"
+                "SNES Mario leaked GBA or unscoped screenshots: ${byKey.getValue("snes/Mario.sfc").screenshots}"
             }
             check(byKey.getValue("gba/Saga/Disc1.gba").screenshots == listOf(sagaBoss.toFile())) {
                 "ROM parent folder match failed: ${byKey.getValue("gba/Saga/Disc1.gba").screenshots}"
+            }
+            check(usaMarioShot.toFile() !in byKey.getValue("gba/usa/Hero.gba").screenshots) {
+                "shots/usa/Mario.png leaked into gba/usa/Hero.gba: ${byKey.getValue("gba/usa/Hero.gba").screenshots}"
             }
         } finally {
             root.toFile().deleteRecursively()
