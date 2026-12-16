@@ -17,6 +17,7 @@ import org.json.JSONObject
  */
 object ActivityLog {
     const val LOG_KEY = "activity.log.v1"
+    const val FLUSHED_KEY = "activity.flushed.v1"
     const val PLAYTIME_PREFIX = "playtime/"
     const val PLAYS_PREFIX = "plays/"
     const val MAX_SESSIONS = 500
@@ -125,6 +126,7 @@ object ActivityLog {
                 .edit()
                 .putLong(playsKey, nextPlays)
                 .putString(LOG_KEY, serializeSessions(updated))
+                .remove(FLUSHED_KEY)
         if (remainingPlaytimeMs > 0L) {
             val playtimeKey = PLAYTIME_PREFIX + session.key
             val currentMs = prefs.getLong(playtimeKey, 0L).coerceAtLeast(0L)
@@ -355,6 +357,48 @@ class SessionTracker {
         }
     }
 
+    internal fun encodeFlushed(
+        key: String,
+        startedUptimeMs: Long,
+        startedWallMs: Long,
+        flushedMs: Long,
+    ): String {
+        val obj = JSONObject()
+        obj.put("key", key)
+        obj.put("uptime", startedUptimeMs)
+        obj.put("wall", startedWallMs)
+        obj.put("flushed", flushedMs)
+        return obj.toString()
+    }
+
+    internal fun readFlushedFor(
+        prefs: SharedPreferences,
+        key: String,
+        startedUptimeMs: Long,
+        startedWallMs: Long,
+    ): Long {
+        val raw =
+            try {
+                prefs.getString(ActivityLog.FLUSHED_KEY, null)
+            } catch (_: ClassCastException) {
+                null
+            } ?: return 0L
+        return try {
+            val obj = JSONObject(raw)
+            if (
+                obj.optString("key") == key &&
+                    obj.optLong("uptime", -1L) == startedUptimeMs &&
+                    obj.optLong("wall", -1L) == startedWallMs
+            ) {
+                obj.optLong("flushed", 0L).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     /** Restores a pending Home or Companion-tracked session across process recreation. */
     fun restore(
         key: String,
@@ -363,8 +407,12 @@ class SessionTracker {
         startedUptimeMs: Long,
         startedWallMs: Long,
         flushedMs: Long = 0L,
+        prefs: SharedPreferences? = null,
     ) {
         if (key.isBlank() || startedUptimeMs <= 0L) return
+        val persistedFlushed =
+            prefs?.let { readFlushedFor(it, key, startedUptimeMs, startedWallMs) } ?: 0L
+        val reconciledFlushed = maxOf(flushedMs.coerceAtLeast(0L), persistedFlushed)
         val id = ++nextId
         active =
             Active(
@@ -376,13 +424,14 @@ class SessionTracker {
                 startedWallMs = startedWallMs,
                 companionManaged = false,
                 paused = true,
-                flushedMs = flushedMs.coerceAtLeast(0L),
+                flushedMs = reconciledFlushed,
             )
     }
 
     /**
      * Flushes incremental awake playtime while a session is still running (e.g. Companion.onStop).
-     * Never records a session entry or increments play count.
+     * Never records a session entry or increments play count. Persists the flushed watermark
+     * atomically alongside playtime so process-death recovery never double-counts.
      */
     fun flush(
         id: Long,
@@ -398,7 +447,18 @@ class SessionTracker {
         val delta = total - current.flushedMs
         if (delta <= 0L) return 0L
         current.flushedMs = total
-        PlaySession.recordPlaytime(current.key, prefs, delta)
+        val playtimeKey = ActivityLog.PLAYTIME_PREFIX + current.key
+        val existingMs = prefs.getLong(playtimeKey, 0L).coerceAtLeast(0L)
+        val nextMs =
+            if (Long.MAX_VALUE - existingMs < delta) Long.MAX_VALUE else existingMs + delta
+        prefs
+            .edit()
+            .putLong(playtimeKey, nextMs)
+            .putString(
+                ActivityLog.FLUSHED_KEY,
+                encodeFlushed(current.key, current.startedUptimeMs, current.startedWallMs, total),
+            )
+            .apply()
         if (entry != null && entry.key == current.key) {
             entry.playtime = PlaySession.playtime(current.key, prefs)
         }

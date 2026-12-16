@@ -209,6 +209,7 @@ object ActivityLogTest {
             system = Fixtures.SNES.title,
             startedUptimeMs = 100_000L,
             startedWallMs = wall0 + 100_000L,
+            prefs = prefs,
         )
         val restoredSession =
             restoredTracker.finish(
@@ -220,6 +221,45 @@ object ActivityLogTest {
         check(restoredSession != null && restoredSession.durationMs == 300_000L)
         check(PlaySession.playtime(game, prefs) == 305_000L)
         check(PlaySession.playCount(game, prefs) == 2)
+
+        // Recovery after a Companion flush that occurred AFTER onSaveInstanceState (stale flushedMs=0):
+        // A 6-minute session with a 5-minute flush must total 6 minutes (360_000ms), NOT 11 minutes.
+        val flushPrefs = Preferences.create()
+        val liveTracker = SessionTracker()
+        val startUp = 500_000L
+        val startWall = wall0 + 500_000L
+        val compSid = liveTracker.begin(game, uptimeMs = startUp, wallMs = startWall, companionManaged = true)
+        // Simulate onSaveInstanceState capturing flushedMs = 0 before Companion flushes at +5m.
+        val savedFlushedMs = liveTracker.active!!.flushedMs
+        check(savedFlushedMs == 0L)
+        val flushedDelta =
+            liveTracker.flush(compSid, flushPrefs, nowUptimeMs = startUp + 300_000L, nowWallMs = startWall + 300_000L)
+        check(flushedDelta == 300_000L)
+        check(PlaySession.playtime(game, flushPrefs) == 300_000L)
+        // Simulate process death & Home recreation restoring with stale savedFlushedMs = 0.
+        val recoveredTracker = SessionTracker()
+        recoveredTracker.restore(
+            key = game.key,
+            title = game.title,
+            system = Fixtures.SNES.title,
+            startedUptimeMs = startUp,
+            startedWallMs = startWall,
+            flushedMs = savedFlushedMs,
+            prefs = flushPrefs,
+        )
+        val recoveredSession =
+            recoveredTracker.finish(
+                prefs = flushPrefs,
+                nowUptimeMs = startUp + 360_000L,
+                nowWallMs = startWall + 360_000L,
+                requirePaused = true,
+            )
+        check(recoveredSession != null && recoveredSession.durationMs == 360_000L)
+        check(PlaySession.playtime(game, flushPrefs) == 360_000L) {
+            "Expected 360_000ms after flush+recovery, got ${PlaySession.playtime(game, flushPrefs)}"
+        }
+        check(PlaySession.playCount(game, flushPrefs) == 1)
+        check(flushPrefs.getString(ActivityLog.FLUSHED_KEY, null) == null)
     }
 
     private fun verifySessionLogBoundsAndCorruptJson() {
@@ -431,9 +471,10 @@ object ActivityLogTest {
             check(!Home.isExcludedBackupPref(key)) { "Backup unexpectedly excluded key: $key" }
         }
 
-        // Credentials and shelf keys remain excluded.
+        // Credentials, transient state, and shelf keys remain excluded.
         val excluded =
             listOf(
+                ActivityLog.FLUSHED_KEY,
                 "shelf.v1",
                 "shelf.v1.backup",
                 "ra_apikey",

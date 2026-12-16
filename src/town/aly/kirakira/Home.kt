@@ -218,6 +218,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     startedUptimeMs = pendingUptime,
                     startedWallMs = state.getLong(STATE_SESSION_WALL, 0L),
                     flushedMs = state.getLong(STATE_SESSION_FLUSHED, 0L),
+                    prefs = prefs,
                 )
             }
         }
@@ -651,7 +652,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
         launchingCompanion = false
         launching = false
         GameCompanion.close(this)
-        finishActiveSession(requirePaused = false)
         refreshAppearance()
         visible = true
         displays.registerDisplayListener(this, main)
@@ -1537,6 +1537,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             val lower = key.lowercase(Locale.ROOT)
             return key == "shelf.v1" ||
                 key == "shelf.v1.backup" ||
+                key == ActivityLog.FLUSHED_KEY ||
                 lower.contains("account") ||
                 lower.contains("apikey") ||
                 lower.contains("api_key") ||
