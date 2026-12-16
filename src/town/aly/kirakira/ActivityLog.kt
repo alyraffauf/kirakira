@@ -96,26 +96,50 @@ object ActivityLog {
         return array.toString()
     }
 
-    /** Records a completed play session: increments play count and prepends to bounded log. */
-    fun recordSession(prefs: SharedPreferences, session: Session): Boolean {
+    /**
+     * Atomically commits a completed play session: adds any remaining playtime, increments play
+     * count, and prepends the session to the bounded JSON log in a single SharedPreferences edit.
+     */
+    fun completeSession(
+        prefs: SharedPreferences,
+        session: Session,
+        remainingPlaytimeMs: Long,
+    ): Boolean {
         if (session.key.isBlank() || session.durationMs < MIN_SESSION_MS) return false
         val playsKey = PLAYS_PREFIX + session.key
         val currentPlays = prefs.getLong(playsKey, 0L).coerceAtLeast(0L)
         val nextPlays = if (currentPlays == Long.MAX_VALUE) Long.MAX_VALUE else currentPlays + 1L
         val existing = readSessions(prefs)
+        // Guard against duplicate recovery of the exact same session.
+        if (existing.any { it.key == session.key && it.startedAt == session.startedAt && session.startedAt > 0L }) {
+            return false
+        }
         val updated = ArrayList<Session>(minOf(existing.size + 1, MAX_SESSIONS))
         updated.add(session)
         val keep = minOf(existing.size, MAX_SESSIONS - 1)
         for (i in 0 until keep) {
             updated.add(existing[i])
         }
-        prefs
-            .edit()
-            .putLong(playsKey, nextPlays)
-            .putString(LOG_KEY, serializeSessions(updated))
-            .apply()
+        val editor =
+            prefs
+                .edit()
+                .putLong(playsKey, nextPlays)
+                .putString(LOG_KEY, serializeSessions(updated))
+        if (remainingPlaytimeMs > 0L) {
+            val playtimeKey = PLAYTIME_PREFIX + session.key
+            val currentMs = prefs.getLong(playtimeKey, 0L).coerceAtLeast(0L)
+            val totalMs =
+                if (Long.MAX_VALUE - currentMs < remainingPlaytimeMs) Long.MAX_VALUE
+                else currentMs + remainingPlaytimeMs
+            editor.putLong(playtimeKey, totalMs)
+        }
+        editor.apply()
         return true
     }
+
+    /** Records a completed play session: increments play count and prepends to bounded log. */
+    fun recordSession(prefs: SharedPreferences, session: Session): Boolean =
+        completeSession(prefs, session, remainingPlaytimeMs = 0L)
 
     fun summarize(prefs: SharedPreferences, index: Map<String, Entry> = emptyMap()): Summary {
         val sessions = readSessions(prefs)
@@ -331,13 +355,14 @@ class SessionTracker {
         }
     }
 
-    /** Restores a pending Home-tracked session across process recreation. */
+    /** Restores a pending Home or Companion-tracked session across process recreation. */
     fun restore(
         key: String,
         title: String,
         system: String,
         startedUptimeMs: Long,
         startedWallMs: Long,
+        flushedMs: Long = 0L,
     ) {
         if (key.isBlank() || startedUptimeMs <= 0L) return
         val id = ++nextId
@@ -351,6 +376,7 @@ class SessionTracker {
                 startedWallMs = startedWallMs,
                 companionManaged = false,
                 paused = true,
+                flushedMs = flushedMs.coerceAtLeast(0L),
             )
     }
 
@@ -396,13 +422,16 @@ class SessionTracker {
         if (requirePaused && !current.paused) return null
         active = null
 
-        val total = validElapsed(current, nowUptimeMs, nowWallMs)
-        if (total < ActivityLog.MIN_SESSION_MS) return null
-
-        val remaining = total - current.flushedMs
-        if (remaining > 0L) {
-            PlaySession.recordPlaytime(current.key, prefs, remaining)
-        }
+        val elapsed = validElapsed(current, nowUptimeMs, nowWallMs)
+        // If a previously flushed session later trips a stale/duration guard, reconcile using the
+        // already-validated flushed duration so playtime, play count, and session history agree.
+        val total =
+            when {
+                elapsed >= ActivityLog.MIN_SESSION_MS -> maxOf(elapsed, current.flushedMs)
+                current.flushedMs >= ActivityLog.MIN_SESSION_MS -> current.flushedMs
+                else -> return null
+            }
+        val remaining = (total - current.flushedMs).coerceAtLeast(0L)
         val session =
             ActivityLog.Session(
                 key = current.key,
@@ -411,7 +440,7 @@ class SessionTracker {
                 startedAt = maxOf(0L, current.startedWallMs),
                 durationMs = total,
             )
-        ActivityLog.recordSession(prefs, session)
+        if (!ActivityLog.completeSession(prefs, session, remaining)) return null
         val live = entryResolver?.invoke(current.key)
         if (live != null) {
             live.playtime = PlaySession.playtime(live.key, prefs)

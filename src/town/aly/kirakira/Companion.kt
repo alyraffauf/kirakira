@@ -26,6 +26,7 @@ class Companion : Activity() {
     private var badgeError: String? = null
     private var list: TextView? = null
     private var trackerId = 0L
+    private var suppressFinishOnDestroy = false
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(state: Bundle?) {
@@ -136,7 +137,7 @@ class Companion : Activity() {
 
     override fun onStop() {
         visible = false
-        if (isFinishing()) {
+        if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
             finishSession()
         } else {
             flushPlaytime()
@@ -150,7 +151,11 @@ class Companion : Activity() {
     }
 
     override fun onDestroy() {
-        finishSession()
+        if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
+            finishSession()
+        } else {
+            flushPlaytime()
+        }
         loading = false
         handler.removeCallbacksAndMessages(null)
         if (::view.isInitialized) {
@@ -517,6 +522,18 @@ class Companion : Activity() {
             val activeCompanion = home.companion
             if (activeCompanion != null) {
                 activeCompanion.finishSession()
+                activeCompanion.finishAndRemoveTask()
+                home.companion = null
+            }
+        }
+
+        fun detachForRecreation(home: Home) {
+            if (owner.get() !== home) return
+            owner.clear()
+            val activeCompanion = home.companion
+            if (activeCompanion != null) {
+                activeCompanion.suppressFinishOnDestroy = true
+                activeCompanion.flushPlaytime()
                 activeCompanion.finishAndRemoveTask()
                 home.companion = null
             }

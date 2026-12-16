@@ -217,6 +217,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     system = state.getString(STATE_SESSION_SYSTEM).orEmpty(),
                     startedUptimeMs = pendingUptime,
                     startedWallMs = state.getLong(STATE_SESSION_WALL, 0L),
+                    flushedMs = state.getLong(STATE_SESSION_FLUSHED, 0L),
                 )
             }
         }
@@ -233,12 +234,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
         outState.putString(STATE_QUERY, browser.query)
         pages.saveState(outState)
         val pending = sessionTracker.active
-        if (pending != null && !pending.companionManaged) {
+        if (pending != null) {
             outState.putString(STATE_SESSION_KEY, pending.key)
             outState.putString(STATE_SESSION_TITLE, pending.title)
             outState.putString(STATE_SESSION_SYSTEM, pending.system)
             outState.putLong(STATE_SESSION_UPTIME, pending.startedUptimeMs)
             outState.putLong(STATE_SESSION_WALL, pending.startedWallMs)
+            outState.putLong(STATE_SESSION_FLUSHED, pending.flushedMs)
         }
     }
 
@@ -623,11 +625,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             pendingEdits.add(session.key)
         }
         if (browser.loaded() && browser.sortOrder == Browser.SortOrder.PLAYTIME) {
-            val selectedKey = browser.selected()?.key.orEmpty()
-            browser.open(browser.tab)
-            if (selectedKey.isNotEmpty()) {
-                browser.focus(selectedKey)
-            }
+            browser.refreshCollection(browser.tab)
             if (visible) changed()
         }
     }
@@ -937,7 +935,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
     override fun onDestroy() {
         if (::panels.isInitialized) panels.dismiss()
         unregisterReceivers()
-        GameCompanion.close(this)
+        if (!isChangingConfigurations()) {
+            GameCompanion.close(this)
+        } else {
+            GameCompanion.detachForRecreation(this)
+        }
         main.removeCallbacksAndMessages(null)
         loader.shutdown()
         achievements.close()
@@ -1514,6 +1516,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val STATE_SESSION_SYSTEM = "home.session.system"
         private const val STATE_SESSION_UPTIME = "home.session.uptime"
         private const val STATE_SESSION_WALL = "home.session.wall"
+        private const val STATE_SESSION_FLUSHED = "home.session.flushed"
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
