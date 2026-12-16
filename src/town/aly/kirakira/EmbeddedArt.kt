@@ -365,6 +365,7 @@ internal class EmbeddedArt(
                 val tail = ByteArray(readLen)
                 raf.seek(fileLen - readLen)
                 raf.readFully(tail)
+                var eocdPos = -1
                 var pos = readLen - ZIP_EOCD_MIN_SIZE
                 while (pos >= 0) {
                     if (
@@ -373,29 +374,41 @@ internal class EmbeddedArt(
                             tail[pos + 2] == 0x05.toByte() &&
                             tail[pos + 3] == 0x06.toByte()
                     ) {
-                        val commentLen = le16Unsigned(tail, pos + 20)
-                        if (pos + ZIP_EOCD_MIN_SIZE + commentLen == readLen) {
-                            val entriesOnDisk = le16Unsigned(tail, pos + 8)
-                            val totalEntries = le16Unsigned(tail, pos + 10)
-                            val cdSize = le32Unsigned(tail, pos + 12)
-                            val cdOffset = le32Unsigned(tail, pos + 16)
-                            if (
-                                entriesOnDisk == 0xFFFF ||
-                                    totalEntries == 0xFFFF ||
-                                    cdSize == 0xFFFFFFFFL ||
-                                    cdOffset == 0xFFFFFFFFL
-                            ) {
-                                return false
-                            }
-                            if (totalEntries == 0 || totalEntries > MAX_ZIP_ENTRIES) return false
-                            if (cdSize == 0L || cdSize > MAX_ZIP_CENTRAL_DIR_BYTES) return false
-                            if (cdOffset > fileLen || cdSize > fileLen - cdOffset) return false
-                            return true
-                        }
+                        // Reject ambiguous archives with multiple EOCD signatures in the tail.
+                        if (eocdPos >= 0) return false
+                        eocdPos = pos
                     }
                     pos--
                 }
-                return false
+                if (eocdPos < 0) return false
+                val commentLen = le16Unsigned(tail, eocdPos + 20)
+                if (eocdPos + ZIP_EOCD_MIN_SIZE + commentLen != readLen) return false
+                // Reject explicit ZIP64 End of Central Directory Locator (PK\x06\x07) immediately before EOCD.
+                if (
+                    eocdPos >= 20 &&
+                        tail[eocdPos - 20] == 0x50.toByte() &&
+                        tail[eocdPos - 19] == 0x4B.toByte() &&
+                        tail[eocdPos - 18] == 0x06.toByte() &&
+                        tail[eocdPos - 17] == 0x07.toByte()
+                ) {
+                    return false
+                }
+                val entriesOnDisk = le16Unsigned(tail, eocdPos + 8)
+                val totalEntries = le16Unsigned(tail, eocdPos + 10)
+                val cdSize = le32Unsigned(tail, eocdPos + 12)
+                val cdOffset = le32Unsigned(tail, eocdPos + 16)
+                if (
+                    entriesOnDisk == 0xFFFF ||
+                        totalEntries == 0xFFFF ||
+                        cdSize == 0xFFFFFFFFL ||
+                        cdOffset == 0xFFFFFFFFL
+                ) {
+                    return false
+                }
+                if (totalEntries == 0 || totalEntries > MAX_ZIP_ENTRIES) return false
+                if (cdSize == 0L || cdSize > MAX_ZIP_CENTRAL_DIR_BYTES) return false
+                if (cdOffset > fileLen || cdSize > fileLen - cdOffset) return false
+                return true
             }
         }
 

@@ -508,7 +508,27 @@ object EmbeddedArtTest {
             "ZIP with >1024 central directory entries must fail pre-check"
         }
         check(art.resolve(badZip, EmbeddedArt.Kind.COVER) == null)
+
+        // Ambiguous double-EOCD archive and explicit ZIP64 locator must both fail pre-check.
+        val ambiguousZip = File(romDir, "Ambiguous.zip")
+        val smallEocd = ByteArray(22).apply {
+            this[0] = 0x50; this[1] = 0x4B; this[2] = 0x05; this[3] = 0x06
+            this[8] = 1; this[10] = 1; this[12] = 10
+        }
+        ambiguousZip.writeBytes(smallEocd + smallEocd)
+        check(!EmbeddedArt.hasSafeZipCentralDirectory(ambiguousZip)) {
+            "Ambiguous ZIP with multiple EOCD signatures must fail pre-check"
+        }
+        val zip64Locator = ByteArray(20).apply {
+            this[0] = 0x50; this[1] = 0x4B; this[2] = 0x06; this[3] = 0x07
+        }
+        val zip64File = File(romDir, "Zip64.zip")
+        zip64File.writeBytes(ByteArray(32) + zip64Locator + smallEocd)
+        check(!EmbeddedArt.hasSafeZipCentralDirectory(zip64File)) {
+            "ZIP with ZIP64 EOCD locator must fail pre-check"
+        }
         r1.delete(); r2.delete(); r3.delete(); truncPbp.delete(); badZip.delete()
+        ambiguousZip.delete(); zip64File.delete()
     }
 
     private fun testExternalArtworkPrecedence(root: File) {
