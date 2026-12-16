@@ -262,7 +262,10 @@ internal class PageView(
 
     private fun info(page: Page): String? =
         when (page) {
-            Page.SYSTEM -> "Systematic icons by baxysquare  ·  MIT"
+            Page.SYSTEM ->
+                home.updateStatus.ifEmpty {
+                    "KiraKira ${home.appVersion}  ·  Systematic icons by baxysquare  ·  MIT"
+                }
             Page.LIBRARY ->
                 if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"
             Page.ACHIEVEMENTS -> {

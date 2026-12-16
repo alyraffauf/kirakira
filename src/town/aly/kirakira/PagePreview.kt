@@ -131,6 +131,10 @@ internal class PagePreview(
             Page.LIBRARY -> if (home.reading) "Scanning library…" else "Scan games and artwork"
             Page.ACHIEVEMENTS -> pages.account.ifEmpty { "Connect to RetroAchievements" }
             Page.CONTROLS -> "Controller and touch shortcuts"
+            Page.SYSTEM ->
+                home.updateStatus.ifEmpty {
+                    "KiraKira ${home.appVersion}  ·  Displays, backups and updates"
+                }
             else -> "Displays, Home app and Android settings"
         }
 
