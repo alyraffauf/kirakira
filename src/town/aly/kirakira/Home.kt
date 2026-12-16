@@ -60,6 +60,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var darkTheme: Palette.Theme = Palette.Theme.KIRAKIRA_DARK
     lateinit var palette: Palette
     internal val pages = LauncherPages(this)
+    internal val sessionTracker = SessionTracker()
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
@@ -207,6 +208,17 @@ class Home : Activity(), DisplayManager.DisplayListener {
             restoredFocus = state.getString(STATE_FOCUS)
             browser.query = state.getString(STATE_QUERY, "").orEmpty()
             pages.restoreState(state)
+            val pendingKey = state.getString(STATE_SESSION_KEY).orEmpty()
+            val pendingUptime = state.getLong(STATE_SESSION_UPTIME, 0L)
+            if (pendingKey.isNotEmpty() && pendingUptime > 0L) {
+                sessionTracker.restore(
+                    key = pendingKey,
+                    title = state.getString(STATE_SESSION_TITLE).orEmpty(),
+                    system = state.getString(STATE_SESSION_SYSTEM).orEmpty(),
+                    startedUptimeMs = pendingUptime,
+                    startedWallMs = state.getLong(STATE_SESSION_WALL, 0L),
+                )
+            }
         }
         prepareUi()
         achievements = Achievements(this)
@@ -220,6 +232,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         outState.putString(STATE_FOCUS, browser.selected()?.key.orEmpty())
         outState.putString(STATE_QUERY, browser.query)
         pages.saveState(outState)
+        val pending = sessionTracker.active
+        if (pending != null && !pending.companionManaged) {
+            outState.putString(STATE_SESSION_KEY, pending.key)
+            outState.putString(STATE_SESSION_TITLE, pending.title)
+            outState.putString(STATE_SESSION_SYSTEM, pending.system)
+            outState.putLong(STATE_SESSION_UPTIME, pending.startedUptimeMs)
+            outState.putLong(STATE_SESSION_WALL, pending.startedWallMs)
+        }
     }
 
     fun hasSecondDisplay(): Boolean = second != null
@@ -244,10 +264,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         pages.refresh()
     }
 
-    fun toggleSortOrder() {
-        val next =
-            if (browser.sortOrder == Browser.SortOrder.RECENT) Browser.SortOrder.TITLE
-            else Browser.SortOrder.RECENT
+    fun setSortOrder(next: Browser.SortOrder) {
+        if (browser.sortOrder == next) return
         browser.sortOrder = next
         prefs.edit().putString("sortOrder", next.name).apply()
         if (browser.loaded()) {
@@ -257,6 +275,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
             changed()
         }
         pages.refresh()
+    }
+
+    fun toggleSortOrder(delta: Int = 1) {
+        val orders = Browser.SortOrder.entries
+        val next = orders[Math.floorMod(browser.sortOrder.ordinal + delta, orders.size)]
+        setSortOrder(next)
     }
 
     fun isConfirm(keyCode: Int): Boolean =
@@ -321,21 +345,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
-    private fun isExcludedBackupPref(key: String): Boolean {
-        val lower = key.lowercase(Locale.ROOT)
-        return key == "shelf.v1" ||
-            key == "shelf.v1.backup" ||
-            lower.contains("account") ||
-            lower.contains("apikey") ||
-            lower.contains("api_key") ||
-            lower.contains("token") ||
-            lower.contains("secret") ||
-            lower.contains("password") ||
-            lower.startsWith("ra.") ||
-            lower.startsWith("ra_") ||
-            lower == "key" ||
-            lower == "iv"
-    }
+    private fun isExcludedBackupPref(key: String): Boolean = Companion.isExcludedBackupPref(key)
 
     private fun writeBackup(uri: Uri) {
         ShelfStore.save(prefs, browser.shelf)
@@ -608,11 +618,42 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } catch (_: IllegalArgumentException) {}
     }
 
+    internal fun onSessionRecorded(session: ActivityLog.Session) {
+        if (reading) {
+            pendingEdits.add(session.key)
+        }
+        if (browser.loaded() && browser.sortOrder == Browser.SortOrder.PLAYTIME) {
+            val selectedKey = browser.selected()?.key.orEmpty()
+            browser.open(browser.tab)
+            if (selectedKey.isNotEmpty()) {
+                browser.focus(selectedKey)
+            }
+            if (visible) changed()
+        }
+    }
+
+    private fun finishActiveSession(requirePaused: Boolean) {
+        val recorded =
+            sessionTracker.finish(
+                id = null,
+                prefs = prefs,
+                nowUptimeMs = SystemClock.uptimeMillis(),
+                nowWallMs = System.currentTimeMillis(),
+                requirePaused = requirePaused,
+            ) { key ->
+                if (browser.loaded()) browser.index[key] else null
+            }
+        if (recorded != null) {
+            onSessionRecorded(recorded)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         launchingCompanion = false
         launching = false
         GameCompanion.close(this)
+        finishActiveSession(requirePaused = false)
         refreshAppearance()
         visible = true
         displays.registerDisplayListener(this, main)
@@ -628,6 +669,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } else {
             achievements.refresh(false)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        finishActiveSession(requirePaused = true)
+    }
+
+    override fun onPause() {
+        sessionTracker.markHomePaused()
+        super.onPause()
     }
 
     private var rescanPending = false
@@ -1239,6 +1290,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private fun failLaunch(errorMessage: String) {
         launchingCompanion = false
+        sessionTracker.cancel()
         GameCompanion.close(this)
         message(errorMessage)
     }
@@ -1293,13 +1345,21 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     ?: throw IllegalArgumentException("Could not resolve launch component")
             val second = second
             val player = component.packageName
-            if (
+            val nowUptime = SystemClock.uptimeMillis()
+            val nowWall = System.currentTimeMillis()
+            val useCompanion =
                 second != null &&
                     prefs.getBoolean("companion", true) &&
                     !PlaySession.usesBothScreens(item, prefs)
-            ) {
+            val trackerId = sessionTracker.begin(item, nowUptime, nowWall, useCompanion)
+            if (useCompanion) {
                 launchingCompanion = true
-                GameCompanion.start(this, item, player, second.display)
+                val started =
+                    GameCompanion.start(this, item, player, second.display, nowUptime, trackerId)
+                if (!started) {
+                    launchingCompanion = false
+                    sessionTracker.setCompanionManaged(trackerId, false)
+                }
             }
             remember()
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
@@ -1449,9 +1509,42 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val STATE_TAB = "home.tab"
         private const val STATE_FOCUS = "home.focus"
         private const val STATE_QUERY = "home.query"
+        private const val STATE_SESSION_KEY = "home.session.key"
+        private const val STATE_SESSION_TITLE = "home.session.title"
+        private const val STATE_SESSION_SYSTEM = "home.session.system"
+        private const val STATE_SESSION_UPTIME = "home.session.uptime"
+        private const val STATE_SESSION_WALL = "home.session.wall"
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        internal fun isExcludedBackupPref(key: String): Boolean {
+            if (
+                key == ActivityLog.LOG_KEY ||
+                    key.startsWith(ActivityLog.PLAYTIME_PREFIX) ||
+                    key.startsWith(ActivityLog.PLAYS_PREFIX) ||
+                    key.startsWith("play/") ||
+                    key.startsWith("star/") ||
+                    key.startsWith("dual/") ||
+                    key.startsWith("dualMode/") ||
+                    key.startsWith("hideLogo/")
+            ) {
+                return false
+            }
+            val lower = key.lowercase(Locale.ROOT)
+            return key == "shelf.v1" ||
+                key == "shelf.v1.backup" ||
+                lower.contains("account") ||
+                lower.contains("apikey") ||
+                lower.contains("api_key") ||
+                lower.contains("token") ||
+                lower.contains("secret") ||
+                lower.contains("password") ||
+                lower.startsWith("ra.") ||
+                lower.startsWith("ra_") ||
+                lower == "key" ||
+                lower == "iv"
+        }
 
         @Suppress("DEPRECATION")
         fun immersive(w: Window) {

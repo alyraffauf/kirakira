@@ -24,6 +24,8 @@ class Entry {
     var hideLogo = false
     var count = 0
     var lastPlayed = 0L
+    var playtime = 0L
+    var playCount = 0
 
     fun folder(): Boolean = app == null && rom == null
 

@@ -407,6 +407,7 @@ internal class PageView(
                     item.toggle != null -> if (item.toggle) ", on" else ", off"
                     page.isPalette -> if (item.theme == chosenTheme) ", active" else ""
                     item.theme != null -> ", " + item.theme.label
+                    item.value != null -> ", " + item.value
                     else -> ""
                 }
             val isSwitch = item.toggle != null
@@ -565,6 +566,17 @@ internal class PageView(
                         }
                     }
                     item.toggle != null -> toggle(c, y, item.toggle)
+                    item.value != null -> {
+                        label(c, item.value, right - 118, y, 43f, if (on) ink else muted, RIGHT)
+                        icon(
+                            c,
+                            "caret-right-bold",
+                            right - 66,
+                            y,
+                            39f,
+                            if (on) highlight else muted,
+                        )
+                    }
                     else ->
                         icon(
                             c,

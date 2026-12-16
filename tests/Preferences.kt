@@ -13,12 +13,17 @@ object Preferences {
         ) { proxy, method, args ->
             when (method.name) {
                 "contains" -> data.containsKey(args[0] as String)
+                "getAll" -> LinkedHashMap(data)
                 "getString",
                 "getBoolean",
-                "getLong" -> data.getOrDefault(args[0] as String, args[1])
+                "getInt",
+                "getLong",
+                "getFloat" -> data.getOrDefault(args[0] as String, args[1])
                 "putString",
                 "putBoolean",
-                "putLong" -> {
+                "putInt",
+                "putLong",
+                "putFloat" -> {
                     data[args[0] as String] = args[1]
                     proxy
                 }
