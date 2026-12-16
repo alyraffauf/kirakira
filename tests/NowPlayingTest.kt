@@ -16,10 +16,11 @@ object NowPlayingTest {
         verifyQueuedCloseAll()
         verifyFormattingAndStatusBarParity()
         verifyShizukuBridge()
+        verifyAynBridge()
         verifyBackupPolicy()
         println(
             "Now Playing manifest, task-aware resume, generation-scoped pruning, shared companion" +
-                " cleanup, user-scoped Shizuku commands, and backup policy passed"
+                " cleanup, user-scoped Shizuku/AYN commands, and backup policy passed"
         )
     }
 
@@ -585,6 +586,107 @@ object NowPlayingTest {
                     listOf("am", "force-stop", "--user", "0", "com.android.chrome"),
                     listOf("am", "force-stop", "--user", "0", "com.spotify.music"),
                 )
+        )
+    }
+
+    private fun verifyAynBridge() {
+        // Host JVM has no ServiceManager; probing must fail closed without throwing.
+        check(!AynBridge.isAvailable())
+
+        check(AynBridge.shellQuote("com.retroarch.aarch64") == "com.retroarch.aarch64")
+        check(AynBridge.shellQuote("UID,ARGS") == "UID,ARGS")
+        check(AynBridge.shellQuote("bad pkg") == "'bad pkg'")
+        check(AynBridge.shellQuote("a'b") == "'a'\\''b'")
+
+        val psInvocation =
+            checkNotNull(
+                AynBridge.buildInvocation(arrayOf("ps", "-A", "-o", "UID,ARGS"), timeoutMs = 3500L)
+            )
+        check(psInvocation == "/system/bin/timeout 4 ps -A -o UID,ARGS")
+
+        val stopInvocation =
+            checkNotNull(
+                AynBridge.buildInvocation(
+                    checkNotNull(ShizukuBridge.forceStopCommand("com.retroarch.aarch64", userId = 0)),
+                    timeoutMs = 3500L,
+                )
+            )
+        check(stopInvocation == "/system/bin/timeout 4 am force-stop --user 0 com.retroarch.aarch64")
+
+        check(AynBridge.buildInvocation(emptyArray(), 1000L) == null)
+        check(AynBridge.buildInvocation(arrayOf("a b", "it's"), 100L) == "/system/bin/timeout 1 'a b' 'it'\\''s'")
+
+        val script =
+            AynBridge.buildScript(
+                invocation = psInvocation,
+                outPath = "/data/user/0/town.aly.kirakira/cache/ayn-access/o-abc",
+                errPath = "/data/user/0/town.aly.kirakira/cache/ayn-access/e-abc",
+                rcPath = "/data/user/0/town.aly.kirakira/cache/ayn-access/r-abc",
+                uid = 10138,
+            )
+        check("umask 077\n" in script)
+        check("$psInvocation >/data/user/0/town.aly.kirakira/cache/ayn-access/o-abc" in script)
+        check(" 2>/data/user/0/town.aly.kirakira/cache/ayn-access/e-abc\n" in script)
+        check("printf '%s\\n' \"\$ayn_rc\" > /data/user/0/town.aly.kirakira/cache/ayn-access/r-abc\n" in script)
+        check("/system/bin/chown 10138 /data/user/0/town.aly.kirakira/cache/ayn-access/o-abc" in script)
+        check("/system/bin/chmod 600 /data/user/0/town.aly.kirakira/cache/ayn-access/o-abc" in script)
+
+        // Script paths with quotes or spaces must stay safely single-quoted.
+        val quotedScript =
+            AynBridge.buildScript(
+                invocation = psInvocation,
+                outPath = "/tmp/with space/o'b",
+                errPath = "/tmp/with space/e'b",
+                rcPath = "/tmp/with space/r'b",
+                uid = 10138,
+            )
+        check(">/tmp/with\\ space" !in quotedScript)
+        check(">'/tmp/with space/o'\\''b'" in quotedScript)
+
+        check(
+            ShizukuBridge.statusLabel(
+                ShizukuBridge.Status.READY,
+                ShizukuBridge.Provider.AYN,
+                root = false,
+            ) == "Connected (AYN)"
+        )
+        check(
+            ShizukuBridge.statusLabel(
+                ShizukuBridge.Status.READY,
+                ShizukuBridge.Provider.SHIZUKU,
+                root = false,
+            ) == "Connected (Shizuku)"
+        )
+        check(
+            ShizukuBridge.statusLabel(
+                ShizukuBridge.Status.READY,
+                ShizukuBridge.Provider.SHIZUKU,
+                root = true,
+            ) == "Connected (Root)"
+        )
+        check(
+            ShizukuBridge.statusLabel(
+                ShizukuBridge.Status.READY,
+                ShizukuBridge.Provider.NONE,
+                root = false,
+            ) == "Connected"
+        )
+        check(
+            ShizukuBridge.statusLabel(
+                ShizukuBridge.Status.NOT_INSTALLED,
+                ShizukuBridge.Provider.NONE,
+                root = false,
+            ) == "Optional (Shizuku)"
+        )
+
+        // Multi-line AYN output flows into the shared running-package parser.
+        val psOutput = "UID ARGS\n10148 com.retroarch.aarch64\n10150 com.android.chrome\n"
+        check(
+            ShizukuBridge.parseRunningPackages(
+                psOutput,
+                listOf("com.retroarch.aarch64", "com.android.chrome"),
+                userId = 0,
+            ) == setOf("com.retroarch.aarch64", "com.android.chrome")
         )
     }
 

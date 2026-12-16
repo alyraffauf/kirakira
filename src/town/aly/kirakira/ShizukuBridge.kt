@@ -72,6 +72,13 @@ object ShizukuBridge {
         READY,
     }
 
+    /** Which local transport currently backs Enhanced Access. */
+    enum class Provider {
+        NONE,
+        SHIZUKU,
+        AYN,
+    }
+
     data class CommandResult(
         val exitCode: Int,
         val stdout: String = "",
@@ -110,6 +117,8 @@ object ShizukuBridge {
     @Volatile private var suiMode: Boolean = false
     @Volatile private var binderReady: Boolean = false
     @Volatile private var cachedInstalled: Boolean = false
+    @Volatile private var aynAvailable: Boolean = false
+    @Volatile private var activeProviderValue: Provider = Provider.NONE
     @Volatile private var cachedStatusValue: Status = Status.NOT_INSTALLED
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
@@ -179,12 +188,20 @@ object ShizukuBridge {
     }
 
     private fun updateCachedStatusLocked() {
-        cachedStatusValue =
+        val shizukuStatus =
             when {
                 binder != null -> if (permissionGranted) Status.READY else Status.PERMISSION_REQUIRED
                 cachedInstalled || suiMode -> Status.NOT_RUNNING
                 else -> Status.NOT_INSTALLED
             }
+        val shizukuReady = binder != null && permissionGranted
+        activeProviderValue =
+            when {
+                shizukuReady -> Provider.SHIZUKU
+                aynAvailable -> Provider.AYN
+                else -> Provider.NONE
+            }
+        cachedStatusValue = if (aynAvailable) Status.READY else shizukuStatus
     }
 
     /** Current Android user ID for this launcher process (0 for primary user). */
@@ -241,18 +258,30 @@ object ShizukuBridge {
     /** Non-blocking readiness snapshot safe for UI rendering and fast-path checks. */
     fun isReadyCached(): Boolean = cachedStatusValue == Status.READY
 
+    fun activeProvider(): Provider = activeProviderValue
+
     /** Refresh installed/binder/permission status asynchronously without blocking the UI thread. */
-    fun refreshStatusAsync(context: Context, executor: Executor) {
+    fun refreshStatusAsync(
+        context: Context,
+        executor: Executor,
+        onComplete: (() -> Unit)? = null,
+    ) {
         val appContext = context.applicationContext ?: context
         try {
             executor.execute {
+                try {
+                    AynBridge.bind(appContext)
+                } catch (_: Throwable) {}
                 val before = cachedStatusValue
+                val beforeProvider = activeProviderValue
                 val installed = isShizukuInstalled(appContext)
                 val alive = pingBinder()
                 val granted = if (alive) hasPermission() else false
+                val ayn = AynBridge.isAvailable()
                 val next =
                     synchronized(lock) {
                         cachedInstalled = installed
+                        aynAvailable = ayn
                         if (!alive && binder != null) {
                             binder = null
                             binderReady = false
@@ -266,8 +295,18 @@ object ShizukuBridge {
                         updateCachedStatusLocked()
                         cachedStatusValue
                     }
-                if (next != before) {
+                if (activeProviderValue != beforeProvider) {
+                    Log.i(TAG, "Enhanced access provider: ${activeProviderValue}")
+                }
+                if (next != before || activeProviderValue != beforeProvider) {
                     notifyListeners()
+                }
+                if (onComplete != null) {
+                    mainHandler.post {
+                        try {
+                            onComplete()
+                        } catch (_: Throwable) {}
+                    }
                 }
             }
         } catch (_: Throwable) {}
@@ -458,11 +497,16 @@ object ShizukuBridge {
     }
 
     fun status(context: Context): Status {
+        try {
+            AynBridge.bind(context)
+        } catch (_: Throwable) {}
         val installed = isShizukuInstalled(context)
         val alive = pingBinder()
         val granted = if (alive) hasPermission() else false
+        val ayn = AynBridge.isAvailable()
         return synchronized(lock) {
             cachedInstalled = installed
+            aynAvailable = ayn
             if (alive) permissionGranted = granted
             updateCachedStatusLocked()
             cachedStatusValue
@@ -470,8 +514,17 @@ object ShizukuBridge {
     }
 
     fun statusLabel(status: Status): String =
+        statusLabel(status, activeProviderValue, isRootServer())
+
+    internal fun statusLabel(status: Status, provider: Provider, root: Boolean): String =
         when (status) {
-            Status.READY -> if (isRootServer()) "Connected (Root)" else "Connected (Shizuku)"
+            Status.READY ->
+                when (provider) {
+                    Provider.AYN -> "Connected (AYN)"
+                    Provider.SHIZUKU ->
+                        if (root) "Connected (Root)" else "Connected (Shizuku)"
+                    Provider.NONE -> "Connected"
+                }
             Status.PERMISSION_REQUIRED -> "Permission needed"
             Status.NOT_RUNNING -> "Shizuku not running"
             Status.NOT_INSTALLED -> "Optional (Shizuku)"
@@ -497,12 +550,20 @@ object ShizukuBridge {
         }
     }
 
+    private fun shizukuReadyNow(): Boolean = pingBinder() && hasPermission()
+
     val defaultBackend: Backend =
         object : Backend {
-            override fun isReady(): Boolean = pingBinder() && hasPermission()
+            override fun isReady(): Boolean =
+                shizukuReadyNow() || AynBridge.isAvailable()
 
-            override fun runCommand(cmd: Array<String>, timeoutMs: Long): CommandResult? =
-                executeRemoteProcess(cmd, timeoutMs)
+            override fun runCommand(cmd: Array<String>, timeoutMs: Long): CommandResult? {
+                if (shizukuReadyNow()) {
+                    executeRemoteProcess(cmd, timeoutMs)?.let { return it }
+                }
+                if (AynBridge.isAvailable()) return AynBridge.runCommand(cmd, timeoutMs)
+                return null
+            }
         }
 
     private fun executeRemoteProcess(cmd: Array<String>, timeoutMs: Long): CommandResult? {
