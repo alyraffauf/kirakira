@@ -651,7 +651,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
         super.onStart()
         launchingCompanion = false
         launching = false
-        GameCompanion.close(this)
         refreshAppearance()
         visible = true
         displays.registerDisplayListener(this, main)
@@ -671,6 +670,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     override fun onResume() {
         super.onResume()
+        GameCompanion.close(this)
         finishActiveSession(requirePaused = true)
     }
 

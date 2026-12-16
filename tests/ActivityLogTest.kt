@@ -236,6 +236,16 @@ object ActivityLogTest {
             liveTracker.flush(compSid, flushPrefs, nowUptimeMs = startUp + 300_000L, nowWallMs = startWall + 300_000L)
         check(flushedDelta == 300_000L)
         check(PlaySession.playtime(game, flushPrefs) == 300_000L)
+        // Detaching for recreation cancels the old tracker so later onStop/onDestroy callbacks cannot flush again.
+        liveTracker.cancel()
+        check(
+            liveTracker.flush(
+                compSid,
+                flushPrefs,
+                nowUptimeMs = startUp + 300_300L,
+                nowWallMs = startWall + 300_300L,
+            ) == 0L
+        )
         // Simulate process death & Home recreation restoring with stale savedFlushedMs = 0.
         val recoveredTracker = SessionTracker()
         recoveredTracker.restore(

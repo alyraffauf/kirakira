@@ -139,7 +139,7 @@ class Companion : Activity() {
         visible = false
         if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
             finishSession()
-        } else {
+        } else if (!suppressFinishOnDestroy) {
             flushPlaytime()
         }
         dismissFavorite()
@@ -153,7 +153,7 @@ class Companion : Activity() {
     override fun onDestroy() {
         if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
             finishSession()
-        } else {
+        } else if (!suppressFinishOnDestroy) {
             flushPlaytime()
         }
         loading = false
@@ -534,6 +534,7 @@ class Companion : Activity() {
             if (activeCompanion != null) {
                 activeCompanion.suppressFinishOnDestroy = true
                 activeCompanion.flushPlaytime()
+                home.sessionTracker.cancel()
                 activeCompanion.finishAndRemoveTask()
                 home.companion = null
             }
