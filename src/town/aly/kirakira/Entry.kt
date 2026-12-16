@@ -20,6 +20,7 @@ class Entry {
     var ambient: File? = null
     var logo: File? = null
     val previews: MutableList<File> = ArrayList(4)
+    val screenshots: MutableList<File> = ArrayList()
     var favorite = false
     var hideLogo = false
     var count = 0

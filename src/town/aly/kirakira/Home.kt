@@ -6,11 +6,14 @@ import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.net.*
 import android.os.*
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.*
 import android.view.KeyEvent.*
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.*
@@ -310,6 +313,80 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    fun screenshotFolder(): String = prefs.getString(Screenshots.PREF_DIR, "").orEmpty().trim()
+
+    fun defaultScreenshotFolder(): File =
+        File(Environment.getExternalStorageDirectory(), "Pictures/Screenshots")
+
+    @Suppress("DEPRECATION")
+    fun pickScreenshotFolder() {
+        val intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        try {
+            startActivityForResult(intent, REQUEST_SCREENSHOT_FOLDER)
+        } catch (_: ActivityNotFoundException) {
+            message("No folder picker is available on this device.")
+        } catch (_: SecurityException) {
+            message("Android blocked folder selection.")
+        }
+    }
+
+    fun setScreenshotFolder(path: String?) {
+        val trimmed = path?.trim().orEmpty()
+        if (trimmed.isEmpty()) {
+            prefs.edit().remove(Screenshots.PREF_DIR).apply()
+            pages.statusChanged(Page.LIBRARY)
+            message("Screenshots folder cleared.")
+            if (Environment.isExternalStorageManager()) scan()
+            return
+        }
+        val dir = File(trimmed)
+        if (!dir.isDirectory) {
+            message("Folder not found: $trimmed")
+            return
+        }
+        prefs.edit().putString(Screenshots.PREF_DIR, dir.absolutePath).apply()
+        pages.statusChanged(Page.LIBRARY)
+        message("Screenshots folder set to ${Screenshots.shortFolderLabel(dir.absolutePath)}.")
+        if (Environment.isExternalStorageManager()) scan()
+    }
+
+    private fun applyScreenshotTreeUri(uri: Uri) {
+        if (uri.authority != "com.android.externalstorage.documents") {
+            message("Could not resolve that folder. Enter its path manually.")
+            return
+        }
+        val docId =
+            try {
+                DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        val volumes =
+            getSystemService(StorageManager::class.java)
+                ?.storageVolumes
+                .orEmpty()
+                .mapNotNull { volume ->
+                    val uuid = volume.uuid
+                    val dir = volume.directory
+                    if (uuid != null && dir != null) uuid to dir else null
+                }
+                .toMap()
+        val resolved =
+            Screenshots.resolveTreeDocumentId(
+                docId,
+                volumes,
+                Environment.getExternalStorageDirectory(),
+            )
+        if (resolved != null) {
+            setScreenshotFolder(resolved.absolutePath)
+        } else {
+            message("Could not resolve that folder. Enter its path manually.")
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -318,6 +395,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         when (requestCode) {
             REQUEST_EXPORT_BACKUP -> writeBackup(uri)
             REQUEST_IMPORT_BACKUP -> readBackup(uri)
+            REQUEST_SCREENSHOT_FOLDER -> applyScreenshotTreeUri(uri)
         }
     }
 
@@ -1451,6 +1529,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val STATE_QUERY = "home.query"
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
+        private const val REQUEST_SCREENSHOT_FOLDER = 1003
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
         @Suppress("DEPRECATION")

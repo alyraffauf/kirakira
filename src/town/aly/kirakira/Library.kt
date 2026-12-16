@@ -81,6 +81,12 @@ class Library {
                 ?.sortedBy { it.name }
                 .orEmpty()
         val configured = catalog.systems.values.groupBy { it.topDirectory.lowercase() }
+        val userScreenshotPath =
+            prefs.getString(Screenshots.PREF_DIR, null)?.trim()?.takeIf { it.isNotEmpty() }
+        val userScreenshots =
+            userScreenshotPath?.let { path ->
+                Screenshots.UserFolderIndex.scan(File(path), catalog.systems.keys)
+            }
         fun scanDirectory(directory: File): SystemScan {
             val out = SystemScan()
             // Match case aliases only if the volume agrees, and keep the on-disk spelling for SAF.
@@ -90,7 +96,7 @@ class Library {
                 }
             for (system in definitions) {
                 val folder = File(directory, system.directory.substringAfter('/', ""))
-                readGames(folder, system, prefs, parsers, out)
+                readGames(folder, system, prefs, parsers, userScreenshots, out)
             }
             if (definitions.isEmpty() && !catalog.systems.containsKey(directory.name)) {
                 val list = gameList(directory.name)
@@ -103,7 +109,7 @@ class Library {
                     // An exported collection may outlive its custom system definition.
                     val id = directory.name
                     val system = Platform(id, id, id, "", emptyMap(), catalog)
-                    readGames(directory, system, prefs, parsers, out)
+                    readGames(directory, system, prefs, parsers, userScreenshots, out)
                 }
             }
             return out
@@ -275,6 +281,7 @@ class Library {
         system: Platform,
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
+        userScreenshots: Screenshots.UserFolderIndex?,
         out: SystemScan,
     ) {
         val directory = rawDirectory.toPath().normalize().toFile()
@@ -286,9 +293,25 @@ class Library {
         val covers = artwork(system, "icon", "covers", "miximages", "3dboxes")
         val heroes = artwork(system, "hero", "fanart")
         val logos = artwork(system, "logo", "marquees")
-        var shots: ArtworkIndex? = null
-        val entries = ArrayList<Entry>(files.size)
+        val mediaScreenshots = Screenshots.buildMediaIndex(roots, system.folder)
         val allowUnlistedZip = system.supportsExtension("zip")
+        val romStems = HashSet<String>(files.size * 2)
+        val parentDirCounts = hashMapOf<String, Int>()
+        for (file in files) {
+            if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
+                continue
+            if ("true" == metadata[file]?.get("hidden")) continue
+            val relative = file.relativeTo(directory).invariantSeparatorsPath
+            romStems.add(Screenshots.normalizeKey(relativeStem(relative)))
+            romStems.add(Screenshots.normalizeKey(Entry.stem(file)))
+            val parentDir =
+                relative.substringBeforeLast('/', "").substringAfterLast('/')
+            if (parentDir.isNotEmpty()) {
+                val parentKey = Screenshots.normalizeKey(parentDir)
+                parentDirCounts[parentKey] = (parentDirCounts[parentKey] ?: 0) + 1
+            }
+        }
+        val entries = ArrayList<Entry>(files.size)
         for (file in files) {
             val relative = file.relativeTo(directory).invariantSeparatorsPath
             val relStem = relativeStem(relative)
@@ -301,16 +324,30 @@ class Library {
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
             item.logo = logos.resolve(relStem, name)
+            val seenIds = HashSet<Any>(4)
+            val seenPaths = HashSet<String>(4)
+            mediaScreenshots.collect(relStem, name, romStems, item.screenshots, seenIds, seenPaths)
+            if (userScreenshots != null) {
+                val rawParent =
+                    relative
+                        .substringBeforeLast('/', "")
+                        .substringAfterLast('/')
+                        .ifEmpty { null }
+                val parentDir =
+                    rawParent?.takeIf { parentDirCounts[Screenshots.normalizeKey(it)] == 1 }
+                userScreenshots.collect(
+                    system.folder,
+                    relStem,
+                    name,
+                    parentDir,
+                    romStems,
+                    item.screenshots,
+                    seenIds,
+                    seenPaths,
+                )
+            }
             if (item.hero == null) {
-                if (shots == null) {
-                    shots = artwork(system, "screenshot_gameplay", "screenshots", "titlescreens")
-                    for (volume in roots) addArtwork(
-                        shots,
-                        File(volume, "Cocoon/downloaded_media/" + system.folder),
-                        "screenshot_title",
-                    )
-                }
-                item.hero = shots.resolve(relStem, name)
+                item.hero = item.screenshots.firstOrNull()
             }
             readPreferences(item, prefs)
             entries.add(item)
