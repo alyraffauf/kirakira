@@ -527,8 +527,20 @@ object EmbeddedArtTest {
         check(!EmbeddedArt.hasSafeZipCentralDirectory(zip64File)) {
             "ZIP with ZIP64 EOCD locator must fail pre-check"
         }
+        // ZIP64 locator with maximum-length (65,535-byte) comment must still be caught.
+        val maxComment = ByteArray(65_535)
+        val maxCommentEocd = ByteArray(22).apply {
+            this[0] = 0x50; this[1] = 0x4B; this[2] = 0x05; this[3] = 0x06
+            this[8] = 1; this[10] = 1; this[12] = 10
+            this[20] = 0xFF.toByte(); this[21] = 0xFF.toByte()
+        }
+        val zip64MaxComment = File(romDir, "Zip64MaxComment.zip")
+        zip64MaxComment.writeBytes(ByteArray(32) + zip64Locator + maxCommentEocd + maxComment)
+        check(!EmbeddedArt.hasSafeZipCentralDirectory(zip64MaxComment)) {
+            "ZIP with ZIP64 locator and max-length comment must fail pre-check"
+        }
         r1.delete(); r2.delete(); r3.delete(); truncPbp.delete(); badZip.delete()
-        ambiguousZip.delete(); zip64File.delete()
+        ambiguousZip.delete(); zip64File.delete(); zip64MaxComment.delete()
     }
 
     private fun testExternalArtworkPrecedence(root: File) {

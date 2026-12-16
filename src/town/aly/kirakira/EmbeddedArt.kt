@@ -383,15 +383,21 @@ internal class EmbeddedArt(
                 if (eocdPos < 0) return false
                 val commentLen = le16Unsigned(tail, eocdPos + 20)
                 if (eocdPos + ZIP_EOCD_MIN_SIZE + commentLen != readLen) return false
-                // Reject explicit ZIP64 End of Central Directory Locator (PK\x06\x07) immediately before EOCD.
-                if (
-                    eocdPos >= 20 &&
-                        tail[eocdPos - 20] == 0x50.toByte() &&
-                        tail[eocdPos - 19] == 0x4B.toByte() &&
-                        tail[eocdPos - 18] == 0x06.toByte() &&
-                        tail[eocdPos - 17] == 0x07.toByte()
-                ) {
-                    return false
+                // Reject explicit ZIP64 End of Central Directory Locator (PK\x06\x07) immediately before EOCD,
+                // reading directly from the file so even maximum-length 65,535-byte comments are covered.
+                val locatorOffset = (fileLen - readLen.toLong()) + eocdPos.toLong() - 20L
+                if (locatorOffset >= 0L) {
+                    val locator = ByteArray(4)
+                    raf.seek(locatorOffset)
+                    raf.readFully(locator)
+                    if (
+                        locator[0] == 0x50.toByte() &&
+                            locator[1] == 0x4B.toByte() &&
+                            locator[2] == 0x06.toByte() &&
+                            locator[3] == 0x07.toByte()
+                    ) {
+                        return false
+                    }
                 }
                 val entriesOnDisk = le16Unsigned(tail, eocdPos + 8)
                 val totalEntries = le16Unsigned(tail, eocdPos + 10)
