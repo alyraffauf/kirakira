@@ -53,31 +53,42 @@ internal constructor(
     // A single ES-DE folder can mix storefront IDs with desktop shortcuts.
     private val shortcuts = commands.values.groupBy { it.shortcutSource }
 
-    fun player(
-        game: Entry,
-        gameOverride: String? = null,
-        systemOverride: String? = null,
-        installed: (Command) -> Boolean = { true },
-    ): Command? {
-        if (!gameOverride.isNullOrBlank()) {
-            commands[gameOverride]?.let { return it }
-        }
-        if (!systemOverride.isNullOrBlank()) {
-            commands[systemOverride]?.let { return it }
-        }
-        val override = game.field("altemulator")
-        if (override.isNotBlank()) return commands[override]
-        val preference = preferred
-        val preferredPlayer =
-            if (preference.isNullOrBlank()) null else commands[preference] ?: return null
+    private fun shortcutMatches(game: Entry): List<Command>? {
         val source =
             when (val ext = game.rom?.extension?.uppercase()) {
                 "STEAMAPPID" -> "STEAM"
                 "PCGAME" -> "CUSTOM_GAME"
                 else -> ext
             }
-        val matches = source?.let(shortcuts::get)
-        if (matches.isNullOrEmpty()) {
+        return source?.let(shortcuts::get)?.takeIf { it.isNotEmpty() }
+    }
+
+    fun isCompatible(game: Entry, command: Command): Boolean {
+        val matches = shortcutMatches(game) ?: return true
+        return command.shortcutSource == null || command in matches
+    }
+
+    fun player(
+        game: Entry,
+        gameOverride: String? = null,
+        systemOverride: String? = null,
+        installed: (Command) -> Boolean = { true },
+    ): Command? {
+        val matches = shortcutMatches(game)
+        if (!gameOverride.isNullOrBlank()) {
+            commands[gameOverride]?.takeIf { isCompatible(game, it) }?.let { return it }
+        }
+        val systemChoice =
+            if (!systemOverride.isNullOrBlank()) commands[systemOverride] else null
+        if (systemChoice != null && isCompatible(game, systemChoice)) {
+            return systemChoice
+        }
+        val override = game.field("altemulator")
+        if (override.isNotBlank()) return commands[override]
+        val preference = preferred
+        val preferredPlayer =
+            if (preference.isNullOrBlank()) null else commands[preference] ?: return null
+        if (matches == null) {
             return preferredPlayer
                 ?: commands.values.firstOrNull(installed)
                 ?: commands.values.firstOrNull()

@@ -31,14 +31,26 @@ object Players {
     fun gamePrefKey(game: Entry): String = GAME_PREF_PREFIX + game.key
 
     fun systemOverride(system: Platform, prefs: SharedPreferences): String? {
-        val saved = prefs.getString(systemPrefKey(system), null) ?: return null
+        val saved =
+            try {
+                prefs.getString(systemPrefKey(system), null)
+            } catch (_: ClassCastException) {
+                null
+            } ?: return null
         return saved.takeIf { it.isNotBlank() && system.commands.containsKey(it) }
     }
 
     fun gameOverride(game: Entry, prefs: SharedPreferences): String? {
         val system = game.system ?: return null
-        val saved = prefs.getString(gamePrefKey(game), null) ?: return null
-        return saved.takeIf { it.isNotBlank() && system.commands.containsKey(it) }
+        val saved =
+            try {
+                prefs.getString(gamePrefKey(game), null)
+            } catch (_: ClassCastException) {
+                null
+            } ?: return null
+        return saved.takeIf {
+            it.isNotBlank() && system.commands[it]?.let { cmd -> system.isCompatible(game, cmd) } == true
+        }
     }
 
     fun setSystemOverride(system: Platform, prefs: SharedPreferences, label: String?) {
@@ -115,7 +127,7 @@ object Players {
         val activeOverride = systemOverride(system, prefs)
         val defaultCommand = system.systemPlayer(systemOverride = null, installed = installed)
         return buildPickerOptions(
-            system = system,
+            commands = system.commands.values,
             defaultLabel = "Default (ES-DE / Auto)",
             defaultInstalled = defaultCommand?.let(installed) ?: false,
             activeOverride = activeOverride,
@@ -137,8 +149,9 @@ object Players {
                 systemOverride = systemOverride(system, prefs),
                 installed = installed,
             )
+        val compatible = system.commands.values.filter { system.isCompatible(game, it) }
         return buildPickerOptions(
-            system = system,
+            commands = compatible,
             defaultLabel = "Default (System)",
             defaultInstalled = defaultCommand?.let(installed) ?: false,
             activeOverride = activeOverride,
@@ -147,13 +160,13 @@ object Players {
     }
 
     private fun buildPickerOptions(
-        system: Platform,
+        commands: Collection<Platform.Command>,
         defaultLabel: String,
         defaultInstalled: Boolean,
         activeOverride: String?,
         installed: (Platform.Command) -> Boolean,
     ): List<PickerOption> {
-        val options = ArrayList<PickerOption>(system.commands.size + 1)
+        val options = ArrayList<PickerOption>(commands.size + 1)
         options.add(
             PickerOption(
                 commandLabel = null,
@@ -164,7 +177,7 @@ object Players {
         )
         val available = ArrayList<PickerOption>()
         val missing = ArrayList<PickerOption>()
-        for (command in system.commands.values) {
+        for (command in commands) {
             val isInstalled = installed(command)
             val formatted = Platform.formatCommand(command)
             val option =

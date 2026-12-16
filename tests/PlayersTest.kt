@@ -329,6 +329,55 @@ object PlayersTest {
         check(ps2Opts.size == 2)
         check(ps2Opts[0].label == "Default (ES-DE / Auto)" && ps2Opts[0].active)
         check(ps2Opts[1].label == "NetherSX2" && !ps2Opts[1].active)
+
+        // Distinct Azahar RF vs Azahar package mappings (no reciprocal package cross-talk).
+        val azaharRfPkgs = catalog.packages["AZAHAR-RF"].orEmpty()
+        val azaharPkgs = catalog.packages["AZAHAR"].orEmpty()
+        check(azaharRfPkgs.none { it in azaharPkgs }) {
+            "AZAHAR-RF and AZAHAR must map to distinct packages: $azaharRfPkgs vs $azaharPkgs"
+        }
+        val n3ds = checkNotNull(catalog.systems["n3ds"])
+        val game3ds = Entry(n3ds, File("Bravely.cci"), emptyMap())
+        // Automatic selection falls back to Azahar when only Azahar is installed.
+        check(
+            Players.resolvePlayer(game3ds, prefs) { it.label == "Azahar (Standalone)" }?.label ==
+                "Azahar (Standalone)"
+        )
+
+        // Mixed shortcut system: system override must respect shortcut compatibility and gameOptions filters incompatible commands.
+        val pc =
+            Platform(
+                "windows",
+                "Windows",
+                "windows",
+                ".steam .desktop",
+                linkedMapOf(
+                    "GameNative Steam" to "%EMULATOR_GAMENATIVE% %EXTRA_game_source%=STEAM %EXTRA_app_id%=%INJECT%=%ROM%",
+                    "Winlator" to "%EMULATOR_WINLATOR% %EXTRA_shortcut_path%=%ROM%",
+                ),
+                catalog,
+            )
+        val steamGame = Entry(pc, File("Hades.steam"), emptyMap())
+        val desktopGame = Entry(pc, File("Balatro.desktop"), emptyMap())
+        Players.setSystemOverride(pc, prefs, "GameNative Steam")
+        check(Players.resolvePlayer(steamGame, prefs)?.label == "GameNative Steam")
+        check(Players.resolvePlayer(desktopGame, prefs)?.label == "Winlator") {
+            "System Steam override must not route .desktop files to Steam"
+        }
+        val desktopOpts = Players.gameOptions(desktopGame, prefs)
+        check(desktopOpts.mapNotNull { it.commandLabel } == listOf("Winlator")) {
+            "Incompatible Steam command leaked into .desktop game picker: $desktopOpts"
+        }
+        val steamOpts = Players.gameOptions(steamGame, prefs)
+        check(steamOpts.mapNotNull { it.commandLabel } == listOf("GameNative Steam")) {
+            "Incompatible Winlator command leaked into .steam game picker: $steamOpts"
+        }
+
+        // Malformed non-string player/ prefs must not throw ClassCastException.
+        prefs.edit().putBoolean(Players.systemPrefKey(nds), true).apply()
+        prefs.edit().putLong(Players.gamePrefKey(dsGame), 42L).apply()
+        check(Players.systemOverride(nds, prefs) == null)
+        check(Players.gameOverride(dsGame, prefs) == null)
     }
 
     private fun verifyBackupInclusion() {

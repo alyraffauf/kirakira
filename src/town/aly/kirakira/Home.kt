@@ -415,7 +415,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         if (isExcludedBackupPref(key)) continue
                         val item = prefsObj.optJSONObject(key) ?: continue
                         val value = item.opt("value") ?: continue
-                        when (item.optString("type")) {
+                        val type = item.optString("type")
+                        if (key.startsWith(Players.PREF_PREFIX) && type != "string") continue
+                        when (type) {
                             "boolean" -> if (value is Boolean) parsedPrefs[key] = value
                             "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
                             "long" -> if (value is Number) parsedPrefs[key] = value.toLong()

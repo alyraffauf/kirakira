@@ -1,12 +1,10 @@
 {
   "emulators": {
     "AZAHAR-RF": [
-      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity",
-      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity"
+      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity"
     ],
     "AZAHAR": [
-      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity",
-      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity"
+      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity"
     ],
     "SEEDLESSDS": ["com.seedlessds.app/.LaunchGame"],
     "MELONDS": [
