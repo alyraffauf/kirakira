@@ -849,6 +849,144 @@ class Panels(private val home: Home) {
         )
     }
 
+    fun updateAvailable(current: UpdateCheck.SemVer, release: UpdateCheck.Release) {
+        lateinit var scroll: ScrollView
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+                val root = column(ctx)
+                root.setPadding(px(42, scale), px(34, scale), px(42, scale), px(16, scale))
+
+                val heading = text("Update available", px(48, scale), colors.ink, type.heavy, ctx)
+                heading.isAccessibilityHeading = true
+                root.addView(heading)
+
+                val versions =
+                    text(
+                        "KiraKira $current  →  ${release.version}",
+                        px(34, scale),
+                        colors.accentInk,
+                        type.bold,
+                        ctx,
+                    )
+                versions.contentDescription =
+                    "Current version $current, new version ${release.version}"
+                versions.setPadding(0, px(8, scale), 0, px(18, scale))
+                root.addView(versions)
+
+                val notesColumn = column(ctx)
+                notesColumn.setPadding(0, 0, px(12, scale), px(8, scale))
+                if (release.apkUrl == null) {
+                    val fallback =
+                        text(
+                            "Direct APK download wasn’t found on this release. Open the release page to download.",
+                            px(30, scale),
+                            colors.muted,
+                            type.bold,
+                            ctx,
+                        )
+                    fallback.setPadding(0, 0, 0, px(18, scale))
+                    notesColumn.addView(fallback)
+                }
+                val notes =
+                    text(
+                        release.formattedNotes,
+                        px(32, scale),
+                        colors.ink,
+                        type.regular,
+                        ctx,
+                    )
+                notes.isScreenReaderFocusable = true
+                notesColumn.addView(notes)
+
+                scroll = ScrollView(ctx)
+                scroll.addView(notesColumn)
+                scroll.setDefaultFocusHighlightEnabled(false)
+                scroll.isFocusable = false
+                scroll.isVerticalScrollBarEnabled = true
+                root.addView(
+                    scroll,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+
+                b.setView(root).setNegativeButton("Later", null)
+                if (release.apkUrl != null) {
+                    b.setPositiveButton("Download APK") { _, _ ->
+                        openReleaseUrl(release.apkUrl, release.tagName, allowDownloadHost = true)
+                    }
+                        .setNeutralButton("Release page") { _, _ ->
+                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                        }
+                } else {
+                    b.setPositiveButton("Release page") { _, _ ->
+                        openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                    }
+                }
+            }
+        val scale = uiScale(dialog.context)
+        boundWindow(dialog, px(1400, scale))
+        val actions =
+            listOfNotNull(
+                dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
+                dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE),
+            ).filter { it.visibility == View.VISIBLE }
+        val initial =
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.takeIf {
+                it.visibility == View.VISIBLE
+            } ?: actions.firstOrNull()
+        initial?.post { if (dialog.isShowing) initial.requestFocusFromTouch() }
+        val scrollStep = px(180, scale)
+        dialog.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && actions.isNotEmpty()) {
+                        val index = actions.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
+                        val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                        actions[(index + step).coerceIn(actions.indices)].requestFocusFromTouch()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroll.smoothScrollBy(0, dy)
+                        } else {
+                            scroll.scrollBy(0, dy)
+                        }
+                    }
+                    true
+                }
+                else -> handle(dialog, code, event)
+            }
+        }
+    }
+
+    private fun openReleaseUrl(url: String, expectedTag: String, allowDownloadHost: Boolean) {
+        val trusted =
+            if (allowDownloadHost) UpdateCheck.isTrustedDownloadUrl(url, expectedTag)
+            else UpdateCheck.isTrustedReleaseUrl(url, expectedTag)
+        if (!trusted) {
+            home.message("Blocked untrusted release link.")
+            return
+        }
+        try {
+            home.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            home.message("No browser is available to open this link.")
+        } catch (_: SecurityException) {
+            home.message("Android blocked opening this link.")
+        }
+    }
+
     fun disconnect() {
         showDialog { b ->
             b.setTitle("Disconnect RetroAchievements?")
