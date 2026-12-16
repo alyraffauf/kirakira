@@ -2,11 +2,10 @@ package town.aly.kirakira
 
 import java.io.File
 import java.io.IOException
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
 import java.util.Locale
 import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /**
  * App-private cache for scraped artwork and metadata sidecars.
@@ -61,7 +60,7 @@ class ScraperStore(baseDir: File) {
         val cleanStem = sanitizeRelativeStem(relativeStem)
         val root = slotDir(systemFolder, slot)
         val target = resolveSafe(root, "$cleanStem.$ext")
-        Achievements.writeAtomic(target, bytes)
+        writeAtomic(target, bytes)
         for (other in SUPPORTED_EXTENSIONS) {
             if (other == ext) continue
             val stale = resolveSafe(root, "$cleanStem.$other")
@@ -88,85 +87,85 @@ class ScraperStore(baseDir: File) {
         return null
     }
 
-    fun metadataFile(systemFolder: String): File {
+    private fun recordDirectory(systemFolder: String) = File(metaRoot, "records/$systemFolder")
+
+    internal fun metadataFile(systemFolder: String, relativePath: String): File {
         requireValidSystem(systemFolder)
-        return File(metaRoot, "$systemFolder.json")
+        return File(recordDirectory(systemFolder), "${CustomArt.keyHash(relativePath)}.json")
     }
 
+    // Older builds kept every game in a single file. Leave that snapshot intact and
+    // overlay individual records so each scrape commits only the game it changed.
     fun readMetadata(systemFolder: String): Map<String, Map<String, String>> {
         if (!SystemCatalog.validId(systemFolder)) return emptyMap()
-        val file = File(metaRoot, "$systemFolder.json")
-        if (!file.isFile) return emptyMap()
-        return synchronized(metaLock) { parseMetadataFile(file) }
+        val records = HashMap<String, Map<String, String>>()
+        fun load(file: File, limit: Int) {
+            val root =
+                try {
+                    readSidecar(file, limit)
+                } catch (_: IOException) {
+                    return
+                }
+            for (game in root.keys()) {
+                val obj = root.optJSONObject(game) ?: continue
+                val fields = SCRAPED_META_FIELDS.mapNotNull { field ->
+                    val value = (obj.opt(field) as? String)?.trim().orEmpty()
+                    if (value.isEmpty()) null else field to value
+                }
+                if (fields.isNotEmpty()) records[game] = records[game].orEmpty() + fields
+            }
+        }
+        val legacy = File(metaRoot, "$systemFolder.json")
+        if (legacy.isFile) load(legacy, MAX_LEGACY_BYTES)
+        for (file in recordDirectory(systemFolder).listFiles().orEmpty()) {
+            if (file.extension == "json") load(file, MAX_RECORD_BYTES)
+        }
+        return records
     }
+
+    private fun readSidecar(file: File, limit: Int): JSONObject =
+        try {
+            val input = JSONTokener(file.readCacheText(limit))
+            val root = input.nextValue()
+            if (root !is JSONObject || input.nextClean() != '\u0000') {
+                throw IOException("Expected a single metadata object")
+            }
+            root
+        } catch (failure: JSONException) {
+            throw IOException("Invalid metadata sidecar: ${file.name}", failure)
+        }
 
     fun saveMetadata(
         systemFolder: String,
         relativePath: String,
         fields: Map<String, String>,
     ): Map<String, String> {
-        requireValidSystem(systemFolder)
+        val file = metadataFile(systemFolder, relativePath)
         val filtered = filterScrapedFields(fields)
         if (filtered.isEmpty()) return emptyMap()
-        val file = metadataFile(systemFolder)
         synchronized(metaLock) {
-            val root =
+            val record =
                 if (file.exists()) {
-                    if (!file.isFile) {
-                        throw IOException("Metadata sidecar is not a regular file")
-                    }
-                    val raw = String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
-                    try {
-                        JSONObject(raw)
-                    } catch (_: JSONException) {
-                        JSONObject()
-                    }
+                    val root = readSidecar(file, MAX_RECORD_BYTES)
+                    if (root.length() != 1) throw IOException("Invalid metadata sidecar")
+                    root.optJSONObject(relativePath)
+                        ?: throw IOException("Unexpected game in metadata sidecar")
                 } else {
                     JSONObject()
                 }
-            val existing = root.optJSONObject(relativePath) ?: JSONObject()
-            for ((k, v) in filtered) {
-                existing.put(k, v)
-            }
-            root.put(relativePath, existing)
-            Achievements.writeAtomic(file, root.toString().toByteArray(StandardCharsets.UTF_8))
+            for ((field, value) in filtered) record.put(field, value)
+            val bytes = JSONObject().put(relativePath, record).toString().toByteArray()
+            if (bytes.size > MAX_RECORD_BYTES) throw IOException("Metadata sidecar too large")
+            writeAtomic(file, bytes)
         }
         return filtered
-    }
-
-    private fun parseMetadataFile(file: File): Map<String, Map<String, String>> {
-        val raw =
-            try {
-                String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)
-            } catch (_: IOException) {
-                return emptyMap()
-            }
-        val root =
-            try {
-                JSONObject(raw)
-            } catch (_: JSONException) {
-                return emptyMap()
-            }
-        val out = HashMap<String, Map<String, String>>()
-        for (gameKey in root.keys()) {
-            val obj = root.optJSONObject(gameKey) ?: continue
-            val map = HashMap<String, String>()
-            for (field in SCRAPED_META_FIELDS) {
-                val value = obj.optString(field, "").trim()
-                if (value.isNotEmpty()) {
-                    map[field] = value
-                }
-            }
-            if (map.isNotEmpty()) {
-                out[gameKey] = map
-            }
-        }
-        return out
     }
 
     companion object {
         const val MEDIA_DIR = "scraped_media"
         const val META_DIR = "scraped_meta"
+        private const val MAX_LEGACY_BYTES = 32 * 1024 * 1024
+        private const val MAX_RECORD_BYTES = Scraper.MAX_API_BYTES
 
         private val SUPPORTED_EXTENSIONS = listOf("png", "jpg", "jpeg", "webp")
 
@@ -200,29 +199,6 @@ class ScraperStore(baseDir: File) {
                 }
             }
             return out
-        }
-
-        /**
-         * Merges scraped metadata into [esde] without overriding any non-blank field
-         * already present in ES-DE's gamelist.xml.
-         */
-        fun mergeMetadata(
-            esde: Map<String, String>,
-            scraped: Map<String, String>,
-        ): Map<String, String> {
-            if (scraped.isEmpty()) return esde
-            var merged: LinkedHashMap<String, String>? = null
-            for ((k, raw) in scraped) {
-                if (k !in SCRAPED_META_FIELDS) continue
-                val value = raw.trim()
-                if (value.isEmpty()) continue
-                if (!esde[k].isNullOrBlank()) continue
-                if (merged == null) {
-                    merged = LinkedHashMap(esde)
-                }
-                merged[k] = value
-            }
-            return merged ?: esde
         }
 
         fun relativePathFor(entry: Entry): String {

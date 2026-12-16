@@ -362,7 +362,11 @@ object AchievementsTest {
             val badgeFile = File(dir, "badges/${Achievements.accountHash("Alice")}-42.json")
             val rawBadges =
                 """{"NumAchievements":1,"NumAwardedToUser":1,"Achievements":{"1":{"Title":"Win","Description":"Beat boss","Points":10,"DateEarned":"2026-01-01"}}}"""
-            Achievements.writeAtomic(badgeFile, rawBadges.toByteArray(StandardCharsets.UTF_8))
+            writeAtomic(badgeFile, rawBadges.toByteArray(StandardCharsets.UTF_8))
+            val badgeBytes = badgeFile.length().toInt()
+            check(badgeFile.readCacheText(badgeBytes) == rawBadges)
+            val oversized = runCatching { badgeFile.readCacheText(badgeBytes - 1) }.exceptionOrNull()
+            check(oversized is IOException)
             val readBadges = Achievements.readCachedBadges(badgeFile)
             check(readBadges != null && readBadges.awarded == 1 && readBadges.total == 1)
             val offlineText = Achievements.formatOfflineBadges(readBadges.text)
@@ -528,7 +532,12 @@ object AchievementsTest {
                 .putInt("total/888", 12)
                 .apply()
 
-            Achievements.pruneCaches(listOf(activeEntry), hashes, ids)
+            val prune = Achievements.prepareCachePrune(listOf(activeEntry), hashes, ids)
+            check(hashes.contains("gba/Removed.gba/10/20") && ids.contains("total/999")) {
+                "A superseded refresh must be discardable before cache edits are published"
+            }
+            activeRom.delete()
+            prune()
 
             check(hashes.all.keys == setOf(activeStamp)) {
                 "Unexpected remaining hash keys: ${hashes.all.keys}"

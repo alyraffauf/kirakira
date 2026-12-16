@@ -8,9 +8,6 @@ import android.util.Log
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import java.time.ZonedDateTime
@@ -171,7 +168,7 @@ class Achievements(private val home: Home) {
             return
         }
         val library = home.browser.library
-        val fingerprint = library.fingerprint.ifEmpty { libraryFingerprint(library.games) }
+        val fingerprint = library.fingerprint.ifEmpty { fingerprint(emptyList()) }
         val now = System.currentTimeMillis()
         val plan =
             syncPlan(
@@ -189,8 +186,6 @@ class Achievements(private val home: Home) {
         try {
             worker.execute {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                var message: String
-                var succeeded = false
                 try {
                     val played =
                         if (plan.syncProgress) syncProgress(ticket)
@@ -206,42 +201,61 @@ class Achievements(private val home: Home) {
                         publish(ticket, home::updateProgress)
                     }
                     if (ticket != generation) return@execute
-                    succeeded = true
-                    message =
-                        "RetroAchievements  ·  " + matched + " matched  ·  " + played + " played"
+                    val result = "RetroAchievements  ·  $matched matched  ·  $played played"
+                    publish(ticket) {
+                        pruneAfterMatches(ticket, library.games) { failure ->
+                            if (failure == null) {
+                                val finishedAt = System.currentTimeMillis()
+                                ids.edit()
+                                    .putString("fingerprint", fingerprint)
+                                    .putLong("matchTime", finishedAt)
+                                    .apply()
+                                earned.edit().putLong("time", finishedAt).apply()
+                            }
+                            finishRefresh(failure?.let(::error) ?: result, manual)
+                        }
+                    }
                 } catch (failure: Exception) {
-                    message = error(failure)
-                }
-                val result = message
-                val markFresh = succeeded
-                publish(ticket) {
-                    if (markFresh) {
-                        val finishedAt = System.currentTimeMillis()
-                        pruneCaches(library.games, hashes, ids)
-                        ids.edit()
-                            .putString("fingerprint", fingerprint)
-                            .putLong("matchTime", finishedAt)
-                            .apply()
-                        earned.edit().putLong("time", finishedAt).apply()
-                    }
-                    busy = false
-                    status = result
-                    Log.i("KiraKira", result)
-                    home.updateProgress()
-                    if (manual) {
-                        home.message(result)
-                    }
-                    if (pendingRefresh) {
-                        val runManual = pendingManual
-                        pendingRefresh = false
-                        pendingManual = false
-                        refresh(runManual)
-                    }
+                    val result = error(failure)
+                    publish(ticket) { finishRefresh(result, manual) }
                 }
             }
         } catch (_: RejectedExecutionException) {
             busy = false
             status = accountStatus()
+        }
+    }
+
+    // Schedule from main after match() has published all IDs. Only the final edits need
+    // the main-thread generation check. Scanning ROM stamps and preferences can be slow.
+    private fun pruneAfterMatches(ticket: Int, games: List<Entry>, done: (Exception?) -> Unit) {
+        worker.execute {
+            if (ticket != generation) return@execute
+            val prune =
+                try {
+                    prepareCachePrune(games, hashes, ids)
+                } catch (failure: Exception) {
+                    publish(ticket) { done(failure) }
+                    return@execute
+                }
+            publish(ticket) {
+                prune()
+                done(null)
+            }
+        }
+    }
+
+    private fun finishRefresh(result: String, manual: Boolean) {
+        busy = false
+        status = result
+        Log.i("KiraKira", result)
+        home.updateProgress()
+        if (manual) home.message(result)
+        if (pendingRefresh) {
+            val runManual = pendingManual
+            pendingRefresh = false
+            pendingManual = false
+            refresh(runManual)
         }
     }
 
@@ -477,7 +491,7 @@ class Achievements(private val home: Home) {
                 while (true) {
                     val n = input.read(buffer)
                     if (n == -1) break
-                    if (out.size() + n > 32 * 1024 * 1024) throw IOException()
+                    if (out.size() + n > MAX_RESPONSE_BYTES) throw IOException()
                     out.write(buffer, 0, n)
                 }
                 return out.toString("UTF-8")
@@ -493,6 +507,7 @@ class Achievements(private val home: Home) {
     }
 
     companion object {
+        private const val MAX_RESPONSE_BYTES = 32 * 1024 * 1024
         private const val WEEK: Long = 7L * 86400000
         private const val FRESH_MS: Long = 300_000L
         private const val DEFAULT_RETRY_AFTER_MS: Long = 60_000L
@@ -582,40 +597,10 @@ class Achievements(private val home: Home) {
             return "KiraKira/$version (Android handheld frontend)"
         }
 
-        internal fun writeAtomic(target: File, content: ByteArray) {
-            val parent = target.parentFile ?: throw IOException("No parent directory for $target")
-            if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
-                throw IOException("Could not create directory $parent")
-            }
-            val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
-            try {
-                Files.write(tmp.toPath(), content)
-                try {
-                    Files.move(
-                        tmp.toPath(),
-                        target.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(
-                        tmp.toPath(),
-                        target.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                }
-            } finally {
-                if (tmp.exists()) {
-                    tmp.delete()
-                }
-            }
-        }
-
         private fun readCachedCatalog(cache: File): JSONArray? {
             if (!cache.isFile) return null
             return try {
-                val parsed =
-                    JSONArray(String(Files.readAllBytes(cache.toPath()), StandardCharsets.UTF_8))
+                val parsed = JSONArray(cache.readCacheText(MAX_RESPONSE_BYTES))
                 if (parsed.length() > 0) parsed else null
             } catch (_: JSONException) {
                 null
@@ -665,7 +650,7 @@ class Achievements(private val home: Home) {
         internal fun readCachedBadges(cacheFile: File): BadgeList? {
             if (!cacheFile.isFile) return null
             return try {
-                val raw = String(Files.readAllBytes(cacheFile.toPath()), StandardCharsets.UTF_8)
+                val raw = cacheFile.readCacheText(MAX_RESPONSE_BYTES)
                 parseBadgeList(JSONObject(raw))
             } catch (_: IOException) {
                 null
@@ -677,11 +662,11 @@ class Achievements(private val home: Home) {
         internal fun formatOfflineBadges(text: String): String =
             if (text.isEmpty()) OFFLINE_HEADER else "$OFFLINE_HEADER\n\n$text"
 
-        internal fun pruneCaches(
+        internal fun prepareCachePrune(
             games: List<Entry>,
             hashes: SharedPreferences,
             ids: SharedPreferences,
-        ) {
+        ): () -> Unit {
             val activeStamps = HashSet<String>(games.size)
             val activeKeys = HashSet<String>(games.size)
             for (game in games) {
@@ -695,7 +680,6 @@ class Achievements(private val home: Home) {
                     hashEdits = (hashEdits ?: hashes.edit()).remove(key)
                 }
             }
-            hashEdits?.apply()
 
             val allIds = ids.all
             val referencedIds = HashSet<Int>()
@@ -716,7 +700,10 @@ class Achievements(private val home: Home) {
                     idEdits = (idEdits ?: ids.edit()).remove(key)
                 }
             }
-            idEdits?.apply()
+            return {
+                hashEdits?.apply()
+                idEdits?.apply()
+            }
         }
 
         internal fun libraryFingerprint(games: List<Entry>): String =

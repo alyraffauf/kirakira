@@ -15,6 +15,7 @@ class Entry {
     val rom: File?
     internal val rootPlayer: String?
     val app: App?
+    private val curatedMetadata: Map<String, String>
     var metadata: Map<String, String>
         private set
     var cover: File? = null
@@ -55,6 +56,7 @@ class Entry {
         this.rom = rom
         this.rootPlayer = rootPlayer
         this.system = system
+        curatedMetadata = metadata
         this.metadata = metadata
         key = system.folder + "/" + relativePath
         title = (metadata["name"] ?: stem(rom)).replace(" :", ":").trim()
@@ -68,16 +70,23 @@ class Entry {
         this.title = title
         this.system = system
         this.app = app
-        metadata = emptyMap()
+        curatedMetadata = emptyMap()
+        metadata = curatedMetadata
         rom = null
         rootPlayer = null
     }
 
     fun field(name: String): String = metadata[name].orEmpty()
 
+    internal fun withScrapedMetadata(extra: Map<String, String>): Map<String, String> {
+        val updates =
+            ScraperStore.filterScrapedFields(extra).filterKeys { curatedMetadata[it].isNullOrBlank() }
+        return if (updates.isEmpty()) metadata else metadata + updates
+    }
+
     internal fun mergeMetadata(extra: Map<String, String>): Boolean {
         if (extra.isEmpty()) return false
-        val merged = ScraperStore.mergeMetadata(metadata, extra)
+        val merged = withScrapedMetadata(extra)
         if (merged === metadata || merged == metadata) return false
         metadata = merged
         return true
