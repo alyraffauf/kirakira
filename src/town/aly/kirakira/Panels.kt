@@ -688,7 +688,7 @@ class Panels(private val home: Home) {
                 image.setImageBitmap(home.art.tile(item))
                 left.addView(image, leftWidth, -2)
                 home.loader.execute {
-                    val cover = Artwork.decode(item.cover, 640)
+                    val cover = Artwork.decode(home.art.coverFile(item), 640)
                     if (cover != null) {
                         home.main.post {
                             if (image.isAttachedToWindow) {

@@ -119,6 +119,7 @@ class Artwork(
             palette: Palette,
             acquireScratch: ((Int, Int) -> Bitmap)? = null,
             releaseScratch: ((Bitmap) -> Unit)? = null,
+            heroFile: File? = item.hero,
         ) {
             val wide = panel.wide
             this.item = item
@@ -140,7 +141,7 @@ class Artwork(
                 RectF(margin, panel.statusHeight + 2, panel.width - margin, panel.height - margin)
             val posterW = maxOf(1, Math.round(frame.width() * panel.scale))
             val posterH = maxOf(1, Math.round(frame.height() * panel.scale))
-            val source = decodeCover(item.hero, posterW, posterH, false)
+            val source = decodeCover(heroFile, posterW, posterH, false)
             val mark = if (hideLogo) null else decode(item.logo, if (wide) 760 else 645, false)
             if (source == null) {
                 bounds = null
@@ -607,6 +608,7 @@ class Artwork(
     }
 
     private val context = context.applicationContext
+    private val embedded = EmbeddedArt(File(this.context.cacheDir, "embedded-art"))
     private val lowRam = isLowRam(this.context)
     private val main = Handler(Looper.getMainLooper())
     private val tiles = Executors.newSingleThreadExecutor(workerThreads("KiraKira-Tiles"))
@@ -806,6 +808,12 @@ class Artwork(
 
     fun loadApps(apps: List<Entry>, pages: AppPages) = icons.loadApps(apps, pages)
 
+    internal fun mayHaveEmbeddedArt(item: Entry): Boolean = embedded.mayHaveAny(item)
+
+    internal fun coverFile(item: Entry): File? = embedded.coverFor(item)
+
+    internal fun heroFile(item: Entry): File? = embedded.heroFor(item)
+
     private fun decodeTile(item: Entry) {
         if (closed) return
         val wideGrid = arrangement?.first?.wide == true
@@ -813,7 +821,7 @@ class Artwork(
             var cover: Bitmap? =
                 if (item.app != null) null
                 else if (item.folder()) decodeCover(item.cover, 178, 167, false)
-                else decode(item.cover, 244, false)
+                else decode(embedded.coverFor(item), 244, false)
             if (item.app != null) {
                 try {
                     val drawable = context.packageManager.getActivityIcon(item.app.component)
@@ -899,7 +907,7 @@ class Artwork(
         if (
             closed ||
                 item == null ||
-                item.hero == null && item.logo == null ||
+                item.hero == null && item.logo == null && !embedded.mayHaveHero(item) ||
                 loading.containsKey(item) ||
                 cache.get(item) != null
         )
@@ -912,17 +920,27 @@ class Artwork(
                 priority,
                 ++sequence,
                 {
+                    val heroFile = if (item.folder()) item.hero else embedded.heroFor(item)
                     val ready =
-                        Scene(item, layout, hideLogo, palette, ::acquireScratch, ::releaseScratch)
+                        Scene(
+                            item,
+                            layout,
+                            hideLogo,
+                            palette,
+                            ::acquireScratch,
+                            ::releaseScratch,
+                            heroFile,
+                        )
                     main.post {
                         if (!loading.remove(item, job) || !isStillNeeded(item)) {
                             ready.release()
                             return@post
                         }
+                        val hadExternalScene = item.hero != null || item.logo != null
                         if (item === wanted) setCurrent(ready)
                         cache.put(item, ready)
-                        if (item === wanted) sceneReady()
-                        else if (item === neighbor) pageChanged()
+                        if (item === wanted && (!ready.usesTile || hadExternalScene)) sceneReady()
+                        else if (item === neighbor && !ready.usesTile) pageChanged()
                     }
                 },
             )

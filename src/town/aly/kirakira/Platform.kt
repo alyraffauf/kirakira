@@ -14,6 +14,7 @@ internal constructor(
     val commands = templates.mapValues { (label, template) -> Command(label, template) }
     private val extensions =
         formats.lowercase().split(WHITESPACE).map { it.removePrefix(".") }.filter { it.isNotEmpty() }.toSet()
+    private val compoundExtensions = extensions.filter { '.' in it }
     private val profile = catalog.profile(folder)
     val consoleId = profile?.optInt("achievements") ?: 0
     val dual = profile?.optBoolean("dual") == true
@@ -26,10 +27,17 @@ internal constructor(
         ext.lowercase().removePrefix(".") in extensions
 
     fun playable(name: String): Boolean {
-        val dot = name.lastIndexOf('.')
-        if (dot <= 0 || name.startsWith(".")) return false
-        val ext = name.substring(dot + 1).lowercase()
-        return ext.isNotEmpty() && ext in extensions
+        if (name.startsWith(".")) return false
+        val lower = name.lowercase(java.util.Locale.ROOT)
+        val dot = lower.lastIndexOf('.')
+        if (dot <= 0) return false
+        val ext = lower.substring(dot + 1)
+        if (ext.isNotEmpty() && ext in extensions) return true
+        return compoundExtensions.any { suffix ->
+            lower.length > suffix.length + 1 &&
+                lower.endsWith(suffix) &&
+                lower[lower.length - suffix.length - 1] == '.'
+        }
     }
 
     class Command(val label: String, template: String) {

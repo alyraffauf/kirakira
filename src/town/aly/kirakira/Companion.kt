@@ -64,7 +64,7 @@ class Companion : Activity() {
             view.glass = home.art.glass
         }
         val needsField = view.field == null || view.glass == null
-        if (item.hero != null || item.cover != null || needsField) {
+        if (item.hero != null || item.cover != null || home.art.mayHaveEmbeddedArt(item) || needsField) {
             home.loader.execute {
                 val material = Porcelain(view.colors)
                 val field =
@@ -72,8 +72,8 @@ class Companion : Activity() {
                         material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
                     else null
                 val glass = if (needsField) material.glass(false) else null
-                val banner = Artwork.decodeCover(item.hero, 1280, 774, true)
-                val cover = Artwork.decode(item.cover, 280, true)
+                val banner = Artwork.decodeCover(home.art.heroFile(item), 1280, 774, true)
+                val cover = Artwork.decode(home.art.coverFile(item), 280, true)
                 if (banner != null) {
                     banner.prepareToDraw()
                 }
