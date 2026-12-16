@@ -302,7 +302,12 @@ internal class PageView(
                     "KiraKira $ver  ·  Systematic icons by baxysquare  ·  MIT"
                 }
             Page.LIBRARY ->
-                if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"
+                when {
+                    home.reading -> "Scanning library…"
+                    home.screenshotFolder().isNotEmpty() ->
+                        "Screenshots: " + Screenshots.shortFolderLabel(home.screenshotFolder())
+                    else -> "Refresh games and ES-DE artwork"
+                }
             Page.ACHIEVEMENTS -> {
                 val user = pages.account
                 val status = home.achievements.status

@@ -81,7 +81,8 @@ internal class LauncherPages(private val home: Home) {
                     when {
                         items.getOrNull(index)?.toggle != null -> "Toggle"
                         items.getOrNull(index)?.value != null -> "Change"
-                        else -> "Rescan"
+                        index == 0 -> "Rescan"
+                        else -> "Open"
                     }
                 Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
                 Page.LIGHT,
@@ -220,6 +221,9 @@ internal class LauncherPages(private val home: Home) {
                         value = home.browser.sortOrder.label,
                     ) {
                         home.toggleSortOrder()
+                    },
+                    PageItem("folder-open", "Screenshots folder") {
+                        home.panels.screenshotFolder()
                     },
                 )
             Page.ACHIEVEMENTS ->

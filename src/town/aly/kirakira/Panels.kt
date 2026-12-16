@@ -13,24 +13,32 @@ import android.text.InputType
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
+import java.io.File
 import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 
 class Panels(private val home: Home) {
     private val colors = home.palette
     private val type = Studio(home)
-    private var current: AlertDialog? = null
+    private val stack = ArrayDeque<AlertDialog>()
 
-    fun open(): Boolean = current?.isShowing == true
+    fun open(): Boolean = stack.any { it.isShowing }
 
     fun dismiss() {
-        current?.dismiss()
-        current = null
+        val active = stack.toList()
+        stack.clear()
+        for (dialog in active.asReversed()) {
+            dialog.dismiss()
+        }
     }
 
-    fun forward(event: KeyEvent): Boolean = current?.dispatchKeyEvent(event) == true
+    fun forward(event: KeyEvent): Boolean = stack.lastOrNull()?.dispatchKeyEvent(event) == true
 
     private fun dialogTheme(): Int =
         if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
@@ -69,32 +77,44 @@ class Panels(private val home: Home) {
 
     private fun showDialog(
         onSecond: Boolean = home.hasSecondDisplay() && !home.isSwapped,
+        stackOnTop: Boolean = false,
+        onDismiss: (() -> Unit)? = null,
         build: (AlertDialog.Builder) -> Unit,
     ): AlertDialog {
         home.pad.stop()
         if (home.tool >= 0) {
             home.toolbar(-1)
         }
-        current?.dismiss()
+        if (!stackOnTop) {
+            dismiss()
+        }
         val ctx = if (onSecond) home.secondContext() ?: home else home
         val b = builder(ctx)
         build(b)
         val dialog = b.create()
-        current = dialog
+        stack.addLast(dialog)
         dialog.setOnDismissListener {
-            if (current === dialog) {
+            val removed = stack.remove(dialog)
+            onDismiss?.invoke()
+            if (removed) {
                 home.pad.stop()
-                current = null
                 home.controlsChanged()
-                home.main.post(home::refreshAppearance)
+                if (stack.isEmpty()) {
+                    home.main.post(home::refreshAppearance)
+                }
             }
         }
         try {
             dialog.show()
         } catch (e: WindowManager.BadTokenException) {
+            stack.remove(dialog)
             if (ctx === home) throw e
-            current = null
-            return showDialog(onSecond = false, build = build)
+            return showDialog(
+                onSecond = false,
+                stackOnTop = stackOnTop,
+                onDismiss = onDismiss,
+                build = build,
+            )
         }
         // Intercept joystick and hat-axis motion at the window level before ListView consumes it.
         dialog.window?.let { window ->
@@ -767,18 +787,133 @@ class Panels(private val home: Home) {
         return null
     }
 
+    fun screenshotFolder() {
+        val currentPath = home.screenshotFolder()
+        val defaultDir = home.defaultScreenshotFolder()
+        val title =
+            if (currentPath.isEmpty()) "Screenshots folder"
+            else "Screenshots: " + Screenshots.shortFolderLabel(currentPath)
+        val options = mutableListOf<Choice>()
+        options.add(Choice("folder-open", "Choose folder…", home::pickScreenshotFolder))
+        options.add(Choice("pencil-simple", "Enter folder path…", ::enterScreenshotFolder))
+        if (!currentPath.equals(defaultDir.absolutePath, ignoreCase = true)) {
+            options.add(
+                Choice("squares-four", "Use Pictures/Screenshots", action = {
+                    home.setScreenshotFolder(defaultDir.absolutePath)
+                })
+            )
+        }
+        if (currentPath.isNotEmpty()) {
+            options.add(
+                Choice("trash", "Clear screenshots folder", action = {
+                    home.setScreenshotFolder(null)
+                })
+            )
+        }
+        choices(title, options)
+    }
+
+    private fun enterScreenshotFolder() {
+        lateinit var field: EditText
+        val dialog =
+            showDialog { b ->
+                field = input("/storage/emulated/0/Pictures/Screenshots", b.context)
+                val initial =
+                    home.screenshotFolder().ifEmpty { home.defaultScreenshotFolder().absolutePath }
+                field.setText(initial)
+                field.selectAll()
+                b.setTitle("Screenshots folder path")
+                    .setView(field)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save", null)
+            }
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val value = field.text.toString().trim()
+            if (value.isNotEmpty() && !File(value).isDirectory) {
+                field.error = "Folder does not exist"
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.setScreenshotFolder(value.ifEmpty { null })
+        }
+        field.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        field.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
     fun details(item: Entry) {
         val system = requireNotNull(item.system)
         val progress = home.achievements.progress(item)
+        val shots = item.screenshots.toList()
+        val dismissed = AtomicBoolean(false)
         lateinit var scroll: ScrollView
-        var emulatorButton: View? = null
-        val dialog =
-            showDialog { b ->
+        lateinit var dialog: AlertDialog
+        var emulatorButton: Button? = null
+        val actions = ArrayList<Button>(5)
+        var focusedIndex = 0
+        val thumbViews = ArrayList<ImageView>(minOf(shots.size, MAX_STRIP_THUMBS))
+
+        fun focusAction(index: Int) {
+            if (actions.isEmpty()) return
+            focusedIndex = index.coerceIn(actions.indices)
+            actions[focusedIndex].requestFocusFromTouch()
+        }
+
+        var resolvedOnSecond = false
+
+        fun openViewer(startIndex: Int) {
+            if (shots.isEmpty() || !dialog.isShowing) return
+            val returnIndex = actions.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 } ?: focusedIndex
+            screenshotViewer(item, shots, startIndex, resolvedOnSecond) {
+                if (dialog.isShowing) {
+                    dialog.window?.decorView?.post {
+                        if (dialog.isShowing) focusAction(returnIndex)
+                    }
+                }
+            }
+        }
+
+        fun actionButton(
+            ctx: Context,
+            label: String,
+            tint: Int,
+            scale: Float,
+            description: String? = null,
+            onClick: () -> Unit,
+        ): Button {
+            val btn = Button(ctx)
+            btn.text = label
+            if (description != null) btn.contentDescription = description
+            btn.isSingleLine = true
+            btn.ellipsize = TextUtils.TruncateAt.END
+            btn.layoutParams =
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                )
+            style(btn, tint, colors, type, scale)
+            btn.setOnClickListener { onClick() }
+            actions.add(btn)
+            return btn
+        }
+
+        dialog =
+            showDialog(onDismiss = { dismissed.set(true) }) { b ->
                 val ctx = b.context
+                resolvedOnSecond = ctx.display?.displayId != home.display.displayId
+                emulatorButton = null
+                actions.clear()
+                thumbViews.clear()
                 val scale = uiScale(ctx)
+                val root = column(ctx)
                 val leftWidth = px(398, scale)
                 val card = LinearLayout(ctx)
-                card.setPadding(px(34, scale), px(37, scale), px(38, scale), px(17, scale))
+                card.setPadding(px(34, scale), px(34, scale), px(38, scale), px(12, scale))
                 val left = column(ctx)
                 val image = ImageView(ctx)
                 image.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -789,12 +924,17 @@ class Panels(private val home: Home) {
                 image.setImageBitmap(home.art.tile(item))
                 left.addView(image, leftWidth, -2)
                 home.loader.execute {
-                    val cover = Artwork.decode(home.art.coverFile(item), 640)
-                    if (cover != null) {
-                        home.main.post {
-                            if (image.isAttachedToWindow) {
-                                image.setImageBitmap(cover)
-                            }
+                    if (dismissed.get()) return@execute
+                    val cover = Artwork.decode(home.art.coverFile(item), 640) ?: return@execute
+                    if (dismissed.get()) {
+                        cover.recycle()
+                        return@execute
+                    }
+                    home.main.post {
+                        if (!dismissed.get() && image.isAttachedToWindow) {
+                            image.setImageBitmap(cover)
+                        } else {
+                            cover.recycle()
                         }
                     }
                 }
@@ -909,53 +1049,213 @@ class Panels(private val home: Home) {
                         text("Published by " + publisher, px(29, scale), colors.muted, type.bold, ctx)
                     )
                 }
+                if (shots.isNotEmpty()) {
+                    val headerText =
+                        if (shots.size == 1) "Screenshot" else "Screenshots  ·  ${shots.size}"
+                    val stripHeader =
+                        text(headerText, px(27, scale), colors.muted, type.bold, ctx).apply {
+                            setPadding(0, px(26, scale), 0, px(12, scale))
+                            isAccessibilityHeading = true
+                        }
+                    copy.addView(stripHeader)
+                    val strip =
+                        LinearLayout(ctx).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, px(2, scale), px(8, scale), px(12, scale))
+                        }
+                    val thumbW = px(236, scale)
+                    val thumbH = px(133, scale)
+                    val thumbRadius = px(18, scale)
+                    val thumbGap = px(16, scale)
+                    val thumbStroke = colors.hairline
+                    val stripCount = minOf(shots.size, MAX_STRIP_THUMBS)
+                    for (i in 0 until stripCount) {
+                        val file = shots[i]
+                        val thumbBg =
+                            surface(colors.tile, thumbRadius).apply {
+                                setStroke(px(2, scale), thumbStroke)
+                            }
+                        val thumb =
+                            ImageView(ctx).apply {
+                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                background = thumbBg
+                                clipToOutline = true
+                                isFocusable = false
+                                isFocusableInTouchMode = false
+                                isClickable = true
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                contentDescription =
+                                    Screenshots.thumbnailDescription(
+                                        i,
+                                        shots.size,
+                                        Screenshots.caption(file),
+                                    )
+                                setOnClickListener { openViewer(i) }
+                            }
+                        val lp = LinearLayout.LayoutParams(thumbW, thumbH)
+                        if (i < stripCount - 1 || shots.size > stripCount) {
+                            lp.marginEnd = thumbGap
+                        }
+                        strip.addView(thumb, lp)
+                        thumbViews.add(thumb)
+                    }
+                    if (shots.size > stripCount) {
+                        val remaining = shots.size - stripCount
+                        val more =
+                            text("+$remaining more", px(28, scale), colors.ink, type.bold, ctx).apply {
+                                gravity = Gravity.CENTER
+                                setPadding(px(24, scale), 0, px(24, scale), 0)
+                                background =
+                                    surface(colors.buttonSecondary, thumbRadius).apply {
+                                        setStroke(px(2, scale), thumbStroke)
+                                    }
+                                isFocusable = false
+                                isClickable = true
+                                contentDescription = "Open remaining $remaining screenshots"
+                                setOnClickListener { openViewer(stripCount) }
+                            }
+                        strip.addView(more, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, thumbH))
+                    }
+                    val stripScroll =
+                        HorizontalScrollView(ctx).apply {
+                            isHorizontalScrollBarEnabled = false
+                            isFocusable = false
+                            isFocusableInTouchMode = false
+                            setDefaultFocusHighlightEnabled(false)
+                            addView(strip)
+                        }
+                    copy.addView(
+                        stripScroll,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ),
+                    )
+                }
                 scroll = ScrollView(ctx)
                 scroll.addView(copy)
                 scroll.setDefaultFocusHighlightEnabled(false)
                 scroll.setFocusable(false)
                 scroll.setVerticalScrollBarEnabled(true)
-                card.addView(scroll, LinearLayout.LayoutParams(0, -2, 1f))
-                b.setView(card)
-                    .setNegativeButton("Back", null)
-                    .setPositiveButton("Play") { _, _ ->
+                card.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                root.addView(
+                    card,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+
+                val bar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(26, scale), px(10, scale), px(26, scale), px(16, scale))
+                    }
+                if (shots.isNotEmpty()) {
+                    val label =
+                        if (shots.size == 1) "Screenshot" else "Screenshots  ${shots.size}"
+                    bar.addView(
+                        actionButton(
+                            ctx,
+                            label,
+                            colors.buttonSecondary,
+                            scale,
+                            description = "Screenshots, ${shots.size} available",
+                        ) {
+                            openViewer(0)
+                        }
+                    )
+                }
+                if (progress.isNotEmpty()) {
+                    bar.addView(
+                        actionButton(
+                            ctx,
+                            "Achievements  $progress",
+                            colors.buttonSecondary,
+                            scale,
+                        ) {
+                            badges(item, progress)
+                        }
+                    )
+                }
+                bar.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+                bar.addView(
+                    actionButton(ctx, "Back", colors.buttonSecondary, scale) {
+                        dialog.dismiss()
+                    }
+                )
+                bar.addView(
+                    actionButton(ctx, "Play", colors.buttonPrimary, scale) {
+                        dialog.dismiss()
                         if (item === home.browser.highlighted()) {
                             home.launch()
                         } else {
                             home.message("Library refreshed. Choose the game again.")
                         }
                     }
-                if (progress.isNotEmpty()) {
-                    b.setNeutralButton("Achievements    " + progress) { _, _ ->
-                        badges(item, progress)
-                    }
-                }
+                )
+                root.addView(
+                    bar,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                b.setView(root)
             }
         val scale = uiScale(dialog.context)
         boundWindow(dialog, px(1570, scale))
-        val dialogButtons =
-            listOfNotNull(
-                dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
-                dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
-                dialog.getButton(DialogInterface.BUTTON_POSITIVE),
-            ).filter { it.visibility == View.VISIBLE }
-        val actions = listOfNotNull(emulatorButton) + dialogButtons
-        val first = dialogButtons.firstOrNull() ?: actions.first()
-        first.post { if (dialog.isShowing) first.requestFocusFromTouch() }
+        if (thumbViews.isNotEmpty()) {
+            val thumbMax = px(320, scale).coerceIn(192, 360)
+            home.loader.execute {
+                for (i in thumbViews.indices) {
+                    if (dismissed.get()) break
+                    val bmp = Artwork.decode(shots[i], thumbMax, lowRam = true) ?: continue
+                    if (dismissed.get()) {
+                        bmp.recycle()
+                        break
+                    }
+                    val target = thumbViews[i]
+                    home.main.post {
+                        if (!dismissed.get() && target.isAttachedToWindow) {
+                            target.setImageBitmap(bmp)
+                        } else {
+                            bmp.recycle()
+                        }
+                    }
+                }
+            }
+        }
+        val firstBarIndex =
+            emulatorButton?.let {
+                actions.add(0, it)
+                1
+            } ?: 0
+        for (i in actions.indices) {
+            actions[i].setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) focusedIndex = i
+            }
+        }
+        val first = actions.getOrNull(firstBarIndex) ?: actions.first()
+        first.post { if (dialog.isShowing) focusAction(firstBarIndex) }
         val scrollStep = px(180, scale)
         dialog.setOnKeyListener { _, code, event ->
-            when (code) {
-                KeyEvent.KEYCODE_DPAD_LEFT,
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            when {
+                code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     // Stick and hat events forwarded by Pad bypass Android's focus traversal.
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        val index = actions.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
+                        val currentIdx =
+                            actions.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 }
+                                ?: focusedIndex
                         val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
-                        actions[(index + step).coerceIn(actions.indices)].requestFocusFromTouch()
+                        focusAction(currentIdx + step)
                     }
                     true
                 }
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
                         val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
                         if (ValueAnimator.areAnimatorsEnabled()) {
@@ -966,7 +1266,13 @@ class Panels(private val home: Home) {
                     }
                     true
                 }
-                KeyEvent.KEYCODE_BUTTON_Y -> {
+                home.isConfirm(code) -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        actions.getOrNull(focusedIndex)?.performClick()
+                    }
+                    true
+                }
+                code == KeyEvent.KEYCODE_BUTTON_Y -> {
                     if (system.commands.isNotEmpty()) {
                         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                             chooseGameEmulator(item) { details(item) }
@@ -977,6 +1283,371 @@ class Panels(private val home: Home) {
                     }
                 }
                 else -> handle(dialog, code, event)
+            }
+        }
+    }
+
+    private fun screenshotViewer(
+        item: Entry,
+        shots: List<File>,
+        initialIndex: Int,
+        onSecond: Boolean,
+        onClosed: () -> Unit,
+    ) {
+        if (shots.isEmpty()) return
+        var index = initialIndex.coerceIn(shots.indices)
+        val closed = AtomicBoolean(false)
+        val generation = AtomicInteger(0)
+        lateinit var dialog: AlertDialog
+        lateinit var captionView: TextView
+        lateinit var counterView: TextView
+        lateinit var stageImage: ImageView
+        lateinit var statusView: TextView
+        val dotViews = ArrayList<View>()
+        val viewerInk = 0xfff5f7fb.toInt()
+        val viewerMuted = 0xffb4bccb.toInt()
+
+        fun circleIconButton(
+            ctx: Context,
+            icon: android.graphics.drawable.Drawable,
+            size: Int,
+            glyphSize: Int,
+            fill: Int,
+            pressedFill: Int,
+            description: String,
+            onClick: () -> Unit,
+        ): ImageButton {
+            val states = StateListDrawable()
+            states.addState(intArrayOf(android.R.attr.state_pressed), surface(pressedFill, size))
+            states.addState(intArrayOf(android.R.attr.state_focused), surface(colors.buttonFocus, size))
+            states.addState(
+                intArrayOf(),
+                surface(fill, size).apply { setStroke(2, 0x38ffffff) },
+            )
+            val pad = ((size - glyphSize) / 2).coerceAtLeast(0)
+            return ImageButton(ctx).apply {
+                background = states
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(pad, pad, pad, pad)
+                setImageDrawable(icon)
+                contentDescription = description
+                isFocusable = false
+                setDefaultFocusHighlightEnabled(false)
+                setOnClickListener { onClick() }
+            }
+        }
+
+        var loadForCurrent: (() -> Unit)? = null
+
+        fun step(delta: Int) {
+            if (shots.size <= 1) return
+            index = Screenshots.stepIndex(index, delta, shots.size)
+            loadForCurrent?.invoke()
+        }
+
+        dialog =
+            showDialog(
+                onSecond = onSecond,
+                stackOnTop = true,
+                onDismiss = {
+                    closed.set(true)
+                    generation.incrementAndGet()
+                    onClosed()
+                },
+            ) { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+                val root =
+                    column(ctx).apply {
+                        setPadding(px(28, scale), px(22, scale), px(28, scale), px(20, scale))
+                        accessibilityPaneTitle = "Screenshot viewer, ${item.title}"
+                    }
+
+                val topBar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(8, scale), 0, px(4, scale), px(14, scale))
+                    }
+                val titleCol = column(ctx)
+                val titleView =
+                    text(item.title, px(36, scale), viewerInk, type.heavy, ctx).apply {
+                        isSingleLine = true
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                captionView =
+                    text("", px(27, scale), viewerMuted, type.bold, ctx).apply {
+                        isSingleLine = true
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                titleCol.addView(titleView)
+                titleCol.addView(captionView)
+                topBar.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                counterView =
+                    text("", px(29, scale), viewerInk, type.bold, ctx).apply {
+                        background = surface(0x28ffffff, px(999, scale))
+                        setPadding(px(22, scale), px(10, scale), px(22, scale), px(10, scale))
+                    }
+                val counterLp =
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        marginStart = px(16, scale)
+                        marginEnd = px(14, scale)
+                    }
+                topBar.addView(counterView, counterLp)
+
+                val closeSize = px(72, scale)
+                val closeGlyph = px(32, scale)
+                val closeBtn =
+                    circleIconButton(
+                        ctx,
+                        type.glyphs.drawable(home, "x-bold", viewerInk, closeGlyph),
+                        closeSize,
+                        closeGlyph,
+                        0x28ffffff,
+                        0x52ffffff,
+                        "Close screenshot viewer",
+                    ) {
+                        dialog.dismiss()
+                    }
+                topBar.addView(closeBtn, LinearLayout.LayoutParams(closeSize, closeSize))
+                root.addView(
+                    topBar,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+
+                val stage = FrameLayout(ctx)
+                stageImage =
+                    ImageView(ctx).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                        setPadding(px(12, scale), px(6, scale), px(12, scale), px(6, scale))
+                    }
+                stage.addView(
+                    stageImage,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+                statusView =
+                    text("Loading…", px(30, scale), viewerMuted, type.bold, ctx).apply {
+                        gravity = Gravity.CENTER
+                    }
+                stage.addView(
+                    statusView,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER,
+                    ),
+                )
+
+                var downX = 0f
+                var downY = 0f
+                val swipeThreshold = px(72, scale).toFloat()
+                val tapSlop = px(24, scale).toFloat()
+                stage.setOnTouchListener { _, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = event.x
+                            downY = event.y
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val dx = event.x - downX
+                            val dy = event.y - downY
+                            if (shots.size > 1 && abs(dx) >= swipeThreshold && abs(dx) > abs(dy) * 1.2f) {
+                                step(if (dx < 0f) 1 else -1)
+                            } else if (abs(dx) < tapSlop && abs(dy) < tapSlop) {
+                                dialog.dismiss()
+                            }
+                            true
+                        }
+                        else -> true
+                    }
+                }
+
+                if (shots.size > 1) {
+                    val navSize = px(82, scale)
+                    val navGlyph = px(38, scale)
+                    val navMargin = px(12, scale)
+                    val prevBtn =
+                        circleIconButton(
+                            ctx,
+                            type.glyphs.drawable(home, "caret-left-bold", viewerInk, navGlyph),
+                            navSize,
+                            navGlyph,
+                            0x66121620,
+                            0x99262d3d.toInt(),
+                            "Previous screenshot",
+                        ) {
+                            step(-1)
+                        }
+                    stage.addView(
+                        prevBtn,
+                        FrameLayout.LayoutParams(navSize, navSize, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                            marginStart = navMargin
+                        },
+                    )
+                    val nextBtn =
+                        circleIconButton(
+                            ctx,
+                            type.glyphs.drawable(home, "caret-right-bold", viewerInk, navGlyph),
+                            navSize,
+                            navGlyph,
+                            0x66121620,
+                            0x99262d3d.toInt(),
+                            "Next screenshot",
+                        ) {
+                            step(1)
+                        }
+                    stage.addView(
+                        nextBtn,
+                        FrameLayout.LayoutParams(navSize, navSize, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                            marginEnd = navMargin
+                        },
+                    )
+                }
+
+                root.addView(
+                    stage,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+                )
+
+                val bottomBar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                        setPadding(0, px(14, scale), 0, px(2, scale))
+                    }
+                if (shots.size in 2..12) {
+                    val dotSize = px(12, scale)
+                    val dotGap = px(10, scale)
+                    for (i in shots.indices) {
+                        val dot =
+                            View(ctx).apply {
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                            }
+                        val lp = LinearLayout.LayoutParams(dotSize, dotSize)
+                        lp.marginEnd = if (i < shots.lastIndex) dotGap else px(24, scale)
+                        bottomBar.addView(dot, lp)
+                        dotViews.add(dot)
+                    }
+                }
+                val cancelLabel = if (home.swapAB) "A" else "B"
+                val hint =
+                    if (shots.size > 1) "◀ ▶  Switch    ·    $cancelLabel  Close"
+                    else "$cancelLabel  Close"
+                bottomBar.addView(
+                    text(hint, px(26, scale), viewerMuted, type.bold, ctx).apply {
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }
+                )
+                root.addView(
+                    bottomBar,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                b.setView(root)
+            }
+
+        val scale = uiScale(dialog.context)
+        val (metricsW, metricsH) = hostMetrics(dialog.context)
+        dialog.window?.let { window ->
+            window.setLayout((metricsW * 0.96f).toInt(), (metricsH * 0.94f).toInt())
+            val frame = surface(0xf50c0f16.toInt(), px(34, scale))
+            frame.setStroke(px(2, scale), 0x38ffffff)
+            window.setBackgroundDrawable(frame)
+            window.setDimAmount(0.84f)
+        }
+
+        val maxDecode = maxOf(metricsW, metricsH).coerceIn(1024, 1920)
+        loadForCurrent = {
+            val reqIndex = index
+            val reqGen = generation.incrementAndGet()
+            val file = shots[reqIndex]
+            val cap = Screenshots.caption(file)
+            captionView.text = cap
+            counterView.text = Screenshots.counter(reqIndex, shots.size)
+            counterView.contentDescription = "Screenshot ${reqIndex + 1} of ${shots.size}"
+            stageImage.contentDescription =
+                Screenshots.viewerDescription(item.title, reqIndex, shots.size, cap)
+            for (i in dotViews.indices) {
+                val active = i == reqIndex
+                dotViews[i].background =
+                    surface(if (active) colors.accent else 0x4cffffff, px(99, scale))
+            }
+            statusView.text = "Loading…"
+            statusView.visibility = View.VISIBLE
+            home.loader.execute {
+                if (closed.get() || generation.get() != reqGen) return@execute
+                val bmp = Artwork.decode(file, maxDecode, lowRam = false)
+                if (closed.get() || generation.get() != reqGen) {
+                    bmp?.recycle()
+                    return@execute
+                }
+                home.main.post {
+                    if (closed.get() || generation.get() != reqGen || !dialog.isShowing) {
+                        bmp?.recycle()
+                        return@post
+                    }
+                    if (bmp != null) {
+                        stageImage.setImageBitmap(bmp)
+                        statusView.visibility = View.GONE
+                    } else {
+                        stageImage.setImageDrawable(null)
+                        statusView.text = "Could not load screenshot"
+                        statusView.visibility = View.VISIBLE
+                    }
+                }
+            }
+        }
+        loadForCurrent?.invoke()
+
+        dialog.setOnKeyListener { _, code, event ->
+            when {
+                code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_BUTTON_L1 -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
+                        step(-1)
+                    }
+                    true
+                }
+                code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_BUTTON_R1 -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
+                        step(1)
+                    }
+                    true
+                }
+                code == KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
+                        step(-1)
+                    }
+                    true
+                }
+                code == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
+                        step(1)
+                    }
+                    true
+                }
+                home.isCancel(code) &&
+                    code != KeyEvent.KEYCODE_BACK &&
+                    code != KeyEvent.KEYCODE_ESCAPE -> {
+                    if (event.action == KeyEvent.ACTION_UP) {
+                        dialog.dismiss()
+                    }
+                    true
+                }
+                else -> false
             }
         }
     }
@@ -1531,6 +2202,8 @@ class Panels(private val home: Home) {
     }
 
     companion object {
+        private const val MAX_STRIP_THUMBS = 24
+
         internal fun surface(tint: Int, radius: Int): GradientDrawable {
             val shape = GradientDrawable()
             shape.setColor(tint)

@@ -96,6 +96,7 @@ internal class PagePainter(context: Context, colors: Palette) {
             "moon-stars-duotone",
             "squares-four-fill",
             "swap" -> colors.toolbar[5]
+            "folder-open",
             "folder-open-fill",
             "folder-simple-plus",
             "arrows-clockwise",
