@@ -832,6 +832,53 @@ object ShizukuBridge {
         return alive
     }
 
+    /**
+     * Ask the privileged helper to snapshot the current activity task stack across displays.
+     * Returns null when Enhanced Access is unavailable or the helper fails.
+     */
+    fun queryTaskSnapshot(
+        sourceDir: String,
+        backend: Backend = defaultBackend,
+        timeoutMs: Long = 4500L,
+    ): SystemTracking.Snapshot? {
+        if (sourceDir.isBlank() || !backend.isReady()) return null
+        val result =
+            backend.runCommand(
+                arrayOf(
+                    "/system/bin/app_process",
+                    "-Djava.class.path=$sourceDir",
+                    "/system/bin",
+                    TaskSnapshotHelper.CLASS_NAME,
+                ),
+                timeoutMs,
+            )
+        if (result == null) {
+            logWarning("Task snapshot helper returned no result")
+            return null
+        }
+        if (!result.succeeded || result.truncated || result.incomplete || result.stdout.isBlank()) {
+            logWarning(
+                "Task snapshot helper failed: exit=${result.exitCode} incomplete=${result.incomplete} " +
+                    "truncated=${result.truncated} out=${result.stdout.take(160)} " +
+                    "err=${result.stderr.take(160)}",
+            )
+            return null
+        }
+        val snapshot = SystemTracking.parseSnapshot(result.stdout)
+        if (snapshot == null) {
+            logWarning(
+                "Task snapshot parse failed (${result.stdout.length} chars): ${result.stdout.take(160)}",
+            )
+        }
+        return snapshot
+    }
+
+    private fun logWarning(message: String) {
+        try {
+            Log.w(TAG, message)
+        } catch (_: Throwable) {}
+    }
+
     fun forceStopCommand(packageName: String, userId: Int = currentUserId()): Array<String>? {
         if (
             userId < 0 ||

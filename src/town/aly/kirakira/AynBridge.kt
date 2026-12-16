@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
+import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.nio.charset.StandardCharsets
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * transport and never accepts arbitrary shell input from callers.
  */
 object AynBridge {
+    private const val TAG = "KiraKira-Ayn"
     const val SERVICE_NAME = "PServerBinder"
     const val MAX_COMMAND_CHARS = 279
     private const val MAX_OUTPUT_BYTES = 512 * 1024
@@ -71,12 +73,20 @@ object AynBridge {
         val appContext = boundContext ?: return null
         val uid = ownerUid
         if (uid < 0) return null
-        val dir = File(appContext.cacheDir, "ayn-access")
-        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) return null
-        if (prunePending.compareAndSet(true, false)) {
-            pruneStaleFiles(dir)
+        val cacheDir = appContext.cacheDir
+        var dir: File? = null
+        for (name in arrayOf("ayn-access", "ayn-access-2", "ayn-access-3")) {
+            val candidate = File(cacheDir, name)
+            if (!candidate.isDirectory && !candidate.mkdirs() && !candidate.isDirectory) continue
+            if (!candidate.canWrite()) continue
+            dir = candidate
+            break
         }
-        return dir to uid
+        val resolved = dir ?: return null
+        if (prunePending.compareAndSet(true, false)) {
+            pruneStaleFiles(resolved)
+        }
+        return resolved to uid
     }
 
     private fun pruneStaleFiles(dir: File) {
@@ -157,9 +167,19 @@ object AynBridge {
                 var rc: File? = null
                 try {
                     if (cancelled.get()) return@Callable null
-                    val binder = serviceBinder() ?: return@Callable null
+                    val binder = serviceBinder()
+                    if (binder == null) {
+                        Log.w(TAG, "PServerBinder unavailable")
+                        return@Callable null
+                    }
                     if (cancelled.get()) return@Callable null
-                    val (dir, uid) = resolveStorage() ?: return@Callable null
+                    val storage = resolveStorage()
+                    if (storage == null) {
+                        Log.w(TAG, "AYN storage unavailable")
+                        return@Callable null
+                    }
+                    val dir = storage.first
+                    val uid = storage.second
                     if (cancelled.get()) return@Callable null
                     val token = UUID.randomUUID().toString().replace("-", "")
                     script = File(dir, "s-$token.sh")
@@ -177,11 +197,20 @@ object AynBridge {
                         StandardCharsets.UTF_8,
                     )
                     val vendorCommand = "/system/bin/sh ${script.absolutePath}"
-                    if (vendorCommand.length > MAX_COMMAND_CHARS) return@Callable null
+                    if (vendorCommand.length > MAX_COMMAND_CHARS) {
+                        Log.w(TAG, "AYN command path too long: ${vendorCommand.length}")
+                        return@Callable null
+                    }
                     if (cancelled.get()) return@Callable null
-                    if (!transact(binder, vendorCommand)) return@Callable null
+                    if (!transact(binder, vendorCommand)) {
+                        Log.w(TAG, "PServerBinder rejected command")
+                        return@Callable null
+                    }
                     if (cancelled.get()) return@Callable null
-                    if (!rc.isFile) return@Callable null
+                    if (!rc.isFile) {
+                        Log.w(TAG, "AYN exit status missing")
+                        return@Callable null
+                    }
                     val exitCode =
                         rc.readText(StandardCharsets.UTF_8).trim().toIntOrNull()
                             ?: return@Callable null
@@ -195,7 +224,8 @@ object AynBridge {
                         truncated = outRead.truncated || errRead.truncated,
                         incomplete = false,
                     )
-                } catch (_: Throwable) {
+                } catch (t: Throwable) {
+                    Log.w(TAG, "AYN command failed", t)
                     null
                 } finally {
                     cleanupFiles(script, out, err, rc)

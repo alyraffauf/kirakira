@@ -2929,10 +2929,12 @@ class Panels(private val home: Home) {
                                 .setMessage(
                                     "Now Playing and Resume work without extra permissions.\n\n" +
                                         "On AYN handhelds (Thor, Odin), KiraKira automatically uses " +
-                                        "the built-in AYN service when available.\n\n" +
-                                        "On other devices, installing and starting Shizuku unlocks " +
-                                        "one-press Quick-Kill for emulators and companion apps, live " +
-                                        "process detection, and automatic cleanup when switching emulators."
+                                        "the built-in AYN service when available. On other devices, " +
+                                        "install and start Shizuku.\n\n" +
+                                        "Either route unlocks one-press Quick-Kill for emulators and " +
+                                        "companion apps, live process detection, system-wide tracking " +
+                                        "for games launched outside KiraKira, and automatic cleanup " +
+                                        "when switching emulators."
                                 )
                                 .setPositiveButton("Done", null)
                         }

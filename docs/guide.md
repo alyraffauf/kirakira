@@ -58,6 +58,7 @@ Pressing Home while playing suspends the game in **Now playing** instead of losi
 
 - **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
 - **Automatic liveness checks** when returning Home so games closed inside an emulator disappear from Now playing automatically.
+- **System-wide game tracking** — games and emulators launched outside KiraKira (for example from Android's app drawer or another launcher) are added to Now playing when you return Home, with the exact game matched when the running task identifies its ROM.
 - **Auto-close previous game** (optional toggle) to free memory automatically before launching a game in a different emulator.
 
 ## Controls
