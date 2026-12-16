@@ -157,23 +157,32 @@ With **touch**, tap a tile to select it, tap again to open it, or hold for optio
 
 ## Development
 
+On Apple Silicon macOS or x86-64 Linux, run `nix develop` to load JDK 21, Android SDK 35, platform tools, and the linters. The [shell](nix/dev-shell.nix) enables the Android SDK license in nixpkgs. To run one command, use `nix develop -c ./test.sh`.
+
+Run `./lint.sh` for the [Detekt checks](.github/detekt.yml). The first run downloads the pinned CLI. Open `build/lint/detekt.html` for the full report. Method length, complexity, and numeric literals are advisory. Kotlin compiler warnings fail builds and tests. CI also runs ShellCheck and actionlint.
+
 Run `./test.sh` for host tests. To replay a property failure, run the command printed for that suite on the failing revision, for example `SEED=31415926 CASES=20000 ./test.sh --properties navigation`.
 
-Use `./art/render.sh` with resvg 0.50 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
+Use `./art/render.sh` with resvg 0.50 or 0.51 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
 
 ### Screen reader and controller checks
 
 Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily. The Home and companion checks need at least two pages of apps.
 
-- Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**.
+- Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**. Use Large on the 1280×960 display to check the Menu dock.
+- On a test profile with an empty shortcut tray and at least one app, run `./tests/device/run.sh empty-tray` to check accessibility focus after leaving the tray.
 - Highlight a game and run `./tests/device/run.sh details` to check controller focus and return to the same game without launching it.
 - Launch a single-screen app such as Clock and run `./tests/device/run.sh companion` with the lower screen awake.
 
-The client checks Android accessibility actions and bounds. Spoken labels, focus order across displays and controller focus in the game still need a person to check them.
+Run `./tests/device/run.sh --build-only` after `./build.sh` to compile and verify the test APK without a device. The client checks Android accessibility actions and bounds. Spoken labels, focus order across displays and controller focus in the game still need a person to check them.
+
+### Check main-thread I/O
+
+Run `./build.sh --strict` and install `build/kirakira-strict.apk` on a development device. This local APK is debuggable. Watch `adb logcat -s StrictMode` while browsing and syncing RetroAchievements. Inspect disk and network reports, particularly around sync completion. The normal and unsigned builds leave StrictMode unchanged.
 
 ### Publish a release
 
-1. Increase both `android:versionName` and `android:versionCode` in [AndroidManifest.xml](AndroidManifest.xml). Add a matching heading such as `## 0.7.0` to [CHANGELOG.md](CHANGELOG.md). Write the changes players will see in Obtainium and on GitHub. Push to `main`.
+1. Increase both `android:versionName` and `android:versionCode` in [AndroidManifest.xml](AndroidManifest.xml). Add a matching heading such as `## 0.7.0` to [CHANGELOG.md](CHANGELOG.md). Write the changes players will see in Obtainium and on GitHub. Merge the release PR into `main` after the `verify` check passes.
 2. To rehearse, run [Release APK](https://github.com/alyraffauf/kirakira/actions/workflows/release.yml) manually on `main` with the candidate tag, such as `v0.7.0`. Review the notes in the run summary and test the signed APK from the artifact. This creates no tag or release.
 3. To publish, push a new `vMAJOR.MINOR.PATCH` tag on the tested commit. For example, if `HEAD` is the tested commit for 0.7.0, run `git tag -a v0.7.0 -m "KiraKira 0.7.0"` followed by `git push origin refs/tags/v0.7.0`.
 

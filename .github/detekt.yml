@@ -1,0 +1,46 @@
+build:
+  maxIssues: 0
+  weights:
+    complexity: 0
+    MagicNumber: 0
+console-reports:
+  active: false
+complexity:
+  active: true
+  CyclomaticComplexMethod:
+    active: true
+  LongMethod:
+    active: true
+potential-bugs:
+  active: true
+  EqualsWithHashCodeExist:
+    active: true
+  UnreachableCode:
+    active: true
+  UnsafeCallOnNullableType:
+    active: true
+  UnsafeCast:
+    active: true
+  IgnoredReturnValue:
+    active: true
+    restrictToConfig: true
+    returnValueTypes:
+      - 'kotlin.sequences.Sequence'
+    returnValueAnnotations:
+      - '*.CheckResult'
+      - '*.CheckReturnValue'
+style:
+  active: true
+  MagicNumber:
+    active: true
+  UnusedParameter:
+    active: true
+  UnusedPrivateMember:
+    active: true
+  VarCouldBeVal:
+    active: true
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - value: 'java.nio.file.Files.readAllBytes'
+        reason: 'Use a bounded reader or stream the file. Keep any documented exceptions local.'

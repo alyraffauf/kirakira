@@ -32,6 +32,6 @@ compile_kotlin() {
   local output=$1 classpath=$2
   shift 2
   java -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    -jvm-target 17 -no-stdlib -no-reflect -classpath "$classpath" \
+    -Werror -jvm-target 17 -no-stdlib -no-reflect -classpath "$classpath" \
     -d "$output" "$@"
 }
