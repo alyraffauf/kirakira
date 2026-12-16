@@ -330,9 +330,11 @@ class Panels(private val home: Home) {
             "folder-open",
             "folder-simple-plus",
             "push-pin",
+            "arrows-clockwise",
             "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
             "squares-four",
             "monitor-play-duotone",
+            "sparkle-duotone",
             "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
             "game-controller",
             "check-fat-duotone",
@@ -503,8 +505,39 @@ class Panels(private val home: Home) {
             if (item.rom != null && b.isFolder() && (item.hero != null || item.cover != null)) {
                 actions.add(Choice("squares-four", "Folder artwork", { artwork(item) }))
             }
+            actions.add(Choice("sparkle-duotone", "Custom artwork", { customArtwork(item) }))
         }
         shelfChoices(item.title, actions)
+    }
+
+    fun wallpaperOptions(slot: CustomArt.WallpaperSlot, title: String) {
+        choices(
+            title,
+            listOf(
+                Choice("folder-open", "Choose image", action = { home.pickWallpaper(slot) }),
+                Choice("trash", "Clear wallpaper", action = { home.clearWallpaper(slot) }),
+            ),
+        )
+    }
+
+    private fun customArtwork(item: Entry) {
+        val options =
+            mutableListOf(
+                Choice("squares-four", "Set custom cover", action = {
+                    home.pickCustomArtwork(item, CustomArt.Kind.COVER)
+                }),
+                Choice("monitor-play-duotone", "Set custom hero", action = {
+                    home.pickCustomArtwork(item, CustomArt.Kind.HERO)
+                }),
+            )
+        if (home.hasCustomArtwork(item)) {
+            options.add(
+                Choice("arrows-clockwise", "Restore original artwork", action = {
+                    home.restoreCustomArtwork(item)
+                })
+            )
+        }
+        shelfChoices("Custom artwork", options)
     }
 
     private fun chooseSystemEmulator(system: Platform) {

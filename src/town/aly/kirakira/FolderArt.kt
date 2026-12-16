@@ -12,14 +12,18 @@ import java.io.File
 object FolderArt {
     fun select(folder: Entry, entries: List<Entry>, tile: Entry?, banner: Entry?) {
         // System tiles keep their hardware portrait unless the user picked a custom tile game.
-        folder.cover =
-            if (folder.system == null) pickTile(entries, tile) else chosenBox(entries, tile)
+        val tileEntry = if (folder.system == null) pickTileEntry(entries, tile) else chosenEntry(entries, tile)
+        folder.cover = boxArt(tileEntry)
+        folder.originalCover = originalBoxArt(tileEntry)
 
         val lead = pickLead(folder, entries, banner)
         folder.hero = boxArt(lead)
+        folder.originalHero = originalBoxArt(lead)
         folder.ambient = washArt(lead)
+        folder.originalAmbient = originalWashArt(lead)
 
         folder.previews.clear()
+        folder.previewFallbacks.clear()
         val main = folder.hero
         val candidates = rankedFlanks(folder, entries, lead, main)
         val usedSeries = hashSetOf<String>()
@@ -32,6 +36,7 @@ object FolderArt {
             val series = seriesKey(e.title)
             if (series.isNotEmpty() && !usedSeries.add(series)) continue
             folder.previews.add(picture)
+            folder.previewFallbacks.add(originalBoxArt(e))
             if (folder.previews.size == 4) return
         }
         // Pass 2: fill any remaining slots if the folder has fewer than 4 distinct series.
@@ -39,23 +44,28 @@ object FolderArt {
             val picture = boxArt(e) ?: continue
             if (picture == main || folder.previews.contains(picture)) continue
             folder.previews.add(picture)
+            folder.previewFallbacks.add(originalBoxArt(e))
             if (folder.previews.size == 4) return
         }
     }
 
     private fun boxArt(e: Entry?): File? = e?.cover ?: e?.hero
 
+    private fun originalBoxArt(e: Entry?): File? = e?.originalCover ?: e?.originalHero
+
     private fun washArt(e: Entry?): File? = e?.hero ?: e?.cover
 
-    private fun chosenBox(items: List<Entry>, choice: Entry?): File? {
+    private fun originalWashArt(e: Entry?): File? = e?.originalHero ?: e?.originalCover
+
+    private fun chosenEntry(items: List<Entry>, choice: Entry?): Entry? {
         if (choice == null || !items.contains(choice)) return null
-        return boxArt(choice)
+        return choice.takeIf { boxArt(it) != null }
     }
 
-    private fun pickTile(items: List<Entry>, choice: Entry?): File? {
-        chosenBox(items, choice)?.let { return it }
+    private fun pickTileEntry(items: List<Entry>, choice: Entry?): Entry? {
+        chosenEntry(items, choice)?.let { return it }
         for (e in items) {
-            boxArt(e)?.let { return it }
+            if (boxArt(e) != null) return e
         }
         return null
     }

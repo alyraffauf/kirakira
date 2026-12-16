@@ -475,6 +475,7 @@ internal class PageView(
                     item.toggle != null -> if (item.toggle) ", on" else ", off"
                     page.isPalette -> if (item.theme == chosenTheme) ", active" else ""
                     item.theme != null -> ", " + item.theme.label
+                    item.detail != null -> ", " + item.detail
                     item.value != null -> ", " + item.value
                     else -> ""
                 }
@@ -638,6 +639,17 @@ internal class PageView(
                         }
                     }
                     item.toggle != null -> toggle(c, y, item.toggle)
+                    item.detail != null -> {
+                        label(c, item.detail, right - 110, y, 40f, if (on) ink else muted, RIGHT)
+                        icon(
+                            c,
+                            "caret-right-bold",
+                            right - 64,
+                            y,
+                            28f,
+                            if (on) colors.accentInk else muted,
+                        )
+                    }
                     item.value != null -> {
                         label(c, item.value, right - 118, y, 43f, if (on) ink else muted, RIGHT)
                         icon(

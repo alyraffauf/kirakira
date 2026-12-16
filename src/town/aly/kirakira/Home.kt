@@ -95,6 +95,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var launching = false
     private var restoredTab: String? = null
     private var restoredFocus: String? = null
+    private var pendingArtKey: String? = null
     private var attachedSecondaryId = Display.INVALID_DISPLAY
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
@@ -221,6 +222,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (state != null) {
             restoredTab = state.getString(STATE_TAB)
             restoredFocus = state.getString(STATE_FOCUS)
+            pendingArtKey = state.getString(STATE_PENDING_ART_KEY)
             browser.query = state.getString(STATE_QUERY, "").orEmpty()
             pages.restoreState(state)
             val pendingKey = state.getString(STATE_SESSION_KEY).orEmpty()
@@ -248,6 +250,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         outState.putString(STATE_TAB, browser.tab)
         outState.putString(STATE_FOCUS, browser.selected()?.key.orEmpty())
         outState.putString(STATE_QUERY, browser.query)
+        pendingArtKey?.let { outState.putString(STATE_PENDING_ART_KEY, it) }
         pages.saveState(outState)
         val pending = sessionTracker.active
         if (pending != null) {
@@ -416,6 +419,156 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    fun hasCustomWallpaper(slot: CustomArt.WallpaperSlot): Boolean =
+        CustomArt.hasWallpaper(slot, prefs, CustomArt.dir(this))
+
+    fun hasAnyCustomWallpaper(): Boolean =
+        CustomArt.hasAnyWallpaper(prefs, CustomArt.dir(this))
+
+    fun hasCustomArtwork(item: Entry): Boolean =
+        CustomArt.hasCustomArt(item.key, prefs, CustomArt.dir(this))
+
+    @Suppress("DEPRECATION")
+    private fun launchImagePicker(requestCode: Int) {
+        val intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (_: ActivityNotFoundException) {
+            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
+                pendingArtKey = null
+            }
+            message("No image picker is available on this device.")
+        } catch (_: SecurityException) {
+            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
+                pendingArtKey = null
+            }
+            message("Android blocked image selection.")
+        }
+    }
+
+    fun pickWallpaper(slot: CustomArt.WallpaperSlot) {
+        val code =
+            when (slot) {
+                CustomArt.WallpaperSlot.LOWER -> REQUEST_WALLPAPER_LOWER
+                CustomArt.WallpaperSlot.UPPER -> REQUEST_WALLPAPER_UPPER
+            }
+        launchImagePicker(code)
+    }
+
+    fun clearWallpaper(slot: CustomArt.WallpaperSlot) {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            CustomArt.clearWallpaper(slot, prefs, dir)
+            main.post {
+                if (isDestroyed()) return@post
+                art.reloadWallpapers()
+                pages.refresh()
+                message("Wallpaper cleared.")
+            }
+        }
+    }
+
+    fun resetWallpapers() {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            CustomArt.clearAllWallpapers(prefs, dir)
+            main.post {
+                if (isDestroyed()) return@post
+                art.reloadWallpapers()
+                pages.refresh()
+                message("Wallpapers reset.")
+            }
+        }
+    }
+
+    fun pickCustomArtwork(item: Entry, kind: CustomArt.Kind) {
+        pendingArtKey = item.key
+        val code =
+            when (kind) {
+                CustomArt.Kind.COVER -> REQUEST_CUSTOM_COVER
+                CustomArt.Kind.HERO -> REQUEST_CUSTOM_HERO
+            }
+        launchImagePicker(code)
+    }
+
+    fun restoreCustomArtwork(item: Entry) {
+        val key = item.key
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            CustomArt.restoreEntryArt(key, prefs, dir)
+            CustomArt.pruneOrphans(prefs, dir)
+            main.post {
+                if (isDestroyed()) return@post
+                applyCustomArtworkChange(key)
+                message("Original artwork restored.")
+            }
+        }
+    }
+
+    private fun importWallpaper(uri: Uri, slot: CustomArt.WallpaperSlot) {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            val saved =
+                try {
+                    CustomArt.saveWallpaper(contentResolver, uri, slot, prefs, dir)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            main.post {
+                if (isDestroyed()) return@post
+                if (!saved) {
+                    message("Could not load that image.")
+                    return@post
+                }
+                art.reloadWallpapers()
+                pages.refresh()
+                message("Wallpaper updated.")
+            }
+        }
+    }
+
+    private fun importEntryArt(uri: Uri, key: String, kind: CustomArt.Kind) {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            val saved =
+                try {
+                    CustomArt.saveEntryArt(contentResolver, uri, key, kind, prefs, dir)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            main.post {
+                if (isDestroyed()) return@post
+                if (!saved) {
+                    message("Could not load that image.")
+                    return@post
+                }
+                applyCustomArtworkChange(key)
+                message(
+                    if (kind == CustomArt.Kind.COVER) "Custom cover updated."
+                    else "Custom hero updated."
+                )
+            }
+        }
+    }
+
+    private fun applyCustomArtworkChange(key: String) {
+        if (reading) {
+            pendingEdits.add(key)
+        }
+        val item = browser.index[key] ?: return
+        CustomArt.apply(item, prefs, CustomArt.dir(this))
+        art.forget(item)
+        browser.refreshFoldersFor(item, force = true)
+        changed()
+        companion?.refreshLibrary()
+    }
+
     fun screenshotFolder(): String = prefs.getString(Screenshots.PREF_DIR, "").orEmpty().trim()
 
     fun defaultScreenshotFolder(): File =
@@ -494,10 +647,27 @@ class Home : Activity(), DisplayManager.DisplayListener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = if (resultCode == RESULT_OK) data?.data else null
-        if (uri == null) return
+        if (uri == null) {
+            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
+                pendingArtKey = null
+            }
+            return
+        }
         when (requestCode) {
             REQUEST_EXPORT_BACKUP -> writeBackup(uri)
             REQUEST_IMPORT_BACKUP -> readBackup(uri)
+            REQUEST_WALLPAPER_LOWER -> importWallpaper(uri, CustomArt.WallpaperSlot.LOWER)
+            REQUEST_WALLPAPER_UPPER -> importWallpaper(uri, CustomArt.WallpaperSlot.UPPER)
+            REQUEST_CUSTOM_COVER -> {
+                val key = pendingArtKey
+                pendingArtKey = null
+                if (key != null) importEntryArt(uri, key, CustomArt.Kind.COVER)
+            }
+            REQUEST_CUSTOM_HERO -> {
+                val key = pendingArtKey
+                pendingArtKey = null
+                if (key != null) importEntryArt(uri, key, CustomArt.Kind.HERO)
+            }
             REQUEST_SCREENSHOT_FOLDER -> applyScreenshotTreeUri(uri)
         }
     }
@@ -898,11 +1068,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
                 // Replay edits made while the worker was scanning before building folder art once.
                 if (pendingEdits.isNotEmpty()) {
+                    val customDir = CustomArt.dir(this)
                     for (entry in library.games) {
-                        if (entry.key in pendingEdits) Library.readPreferences(entry, prefs)
+                        if (entry.key in pendingEdits) {
+                            Library.readPreferences(entry, prefs, customArtDir = customDir)
+                        }
                     }
                     for (entry in library.apps) {
-                        if (entry.key in pendingEdits) Library.readPreferences(entry, prefs)
+                        if (entry.key in pendingEdits) {
+                            Library.readPreferences(entry, prefs, customArtDir = customDir)
+                        }
                     }
                     pendingEdits.clear()
                 }
@@ -1026,7 +1201,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         attachedSecondaryWidth = attachedDisplay?.mode?.physicalWidth ?: 0
         attachedSecondaryHeight = attachedDisplay?.mode?.physicalHeight ?: 0
         immersive(window)
-        art.prepare(grid.panel, hero?.panel)
+        art.prepare(grid.panel, hero?.panel, swapped = swapped)
         changed()
     }
 
@@ -1463,7 +1638,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (reading) {
             pendingEdits.add(item.key)
         }
-        art.forget(item)
+        art.forget(item, includeTile = false)
         changed()
         message(if (item.hideLogo) "Logo hidden for this game" else "Logo restored")
     }
@@ -1702,6 +1877,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val STATE_TAB = "home.tab"
         private const val STATE_FOCUS = "home.focus"
         private const val STATE_QUERY = "home.query"
+        private const val STATE_PENDING_ART_KEY = "home.pendingArtKey"
         private const val STATE_SESSION_KEY = "home.session.key"
         private const val STATE_SESSION_TITLE = "home.session.title"
         private const val STATE_SESSION_SYSTEM = "home.session.system"
@@ -1711,6 +1887,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
         private const val REQUEST_SCREENSHOT_FOLDER = 1003
+        private const val REQUEST_WALLPAPER_LOWER = 1004
+        private const val REQUEST_WALLPAPER_UPPER = 1005
+        private const val REQUEST_CUSTOM_COVER = 1006
+        private const val REQUEST_CUSTOM_HERO = 1007
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
         internal fun isExcludedBackupPref(key: String): Boolean {
@@ -1731,6 +1911,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             return key == "shelf.v1" ||
                 key == "shelf.v1.backup" ||
                 key == ActivityLog.FLUSHED_KEY ||
+                key.startsWith(CustomArt.PREF_PREFIX) ||
                 lower.contains("account") ||
                 lower.contains("apikey") ||
                 lower.contains("api_key") ||

@@ -72,20 +72,48 @@ class Companion : Activity() {
         root.addView(view)
         home.art.loadCompanion(item, home.browser.tray)
         if (home.palette.dark) {
-            view.field = home.art.field
+            if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER) {
+                view.field = home.art.field
+            }
             view.glass = home.art.glass
         }
-        val needsField = view.field == null || view.glass == null
-        if (item.hero != null || item.cover != null || home.art.mayHaveEmbeddedArt(item) || needsField) {
+        val needsField = view.field == null
+        val needsGlass = view.glass == null
+        if (
+            item.hero != null ||
+                item.originalHero != null ||
+                item.cover != null ||
+                item.originalCover != null ||
+                home.art.mayHaveEmbeddedArt(item) ||
+                needsField ||
+                needsGlass
+        ) {
             home.loader.execute {
                 val material = Porcelain(view.colors)
                 val field =
-                    if (needsField)
-                        material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
-                    else null
-                val glass = if (needsField) material.glass(false) else null
-                val banner = Artwork.decodeCover(home.art.heroFile(item), 1280, 774, true)
-                val cover = Artwork.decode(home.art.coverFile(item), 280, true)
+                    if (needsField) {
+                        val lowerFile =
+                            CustomArt.resolveWallpaper(
+                                CustomArt.WallpaperSlot.LOWER,
+                                home.prefs,
+                                CustomArt.dir(this),
+                            )
+                        CustomArt.renderWallpaper(
+                            lowerFile,
+                            view.panel.widthPx,
+                            view.panel.heightPx,
+                            false,
+                            view.colors,
+                            false,
+                        ) ?: material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
+                    } else null
+                val glass = if (needsGlass) material.glass(false) else null
+                val banner =
+                    Artwork.decodeEntryHero(item, 1280, 774, true)
+                        ?: Artwork.decodeCover(home.art.heroFile(item), 1280, 774, true)
+                val cover =
+                    Artwork.decodeEntryCover(item, 280, true)
+                        ?: Artwork.decode(home.art.coverFile(item), 280, true)
                 if (banner != null) {
                     banner.prepareToDraw()
                 }
@@ -96,6 +124,8 @@ class Companion : Activity() {
                     if (!isDestroyed() && !isFinishing()) {
                         if (needsField) {
                             view.field = field
+                        }
+                        if (needsGlass) {
                             view.glass = glass
                         }
                         view.banner = banner

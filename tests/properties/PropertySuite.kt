@@ -23,6 +23,7 @@ object PropertySuite {
                 "scaling" to DisplayScalingProperties::run,
                 "activity" to ActivityProperties::run,
                 "screenshots" to ScreenshotsProperties::run,
+                "customart" to CustomArtProperties::run,
             )
         require(selected == "all" || selected in suites) { "Choose a suite from ${suites.keys}" }
         for ((name, run) in suites) {

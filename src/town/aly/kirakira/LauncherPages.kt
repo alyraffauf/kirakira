@@ -16,6 +16,7 @@ internal class PageItem(
     val value: String? = null,
     val theme: Palette.Theme? = null,
     val destination: Page? = null,
+    val detail: String? = null,
     val select: () -> Unit,
 )
 
@@ -178,12 +179,57 @@ internal class LauncherPages(private val home: Home) {
                     add(section("gear-six-fill", Page.SYSTEM))
                 }
             Page.APPEARANCE ->
-                listOf(
-                    PageItem("circle-half-duotone", "Mode") { cycleMode(1) },
-                    palette("sun-duotone", Page.LIGHT, home.lightTheme),
-                    palette("moon-stars-duotone", Page.DARK, home.darkTheme),
-                    PageItem("grid-four-fill", "Grid size") { cycleDensity(1) },
-                )
+                buildList {
+                    add(PageItem("circle-half-duotone", "Mode") { cycleMode(1) })
+                    add(palette("sun-duotone", Page.LIGHT, home.lightTheme))
+                    add(palette("moon-stars-duotone", Page.DARK, home.darkTheme))
+                    add(PageItem("grid-four-fill", "Grid size") { cycleDensity(1) })
+                    val dual = home.hasSecondDisplay()
+                    val lowerLabel = if (dual) "Lower screen wallpaper" else "Home wallpaper"
+                    val hasLower = home.hasCustomWallpaper(CustomArt.WallpaperSlot.LOWER)
+                    add(
+                        PageItem(
+                            "grid-four-fill",
+                            lowerLabel,
+                            detail = if (hasLower) "Custom" else "Default",
+                        ) {
+                            if (hasLower) {
+                                home.panels.wallpaperOptions(
+                                    CustomArt.WallpaperSlot.LOWER,
+                                    lowerLabel,
+                                )
+                            } else {
+                                home.pickWallpaper(CustomArt.WallpaperSlot.LOWER)
+                            }
+                        }
+                    )
+                    if (dual) {
+                        val hasUpper = home.hasCustomWallpaper(CustomArt.WallpaperSlot.UPPER)
+                        add(
+                            PageItem(
+                                "monitor-play-duotone",
+                                "Upper screen wallpaper",
+                                detail = if (hasUpper) "Custom" else "Default",
+                            ) {
+                                if (hasUpper) {
+                                    home.panels.wallpaperOptions(
+                                        CustomArt.WallpaperSlot.UPPER,
+                                        "Upper screen wallpaper",
+                                    )
+                                } else {
+                                    home.pickWallpaper(CustomArt.WallpaperSlot.UPPER)
+                                }
+                            }
+                        )
+                    }
+                    if (home.hasAnyCustomWallpaper()) {
+                        add(
+                            PageItem("arrows-clockwise", "Reset wallpapers") {
+                                home.resetWallpapers()
+                            }
+                        )
+                    }
+                }
             Page.LIGHT,
             Page.DARK ->
                 themes(page).map { theme ->

@@ -22,9 +22,11 @@ class Library {
     var fingerprint: String = ""
         private set
     private val roots: List<File>
+    private val customArtDir: File?
 
     constructor() {
         roots = emptyList()
+        customArtDir = null
     }
 
     constructor(
@@ -33,14 +35,17 @@ class Library {
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
+        customArtDir: File? = null,
     ) {
         roots = storage(root, internal)
+        this.customArtDir = customArtDir
         scan(root, prefs, parsers, catalog)
     }
 
     constructor(context: Context, prefs: SharedPreferences) {
         val root = findLibrary(context)
         roots = storage(root, Environment.getExternalStorageDirectory())
+        customArtDir = CustomArt.dir(context)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
         val appScan = Thread({ readApps(context, prefs) }, "KiraKira-Apps")
         appScan.start()
@@ -433,7 +438,8 @@ class Library {
             if (item.hero == null) {
                 item.hero = item.screenshots.firstOrNull()
             }
-            readPreferences(item, prefs)
+            item.captureOriginalArtwork()
+            readPreferences(item, prefs, customArtDir = customArtDir)
             entries.add(item)
         }
         if (entries.isEmpty()) return
@@ -711,7 +717,8 @@ class Library {
             if (!activity.exported || activity.packageName == context.packageName) continue
             val app =
                 Entry.app(activity.packageName, activity.name, info.loadLabel(packages).toString())
-            readPreferences(app, prefs)
+            app.captureOriginalArtwork()
+            readPreferences(app, prefs, customArtDir = customArtDir)
             apps.add(app)
         }
         apps.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
@@ -896,6 +903,7 @@ class Library {
             item: Entry,
             prefs: SharedPreferences,
             appLegacyKeys: Set<String> = emptySet(),
+            customArtDir: File? = null,
         ) {
             val key = favoriteKey(item)
             val defaultFav = item.field("favorite") == "true"
@@ -912,6 +920,9 @@ class Library {
                         prefs.getBoolean("star/${item.key}", defaultFav)
                     }
                 }
+            if (customArtDir != null && !item.folder()) {
+                CustomArt.apply(item, prefs, customArtDir)
+            }
             item.playtime = PlaySession.playtime(item, prefs)
             item.playCount = PlaySession.playCount(item, prefs)
             if (item.rom == null) return

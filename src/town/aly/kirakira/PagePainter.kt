@@ -105,6 +105,7 @@ internal class PagePainter(context: Context, colors: Palette) {
             "sun-duotone",
             "clock-counter-clockwise-bold" -> colors.toolbar[2]
             "game-controller-fill",
+            "grid-four-fill",
             "house-simple" -> colors.toolbar[3]
             "heart-fill",
             "minus-circle" -> colors.toolbar[1]
