@@ -69,6 +69,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
+    lateinit var scraper: Scraper
     lateinit var panels: Panels
     var subtitle = ""
     var clock = ""
@@ -120,6 +121,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var lastMove = 0L
     private var scannedAt = 0L
     private val pendingEdits: MutableSet<String> = HashSet()
+    private val pendingScraped: MutableMap<String, Scraper.GameScrapeResult> = LinkedHashMap()
     private var stride = 1
 
     private val displaySync = Runnable {
@@ -241,6 +243,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         prepareUi()
         achievements = Achievements(this)
+        scraper = Scraper(this)
         immersive(window)
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, ::back)
     }
@@ -1067,9 +1070,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 }
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
                 // Replay edits made while the worker was scanning before building folder art once.
-                if (pendingEdits.isNotEmpty()) {
+                if (pendingEdits.isNotEmpty() || pendingScraped.isNotEmpty()) {
                     val customDir = CustomArt.dir(this)
                     for (entry in library.games) {
+                        pendingScraped[entry.key]?.let { scraped ->
+                            applyScrapeToEntry(entry, scraped, customDir)
+                        }
                         if (entry.key in pendingEdits) {
                             Library.readPreferences(entry, prefs, customArtDir = customDir)
                         }
@@ -1080,6 +1086,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         }
                     }
                     pendingEdits.clear()
+                    pendingScraped.clear()
                 }
                 val migrated = browser.rebuild(library)
                 if (firstTray || migrated) {
@@ -1297,6 +1304,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         updateWorker.shutdownNow()
         loader.shutdown()
         achievements.close()
+        if (::scraper.isInitialized) scraper.close()
         art.close()
         heroRenderer.shutdown()
         super.onDestroy()
@@ -1804,6 +1812,106 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    fun scrapeGame(target: Entry) {
+        val item = browser.index[target.key] ?: target
+        scraper.scrapeSingle(item) { entry, result ->
+            applyScrapeResult(entry, result, showFeedback = true)
+        }
+    }
+
+    fun scrapeMissingArtwork() {
+        if (!browser.loaded()) {
+            message("Scan your library first.")
+            return
+        }
+        scraper.scrapeMissing(
+            browser.library.games,
+            onGameUpdated = { entry, result ->
+                applyScrapeResult(entry, result, showFeedback = false)
+            },
+            onFinished = { summary ->
+                changed()
+                companion?.refreshLibrary()
+                message(summary)
+            },
+        )
+    }
+
+    private fun applyScrapeToEntry(
+        target: Entry,
+        result: Scraper.GameScrapeResult,
+        customDir: File,
+    ) {
+        if (!target.originalsCaptured) {
+            target.captureOriginalArtwork()
+        }
+        var artChanged = false
+        if (
+            result.coverUpdated &&
+                (target.originalCover == null || scraper.store.isScrapedFile(target.originalCover))
+        ) {
+            target.originalCover = result.cover
+            artChanged = true
+        }
+        if (
+            result.heroUpdated &&
+                (target.originalHero == null || scraper.store.isScrapedFile(target.originalHero))
+        ) {
+            target.originalHero = result.hero
+            artChanged = true
+        }
+        if (artChanged) {
+            CustomArt.apply(target, prefs, customDir)
+        }
+        if (
+            result.logoUpdated &&
+                (target.logo == null || scraper.store.isScrapedFile(target.logo))
+        ) {
+            target.logo = result.logo
+        }
+        if (result.metadataUpdated) target.mergeMetadata(result.metadata)
+    }
+
+    private fun applyScrapeResult(
+        entry: Entry,
+        result: Scraper.GameScrapeResult,
+        showFeedback: Boolean,
+    ) {
+        val customDir = CustomArt.dir(this)
+        val live = browser.index[entry.key] ?: entry
+        applyScrapeToEntry(live, result, customDir)
+        if (reading && result.anyUpdated) {
+            val prev = pendingScraped[entry.key]
+            pendingScraped[entry.key] = if (prev != null) prev.merge(result) else result
+        }
+        if (result.anyArtworkUpdated) {
+            art.forget(live)
+            for (folder in browser.refreshFoldersFor(live, force = true)) {
+                art.forget(folder)
+            }
+            changed()
+            companion?.refreshLibrary()
+        }
+        if (showFeedback) {
+            val base =
+                when {
+                    result.anyArtworkUpdated && result.metadataUpdated ->
+                        "Updated artwork and metadata for ${entry.title}"
+                    result.anyArtworkUpdated -> "Updated artwork for ${entry.title}"
+                    result.metadataUpdated -> "Updated metadata for ${entry.title}"
+                    result.error != null -> result.error
+                    else -> "No new artwork found for ${entry.title}"
+                }
+            val feedback =
+                if (result.anyUpdated && !result.fatalErrorMessage.isNullOrEmpty()) {
+                    "$base (${result.fatalErrorMessage})"
+                } else {
+                    base
+                }
+            message(feedback)
+        }
+    }
+
     fun message(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
@@ -1918,8 +2026,20 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 lower.contains("token") ||
                 lower.contains("secret") ||
                 lower.contains("password") ||
+                lower.contains("scraper") ||
+                lower.contains("steamgrid") ||
+                lower.contains("sgdb") ||
+                lower.contains("screenscraper") ||
+                lower.contains("devid") ||
+                lower.contains("dev_id") ||
+                lower.contains("devpass") ||
+                lower.contains("dev_pass") ||
                 lower.startsWith("ra.") ||
                 lower.startsWith("ra_") ||
+                lower.startsWith("ss.") ||
+                lower.startsWith("ss_") ||
+                lower.endsWith("_iv") ||
+                lower.endsWith("_key") ||
                 lower == "key" ||
                 lower == "iv"
         }

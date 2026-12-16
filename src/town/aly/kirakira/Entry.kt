@@ -14,7 +14,8 @@ class Entry {
     val system: Platform?
     val rom: File?
     val app: App?
-    val metadata: Map<String, String>
+    var metadata: Map<String, String>
+        private set
     var cover: File? = null
     var hero: File? = null
     internal var originalsCaptured = false
@@ -68,6 +69,14 @@ class Entry {
     }
 
     fun field(name: String): String = metadata[name].orEmpty()
+
+    internal fun mergeMetadata(extra: Map<String, String>): Boolean {
+        if (extra.isEmpty()) return false
+        val merged = ScraperStore.mergeMetadata(metadata, extra)
+        if (merged === metadata || merged == metadata) return false
+        metadata = merged
+        return true
+    }
 
     fun year(): String {
         val date = field("releasedate")

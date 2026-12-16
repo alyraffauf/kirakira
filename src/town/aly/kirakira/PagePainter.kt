@@ -108,9 +108,10 @@ internal class PagePainter(context: Context, colors: Palette) {
             "grid-four-fill",
             "house-simple" -> colors.toolbar[3]
             "heart-fill",
-            "minus-circle" -> colors.toolbar[1]
-            "link-bold" -> highlight
-            "grid-four-fill" -> colors.toolbar[6]
+            "minus-circle",
+            "x-bold" -> colors.toolbar[1]
+            "link-bold",
+            "check-fat-duotone" -> highlight
             else -> muted
         }
 

@@ -323,7 +323,10 @@ class Panels(private val home: Home) {
         return when (name) {
             "heart",
             "heart-fill",
-            "trash" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
+            "trash",
+            "minus-circle",
+            "link-break-bold",
+            "x-bold" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
             "trophy",
             "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
             "timer-duotone" -> colors.accentInk
@@ -499,6 +502,16 @@ class Panels(private val home: Home) {
                         "monitor-play-duotone",
                         "Second screen: $modeLabel",
                         { chooseDisplayMode(item) },
+                    )
+                )
+            }
+            if (item.rom != null) {
+                val hasScraped = home.scraper.hasScrapedMedia(item)
+                actions.add(
+                    Choice(
+                        "sparkle-duotone",
+                        if (hasScraped) "Rescrape artwork" else "Scrape artwork",
+                        { home.scrapeGame(item) },
                     )
                 )
             }
@@ -2232,6 +2245,168 @@ class Panels(private val home: Home) {
         val firstEmpty = if (user.text.isNullOrBlank()) user else key
         firstEmpty.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun steamGridDbSignin() {
+        lateinit var key: EditText
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val fields = LinearLayout(ctx)
+                fields.orientation = LinearLayout.VERTICAL
+                key = input("SteamGridDB API key", ctx)
+                key.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                fields.addView(key)
+                b.setTitle("SteamGridDB")
+                    .setView(fields)
+                    .setPositiveButton("Connect", null)
+                    .setNegativeButton("Cancel", null)
+            }
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val apiKey = key.text.toString().trim()
+            key.error = null
+            if (apiKey.isEmpty()) {
+                key.error = "Enter an API key"
+                key.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.scraper.connectSteamGridDb(apiKey)
+        }
+        key.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        key.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun steamGridDbManage() {
+        choices(
+            "SteamGridDB",
+            listOf(
+                Choice("pencil-simple", "Change API key", ::steamGridDbSignin),
+                Choice(
+                    "link-break-bold",
+                    "Disconnect SteamGridDB",
+                    action = {
+                        showDialog { b ->
+                            b.setTitle("Disconnect SteamGridDB?")
+                                .setMessage("Remove the SteamGridDB API key from this device.")
+                                .setPositiveButton("Disconnect") { _, _ ->
+                                    home.scraper.disconnectSteamGridDb()
+                                }
+                                .setNegativeButton("Cancel", null)
+                        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                    },
+                ),
+            ),
+        )
+    }
+
+    fun screenScraperSignin() {
+        lateinit var user: EditText
+        lateinit var pass: EditText
+        lateinit var devId: EditText
+        lateinit var devPass: EditText
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val fields = LinearLayout(ctx)
+                fields.orientation = LinearLayout.VERTICAL
+                user = input("Username", ctx)
+                pass = input("Password", ctx)
+                pass.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                devId = input("Developer ID", ctx)
+                devPass = input("Developer password", ctx)
+                devPass.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                user.setText(home.scraper.account.screenScraperUsername())
+                devId.setText(home.scraper.account.screenScraperDevId())
+                fields.addView(user)
+                fields.addView(pass)
+                fields.addView(devId)
+                fields.addView(devPass)
+                val scroll = ScrollView(ctx)
+                scroll.addView(fields)
+                b.setTitle("ScreenScraper")
+                    .setView(scroll)
+                    .setPositiveButton("Connect", null)
+                    .setNegativeButton("Cancel", null)
+            }
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val username = user.text.toString().trim()
+            val password = pass.text.toString().trim()
+            val dev = devId.text.toString().trim()
+            val devPassword = devPass.text.toString().trim()
+            user.error = null
+            pass.error = null
+            devId.error = null
+            devPass.error = null
+            if (username.isEmpty()) {
+                user.error = "Enter a username"
+                user.requestFocus()
+                return@setOnClickListener
+            }
+            if (password.isEmpty()) {
+                pass.error = "Enter a password"
+                pass.requestFocus()
+                return@setOnClickListener
+            }
+            if (dev.isEmpty()) {
+                devId.error = "Enter a developer ID"
+                devId.requestFocus()
+                return@setOnClickListener
+            }
+            if (devPassword.isEmpty()) {
+                devPass.error = "Enter a developer password"
+                devPass.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.scraper.connectScreenScraper(username, password, dev, devPassword)
+        }
+        devPass.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        val firstEmpty = if (user.text.isNullOrBlank()) user else pass
+        firstEmpty.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun screenScraperManage() {
+        choices(
+            "ScreenScraper",
+            listOf(
+                Choice("pencil-simple", "Change account", ::screenScraperSignin),
+                Choice(
+                    "link-break-bold",
+                    "Disconnect ScreenScraper",
+                    action = {
+                        showDialog { b ->
+                            b.setTitle("Disconnect ScreenScraper?")
+                                .setMessage("Remove the ScreenScraper account from this device.")
+                                .setPositiveButton("Disconnect") { _, _ ->
+                                    home.scraper.disconnectScreenScraper()
+                                }
+                                .setNegativeButton("Cancel", null)
+                        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                    },
+                ),
+            ),
+        )
     }
 
     companion object {

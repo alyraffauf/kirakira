@@ -8,6 +8,7 @@ internal enum class Page(val title: String) {
     DARK("Dark theme"),
     COMPANION("Companion"),
     LIBRARY("Library"),
+    SCRAPER("Scraper"),
     ACHIEVEMENTS("Achievements"),
     CONTROLS("Controls"),
     SYSTEM("System");

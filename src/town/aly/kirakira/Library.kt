@@ -22,10 +22,12 @@ class Library {
     var fingerprint: String = ""
         private set
     private val roots: List<File>
+    private val scrapedStore: ScraperStore?
     private val customArtDir: File?
 
     constructor() {
         roots = emptyList()
+        scrapedStore = null
         customArtDir = null
     }
 
@@ -35,9 +37,11 @@ class Library {
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
+        scrapedRoot: File? = null,
         customArtDir: File? = null,
     ) {
         roots = storage(root, internal)
+        scrapedStore = scrapedRoot?.let(::ScraperStore)
         this.customArtDir = customArtDir
         scan(root, prefs, parsers, catalog)
     }
@@ -45,6 +49,7 @@ class Library {
     constructor(context: Context, prefs: SharedPreferences) {
         val root = findLibrary(context)
         roots = storage(root, Environment.getExternalStorageDirectory())
+        scrapedStore = ScraperStore(context.filesDir)
         customArtDir = CustomArt.dir(context)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
         val appScan = Thread({ readApps(context, prefs) }, "KiraKira-Apps")
@@ -389,11 +394,13 @@ class Library {
         val metadata = parse(system, directory, parsers, out.warnings)
         val files = candidates(directory, system, metadata, out.warnings)
         if (files.isEmpty()) return
-        val covers = artwork(system, "icon", "covers", "miximages", "3dboxes")
-        val heroes = artwork(system, "hero", "fanart")
-        val logos = artwork(system, "logo", "marquees")
+        val covers = artwork(system, "icon", ScraperStore.Slot.COVER, "covers", "miximages", "3dboxes")
+        val heroes = artwork(system, "hero", null, "fanart")
+        val logos = artwork(system, "logo", ScraperStore.Slot.LOGO, "marquees")
         val manuals = manuals(system)
         val mediaScreenshots = Screenshots.buildMediaIndex(roots, system.folder)
+        val scrapedMeta = scrapedStore?.readMetadata(system.folder).orEmpty()
+        var scrapedHeroes: ArtworkIndex? = null
         val allowUnlistedZip = system.supportsExtension("zip")
         val romStems = HashSet<String>(files.size * 2)
         val romFlatStemCounts = hashMapOf<String, Int>()
@@ -418,7 +425,12 @@ class Library {
             // A patch release beside its extracted executable isn't another game.
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
-            val item = Entry(system, file, metadata[file].orEmpty(), relative)
+            val mergedMeta =
+                ScraperStore.mergeMetadata(
+                    metadata[file].orEmpty(),
+                    scrapedMeta[relative].orEmpty(),
+                )
+            val item = Entry(system, file, mergedMeta, relative)
             if ("true" == item.field("hidden")) continue
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
@@ -437,6 +449,20 @@ class Library {
             )
             if (item.hero == null) {
                 item.hero = item.screenshots.firstOrNull()
+                if (item.hero == null && scrapedStore != null) {
+                    if (scrapedHeroes == null) {
+                        scrapedHeroes =
+                            ArtworkIndex().also { index ->
+                                addArtwork(
+                                    index,
+                                    scrapedStore.mediaDir(system.folder),
+                                    ScraperStore.Slot.HERO.folder,
+                                    maxDepth = Int.MAX_VALUE,
+                                )
+                            }
+                    }
+                    item.hero = scrapedHeroes.resolve(relStem, name)
+                }
             }
             item.captureOriginalArtwork()
             readPreferences(item, prefs, customArtDir = customArtDir)
@@ -482,43 +508,80 @@ class Library {
         }
     }
 
-    private fun artwork(
-        system: Platform,
-        fallback: String,
-        vararg folders: String,
-    ): ArtworkIndex {
-        val index = ArtworkIndex()
-        for (volume in roots) addArtwork(
-            index,
-            File(volume, "ES-DE/downloaded_media/" + system.folder),
-            *folders,
-        )
-        for (volume in roots) addArtwork(
-            index,
-            File(volume, "Cocoon/downloaded_media/" + system.folder),
-            fallback,
-        )
-        return index
-    }
-
-    private fun addArtwork(index: ArtworkIndex, media: File, vararg folders: String) {
-        for (folder in folders) {
-            val base = File(media, folder)
-            if (!base.isDirectory) continue
-            scanArtworkDir(index, base, "", 0)
+    private class TieredArtworkIndex(private val tiers: List<ArtworkIndex>) {
+        fun resolve(relativeStem: String, flatStem: String): File? {
+            for (tier in tiers) {
+                tier.resolve(relativeStem, flatStem)?.let { return it }
+            }
+            return null
         }
     }
 
-    private fun scanArtworkDir(index: ArtworkIndex, dir: File, prefix: String, depth: Int) {
+    private fun artwork(
+        system: Platform,
+        fallback: String,
+        scrapedSlot: ScraperStore.Slot?,
+        vararg folders: String,
+    ): TieredArtworkIndex {
+        val esde = ArtworkIndex()
+        for (volume in roots) addArtwork(
+            esde,
+            File(volume, "ES-DE/downloaded_media/" + system.folder),
+            *folders,
+        )
+        val cocoon = ArtworkIndex()
+        for (volume in roots) addArtwork(
+            cocoon,
+            File(volume, "Cocoon/downloaded_media/" + system.folder),
+            fallback,
+        )
+        val tiers = ArrayList<ArtworkIndex>(3)
+        tiers.add(esde)
+        tiers.add(cocoon)
+        if (scrapedSlot != null) {
+            scrapedStore?.let { store ->
+                val scraped = ArtworkIndex()
+                addArtwork(
+                    scraped,
+                    store.mediaDir(system.folder),
+                    scrapedSlot.folder,
+                    maxDepth = Int.MAX_VALUE,
+                )
+                tiers.add(scraped)
+            }
+        }
+        return TieredArtworkIndex(tiers)
+    }
+
+    private fun addArtwork(
+        index: ArtworkIndex,
+        media: File,
+        vararg folders: String,
+        maxDepth: Int = MAX_ARTWORK_DEPTH,
+    ) {
+        for (folder in folders) {
+            val base = File(media, folder)
+            if (!base.isDirectory) continue
+            scanArtworkDir(index, base, "", 0, maxDepth)
+        }
+    }
+
+    private fun scanArtworkDir(
+        index: ArtworkIndex,
+        dir: File,
+        prefix: String,
+        depth: Int,
+        maxDepth: Int = MAX_ARTWORK_DEPTH,
+    ) {
         val list = dir.listFiles() ?: return
         list.sortBy { it.name }
         for (file in list) {
             val name = file.name
             if (name.startsWith(".")) continue
             if (file.isDirectory) {
-                if (depth < MAX_ARTWORK_DEPTH) {
+                if (depth < maxDepth && !Files.isSymbolicLink(file.toPath())) {
                     val nextPrefix = if (prefix.isEmpty()) name else "$prefix/$name"
-                    scanArtworkDir(index, file, nextPrefix, depth + 1)
+                    scanArtworkDir(index, file, nextPrefix, depth + 1, maxDepth)
                 }
                 continue
             }
