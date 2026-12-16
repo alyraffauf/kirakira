@@ -185,7 +185,7 @@ class ManualSession(
     private val prefs: SharedPreferences,
     private val item: Entry,
     private val onPageRendered: (page: Int, pageCount: Int, bitmap: Bitmap) -> Unit,
-    private val onError: (String) -> Unit,
+    private val onError: (message: String, page: Int, pageCount: Int, recoverable: Boolean) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker =
@@ -206,7 +206,7 @@ class ManualSession(
         submit {
             if (closed || gen != generation) return@submit
             if (!file.isFile) {
-                postError(gen, "Manual file could not be found.")
+                postTerminalError(gen, "Manual file could not be found.")
                 return@submit
             }
             if (!CompanionManual.isPdf(file)) {
@@ -223,10 +223,7 @@ class ManualSession(
         val knownCount = pageCount
         val clamped =
             if (knownCount > 0) {
-                CompanionManual.clampPage(page, knownCount).also {
-                    currentPage = it
-                    CompanionManual.savePage(item, prefs, it, knownCount)
-                }
+                CompanionManual.clampPage(page, knownCount).also { currentPage = it }
             } else {
                 page.coerceAtLeast(0)
             }
@@ -271,11 +268,11 @@ class ManualSession(
             try {
                 Artwork.decode(file, maxOf(viewportWidthPx, 1280))
             } catch (_: OutOfMemoryError) {
-                postError(gen, "This manual image is too large to display.")
+                postTerminalError(gen, "This manual image is too large to display.")
                 return
             }
         if (bitmap == null) {
-            postError(gen, "Could not open this manual image.")
+            postTerminalError(gen, "Could not open this manual image.")
             return
         }
         workerPageCount = 1
@@ -291,7 +288,7 @@ class ManualSession(
             val count = pdf.pageCount
             if (count <= 0) {
                 safeClose(pdf, pfd)
-                postError(gen, "This PDF manual has no pages.")
+                postTerminalError(gen, "This PDF manual has no pages.")
                 return
             }
             descriptor = pfd
@@ -301,19 +298,19 @@ class ManualSession(
             renderPdfPageLocked(initial, viewportWidthPx, gen)
         } catch (_: SecurityException) {
             safeClose(pdf, pfd)
-            postError(gen, "This manual is password-protected and cannot be opened.")
+            postTerminalError(gen, "This manual is password-protected and cannot be opened.")
         } catch (_: FileNotFoundException) {
             safeClose(pdf, pfd)
-            postError(gen, "Manual file could not be found.")
+            postTerminalError(gen, "Manual file could not be found.")
         } catch (_: IOException) {
             safeClose(pdf, pfd)
-            postError(gen, "Could not open this manual. The file may be unsupported or damaged.")
+            postTerminalError(gen, "Could not open this manual. The file may be unsupported or damaged.")
         } catch (_: RuntimeException) {
             safeClose(pdf, pfd)
-            postError(gen, "Could not open this manual. The file may be unsupported or damaged.")
+            postTerminalError(gen, "Could not open this manual. The file may be unsupported or damaged.")
         } catch (_: OutOfMemoryError) {
             safeClose(pdf, pfd)
-            postError(gen, "This manual is too large to open.")
+            postTerminalError(gen, "This manual is too large to open.")
         }
     }
 
@@ -322,7 +319,6 @@ class ManualSession(
         val count = workerPageCount
         if (count <= 0) return
         val index = CompanionManual.clampPage(requestedPage, count)
-        CompanionManual.savePage(item, prefs, index, count)
         var bitmap: Bitmap? = null
         try {
             val page = pdf.openPage(index)
@@ -335,7 +331,7 @@ class ManualSession(
                         zoom = 1.5f,
                     )
                 if (w <= 0 || h <= 0) {
-                    postError(gen, "This manual page has invalid dimensions.")
+                    postPageError(gen, index, count, "This manual page has invalid dimensions.")
                     return
                 }
                 val rendered = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -351,13 +347,14 @@ class ManualSession(
             }
             val ready = bitmap ?: return
             bitmap = null
+            CompanionManual.savePage(item, prefs, index, count)
             postBitmap(gen, index, count, ready)
         } catch (_: OutOfMemoryError) {
             bitmap?.recycle()
-            postError(gen, "This manual page is too large to render.")
+            postPageError(gen, index, count, "This manual page is too large to render.")
         } catch (_: RuntimeException) {
             bitmap?.recycle()
-            postError(gen, "Could not render page ${index + 1} of this manual.")
+            postPageError(gen, index, count, "Could not render page ${index + 1} of this manual.")
         }
     }
 
@@ -373,10 +370,25 @@ class ManualSession(
         }
     }
 
-    private fun postError(gen: Int, message: String) {
+    private fun postPageError(gen: Int, page: Int, count: Int, message: String) {
         main.post {
             if (closed || gen != generation) return@post
-            onError(message)
+            currentPage = page
+            pageCount = count
+            onError(message, page, count, true)
+        }
+    }
+
+    private fun postTerminalError(gen: Int, message: String) {
+        safeClose(renderer, descriptor)
+        renderer = null
+        descriptor = null
+        workerPageCount = 0
+        main.post {
+            if (closed || gen != generation) return@post
+            currentPage = 0
+            pageCount = 0
+            onError(message, 0, 0, false)
         }
     }
 

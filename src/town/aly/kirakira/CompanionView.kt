@@ -143,6 +143,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         drawer?.resize(extra)
         updateShade()
         access.resize(panel.width, panel.height, panel.inset)
+        activity.onPanelResized()
         invalidate()
     }
 

@@ -390,6 +390,15 @@ class Companion : Activity() {
         manualPageView?.setPageBitmap(null)
     }
 
+    fun onPanelResized() {
+        val container = infoOverlay ?: return
+        val params =
+            (container.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(-1, -1)
+        params.setMargins(0, px(132), 0, 0)
+        container.layoutParams = params
+        renderInfoContent()
+    }
+
     private fun renderInfoContent() {
         val container = infoOverlay ?: return
         container.removeAllViews()
@@ -709,7 +718,7 @@ class Companion : Activity() {
                         else "Manual page"
                     updateManualControls(page, pageCount)
                 },
-                onError = { message ->
+                onError = { message, page, pageCount, recoverable ->
                     if (isDestroyed() || isFinishing() || infoOverlay == null) return@ManualSession
                     manualPageView?.setPageBitmap(null)
                     manualPageView?.contentDescription = message
@@ -717,15 +726,18 @@ class Companion : Activity() {
                         text = message
                         visibility = View.VISIBLE
                     }
-                    updateManualControls(0, 0)
+                    if (recoverable && pageCount > 0) {
+                        updateManualControls(page, pageCount, zoomable = false)
+                    } else {
+                        updateManualControls(0, 0, zoomable = false)
+                    }
                 },
             )
         manualSession = session
         session.open(manualViewportWidth())
     }
 
-    private fun updateManualControls(page: Int, pageCount: Int) {
-        val hasPages = pageCount > 0
+    private fun updateManualControls(page: Int, pageCount: Int, zoomable: Boolean = pageCount > 0) {
         val multiPage = pageCount > 1
         manualPageLabel?.text = CompanionManual.pageLabel(page, pageCount)
         manualPrevButton?.apply {
@@ -739,8 +751,8 @@ class Companion : Activity() {
             alpha = if (isEnabled) 1f else 0.42f
         }
         manualZoomButton?.apply {
-            isEnabled = hasPages
-            alpha = if (hasPages) 1f else 0.42f
+            isEnabled = zoomable
+            alpha = if (zoomable) 1f else 0.42f
         }
     }
 
