@@ -59,6 +59,7 @@ object CustomArt {
     const val WALLPAPER_MAX_HEIGHT = 1080
     private const val WALLPAPER_QUALITY = 90
     private val SUBDIRS = arrayOf("wallpapers", "covers", "heroes")
+    private val fileLock = Any()
 
     fun dir(context: Context): File = File(context.applicationContext.filesDir, DIR_NAME)
 
@@ -158,10 +159,12 @@ object CustomArt {
         prefs: SharedPreferences,
         baseDir: File,
     ) {
-        val previous = prefs.getString(slot.prefKey, null)
-        prefs.edit().putString(slot.prefKey, relativePath).apply()
-        if (previous != null && previous != relativePath) {
-            safeResolve(baseDir, previous)?.delete()
+        synchronized(fileLock) {
+            val previous = prefs.getString(slot.prefKey, null)
+            prefs.edit().putString(slot.prefKey, relativePath).apply()
+            if (previous != null && previous != relativePath) {
+                safeResolve(baseDir, previous)?.delete()
+            }
         }
     }
 
@@ -173,84 +176,92 @@ object CustomArt {
         prefs: SharedPreferences,
         baseDir: File,
     ) {
-        val prefKey = kind.prefKey(entryKey)
-        val previous = prefs.getString(prefKey, null)
-        prefs.edit().putString(prefKey, relativePath).apply()
-        if (previous != null && previous != relativePath) {
-            safeResolve(baseDir, previous)?.delete()
-        }
-    }
-
-    fun clearWallpaper(slot: WallpaperSlot, prefs: SharedPreferences, baseDir: File): Boolean {
-        val previous = prefs.getString(slot.prefKey, null)
-        var removed = false
-        if (previous != null) {
-            if (safeResolve(baseDir, previous)?.delete() == true) removed = true
-            prefs.edit().remove(slot.prefKey).apply()
-        }
-        val defaultFile = safeResolve(baseDir, slot.relativePath)
-        if (defaultFile != null && defaultFile.exists() && defaultFile.delete()) {
-            removed = true
-        }
-        return removed || previous != null
-    }
-
-    fun clearAllWallpapers(prefs: SharedPreferences, baseDir: File): Boolean {
-        var changed = false
-        for (slot in WallpaperSlot.entries) {
-            if (clearWallpaper(slot, prefs, baseDir)) changed = true
-        }
-        val wallpaperDir = File(baseDir, "wallpapers")
-        if (wallpaperDir.isDirectory) {
-            for (file in wallpaperDir.listFiles().orEmpty()) {
-                if (file.isFile && file.delete()) changed = true
-            }
-        }
-        return changed
-    }
-
-    fun restoreEntryArt(entryKey: String, prefs: SharedPreferences, baseDir: File): Boolean {
-        var changed = false
-        val editor = prefs.edit()
-        for (kind in Kind.entries) {
+        synchronized(fileLock) {
             val prefKey = kind.prefKey(entryKey)
             val previous = prefs.getString(prefKey, null)
-            if (previous != null) {
+            prefs.edit().putString(prefKey, relativePath).apply()
+            if (previous != null && previous != relativePath) {
                 safeResolve(baseDir, previous)?.delete()
-                editor.remove(prefKey)
-                changed = true
-            }
-            val canonical = safeResolve(baseDir, kind.relativePath(entryKey))
-            if (canonical != null && canonical.exists() && canonical.delete()) {
-                changed = true
             }
         }
-        if (changed) editor.apply()
-        return changed
     }
 
-    /** Delete any unreferenced or temporary files under `custom-art/` subdirectories. */
-    fun pruneOrphans(prefs: SharedPreferences, baseDir: File): Int {
-        if (!baseDir.isDirectory) return 0
-        val active = HashSet<File>()
-        for ((key, value) in prefs.all) {
-            if (!key.startsWith(PREF_PREFIX) || value !is String) continue
-            safeResolve(baseDir, value)?.let { active.add(it.toPath().toAbsolutePath().normalize().toFile()) }
+    fun clearWallpaper(slot: WallpaperSlot, prefs: SharedPreferences, baseDir: File): Boolean =
+        synchronized(fileLock) {
+            val previous = prefs.getString(slot.prefKey, null)
+            var removed = false
+            if (previous != null) {
+                if (safeResolve(baseDir, previous)?.delete() == true) removed = true
+                prefs.edit().remove(slot.prefKey).apply()
+            }
+            val defaultFile = safeResolve(baseDir, slot.relativePath)
+            if (defaultFile != null && defaultFile.exists() && defaultFile.delete()) {
+                removed = true
+            }
+            removed || previous != null
         }
-        var deleted = 0
-        for (sub in SUBDIRS) {
-            val dir = File(baseDir, sub)
-            if (!dir.isDirectory) continue
-            for (file in dir.listFiles().orEmpty()) {
-                if (!file.isFile) continue
-                val normalized = file.toPath().toAbsolutePath().normalize().toFile()
-                if (normalized !in active && file.delete()) {
-                    deleted++
+
+    fun clearAllWallpapers(prefs: SharedPreferences, baseDir: File): Boolean =
+        synchronized(fileLock) {
+            var changed = false
+            for (slot in WallpaperSlot.entries) {
+                if (clearWallpaper(slot, prefs, baseDir)) changed = true
+            }
+            val wallpaperDir = File(baseDir, "wallpapers")
+            if (wallpaperDir.isDirectory) {
+                for (file in wallpaperDir.listFiles().orEmpty()) {
+                    if (file.isFile && file.delete()) changed = true
                 }
             }
+            changed
         }
-        return deleted
-    }
+
+    fun restoreEntryArt(entryKey: String, prefs: SharedPreferences, baseDir: File): Boolean =
+        synchronized(fileLock) {
+            var changed = false
+            val editor = prefs.edit()
+            for (kind in Kind.entries) {
+                val prefKey = kind.prefKey(entryKey)
+                val previous = prefs.getString(prefKey, null)
+                if (previous != null) {
+                    safeResolve(baseDir, previous)?.delete()
+                    editor.remove(prefKey)
+                    changed = true
+                }
+                val canonical = safeResolve(baseDir, kind.relativePath(entryKey))
+                if (canonical != null && canonical.exists() && canonical.delete()) {
+                    changed = true
+                }
+            }
+            if (changed) editor.apply()
+            changed
+        }
+
+    /** Delete any unreferenced or temporary files under `custom-art/` subdirectories. */
+    fun pruneOrphans(prefs: SharedPreferences, baseDir: File): Int =
+        synchronized(fileLock) {
+            if (!baseDir.isDirectory) return 0
+            val active = HashSet<File>()
+            for ((key, value) in prefs.all) {
+                if (!key.startsWith(PREF_PREFIX) || value !is String) continue
+                safeResolve(baseDir, value)?.let {
+                    active.add(it.toPath().toAbsolutePath().normalize().toFile())
+                }
+            }
+            var deleted = 0
+            for (sub in SUBDIRS) {
+                val dir = File(baseDir, sub)
+                if (!dir.isDirectory) continue
+                for (file in dir.listFiles().orEmpty()) {
+                    if (!file.isFile) continue
+                    val normalized = file.toPath().toAbsolutePath().normalize().toFile()
+                    if (normalized !in active && file.delete()) {
+                        deleted++
+                    }
+                }
+            }
+            deleted
+        }
 
     /**
      * Decode [uri] safely on a background thread, downscale within wallpaper bounds, write
@@ -268,14 +279,16 @@ object CustomArt {
             safeResolve(baseDir, slot.relativePath)
                 ?: throw IOException("Invalid wallpaper destination")
         val decoded = decodeBounded(resolver, uri, WALLPAPER_MAX_WIDTH, WALLPAPER_MAX_HEIGHT)
-        try {
-            writeBitmapAtomically(decoded, target, Bitmap.CompressFormat.JPEG, WALLPAPER_QUALITY)
-        } finally {
-            decoded.recycle()
+        return synchronized(fileLock) {
+            try {
+                writeBitmapAtomically(decoded, target, Bitmap.CompressFormat.JPEG, WALLPAPER_QUALITY)
+            } finally {
+                decoded.recycle()
+            }
+            recordWallpaper(slot, slot.relativePath, prefs, baseDir)
+            pruneOrphans(prefs, baseDir)
+            target
         }
-        recordWallpaper(slot, slot.relativePath, prefs, baseDir)
-        pruneOrphans(prefs, baseDir)
-        return target
     }
 
     /**
@@ -295,14 +308,16 @@ object CustomArt {
         val target =
             safeResolve(baseDir, relativePath) ?: throw IOException("Invalid artwork destination")
         val decoded = decodeBounded(resolver, uri, kind.maxWidth, kind.maxHeight)
-        try {
-            writeBitmapAtomically(decoded, target, kind.format, kind.quality)
-        } finally {
-            decoded.recycle()
+        return synchronized(fileLock) {
+            try {
+                writeBitmapAtomically(decoded, target, kind.format, kind.quality)
+            } finally {
+                decoded.recycle()
+            }
+            recordEntryArt(entryKey, kind, relativePath, prefs, baseDir)
+            pruneOrphans(prefs, baseDir)
+            target
         }
-        recordEntryArt(entryKey, kind, relativePath, prefs, baseDir)
-        pruneOrphans(prefs, baseDir)
-        return target
     }
 
     @Throws(IOException::class)
@@ -333,6 +348,8 @@ object CustomArt {
                 throw e
             } catch (e: RuntimeException) {
                 throw IOException("Could not decode selected image", e)
+            } catch (e: OutOfMemoryError) {
+                throw IOException("Selected image is too large for available memory", e)
             }
         if (decoded.width <= 0 || decoded.height <= 0) {
             decoded.recycle()
@@ -391,6 +408,9 @@ object CustomArt {
         } catch (e: RuntimeException) {
             tmp.delete()
             throw IOException("Failed to save custom image", e)
+        } catch (e: OutOfMemoryError) {
+            tmp.delete()
+            throw IOException("Not enough memory to save custom image", e)
         } finally {
             flattened?.recycle()
         }
@@ -417,10 +437,17 @@ object CustomArt {
                 WALLPAPER_MAX_WIDTH,
                 WALLPAPER_MAX_HEIGHT,
             )
-        val src = Artwork.decodeCover(file, dims.width, dims.height, lowRam) ?: return null
-        val out = Bitmap.createBitmap(dims.width, dims.height, Bitmap.Config.ARGB_8888)
+        val src =
+            try {
+                Artwork.decodeCover(file, dims.width, dims.height, lowRam)
+            } catch (_: OutOfMemoryError) {
+                null
+            } ?: return null
+        var out: Bitmap? = null
         try {
-            val canvas = Canvas(out)
+            val canvasBitmap = Bitmap.createBitmap(dims.width, dims.height, Bitmap.Config.ARGB_8888)
+            out = canvasBitmap
+            val canvas = Canvas(canvasBitmap)
             canvas.drawColor(palette.canvas)
             val crop = centerCropRect(src.width, src.height, dims.width, dims.height)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
@@ -431,18 +458,28 @@ object CustomArt {
                 paint,
             )
             drawWallpaperScrim(canvas, dims.width.toFloat(), dims.height.toFloat(), top, palette)
-            out.setHasAlpha(false)
-            val compact = out.copy(Bitmap.Config.RGB_565, false)
+            canvasBitmap.setHasAlpha(false)
+            val compact =
+                try {
+                    canvasBitmap.copy(Bitmap.Config.RGB_565, false)
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
             if (compact != null) {
-                out.recycle()
+                canvasBitmap.recycle()
+                out = null
                 compact.setHasAlpha(false)
                 if (!top) compact.prepareToDraw()
                 return compact
             }
-            if (!top) out.prepareToDraw()
-            return out
+            if (!top) canvasBitmap.prepareToDraw()
+            out = null
+            return canvasBitmap
         } catch (_: RuntimeException) {
-            out.recycle()
+            out?.recycle()
+            return null
+        } catch (_: OutOfMemoryError) {
+            out?.recycle()
             return null
         } finally {
             src.recycle()

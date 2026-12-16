@@ -141,7 +141,11 @@ class Artwork(
                 RectF(margin, panel.statusHeight + 2, panel.width - margin, panel.height - margin)
             val posterW = maxOf(1, Math.round(frame.width() * panel.scale))
             val posterH = maxOf(1, Math.round(frame.height() * panel.scale))
-            val source = decodeCover(item.hero, posterW, posterH, false)
+            val source =
+                decodeCover(item.hero, posterW, posterH, false)
+                    ?: item.originalHero
+                        ?.takeIf { it != item.hero }
+                        ?.let { decodeCover(it, posterW, posterH, false) }
             val mark = if (hideLogo) null else decode(item.logo, if (wide) 760 else 645, false)
             if (source == null) {
                 bounds = null
@@ -706,19 +710,25 @@ class Artwork(
     // Only allocate backdrops for the current arrangement. Returning from a game
     // recreates them off the UI thread. A late result cannot refill a stopped Home.
     @Volatile private var backgroundGeneration = 0
-    @Volatile private var arrangement: Pair<PanelLayout, PanelLayout?>? = null
+    @Volatile private var arrangement: Triple<PanelLayout, PanelLayout?, Boolean>? = null
 
     internal fun reloadWallpapers() {
         val currentArrangement = arrangement ?: return
-        prepare(currentArrangement.first, currentArrangement.second, force = true)
+        prepare(
+            currentArrangement.first,
+            currentArrangement.second,
+            swapped = currentArrangement.third,
+            force = true,
+        )
     }
 
     internal fun prepare(
         gridLayout: PanelLayout,
         heroLayout: PanelLayout?,
+        swapped: Boolean = false,
         force: Boolean = false,
     ) {
-        val screens = gridLayout to heroLayout
+        val screens = Triple(gridLayout, heroLayout, swapped)
         if (closed || (!force && arrangement == screens)) return
         if (heroLayout == null) {
             releaseScenes()
@@ -731,6 +741,11 @@ class Artwork(
         val glassSize = if (gridLayout.wide) 384 else 320
         val needMaterials =
             glass == null || litGlass == null || halo == null || glass?.width != glassSize
+        val gridSlot =
+            if (heroLayout != null && swapped) CustomArt.WallpaperSlot.UPPER
+            else CustomArt.WallpaperSlot.LOWER
+        val heroSlot =
+            if (swapped) CustomArt.WallpaperSlot.LOWER else CustomArt.WallpaperSlot.UPPER
         scenes.execute(
             PriorityJob(
                 0,
@@ -741,15 +756,10 @@ class Artwork(
                     val tile = if (needMaterials) background.glass(false, glassSize) else null
                     val lit = if (needMaterials) background.glass(true, glassSize) else null
                     val pool = if (needMaterials) background.halo() else null
-                    val lowerFile =
-                        CustomArt.resolveWallpaper(
-                            CustomArt.WallpaperSlot.LOWER,
-                            prefs,
-                            customArtDir,
-                        )
+                    val gridFile = CustomArt.resolveWallpaper(gridSlot, prefs, customArtDir)
                     val grid =
                         CustomArt.renderWallpaper(
-                            lowerFile,
+                            gridFile,
                             gridLayout.widthPx,
                             gridLayout.heightPx,
                             false,
@@ -758,14 +768,9 @@ class Artwork(
                         ) ?: background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
                     val art =
                         heroLayout?.let {
-                            val upperFile =
-                                CustomArt.resolveWallpaper(
-                                    CustomArt.WallpaperSlot.UPPER,
-                                    prefs,
-                                    customArtDir,
-                                )
+                            val heroFile = CustomArt.resolveWallpaper(heroSlot, prefs, customArtDir)
                             CustomArt.renderWallpaper(
-                                upperFile,
+                                heroFile,
                                 it.widthPx,
                                 it.heightPx,
                                 true,
@@ -858,7 +863,12 @@ class Artwork(
         tiles.execute {
             var cover: Bitmap? =
                 if (item.folder()) decodeCover(item.cover, 178, 167, false)
-                else decode(item.cover, 244, false)
+                else {
+                    decode(item.cover, 244, false)
+                        ?: item.originalCover
+                            ?.takeIf { it != item.cover }
+                            ?.let { decode(it, 244, false) }
+                }
             if (item.app != null && cover == null) {
                 try {
                     val drawable = context.packageManager.getActivityIcon(item.app.component)

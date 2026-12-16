@@ -976,7 +976,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         attachedSecondaryWidth = attachedDisplay?.mode?.physicalWidth ?: 0
         attachedSecondaryHeight = attachedDisplay?.mode?.physicalHeight ?: 0
         immersive(window)
-        art.prepare(grid.panel, hero?.panel)
+        art.prepare(grid.panel, hero?.panel, swapped = swapped)
         changed()
     }
 

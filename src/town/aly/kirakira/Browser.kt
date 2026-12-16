@@ -173,7 +173,7 @@ class Browser {
         }
         if (!any) return
         refreshTray()
-        if (overview()) {
+        if (overview() || tab == SEARCH) {
             // Refresh snapshots in place. A move preview can differ from the saved order.
             items.replaceAll { index[it.key] ?: it }
             cursor = cursor.coerceIn(0, maxOf(0, items.size - 1))

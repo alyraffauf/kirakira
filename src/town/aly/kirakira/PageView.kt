@@ -103,6 +103,19 @@ internal class PageView(
                 out.add("$page/info", it, left, ay - 38, right, ay + 38, null)
             }
         }
+        val max = maxScroll(page)
+        if (max > 0f) {
+            out.pages { step ->
+                val jump = maxOf(166f, (contentBottom - contentTop) * 0.75f)
+                val next = (scrollY + step * jump).coerceIn(0f, max)
+                if (next != scrollY) {
+                    scrollY = next
+                    rebuildTargets(page)
+                    access.changed()
+                    invalidate()
+                }
+            }
+        }
     }
 
     private fun hit(e: MotionEvent): Target? {

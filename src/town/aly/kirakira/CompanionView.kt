@@ -335,7 +335,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         } else if (drawer != null && drawerY.position == drawerHeight && !pulling) {
             closeDrawer()
         }
-        if (banner == null || badgesOpen) {
+        if (item.rom == null || banner == null || badgesOpen) {
             draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
         }
         if (badgesOpen) {
