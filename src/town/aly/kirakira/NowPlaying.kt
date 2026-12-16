@@ -580,14 +580,15 @@ class NowPlayingStore(
             }
         }
 
-        // A failed game still owns its companions. Count each stopped package in one role only.
+        // Count each stopped package in one role only.
         val companions = linkedSetOf<String>()
         if (closeCompanions) {
-            val survivors = sessions()
-            for (game in closed) companions += NowPlaying.packagesToStop(game, true, survivors)
+            for (game in closed) companions += NowPlaying.packagesToStop(game, true)
             companions.removeAll(closed.map { it.packageName }.toSet())
         }
-        return CloseResult(closed.size, companions.count(stop), failed)
+        // A game can relaunch under the same key during any remote stop.
+        val stopped = companions.count { it !in allTrackedPackages() && stop(it) }
+        return CloseResult(closed.size, stopped, failed)
     }
 
     /** Only previous ROM sessions using a different emulator are candidates for auto-close. */
