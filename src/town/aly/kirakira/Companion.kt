@@ -24,8 +24,19 @@ class Companion : Activity() {
     private var nextCheck = 0L
     private var badges: String? = null
     private var badgeError: String? = null
+    private var badgeScroll: ScrollView? = null
     private var list: TextView? = null
-    private var lastRecordedElapsed = 0L
+    private var trackerId = 0L
+    private var suppressFinishOnDestroy = false
+    private var infoOverlay: FrameLayout? = null
+    private var infoTab: CompanionManual.Tab = CompanionManual.Tab.INFO
+    private var manualSession: ManualSession? = null
+    private var manualPageView: ManualPageView? = null
+    private var manualStatusView: TextView? = null
+    private var manualPrevButton: Button? = null
+    private var manualNextButton: Button? = null
+    private var manualZoomButton: Button? = null
+    private var manualPageLabel: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(state: Bundle?) {
@@ -46,6 +57,7 @@ class Companion : Activity() {
         item = entry
         home.companion = this
         started = intent.getLongExtra("started", SystemClock.uptimeMillis())
+        trackerId = intent.getLongExtra("trackerId", 0L)
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         window.setBackgroundDrawable(null)
         light = CompanionLight(this)
@@ -60,20 +72,48 @@ class Companion : Activity() {
         root.addView(view)
         home.art.loadCompanion(item, home.browser.tray)
         if (home.palette.dark) {
-            view.field = home.art.field
+            if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER) {
+                view.field = home.art.field
+            }
             view.glass = home.art.glass
         }
-        val needsField = view.field == null || view.glass == null
-        if (item.hero != null || item.cover != null || needsField) {
+        val needsField = view.field == null
+        val needsGlass = view.glass == null
+        if (
+            item.hero != null ||
+                item.originalHero != null ||
+                item.cover != null ||
+                item.originalCover != null ||
+                home.art.mayHaveEmbeddedArt(item) ||
+                needsField ||
+                needsGlass
+        ) {
             home.loader.execute {
                 val material = Porcelain(view.colors)
                 val field =
-                    if (needsField)
-                        material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
-                    else null
-                val glass = if (needsField) material.glass(false) else null
-                val banner = Artwork.decodeCover(item.hero, 1280, 774, true)
-                val cover = Artwork.decode(item.cover, 280, true)
+                    if (needsField) {
+                        val lowerFile =
+                            CustomArt.resolveWallpaper(
+                                CustomArt.WallpaperSlot.LOWER,
+                                home.prefs,
+                                CustomArt.dir(this),
+                            )
+                        CustomArt.renderWallpaper(
+                            lowerFile,
+                            view.panel.widthPx,
+                            view.panel.heightPx,
+                            false,
+                            view.colors,
+                            false,
+                        ) ?: material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
+                    } else null
+                val glass = if (needsGlass) material.glass(false) else null
+                val banner =
+                    Artwork.decodeEntryHero(item, 1280, 774, true)
+                        ?: Artwork.decodeCover(home.art.heroFile(item), 1280, 774, true)
+                val cover =
+                    Artwork.decodeEntryCover(item, 280, true)
+                        ?: Artwork.decode(home.art.coverFile(item), 280, true)
                 if (banner != null) {
                     banner.prepareToDraw()
                 }
@@ -84,6 +124,8 @@ class Companion : Activity() {
                     if (!isDestroyed() && !isFinishing()) {
                         if (needsField) {
                             view.field = field
+                        }
+                        if (needsGlass) {
                             view.glass = glass
                         }
                         view.banner = banner
@@ -100,24 +142,55 @@ class Companion : Activity() {
         if (!::view.isInitialized) return
         visible = true
         light.start()
+        if (
+            infoOverlay != null &&
+                infoTab == CompanionManual.Tab.MANUAL &&
+                manualSession == null &&
+                CompanionManual.hasManual(item)
+        ) {
+            openManualSession()
+        }
         controlsChanged()
         Home.immersive(window)
         tick.run()
     }
 
-    private fun recordPlaytime() {
-        if (!::home.isInitialized || !::item.isInitialized) return
-        val elapsed = maxOf(0L, SystemClock.uptimeMillis() - started)
-        val delta = elapsed - lastRecordedElapsed
-        if (delta > 0L) {
-            lastRecordedElapsed = elapsed
-            PlaySession.recordPlaytime(item, home.prefs, delta)
+    private fun flushPlaytime() {
+        if (!::home.isInitialized || !::item.isInitialized || trackerId <= 0L) return
+        home.sessionTracker.flush(
+            trackerId,
+            home.prefs,
+            SystemClock.uptimeMillis(),
+            System.currentTimeMillis(),
+            item,
+        )
+    }
+
+    internal fun finishSession() {
+        if (!::home.isInitialized || !::item.isInitialized || trackerId <= 0L) return
+        val recorded =
+            home.sessionTracker.finish(
+                id = trackerId,
+                prefs = home.prefs,
+                nowUptimeMs = SystemClock.uptimeMillis(),
+                nowWallMs = System.currentTimeMillis(),
+                requirePaused = false,
+            ) { key ->
+                if (home.browser.loaded()) home.browser.index[key] else null
+            }
+        if (recorded != null) {
+            home.onSessionRecorded(recorded)
         }
     }
 
     override fun onStop() {
         visible = false
-        recordPlaytime()
+        if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
+            finishSession()
+        } else if (!suppressFinishOnDestroy) {
+            flushPlaytime()
+        }
+        closeManualSession()
         dismissFavorite()
         if (::light.isInitialized) {
             light.stop()
@@ -127,9 +200,18 @@ class Companion : Activity() {
     }
 
     override fun onDestroy() {
-        recordPlaytime()
+        if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
+            finishSession()
+        } else if (!suppressFinishOnDestroy) {
+            flushPlaytime()
+        }
+        closeManualSession()
         loading = false
         handler.removeCallbacksAndMessages(null)
+        badgeScroll = null
+        list = null
+        infoOverlay = null
+        clearManualViews()
         if (::view.isInitialized) {
             view.banner = null
             view.cover = null
@@ -200,6 +282,9 @@ class Companion : Activity() {
 
     fun toggleBlack() {
         sleeping = !sleeping
+        val overlayVisibility = if (sleeping) View.GONE else View.VISIBLE
+        badgeScroll?.visibility = overlayVisibility
+        infoOverlay?.visibility = overlayVisibility
         light.apply()
         handler.removeCallbacks(tick)
         if (!sleeping) {
@@ -210,7 +295,13 @@ class Companion : Activity() {
 
     fun sleeping(): Boolean = sleeping
 
-    fun reading(): Boolean = list != null || view.drawer != null || favoritePrompt != null
+    fun reading(): Boolean =
+        isReading(
+            badgesOpen = list != null,
+            infoOpen = infoOverlay != null,
+            drawerOpen = view.drawer != null,
+            promptOpen = favoritePrompt != null,
+        )
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
@@ -229,34 +320,507 @@ class Companion : Activity() {
 
     private fun px(units: Int) = (units * view.panel.scale).roundToInt()
 
+    fun closeBadges() {
+        val scroll = badgeScroll ?: return
+        root.removeView(scroll)
+        badgeScroll = null
+        list = null
+        view.badgesOpen = false
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
     fun toggleBadges() {
-        if (list != null) {
-            root.removeViewAt(1)
-            list = null
-        } else {
-            val scroll = ScrollView(this)
-            val list = TextView(this)
-            this.list = list
-            list.typeface = view.draw.regular
-            list.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 34 * view.panel.scale)
-            list.setTextColor(view.colors.muted)
-            list.setLineSpacing(4 * view.panel.scale, 1.12f)
-            val displayed =
-                when {
-                    !badges.isNullOrEmpty() -> badges
-                    !badgeError.isNullOrEmpty() -> badgeError
-                    else -> badges
-                }
-            list.text =
-                displayed?.let { Panels.badgeLabels(it, view.colors) } ?: "Loading achievements…"
-            scroll.addView(list)
-            val margins = FrameLayout.LayoutParams(-1, -1)
-            val side = ((view.panel.inset + 68) * view.panel.scale).roundToInt()
-            margins.setMargins(side, px(155), side, px(46))
-            root.addView(scroll, margins)
+        if (badgeScroll != null) {
+            closeBadges()
+            return
         }
-        view.badgesOpen = list != null
-        view.invalidate()
+        closeInfo()
+        view.closeDrawerImmediate()
+        val scroll = ScrollView(this).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+        val list = TextView(this).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+        }
+        this.badgeScroll = scroll
+        this.list = list
+        list.typeface = view.draw.regular
+        list.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 34 * view.panel.scale)
+        list.setTextColor(view.colors.muted)
+        list.setLineSpacing(4 * view.panel.scale, 1.12f)
+        val displayed =
+            when {
+                !badges.isNullOrEmpty() -> badges
+                !badgeError.isNullOrEmpty() -> badgeError
+                else -> badges
+            }
+        list.text =
+            displayed?.let { Panels.badgeLabels(it, view.colors) } ?: "Loading achievements…"
+        scroll.addView(list)
+        val margins = FrameLayout.LayoutParams(-1, -1)
+        val side = ((view.panel.inset + 68) * view.panel.scale).roundToInt()
+        margins.setMargins(side, px(155), side, px(46))
+        root.addView(scroll, margins)
+        view.badgesOpen = true
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    fun toggleInfo() {
+        if (infoOverlay != null) {
+            closeInfo()
+        } else {
+            openInfo(CompanionManual.defaultTab(item))
+        }
+    }
+
+    fun selectInfoTab(tab: CompanionManual.Tab) {
+        if (infoOverlay == null) return
+        val resolved =
+            if (tab == CompanionManual.Tab.MANUAL && CompanionManual.hasManual(item)) {
+                CompanionManual.Tab.MANUAL
+            } else {
+                CompanionManual.Tab.INFO
+            }
+        if (resolved == infoTab) return
+        closeManualSession()
+        infoTab = resolved
+        view.infoTab = resolved
+        renderInfoContent()
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    fun closeInfo() {
+        closeManualSession()
+        val overlay = infoOverlay ?: return
+        root.removeView(overlay)
+        infoOverlay = null
+        clearManualViews()
+        view.infoOpen = false
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    private fun openInfo(tab: CompanionManual.Tab) {
+        closeBadges()
+        view.closeDrawerImmediate()
+        val resolved =
+            if (tab == CompanionManual.Tab.MANUAL && CompanionManual.hasManual(item)) {
+                CompanionManual.Tab.MANUAL
+            } else {
+                CompanionManual.Tab.INFO
+            }
+        infoTab = resolved
+        val container =
+            FrameLayout(this).apply {
+                isClickable = true
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        infoOverlay = container
+        val params = FrameLayout.LayoutParams(-1, -1)
+        params.setMargins(0, px(132), 0, 0)
+        root.addView(container, params)
+        view.infoOpen = true
+        view.infoTab = resolved
+        renderInfoContent()
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    private fun clearManualViews() {
+        manualPageView?.setPageBitmap(null)
+        manualPageView = null
+        manualStatusView = null
+        manualPrevButton = null
+        manualNextButton = null
+        manualZoomButton = null
+        manualPageLabel = null
+    }
+
+    private fun closeManualSession() {
+        manualSession?.close()
+        manualSession = null
+        manualPageView?.setPageBitmap(null)
+    }
+
+    fun onPanelResized() {
+        val container = infoOverlay ?: return
+        val params =
+            (container.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(-1, -1)
+        params.setMargins(0, px(132), 0, 0)
+        container.layoutParams = params
+        renderInfoContent()
+    }
+
+    private fun renderInfoContent() {
+        val container = infoOverlay ?: return
+        container.removeAllViews()
+        clearManualViews()
+        if (infoTab == CompanionManual.Tab.MANUAL && CompanionManual.hasManual(item)) {
+            container.addView(buildManualView(), FrameLayout.LayoutParams(-1, -1))
+            openManualSession()
+        } else {
+            container.addView(buildGameInfoView(), FrameLayout.LayoutParams(-1, -1))
+        }
+    }
+
+    private fun buildGameInfoView(): View {
+        val scale = view.panel.scale
+        val colors = view.colors
+        val type = view.draw
+        val side = ((view.panel.inset + 68) * scale).roundToInt()
+        val sessionElapsed = maxOf(0L, SystemClock.uptimeMillis() - started)
+        val flushed = home.sessionTracker.active?.takeIf { it.id == trackerId }?.flushedMs ?: 0L
+        val pendingDelta = maxOf(0L, sessionElapsed - flushed)
+        val totalPlaytimeMs = PlaySession.playtime(item, home.prefs) + pendingDelta
+        val emulatorName = if (item.rom != null) Players.playerName(home, item) else ""
+        val info = CompanionManual.buildGameInfo(item, emulatorName, totalPlaytimeMs)
+
+        fun label(text: String, sizePx: Float, color: Int, face: Typeface): TextView =
+            TextView(this).apply {
+                this.text = text
+                typeface = face
+                setTextColor(color)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizePx)
+                setLineSpacing(4f * scale, 1.14f)
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+
+        val body =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(side, px(30), side, px(48))
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+
+        val heroRow =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        val coverBitmap = view.cover ?: home.art.tile(item)
+        if (coverBitmap != null) {
+            val coverView =
+                ImageView(this).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    adjustViewBounds = true
+                    maxHeight = px(208)
+                    background = Panels.surface(colors.tile, px(22))
+                    clipToOutline = true
+                    setImageBitmap(coverBitmap)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                }
+            val coverParams = LinearLayout.LayoutParams(px(164), -2)
+            coverParams.marginEnd = px(32)
+            heroRow.addView(coverView, coverParams)
+        }
+
+        val headerColumn =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        headerColumn.addView(
+            label(info.title, 44f * scale, colors.ink, type.heavy).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                isAccessibilityHeading = true
+            }
+        )
+        if (info.subtitle.isNotEmpty()) {
+            headerColumn.addView(
+                label(info.subtitle, 30f * scale, colors.accentSoft, type.bold).apply {
+                    setPadding(0, px(8), 0, 0)
+                }
+            )
+        }
+        if (info.metaLine.isNotEmpty()) {
+            headerColumn.addView(
+                label(info.metaLine, 28f * scale, colors.muted, type.bold).apply {
+                    setPadding(0, px(10), 0, 0)
+                }
+            )
+        }
+        heroRow.addView(headerColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        body.addView(heroRow, LinearLayout.LayoutParams(-1, -2))
+
+        val divider =
+            View(this).apply {
+                setBackgroundColor(colors.hairline)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        val dividerParams = LinearLayout.LayoutParams(-1, maxOf(1, px(2)))
+        dividerParams.setMargins(0, px(26), 0, px(24))
+        body.addView(divider, dividerParams)
+
+        val descText = info.description.ifEmpty { "No game description available." }
+        val descColor = if (info.description.isNotEmpty()) colors.ink else colors.muted
+        body.addView(label(descText, 33f * scale, descColor, type.regular))
+
+        if (info.developer.isNotEmpty() || info.publisher.isNotEmpty()) {
+            val credits =
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, px(26), 0, 0)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                }
+            if (info.developer.isNotEmpty()) {
+                credits.addView(
+                    label("Developed by " + info.developer, 28f * scale, colors.muted, type.bold)
+                )
+            }
+            if (info.publisher.isNotEmpty()) {
+                credits.addView(
+                    label("Published by " + info.publisher, 28f * scale, colors.muted, type.bold)
+                        .apply { setPadding(0, px(6), 0, 0) }
+                )
+            }
+            body.addView(credits)
+        }
+
+        return ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            addView(body, FrameLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    private fun buildManualView(): View {
+        val scale = view.panel.scale
+        val colors = view.colors
+        val type = view.draw
+        val side = ((view.panel.inset + 40) * scale).roundToInt()
+
+        val rootCol =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+
+        val stage =
+            FrameLayout(this).apply {
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        val pageView =
+            ManualPageView(
+                    this,
+                    onFlipPage = { delta -> stepManualPage(delta) },
+                    onZoomChanged = { zoom -> updateManualZoomButton(zoom) },
+                )
+                .apply {
+                    setPadding(px(24), px(14), px(24), px(14))
+                    contentDescription = "Manual page"
+                }
+        val status =
+            TextView(this).apply {
+                text = "Loading manual…"
+                typeface = type.bold
+                setTextColor(colors.muted)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 34f * scale)
+                gravity = Gravity.CENTER
+                setPadding(side, px(24), side, px(24))
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        stage.addView(pageView, FrameLayout.LayoutParams(-1, -1))
+        stage.addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        rootCol.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val barDivider =
+            View(this).apply {
+                setBackgroundColor(colors.hairline)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        rootCol.addView(barDivider, LinearLayout.LayoutParams(-1, maxOf(1, px(2))))
+
+        val bar =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(colors.panel)
+                setPadding(side, px(14), side, px(16))
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+
+        fun controlButton(
+            text: String,
+            description: String,
+            icon: android.graphics.drawable.Drawable,
+            glyphStart: Boolean,
+            action: () -> Unit,
+        ): Button {
+            val button = Button(this)
+            bar.addView(button)
+            Panels.style(button, colors.buttonSecondary, colors, type, scale)
+            button.text = text
+            button.contentDescription = description
+            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30f * scale)
+            button.setPadding(px(28), px(14), px(28), px(14))
+            button.minimumWidth = px(146)
+            button.isFocusable = false
+            button.isFocusableInTouchMode = false
+            if (glyphStart) {
+                button.setCompoundDrawablesRelative(icon, null, null, null)
+            } else {
+                button.setCompoundDrawablesRelative(null, null, icon, null)
+            }
+            button.compoundDrawablePadding = px(12)
+            button.setOnClickListener { action() }
+            return button
+        }
+
+        val prev =
+            controlButton(
+                "Prev",
+                "Previous page",
+                type.glyphs.drawable(this, "caret-left-bold", colors.ink, px(34)),
+                true,
+            ) {
+                stepManualPage(-1)
+            }
+        val pageLabel =
+            TextView(this).apply {
+                text = ""
+                typeface = type.bold
+                setTextColor(colors.ink)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32f * scale)
+                gravity = Gravity.CENTER
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        bar.addView(pageLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        val zoomButton =
+            controlButton(
+                "2×",
+                "Zoom in",
+                type.glyphs.drawable(this, "magnifying-glass", colors.ink, px(34)),
+                true,
+            ) {
+                manualPageView?.toggleZoom()
+            }
+        val next =
+            controlButton(
+                "Next",
+                "Next page",
+                type.glyphs.drawable(this, "caret-right-bold", colors.ink, px(34)),
+                false,
+            ) {
+                stepManualPage(1)
+            }
+
+        rootCol.addView(bar, LinearLayout.LayoutParams(-1, -2))
+
+        manualPageView = pageView
+        manualStatusView = status
+        manualPrevButton = prev
+        manualNextButton = next
+        manualZoomButton = zoomButton
+        manualPageLabel = pageLabel
+        updateManualControls(0, 0)
+        return rootCol
+    }
+
+    private fun manualViewportWidth(): Int {
+        val measured = manualPageView?.width ?: 0
+        return if (measured > 0) measured else view.panel.widthPx.coerceAtLeast(1024)
+    }
+
+    private fun stepManualPage(delta: Int) {
+        val session = manualSession ?: return
+        val count = session.pageCount
+        if (count <= 1) return
+        val before = session.currentPage
+        val target = session.step(delta, manualViewportWidth())
+        if (target != before) {
+            updateManualControls(target, count)
+        }
+    }
+
+    private fun openManualSession() {
+        closeManualSession()
+        val file = item.manual ?: return
+        manualStatusView?.apply {
+            text = "Loading manual…"
+            visibility = View.VISIBLE
+        }
+        val session =
+            ManualSession(
+                file = file,
+                prefs = home.prefs,
+                item = item,
+                onPageRendered = { page, pageCount, bitmap ->
+                    if (isDestroyed() || isFinishing() || infoOverlay == null) {
+                        bitmap.recycle()
+                        return@ManualSession
+                    }
+                    manualStatusView?.visibility = View.GONE
+                    manualPageView?.setPageBitmap(bitmap)
+                    manualPageView?.contentDescription =
+                        if (pageCount > 1) "Manual, Page ${page + 1} of $pageCount"
+                        else "Manual page"
+                    updateManualControls(page, pageCount)
+                },
+                onError = { message, page, pageCount, recoverable ->
+                    if (isDestroyed() || isFinishing() || infoOverlay == null) return@ManualSession
+                    manualPageView?.setPageBitmap(null)
+                    manualPageView?.contentDescription = message
+                    manualStatusView?.apply {
+                        text = message
+                        visibility = View.VISIBLE
+                    }
+                    if (recoverable && pageCount > 0) {
+                        updateManualControls(page, pageCount, zoomable = false)
+                    } else {
+                        updateManualControls(0, 0, zoomable = false)
+                    }
+                },
+            )
+        manualSession = session
+        session.open(manualViewportWidth())
+    }
+
+    private fun updateManualControls(page: Int, pageCount: Int, zoomable: Boolean = pageCount > 0) {
+        val multiPage = pageCount > 1
+        manualPageLabel?.text = CompanionManual.pageLabel(page, pageCount)
+        manualPrevButton?.apply {
+            visibility = if (multiPage) View.VISIBLE else View.GONE
+            isEnabled = multiPage && page > 0
+            alpha = if (isEnabled) 1f else 0.42f
+        }
+        manualNextButton?.apply {
+            visibility = if (multiPage) View.VISIBLE else View.GONE
+            isEnabled = multiPage && page < pageCount - 1
+            alpha = if (isEnabled) 1f else 0.42f
+        }
+        manualZoomButton?.apply {
+            isEnabled = zoomable
+            alpha = if (zoomable) 1f else 0.42f
+        }
+    }
+
+    private fun updateManualZoomButton(zoom: Float) {
+        val zoomed = zoom > 1.05f
+        manualZoomButton?.apply {
+            text = if (zoomed) "Fit" else "2×"
+            contentDescription = if (zoomed) "Reset zoom" else "Zoom in"
+        }
     }
 
     fun goHome(target: Entry?) {
@@ -443,13 +1007,27 @@ class Companion : Activity() {
     }
 
     companion object {
+        internal fun isReading(
+            badgesOpen: Boolean,
+            infoOpen: Boolean,
+            drawerOpen: Boolean,
+            promptOpen: Boolean,
+        ): Boolean = badgesOpen || infoOpen || drawerOpen || promptOpen
+
         // The activity is private and only makes sense while its launching Home still exists.
         // An intent restored after process death must never resurrect a previous game.
         private var owner: WeakReference<Home> = WeakReference(null)
         private var serial = 0L
 
-        fun start(home: Home, item: Entry, running: String, lower: Display) {
-            if (lower.displayId == Display.DEFAULT_DISPLAY || !lower.isValid()) return
+        fun start(
+            home: Home,
+            item: Entry,
+            running: String,
+            lower: Display,
+            startedUptime: Long = SystemClock.uptimeMillis(),
+            trackerId: Long = 0L,
+        ): Boolean {
+            if (lower.displayId == Display.DEFAULT_DISPLAY || !lower.isValid()) return false
             close(home)
             owner = WeakReference(home)
             val intent =
@@ -461,15 +1039,20 @@ class Companion : Activity() {
                     .putExtra("session", ++serial)
                     .putExtra("key", item.key)
                     .putExtra("running", running)
-                    .putExtra("started", SystemClock.uptimeMillis())
-            try {
+                    .putExtra("started", startedUptime)
+                    .putExtra("trackerId", trackerId)
+            return try {
                 home.startActivity(intent, options(lower.displayId))
+                true
             } catch (e: ActivityNotFoundException) {
                 close(home)
+                false
             } catch (e: SecurityException) {
                 close(home)
+                false
             } catch (e: IllegalArgumentException) {
                 close(home)
+                false
             }
         }
 
@@ -479,8 +1062,23 @@ class Companion : Activity() {
         fun close(home: Home) {
             if (owner.get() !== home) return
             owner.clear()
-            if (home.companion != null) {
-                home.companion?.finishAndRemoveTask()
+            val activeCompanion = home.companion
+            if (activeCompanion != null) {
+                activeCompanion.finishSession()
+                activeCompanion.finishAndRemoveTask()
+                home.companion = null
+            }
+        }
+
+        fun detachForRecreation(home: Home) {
+            if (owner.get() !== home) return
+            owner.clear()
+            val activeCompanion = home.companion
+            if (activeCompanion != null) {
+                activeCompanion.suppressFinishOnDestroy = true
+                activeCompanion.flushPlaytime()
+                home.sessionTracker.cancel()
+                activeCompanion.finishAndRemoveTask()
                 home.companion = null
             }
         }

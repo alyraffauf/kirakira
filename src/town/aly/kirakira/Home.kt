@@ -6,11 +6,14 @@ import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.net.*
 import android.os.*
+import android.os.storage.StorageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.*
 import android.view.KeyEvent.*
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.*
@@ -23,6 +26,8 @@ import town.aly.kirakira.Companion as GameCompanion
 class Home : Activity(), DisplayManager.DisplayListener {
     val browser = Browser()
     val loader: ExecutorService = Executors.newSingleThreadExecutor()
+    private val updateWorker: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "KiraKira-Updates") }
     val heroRenderer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(
@@ -60,6 +65,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var darkTheme: Palette.Theme = Palette.Theme.KIRAKIRA_DARK
     lateinit var palette: Palette
     internal val pages = LauncherPages(this)
+    internal val sessionTracker = SessionTracker()
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
@@ -90,16 +96,27 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var launching = false
     private var restoredTab: String? = null
     private var restoredFocus: String? = null
+    private var pendingArtKey: String? = null
     private var attachedSecondaryId = Display.INVALID_DISPLAY
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
     private var receiversRegistered = false
+    private var cachedAppVersion: String? = null
+    val appVersion: String?
+        get() =
+            cachedAppVersion
+                ?: UpdateCheck.installedVersion(this)?.also { cachedAppVersion = it }
     internal var reading = false
         private set
+    internal var checkingUpdates = false
+        private set
+    internal var updateStatus = ""
+        private set
+    private var updateGeneration = 0
     private var fileAccess = false
     private var filePromptPending = false
     private var gridWindowBackgroundCleared = false
-    var dense = false
+    internal var density: TileLayout.Density = TileLayout.Density.MEDIUM
     var tool = -1
     private var lastMove = 0L
     private var scannedAt = 0L
@@ -152,8 +169,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         )
             return@Runnable
         val games = browser.contents(entry.key)
-        val wide = if (::grid.isInitialized) grid.panel.wide else isWideDisplay(this)
-        val size = if (dense) (if (wide) 36 else 18) else if (wide) 21 else 10
+        val gridPanel = if (::grid.isInitialized) grid.panel else panelFor(this, hasSecondDisplay())
+        val size = TileLayout.forPanel(gridPanel, density, overview = false).capacity()
         val position = browser.positions.getOrDefault(entry.key, 0)
         val start = position / size * size
         art.warmFolder(games, start, size)
@@ -173,7 +190,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         super.onCreate(state)
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
         swapped = prefs.getBoolean("swap", false)
-        dense = prefs.getBoolean("dense", false)
+        density = TileLayout.Density.read(prefs)
         singleScreen = prefs.getBoolean("singleScreen", false)
         swapAB = prefs.getBoolean("swapAB", false)
         browser.sortOrder =
@@ -206,8 +223,22 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (state != null) {
             restoredTab = state.getString(STATE_TAB)
             restoredFocus = state.getString(STATE_FOCUS)
+            pendingArtKey = state.getString(STATE_PENDING_ART_KEY)
             browser.query = state.getString(STATE_QUERY, "").orEmpty()
             pages.restoreState(state)
+            val pendingKey = state.getString(STATE_SESSION_KEY).orEmpty()
+            val pendingUptime = state.getLong(STATE_SESSION_UPTIME, 0L)
+            if (pendingKey.isNotEmpty() && pendingUptime > 0L) {
+                sessionTracker.restore(
+                    key = pendingKey,
+                    title = state.getString(STATE_SESSION_TITLE).orEmpty(),
+                    system = state.getString(STATE_SESSION_SYSTEM).orEmpty(),
+                    startedUptimeMs = pendingUptime,
+                    startedWallMs = state.getLong(STATE_SESSION_WALL, 0L),
+                    flushedMs = state.getLong(STATE_SESSION_FLUSHED, 0L),
+                    prefs = prefs,
+                )
+            }
         }
         prepareUi()
         achievements = Achievements(this)
@@ -221,7 +252,17 @@ class Home : Activity(), DisplayManager.DisplayListener {
         outState.putString(STATE_TAB, browser.tab)
         outState.putString(STATE_FOCUS, browser.selected()?.key.orEmpty())
         outState.putString(STATE_QUERY, browser.query)
+        pendingArtKey?.let { outState.putString(STATE_PENDING_ART_KEY, it) }
         pages.saveState(outState)
+        val pending = sessionTracker.active
+        if (pending != null) {
+            outState.putString(STATE_SESSION_KEY, pending.key)
+            outState.putString(STATE_SESSION_TITLE, pending.title)
+            outState.putString(STATE_SESSION_SYSTEM, pending.system)
+            outState.putLong(STATE_SESSION_UPTIME, pending.startedUptimeMs)
+            outState.putLong(STATE_SESSION_WALL, pending.startedWallMs)
+            outState.putLong(STATE_SESSION_FLUSHED, pending.flushedMs)
+        }
     }
 
     fun hasSecondDisplay(): Boolean = second != null
@@ -246,10 +287,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         pages.refresh()
     }
 
-    fun toggleSortOrder() {
-        val next =
-            if (browser.sortOrder == Browser.SortOrder.RECENT) Browser.SortOrder.TITLE
-            else Browser.SortOrder.RECENT
+    fun setSortOrder(next: Browser.SortOrder) {
+        if (browser.sortOrder == next) return
         browser.sortOrder = next
         prefs.edit().putString("sortOrder", next.name).apply()
         if (browser.loaded()) {
@@ -259,6 +298,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
             changed()
         }
         pages.refresh()
+    }
+
+    fun toggleSortOrder(delta: Int = 1) {
+        val orders = Browser.SortOrder.entries
+        val next = orders[Math.floorMod(browser.sortOrder.ordinal + delta, orders.size)]
+        setSortOrder(next)
     }
 
     fun isConfirm(keyCode: Int): Boolean =
@@ -278,6 +323,70 @@ class Home : Activity(), DisplayManager.DisplayListener {
             KEYCODE_BUTTON_A -> swapAB
             else -> false
         }
+
+    fun checkForUpdates() {
+        if (checkingUpdates) {
+            message("Checking for updates…")
+            return
+        }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        if (connectivity?.activeNetwork == null) {
+            val offline = "You’re offline. Connect to the internet to check for updates."
+            updateStatus = offline
+            pages.statusChanged(Page.SYSTEM)
+            message(offline)
+            return
+        }
+        val ticket = ++updateGeneration
+        checkingUpdates = true
+        updateStatus = "Checking for updates…"
+        pages.statusChanged(Page.SYSTEM)
+        message("Checking for updates…")
+        val version = appVersion.orEmpty()
+        try {
+            updateWorker.execute {
+                val outcome = UpdateCheck.check(version)
+                main.post {
+                    if (isDestroyed() || ticket != updateGeneration) return@post
+                    checkingUpdates = false
+                    when (outcome) {
+                        is UpdateCheck.Outcome.UpdateAvailable -> {
+                            updateStatus =
+                                "Update available: ${outcome.current} → ${outcome.release.version}"
+                            pages.statusChanged(Page.SYSTEM)
+                            if (visible && !panels.open()) {
+                                panels.updateAvailable(outcome.current, outcome.release)
+                            } else {
+                                message("KiraKira ${outcome.release.version} is available")
+                            }
+                        }
+                        is UpdateCheck.Outcome.UpToDate -> {
+                            val msg = "KiraKira ${outcome.current} is up to date"
+                            updateStatus = msg
+                            pages.statusChanged(Page.SYSTEM)
+                            message(msg)
+                        }
+                        is UpdateCheck.Outcome.AheadOfRelease -> {
+                            val msg =
+                                "Development build (${outcome.current}) is ahead of latest release"
+                            updateStatus = msg
+                            pages.statusChanged(Page.SYSTEM)
+                            message(msg)
+                        }
+                        is UpdateCheck.Outcome.Error -> {
+                            updateStatus = outcome.message
+                            pages.statusChanged(Page.SYSTEM)
+                            message(outcome.message)
+                        }
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            checkingUpdates = false
+            updateStatus = ""
+            pages.statusChanged(Page.SYSTEM)
+        }
+    }
 
     @Suppress("DEPRECATION")
     fun exportBackup() {
@@ -312,19 +421,260 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
+    fun hasCustomWallpaper(slot: CustomArt.WallpaperSlot): Boolean =
+        CustomArt.hasWallpaper(slot, prefs, CustomArt.dir(this))
+
+    fun hasAnyCustomWallpaper(): Boolean =
+        CustomArt.hasAnyWallpaper(prefs, CustomArt.dir(this))
+
+    fun hasCustomArtwork(item: Entry): Boolean =
+        CustomArt.hasCustomArt(item.key, prefs, CustomArt.dir(this))
+
+    @Suppress("DEPRECATION")
+    private fun launchImagePicker(requestCode: Int) {
+        val intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+            }
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (_: ActivityNotFoundException) {
+            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
+                pendingArtKey = null
+            }
+            message("No image picker is available on this device.")
+        } catch (_: SecurityException) {
+            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
+                pendingArtKey = null
+            }
+            message("Android blocked image selection.")
+        }
+    }
+
+    fun pickWallpaper(slot: CustomArt.WallpaperSlot) {
+        val code =
+            when (slot) {
+                CustomArt.WallpaperSlot.LOWER -> REQUEST_WALLPAPER_LOWER
+                CustomArt.WallpaperSlot.UPPER -> REQUEST_WALLPAPER_UPPER
+            }
+        launchImagePicker(code)
+    }
+
+    fun clearWallpaper(slot: CustomArt.WallpaperSlot) {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            CustomArt.clearWallpaper(slot, prefs, dir)
+            main.post {
+                if (isDestroyed()) return@post
+                art.reloadWallpapers()
+                pages.refresh()
+                message("Wallpaper cleared.")
+            }
+        }
+    }
+
+    fun resetWallpapers() {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            CustomArt.clearAllWallpapers(prefs, dir)
+            main.post {
+                if (isDestroyed()) return@post
+                art.reloadWallpapers()
+                pages.refresh()
+                message("Wallpapers reset.")
+            }
+        }
+    }
+
+    fun pickCustomArtwork(item: Entry, kind: CustomArt.Kind) {
+        pendingArtKey = item.key
+        val code =
+            when (kind) {
+                CustomArt.Kind.COVER -> REQUEST_CUSTOM_COVER
+                CustomArt.Kind.HERO -> REQUEST_CUSTOM_HERO
+            }
+        launchImagePicker(code)
+    }
+
+    fun restoreCustomArtwork(item: Entry) {
+        val key = item.key
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            CustomArt.restoreEntryArt(key, prefs, dir)
+            CustomArt.pruneOrphans(prefs, dir)
+            main.post {
+                if (isDestroyed()) return@post
+                applyCustomArtworkChange(key)
+                message("Original artwork restored.")
+            }
+        }
+    }
+
+    private fun importWallpaper(uri: Uri, slot: CustomArt.WallpaperSlot) {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            val saved =
+                try {
+                    CustomArt.saveWallpaper(contentResolver, uri, slot, prefs, dir)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            main.post {
+                if (isDestroyed()) return@post
+                if (!saved) {
+                    message("Could not load that image.")
+                    return@post
+                }
+                art.reloadWallpapers()
+                pages.refresh()
+                message("Wallpaper updated.")
+            }
+        }
+    }
+
+    private fun importEntryArt(uri: Uri, key: String, kind: CustomArt.Kind) {
+        val dir = CustomArt.dir(this)
+        loader.execute {
+            val saved =
+                try {
+                    CustomArt.saveEntryArt(contentResolver, uri, key, kind, prefs, dir)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            main.post {
+                if (isDestroyed()) return@post
+                if (!saved) {
+                    message("Could not load that image.")
+                    return@post
+                }
+                applyCustomArtworkChange(key)
+                message(
+                    if (kind == CustomArt.Kind.COVER) "Custom cover updated."
+                    else "Custom hero updated."
+                )
+            }
+        }
+    }
+
+    private fun applyCustomArtworkChange(key: String) {
+        if (reading) {
+            pendingEdits.add(key)
+        }
+        val item = browser.index[key] ?: return
+        CustomArt.apply(item, prefs, CustomArt.dir(this))
+        art.forget(item)
+        browser.refreshFoldersFor(item, force = true)
+        changed()
+        companion?.refreshLibrary()
+    }
+
+    fun screenshotFolder(): String = prefs.getString(Screenshots.PREF_DIR, "").orEmpty().trim()
+
+    fun defaultScreenshotFolder(): File =
+        File(Environment.getExternalStorageDirectory(), "Pictures/Screenshots")
+
+    @Suppress("DEPRECATION")
+    fun pickScreenshotFolder() {
+        val intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        try {
+            startActivityForResult(intent, REQUEST_SCREENSHOT_FOLDER)
+        } catch (_: ActivityNotFoundException) {
+            message("No folder picker is available on this device.")
+        } catch (_: SecurityException) {
+            message("Android blocked folder selection.")
+        }
+    }
+
+    fun setScreenshotFolder(path: String?) {
+        val trimmed = path?.trim().orEmpty()
+        if (trimmed.isEmpty()) {
+            prefs.edit().remove(Screenshots.PREF_DIR).apply()
+            pages.statusChanged(Page.LIBRARY)
+            message("Screenshots folder cleared.")
+            if (Environment.isExternalStorageManager()) scan()
+            return
+        }
+        val dir = File(trimmed)
+        if (!dir.isDirectory) {
+            message("Folder not found: $trimmed")
+            return
+        }
+        prefs.edit().putString(Screenshots.PREF_DIR, dir.absolutePath).apply()
+        pages.statusChanged(Page.LIBRARY)
+        message("Screenshots folder set to ${Screenshots.shortFolderLabel(dir.absolutePath)}.")
+        if (Environment.isExternalStorageManager()) scan()
+    }
+
+    private fun applyScreenshotTreeUri(uri: Uri) {
+        if (uri.authority != "com.android.externalstorage.documents") {
+            message("Could not resolve that folder. Enter its path manually.")
+            return
+        }
+        val docId =
+            try {
+                DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        val volumes =
+            getSystemService(StorageManager::class.java)
+                ?.storageVolumes
+                .orEmpty()
+                .mapNotNull { volume ->
+                    val uuid = volume.uuid
+                    val dir = volume.directory
+                    if (uuid != null && dir != null) uuid to dir else null
+                }
+                .toMap()
+        val resolved =
+            Screenshots.resolveTreeDocumentId(
+                docId,
+                volumes,
+                Environment.getExternalStorageDirectory(),
+            )
+        if (resolved != null) {
+            setScreenshotFolder(resolved.absolutePath)
+        } else {
+            message("Could not resolve that folder. Enter its path manually.")
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = if (resultCode == RESULT_OK) data?.data else null
-        if (uri == null) return
+        if (uri == null) {
+            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
+                pendingArtKey = null
+            }
+            return
+        }
         when (requestCode) {
             REQUEST_EXPORT_BACKUP -> writeBackup(uri)
             REQUEST_IMPORT_BACKUP -> readBackup(uri)
+            REQUEST_WALLPAPER_LOWER -> importWallpaper(uri, CustomArt.WallpaperSlot.LOWER)
+            REQUEST_WALLPAPER_UPPER -> importWallpaper(uri, CustomArt.WallpaperSlot.UPPER)
+            REQUEST_CUSTOM_COVER -> {
+                val key = pendingArtKey
+                pendingArtKey = null
+                if (key != null) importEntryArt(uri, key, CustomArt.Kind.COVER)
+            }
+            REQUEST_CUSTOM_HERO -> {
+                val key = pendingArtKey
+                pendingArtKey = null
+                if (key != null) importEntryArt(uri, key, CustomArt.Kind.HERO)
+            }
+            REQUEST_SCREENSHOT_FOLDER -> applyScreenshotTreeUri(uri)
         }
     }
 
-    private fun isExcludedBackupPref(key: String): Boolean =
-        Companion.isExcludedBackupPref(key)
+    private fun isExcludedBackupPref(key: String): Boolean = Companion.isExcludedBackupPref(key)
 
     private fun writeBackup(uri: Uri) {
         ShelfStore.save(prefs, browser.shelf)
@@ -420,7 +770,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         if (isExcludedBackupPref(key)) continue
                         val item = prefsObj.optJSONObject(key) ?: continue
                         val value = item.opt("value") ?: continue
-                        when (item.optString("type")) {
+                        val type = item.optString("type")
+                        if (key == Screenshots.PREF_DIR && type != "string") continue
+                        if (key == TileLayout.Density.PREF_KEY && type != "string") continue
+                        if (key == TileLayout.Density.LEGACY_PREF_KEY && type != "boolean") continue
+                        if (key.startsWith(Players.PREF_PREFIX) && type != "string") continue
+                        when (type) {
                             "boolean" -> if (value is Boolean) parsedPrefs[key] = value
                             "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
                             "long" -> if (value is Number) parsedPrefs[key] = value.toLong()
@@ -445,9 +800,15 @@ class Home : Activity(), DisplayManager.DisplayListener {
                             is String -> editor.putString(key, value)
                         }
                     }
+                    if (
+                        parsedPrefs.containsKey(TileLayout.Density.LEGACY_PREF_KEY) &&
+                            !parsedPrefs.containsKey(TileLayout.Density.PREF_KEY)
+                    ) {
+                        editor.remove(TileLayout.Density.PREF_KEY)
+                    }
                     editor.apply()
                     swapped = prefs.getBoolean("swap", false)
-                    dense = prefs.getBoolean("dense", false)
+                    density = TileLayout.Density.read(prefs)
                     singleScreen = prefs.getBoolean("singleScreen", false)
                     swapAB = prefs.getBoolean("swapAB", false)
                     browser.sortOrder =
@@ -508,6 +869,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         hero?.bind()
+                        hero?.controlsChanged()
                     }
                 },
                 { paper ->
@@ -597,11 +959,36 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } catch (_: IllegalArgumentException) {}
     }
 
+    internal fun onSessionRecorded(session: ActivityLog.Session) {
+        if (reading) {
+            pendingEdits.add(session.key)
+        }
+        if (browser.loaded() && browser.sortOrder == Browser.SortOrder.PLAYTIME) {
+            browser.refreshCollection(browser.tab)
+            if (visible) changed()
+        }
+    }
+
+    private fun finishActiveSession(requirePaused: Boolean) {
+        val recorded =
+            sessionTracker.finish(
+                id = null,
+                prefs = prefs,
+                nowUptimeMs = SystemClock.uptimeMillis(),
+                nowWallMs = System.currentTimeMillis(),
+                requirePaused = requirePaused,
+            ) { key ->
+                if (browser.loaded()) browser.index[key] else null
+            }
+        if (recorded != null) {
+            onSessionRecorded(recorded)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         launchingCompanion = false
         launching = false
-        GameCompanion.close(this)
         refreshAppearance()
         visible = true
         displays.registerDisplayListener(this, main)
@@ -617,6 +1004,17 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } else {
             achievements.refresh(false)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        GameCompanion.close(this)
+        finishActiveSession(requirePaused = true)
+    }
+
+    override fun onPause() {
+        sessionTracker.markHomePaused()
+        super.onPause()
     }
 
     private var rescanPending = false
@@ -672,11 +1070,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
                 // Replay edits made while the worker was scanning before building folder art once.
                 if (pendingEdits.isNotEmpty()) {
+                    val customDir = CustomArt.dir(this)
                     for (entry in library.games) {
-                        if (entry.key in pendingEdits) Library.readPreferences(entry, prefs)
+                        if (entry.key in pendingEdits) {
+                            Library.readPreferences(entry, prefs, customArtDir = customDir)
+                        }
                     }
                     for (entry in library.apps) {
-                        if (entry.key in pendingEdits) Library.readPreferences(entry, prefs)
+                        if (entry.key in pendingEdits) {
+                            Library.readPreferences(entry, prefs, customArtDir = customDir)
+                        }
                     }
                     pendingEdits.clear()
                 }
@@ -706,6 +1109,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val w = bounds.width().coerceAtLeast(1)
         val h = bounds.height().coerceAtLeast(1)
         return w.toFloat() / h.toFloat() >= 1.5f
+    }
+
+    private fun panelFor(context: Context, dualScreen: Boolean): PanelLayout {
+        val wide = isWideDisplay(context)
+        val display = context.display
+        val isNonDefaultDisplay = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        val externalDisplay = !dualScreen && isNonDefaultDisplay
+        return PanelLayout.forWindow(
+            context,
+            wide,
+            dualScreen = dualScreen,
+            externalDisplay = externalDisplay,
+        )
     }
 
     private fun chooseSecondaryDisplay(): Display? {
@@ -757,16 +1173,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (presentation != null) {
             try {
                 val other = presentation.context
-                val primaryWide = isWideDisplay(this)
-                val secondaryWide = isWideDisplay(other)
                 val gridContext = if (swapped) this else other
                 val heroContext = if (swapped) other else this
-                val gridWide = if (swapped) primaryWide else secondaryWide
-                val heroWide = if (swapped) secondaryWide else primaryWide
-                grid = Grid(gridContext, this, gridWide)
-                val preview = Hero(heroContext, this, heroWide)
+                val gridPanel = panelFor(gridContext, dualScreen = true)
+                val heroPanel = panelFor(heroContext, dualScreen = true)
+                grid = Grid(gridContext, this, gridPanel)
+                val preview = Hero(heroContext, this, heroPanel)
                 hero = preview
-                browser.resize(gridWide, dense)
+                browser.resize(gridPanel, density)
                 val (controls, artwork) = pages.attach(grid, preview)
                 checkNotNull(artwork)
                 setContentView(if (swapped) controls else artwork)
@@ -778,10 +1192,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
         }
         if (second == null) {
-            val gridWide = isWideDisplay(this)
+            val gridPanel = panelFor(this, dualScreen = false)
             hero = null
-            browser.resize(gridWide, dense)
-            grid = Grid(this, this, gridWide)
+            browser.resize(gridPanel, density)
+            grid = Grid(this, this, gridPanel)
             setContentView(pages.attach(grid, null).first)
         }
         val attachedDisplay = second?.display
@@ -789,7 +1203,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         attachedSecondaryWidth = attachedDisplay?.mode?.physicalWidth ?: 0
         attachedSecondaryHeight = attachedDisplay?.mode?.physicalHeight ?: 0
         immersive(window)
-        art.prepare(grid.panel, hero?.panel)
+        art.prepare(grid.panel, hero?.panel, swapped = swapped)
         changed()
     }
 
@@ -816,13 +1230,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private fun resizeIfNeeded() {
         if (!visible || !::grid.isInitialized) return
         val preview = hero
-        val gridWide = isWideDisplay(grid.context)
-        val heroWide = preview?.let { isWideDisplay(it.context) }
+        val dual = hasSecondDisplay()
         if (
-            grid.panel != PanelLayout.forWindow(grid.context, gridWide) ||
-                preview != null &&
-                    heroWide != null &&
-                    preview.panel != PanelLayout.forWindow(preview.context, heroWide)
+            grid.panel != panelFor(grid.context, dual) ||
+                preview != null && preview.panel != panelFor(preview.context, dual)
         ) {
             attach()
         }
@@ -839,6 +1250,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     override fun onStop() {
         pad.stop()
+        if (::panels.isInitialized) {
+            panels.dismiss()
+        }
         if (browser.moving()) {
             browser.finishMove(false)
         }
@@ -875,8 +1289,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
     override fun onDestroy() {
         if (::panels.isInitialized) panels.dismiss()
         unregisterReceivers()
-        GameCompanion.close(this)
+        if (!isChangingConfigurations()) {
+            GameCompanion.close(this)
+        } else {
+            GameCompanion.detachForRecreation(this)
+        }
         main.removeCallbacksAndMessages(null)
+        updateGeneration++
+        updateWorker.shutdownNow()
         loader.shutdown()
         achievements.close()
         if (::scraper.isInitialized) scraper.close()
@@ -939,8 +1359,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun changed() {
         if (!browser.loaded() || !visible) return
-        val large = if (::grid.isInitialized) grid.panel.wide else isWideDisplay(this)
-        browser.resize(large, dense)
+        val gridPanel = if (::grid.isInitialized) grid.panel else panelFor(this, hasSecondDisplay())
+        browser.resize(gridPanel, density)
         val item = browser.highlighted()
         subtitle = ""
         // Changing display dimensions clears the previous page before the new tiles load.
@@ -1020,6 +1440,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
         grid.assetsReady()
     }
 
+    internal fun setDensity(next: TileLayout.Density, announce: Boolean = false) {
+        if (density == next) return
+        density = next
+        TileLayout.Density.write(prefs, next)
+        changed()
+        if (pages.showing) pages.refresh()
+        if (announce) {
+            val text = "Grid size: ${next.label}"
+            message(text)
+            if (::grid.isInitialized) grid.announceDensity(text)
+        }
+    }
+
     fun shortcut(index: Int) {
         emptyTrayFocused = false
         if (browser.inTray()) {
@@ -1039,11 +1472,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             3 -> tab(Browser.ALL)
             4 -> panels.search()
             5 -> tab(Browser.APPS)
-            6 -> {
-                dense = !dense
-                prefs.edit().putBoolean("dense", dense).apply()
-                changed()
-            }
+            6 -> setDensity(density.next(), announce = true)
         }
     }
 
@@ -1203,13 +1632,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun toggleLogo() {
         val item = browser.highlighted()
-        if (item == null || item.hero == null || item.logo == null) return
+        val hasHero =
+            item != null &&
+                (item.hero != null || art.current?.takeIf { it.item === item }?.backdrop != null)
+        if (item == null || !hasHero || item.logo == null) return
         item.hideLogo = !item.hideLogo
         prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply()
         if (reading) {
             pendingEdits.add(item.key)
         }
-        art.forget(item)
+        art.forget(item, includeTile = false)
         changed()
         message(if (item.hideLogo) "Logo hidden for this game" else "Logo restored")
     }
@@ -1229,6 +1661,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private fun failLaunch(errorMessage: String) {
         launchingCompanion = false
+        sessionTracker.cancel()
         GameCompanion.close(this)
         message(errorMessage)
     }
@@ -1263,7 +1696,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         loader.execute {
             val resolved =
                 try {
-                    Result.success(Players.intent(this, item))
+                    Result.success(Players.intent(this, item, prefs))
                 } catch (e: Exception) {
                     Result.failure(e)
                 }
@@ -1283,13 +1716,21 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     ?: throw IllegalArgumentException("Could not resolve launch component")
             val second = second
             val player = component.packageName
-            if (
+            val nowUptime = SystemClock.uptimeMillis()
+            val nowWall = System.currentTimeMillis()
+            val useCompanion =
                 second != null &&
                     prefs.getBoolean("companion", true) &&
                     !PlaySession.usesBothScreens(item, prefs)
-            ) {
+            val trackerId = sessionTracker.begin(item, nowUptime, nowWall, useCompanion)
+            if (useCompanion) {
                 launchingCompanion = true
-                GameCompanion.start(this, item, player, second.display)
+                val started =
+                    GameCompanion.start(this, item, player, second.display, nowUptime, trackerId)
+                if (!started) {
+                    launchingCompanion = false
+                    sessionTracker.setCompanionManaged(trackerId, false)
+                }
             }
             remember()
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
@@ -1315,14 +1756,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } catch (_: ActivityNotFoundException) {
             failLaunch(
                 "Could not start " +
-                    (if (item.app == null) Players.playerName(this, item)
+                    (if (item.app == null) Players.playerName(this, item, prefs)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
         } catch (_: SecurityException) {
             failLaunch(
                 "Could not start " +
-                    (if (item.app == null) Players.playerName(this, item)
+                    (if (item.app == null) Players.playerName(this, item, prefs)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
@@ -1397,8 +1838,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         showFeedback: Boolean,
     ) {
         val live = browser.index[entry.key] ?: entry
-        if (result.coverUpdated) live.cover = result.cover
-        if (result.heroUpdated) live.hero = result.hero
+        if (!live.originalsCaptured) {
+            live.captureOriginalArtwork()
+        }
+        if (result.coverUpdated) live.originalCover = result.cover
+        if (result.heroUpdated) live.originalHero = result.hero
+        if (result.coverUpdated || result.heroUpdated) {
+            CustomArt.apply(live, prefs, CustomArt.dir(this))
+        }
         if (result.logoUpdated) live.logo = result.logo
         if (result.metadataUpdated) live.mergeMetadata(result.metadata)
         if (result.anyArtworkUpdated) {
@@ -1502,14 +1949,41 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val STATE_TAB = "home.tab"
         private const val STATE_FOCUS = "home.focus"
         private const val STATE_QUERY = "home.query"
+        private const val STATE_PENDING_ART_KEY = "home.pendingArtKey"
+        private const val STATE_SESSION_KEY = "home.session.key"
+        private const val STATE_SESSION_TITLE = "home.session.title"
+        private const val STATE_SESSION_SYSTEM = "home.session.system"
+        private const val STATE_SESSION_UPTIME = "home.session.uptime"
+        private const val STATE_SESSION_WALL = "home.session.wall"
+        private const val STATE_SESSION_FLUSHED = "home.session.flushed"
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
+        private const val REQUEST_SCREENSHOT_FOLDER = 1003
+        private const val REQUEST_WALLPAPER_LOWER = 1004
+        private const val REQUEST_WALLPAPER_UPPER = 1005
+        private const val REQUEST_CUSTOM_COVER = 1006
+        private const val REQUEST_CUSTOM_HERO = 1007
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
         internal fun isExcludedBackupPref(key: String): Boolean {
+            if (
+                key == ActivityLog.LOG_KEY ||
+                    key.startsWith(ActivityLog.PLAYTIME_PREFIX) ||
+                    key.startsWith(ActivityLog.PLAYS_PREFIX) ||
+                    key.startsWith(Players.PREF_PREFIX) ||
+                    key.startsWith("play/") ||
+                    key.startsWith("star/") ||
+                    key.startsWith("dual/") ||
+                    key.startsWith("dualMode/") ||
+                    key.startsWith("hideLogo/")
+            ) {
+                return false
+            }
             val lower = key.lowercase(Locale.ROOT)
             return key == "shelf.v1" ||
                 key == "shelf.v1.backup" ||
+                key == ActivityLog.FLUSHED_KEY ||
+                key.startsWith(CustomArt.PREF_PREFIX) ||
                 lower.contains("account") ||
                 lower.contains("apikey") ||
                 lower.contains("api_key") ||

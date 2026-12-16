@@ -23,10 +23,12 @@ class Library {
         private set
     private val roots: List<File>
     private val scrapedStore: ScraperStore?
+    private val customArtDir: File?
 
     constructor() {
         roots = emptyList()
         scrapedStore = null
+        customArtDir = null
     }
 
     constructor(
@@ -36,9 +38,11 @@ class Library {
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
         scrapedRoot: File? = null,
+        customArtDir: File? = null,
     ) {
         roots = storage(root, internal)
         scrapedStore = scrapedRoot?.let(::ScraperStore)
+        this.customArtDir = customArtDir
         scan(root, prefs, parsers, catalog)
     }
 
@@ -46,6 +50,7 @@ class Library {
         val root = findLibrary(context)
         roots = storage(root, Environment.getExternalStorageDirectory())
         scrapedStore = ScraperStore(context.filesDir)
+        customArtDir = CustomArt.dir(context)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
         val appScan = Thread({ readApps(context, prefs) }, "KiraKira-Apps")
         appScan.start()
@@ -86,6 +91,12 @@ class Library {
                 ?.sortedBy { it.name }
                 .orEmpty()
         val configured = catalog.systems.values.groupBy { it.topDirectory.lowercase() }
+        val userScreenshotPath =
+            prefs.getString(Screenshots.PREF_DIR, null)?.trim()?.takeIf { it.isNotEmpty() }
+        val userScreenshots =
+            userScreenshotPath?.let { path ->
+                Screenshots.UserFolderIndex.scan(File(path), catalog.systems.keys)
+            }
         fun scanDirectory(directory: File): SystemScan {
             val out = SystemScan()
             // Match case aliases only if the volume agrees, and keep the on-disk spelling for SAF.
@@ -120,6 +131,9 @@ class Library {
                 systems.addAll(result.systems)
                 warnings.addAll(result.warnings)
             }
+            if (userScreenshots != null) {
+                resolveUserScreenshots(userScreenshots)
+            }
             fingerprint = Achievements.libraryFingerprint(games)
             return
         }
@@ -135,7 +149,99 @@ class Library {
         } finally {
             pool.shutdownNow()
         }
+        if (userScreenshots != null) {
+            resolveUserScreenshots(userScreenshots)
+        }
         fingerprint = Achievements.libraryFingerprint(games)
+    }
+
+    private fun resolveUserScreenshots(userScreenshots: Screenshots.UserFolderIndex) {
+        if (games.isEmpty()) return
+        val globalRomStems = HashSet<String>(games.size * 2)
+        val globalFlatCounts = hashMapOf<String, Int>()
+        val globalRelCounts = hashMapOf<String, Int>()
+        val globalParentCounts = hashMapOf<String, Int>()
+        val systemRomStems = hashMapOf<String, MutableSet<String>>()
+        val systemFlatCounts = hashMapOf<String, MutableMap<String, Int>>()
+        val systemParentCounts = hashMapOf<String, MutableMap<String, Int>>()
+
+        for (item in games) {
+            val sys = item.system?.folder ?: continue
+            val file = item.rom ?: continue
+            val rel = item.key.removePrefix("$sys/")
+            val relKey = Screenshots.normalizeKey(relativeStem(rel))
+            val flatKey = Screenshots.normalizeKey(Entry.stem(file))
+            globalRomStems.add(relKey)
+            globalRomStems.add(flatKey)
+            globalFlatCounts[flatKey] = (globalFlatCounts[flatKey] ?: 0) + 1
+            globalRelCounts[relKey] = (globalRelCounts[relKey] ?: 0) + 1
+            val sysStems = systemRomStems.getOrPut(sys) { HashSet() }
+            sysStems.add(relKey)
+            sysStems.add(flatKey)
+            val sysFlats = systemFlatCounts.getOrPut(sys) { hashMapOf() }
+            sysFlats[flatKey] = (sysFlats[flatKey] ?: 0) + 1
+            val rawParent = rel.substringBeforeLast('/', "").substringAfterLast('/')
+            if (rawParent.isNotEmpty()) {
+                val parentKey = Screenshots.normalizeKey(rawParent)
+                globalParentCounts[parentKey] = (globalParentCounts[parentKey] ?: 0) + 1
+                val sysParents = systemParentCounts.getOrPut(sys) { hashMapOf() }
+                sysParents[parentKey] = (sysParents[parentKey] ?: 0) + 1
+            }
+        }
+
+        val globalAmbiguousFlats =
+            globalFlatCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+        val globalAmbiguousRels =
+            globalRelCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+        val systemAmbiguousFlats =
+            systemFlatCounts.mapValues { (_, counts) ->
+                counts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+            }
+
+        for (item in games) {
+            val sys = item.system?.folder ?: continue
+            val file = item.rom ?: continue
+            val rel = item.key.removePrefix("$sys/")
+            val relStem = relativeStem(rel)
+            val name = Entry.stem(file)
+            val rawParent =
+                rel.substringBeforeLast('/', "").substringAfterLast('/').ifEmpty { null }
+            val parentKey = rawParent?.let { Screenshots.normalizeKey(it) }
+            val systemParentUnique =
+                parentKey != null && systemParentCounts[sys]?.get(parentKey) == 1
+            val globalParentUnique = parentKey != null && globalParentCounts[parentKey] == 1
+            val seenIds = HashSet<Any>(item.screenshots.size + 4)
+            val seenPaths = HashSet<String>(item.screenshots.size + 4)
+            for (existing in item.screenshots) {
+                fileIdentity(existing)?.let { seenIds.add(it) }
+                seenPaths.add(
+                    try {
+                        existing.canonicalPath
+                    } catch (_: IOException) {
+                        existing.absolutePath
+                    }
+                )
+            }
+            userScreenshots.collect(
+                systemFolder = sys,
+                relativeStem = relStem,
+                flatStem = name,
+                romParentFolder = rawParent,
+                systemParentUnique = systemParentUnique,
+                globalParentUnique = globalParentUnique,
+                systemRomStems = systemRomStems[sys].orEmpty(),
+                globalRomStems = globalRomStems,
+                out = item.screenshots,
+                seenIds = seenIds,
+                seenPaths = seenPaths,
+                systemAmbiguousRomStems = systemAmbiguousFlats[sys].orEmpty(),
+                globalAmbiguousRomStems = globalAmbiguousFlats,
+                globalAmbiguousRelStems = globalAmbiguousRels,
+            )
+            if (item.hero == null) {
+                item.hero = item.screenshots.firstOrNull()
+            }
+        }
     }
 
     private fun gameList(id: String) =
@@ -291,10 +397,27 @@ class Library {
         val covers = artwork(system, "icon", ScraperStore.Slot.COVER, "covers", "miximages", "3dboxes")
         val heroes = artwork(system, "hero", null, "fanart")
         val logos = artwork(system, "logo", ScraperStore.Slot.LOGO, "marquees")
+        val manuals = manuals(system)
+        val mediaScreenshots = Screenshots.buildMediaIndex(roots, system.folder)
         val scrapedMeta = scrapedStore?.readMetadata(system.folder).orEmpty()
-        var shots: TieredArtworkIndex? = null
-        val entries = ArrayList<Entry>(files.size)
+        var scrapedHeroes: ArtworkIndex? = null
         val allowUnlistedZip = system.supportsExtension("zip")
+        val romStems = HashSet<String>(files.size * 2)
+        val romFlatStemCounts = hashMapOf<String, Int>()
+        for (file in files) {
+            if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
+                continue
+            if ("true" == metadata[file]?.get("hidden")) continue
+            val relative = file.relativeTo(directory).invariantSeparatorsPath
+            val relKey = Screenshots.normalizeKey(relativeStem(relative))
+            val flatKey = Screenshots.normalizeKey(Entry.stem(file))
+            romStems.add(relKey)
+            romStems.add(flatKey)
+            romFlatStemCounts[flatKey] = (romFlatStemCounts[flatKey] ?: 0) + 1
+        }
+        val ambiguousRomStems =
+            romFlatStemCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
+        val entries = ArrayList<Entry>(files.size)
         for (file in files) {
             val relative = file.relativeTo(directory).invariantSeparatorsPath
             val relStem = relativeStem(relative)
@@ -312,39 +435,36 @@ class Library {
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
             item.logo = logos.resolve(relStem, name)
+            item.manual = manuals.resolve(relStem, name)
+            val seenIds = HashSet<Any>(4)
+            val seenPaths = HashSet<String>(4)
+            mediaScreenshots.collect(
+                relStem,
+                name,
+                romStems,
+                item.screenshots,
+                seenIds,
+                seenPaths,
+                ambiguousRomStems,
+            )
             if (item.hero == null) {
-                if (shots == null) {
-                    val esdeShots = ArtworkIndex()
-                    for (volume in roots) addArtwork(
-                        esdeShots,
-                        File(volume, "ES-DE/downloaded_media/" + system.folder),
-                        "screenshots",
-                        "titlescreens",
-                    )
-                    val cocoonShots = ArtworkIndex()
-                    for (volume in roots) addArtwork(
-                        cocoonShots,
-                        File(volume, "Cocoon/downloaded_media/" + system.folder),
-                        "screenshot_gameplay",
-                        "screenshot_title",
-                    )
-                    val tiers = ArrayList<ArtworkIndex>(3)
-                    tiers.add(esdeShots)
-                    tiers.add(cocoonShots)
-                    scrapedStore?.let { store ->
-                        val scrapedHeroes = ArtworkIndex()
-                        addArtwork(
-                            scrapedHeroes,
-                            store.mediaDir(system.folder),
-                            ScraperStore.Slot.HERO.folder,
-                        )
-                        tiers.add(scrapedHeroes)
+                item.hero = item.screenshots.firstOrNull()
+                if (item.hero == null && scrapedStore != null) {
+                    if (scrapedHeroes == null) {
+                        scrapedHeroes =
+                            ArtworkIndex().also { index ->
+                                addArtwork(
+                                    index,
+                                    scrapedStore.mediaDir(system.folder),
+                                    ScraperStore.Slot.HERO.folder,
+                                )
+                            }
                     }
-                    shots = TieredArtworkIndex(tiers)
+                    item.hero = scrapedHeroes.resolve(relStem, name)
                 }
-                item.hero = shots.resolve(relStem, name)
             }
-            readPreferences(item, prefs)
+            item.captureOriginalArtwork()
+            readPreferences(item, prefs, customArtDir = customArtDir)
             entries.add(item)
         }
         if (entries.isEmpty()) return
@@ -452,6 +572,53 @@ class Library {
             val stem = Entry.stem(file)
             val relStem = if (prefix.isEmpty()) stem else "$prefix/$stem"
             index.add(relStem, file)
+        }
+    }
+
+    private fun manuals(system: Platform): ArtworkIndex {
+        val index = ArtworkIndex()
+        val imageFallback = ArrayList<kotlin.Pair<String, File>>()
+        for (volume in roots) {
+            val base = File(volume, "ES-DE/downloaded_media/" + system.folder + "/manuals")
+            if (base.isDirectory) scanManualDir(index, imageFallback, base, "", 0)
+        }
+        for (volume in roots) {
+            val base = File(volume, "Cocoon/downloaded_media/" + system.folder + "/manuals")
+            if (base.isDirectory) scanManualDir(index, imageFallback, base, "", 0)
+        }
+        for ((relStem, file) in imageFallback) {
+            index.add(relStem, file)
+        }
+        return index
+    }
+
+    private fun scanManualDir(
+        index: ArtworkIndex,
+        imageFallback: MutableList<kotlin.Pair<String, File>>,
+        dir: File,
+        prefix: String,
+        depth: Int,
+    ) {
+        val list = dir.listFiles() ?: return
+        list.sortBy { it.name }
+        for (file in list) {
+            val name = file.name
+            if (name.startsWith(".")) continue
+            if (file.isDirectory) {
+                if (depth < MAX_ARTWORK_DEPTH) {
+                    val nextPrefix = if (prefix.isEmpty()) name else "$prefix/$name"
+                    scanManualDir(index, imageFallback, file, nextPrefix, depth + 1)
+                }
+                continue
+            }
+            if (!file.isFile) continue
+            val stem = Entry.stem(file)
+            val relStem = if (prefix.isEmpty()) stem else "$prefix/$stem"
+            if (hasPdfExtension(name)) {
+                index.add(relStem, file)
+            } else if (hasImageExtension(name)) {
+                imageFallback.add(relStem to file)
+            }
         }
     }
 
@@ -596,7 +763,8 @@ class Library {
             if (!activity.exported || activity.packageName == context.packageName) continue
             val app =
                 Entry.app(activity.packageName, activity.name, info.loadLabel(packages).toString())
-            readPreferences(app, prefs)
+            app.captureOriginalArtwork()
+            readPreferences(app, prefs, customArtDir = customArtDir)
             apps.add(app)
         }
         apps.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
@@ -655,7 +823,14 @@ class Library {
                 "playcount",
             )
 
-        private fun hasImageExtension(name: String): Boolean {
+        internal fun hasPdfExtension(name: String): Boolean {
+            val dot = name.lastIndexOf('.')
+            return dot > 0 &&
+                name.length - dot - 1 == 3 &&
+                name.regionMatches(dot + 1, "pdf", 0, 3, true)
+        }
+
+        internal fun hasImageExtension(name: String): Boolean {
             val dot = name.lastIndexOf('.')
             if (dot <= 0) return false
             val len = name.length - dot - 1
@@ -774,6 +949,7 @@ class Library {
             item: Entry,
             prefs: SharedPreferences,
             appLegacyKeys: Set<String> = emptySet(),
+            customArtDir: File? = null,
         ) {
             val key = favoriteKey(item)
             val defaultFav = item.field("favorite") == "true"
@@ -790,6 +966,11 @@ class Library {
                         prefs.getBoolean("star/${item.key}", defaultFav)
                     }
                 }
+            if (customArtDir != null && !item.folder()) {
+                CustomArt.apply(item, prefs, customArtDir)
+            }
+            item.playtime = PlaySession.playtime(item, prefs)
+            item.playCount = PlaySession.playCount(item, prefs)
             if (item.rom == null) return
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
             item.lastPlayed = prefs.getLong("play/" + item.key, 0L)

@@ -26,6 +26,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     var drawer: AppDrawer? = null
     private val clip = Path()
     var badgesOpen = false
+    var infoOpen = false
+    var infoTab = CompanionManual.Tab.INFO
     private var slider = false
     private var trophyLeft: Float = Float.NaN
     private val drag = TouchDrag()
@@ -63,13 +65,29 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         HOME,
         APPS,
         LINK,
+        INFO,
         SUN,
         MOON,
         TROPHY,
         SLIDER,
         PIN,
         CLOSE,
+        TAB_INFO,
+        TAB_MANUAL,
     }
+
+    internal data class HeaderControl(
+        val key: String,
+        val label: String,
+        val l: Float,
+        val t: Float,
+        val r: Float,
+        val b: Float,
+        val target: Target,
+        val heading: Boolean = false,
+        val selected: Boolean = false,
+        val isSlider: Boolean = false,
+    )
 
     private var down: Target = Target.NONE
     private var pressedPin: PressedEntry? = null
@@ -125,6 +143,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         drawer?.resize(extra)
         updateShade()
         access.resize(panel.width, panel.height, panel.inset)
+        activity.onPanelResized()
         invalidate()
     }
 
@@ -189,81 +208,30 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun describe(out: CanvasAccess) {
         if (activity.promptOpen()) return
-        if (activity.sleeping()) {
-            out.add(
-                "wake",
-                "Wake lower screen",
-                0f,
-                0f,
-                1280f,
-                panel.height,
-                { activate(Target.WAKE) },
+        val hasManual = CompanionManual.hasManual(item)
+        val linked = activity.light.levels.linked()
+        val infoLabel = CompanionManual.buttonLabel(item)
+        val controls =
+            headerControls(
+                sleeping = activity.sleeping(),
+                badgesOpen = badgesOpen,
+                infoOpen = infoOpen,
+                infoTab = infoTab,
+                hasManual = hasManual,
+                sliderOpen = slider,
+                linkedBrightness = linked,
+                itemTitle = item.title,
+                infoButtonLabel = infoLabel,
+                panelHeight = panel.height,
             )
-            return
-        }
-        if (badgesOpen) {
-            out.add("title", item.title + " achievements", 0f, 0f, 1060f, 145f, null)
-            out.add(
-                "close",
-                "Close achievements",
-                1060f,
-                0f,
-                1280f,
-                145f,
-                { activate(Target.CLOSE) },
-            )
+        if (activity.sleeping() || infoOpen || badgesOpen) {
+            emitHeaderControls(out, controls)
             return
         }
         if (drawer != null) {
             drawer?.describe(out)
         } else {
-            out.add("home", "Home", 0f, 0f, 211f, 135f, { activate(Target.HOME) })
-            if (slider) {
-                val levels = activity.light.levels
-                out.add(
-                    "link",
-                    if (levels.linked()) "Both screens, unlink brightness"
-                    else "Lower screen, link brightness",
-                    211f,
-                    0f,
-                    478f,
-                    135f,
-                    { activate(Target.LINK) },
-                )
-                out.add(
-                        "level",
-                        if (levels.linked()) "Brightness of both screens"
-                        else "Lower screen brightness",
-                        478f,
-                        0f,
-                        893f,
-                        135f,
-                        null,
-                    )
-                    .slider(
-                        ScreenLevels.MIN_PERCENT,
-                        Math.round(levels.level() * 100),
-                        { value ->
-                            activity.light.touch(false)
-                            activity.light.slide(value / 100f)
-                            activity.light.finishSlide()
-                            activity.light.touch(true)
-                            controlsChanged()
-                        },
-                    )
-            } else {
-                out.add("apps", "Apps", 211f, 0f, 478f, 135f, { activate(Target.APPS) })
-            }
-            out.add(
-                "sun",
-                if (slider) "Hide brightness" else "Brightness",
-                893f,
-                0f,
-                1069f,
-                135f,
-                { activate(Target.SUN) },
-            )
-            out.add("moon", "Blank lower screen", 1069f, 0f, 1280f, 135f, { activate(Target.MOON) })
+            emitHeaderControls(out, controls)
             val playing = "Playing " + CanvasAccess.label(item)
             out.add("playing", playing, 0f, 135f, 1280f, 673f + extra, null).liveLabel {
                 playing +
@@ -294,6 +262,40 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 x + tray.step / 2,
                 tray.y + 69,
             )
+        }
+    }
+
+    private fun emitHeaderControls(out: CanvasAccess, controls: List<HeaderControl>) {
+        val levels = activity.light.levels
+        for (c in controls) {
+            val click: (() -> Unit)? = if (c.target === Target.NONE) null else { { activate(c.target) } }
+            val node =
+                out.add(
+                    key = c.key,
+                    label = c.label,
+                    l = c.l,
+                    t = c.t,
+                    r = c.r,
+                    b = c.b,
+                    click = click,
+                    heading = c.heading,
+                )
+            if (c.selected) {
+                node.selected(true)
+            }
+            if (c.isSlider) {
+                node.slider(
+                    ScreenLevels.MIN_PERCENT,
+                    Math.round(levels.level() * 100),
+                    { value ->
+                        activity.light.touch(false)
+                        activity.light.slide(value / 100f)
+                        activity.light.finishSlide()
+                        activity.light.touch(true)
+                        controlsChanged()
+                    },
+                )
+            }
         }
     }
 
@@ -335,10 +337,45 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         } else if (drawer != null && drawerY.position == drawerHeight && !pulling) {
             closeDrawer()
         }
-        if (banner == null || badgesOpen) {
+        if (item.rom == null || banner == null || badgesOpen || infoOpen) {
             draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
         }
-        if (badgesOpen) {
+        if (infoOpen) {
+            drawHinge(c)
+            val hasManual = CompanionManual.hasManual(item)
+            draw.glyphs.draw(c, "question", 94f, 64f, 56f, 0xff7ac1ff.toInt())
+            draw.fit(
+                c,
+                item.title,
+                150f,
+                79f,
+                42f,
+                if (hasManual) 490f else 896f,
+                colors.ink,
+                LEFT,
+            )
+            if (hasManual) {
+                drawOverlayTab(
+                    c,
+                    "Info",
+                    660f,
+                    22f,
+                    855f,
+                    106f,
+                    infoTab == CompanionManual.Tab.INFO,
+                )
+                drawOverlayTab(
+                    c,
+                    "Manual",
+                    865f,
+                    22f,
+                    1060f,
+                    106f,
+                    infoTab == CompanionManual.Tab.MANUAL,
+                )
+            }
+            draw.glyphs.draw(c, "x-bold", 1180f, 64f, 54f, colors.muted)
+        } else if (badgesOpen) {
             drawHinge(c)
             draw.glyphs.draw(c, "trophy-fill", 94f, 64f, 56f, 0xffffb634.toInt())
             draw.fit(c, item.title, 153f, 79f, 44f, 926f, colors.ink, LEFT)
@@ -374,19 +411,55 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         c.restore()
     }
 
+    private fun drawOverlayTab(
+        c: Canvas,
+        label: String,
+        l: Float,
+        t: Float,
+        r: Float,
+        b: Float,
+        active: Boolean,
+    ) {
+        val radius = (b - t) * 0.5f
+        draw.box(c, l, t, r, b, radius, if (active) colors.selection else colors.buttonSecondary)
+        draw.edge(
+            c,
+            l,
+            t,
+            r,
+            b,
+            radius,
+            if (active) Palette.withAlpha(colors.accent, 0xb0) else colors.hairline,
+            if (active) 2.5f else 2f,
+        )
+        draw.center(
+            c,
+            label,
+            (l + r) * 0.5f,
+            (t + b) * 0.5f + 12f,
+            34f,
+            if (active) colors.ink else colors.muted,
+        )
+    }
+
     private fun header(c: Canvas) {
         drawHinge(c)
         draw.glyphs.draw(c, "house-simple", 100f, 64f, 64f, 0xff9ab6d7.toInt())
         c.drawRect(210f, 32f, 212f, 96f, draw.fill(colors.hairline))
         c.drawRect(1068f, 32f, 1070f, 96f, draw.fill(colors.hairline))
         draw.glyphs.draw(c, "moon-stars-duotone", 1180f, 64f, 66f, 0xffc5b3ff.toInt())
-        draw.glyphs.draw(c, "sun-duotone", 960f, 64f, 70f, 0xffffc567.toInt())
+        draw.glyphs.draw(c, "sun-duotone", 990f, 64f, 70f, 0xffffc567.toInt())
         if (!slider) {
             draw.glyphs.draw(c, "squares-four-fill", 309f, 64f, 63f, 0xffb28cff.toInt())
             draw.label(c, "Apps", 362f, 78f, 40f, colors.ink, draw.bold, LEFT)
             val status = statusText()
             if (status.isNotEmpty()) {
-                draw.fit(c, status, 685f, 75f, 32f, 390f, colors.muted, CENTER)
+                draw.fit(c, status, 624f, 75f, 32f, 270f, colors.muted, CENTER)
+            }
+            draw.glyphs.draw(c, "question", 842f, 64f, 60f, 0xff7ac1ff.toInt())
+            if (CompanionManual.hasManual(item)) {
+                c.drawCircle(869f, 40f, 9.5f, draw.fill(colors.canvas))
+                c.drawCircle(869f, 40f, 6.5f, draw.fill(colors.accent))
             }
             return
         }
@@ -507,8 +580,11 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun hit(x: Float, y: Float): Target {
         if (activity.sleeping()) return Target.WAKE
-        if (badgesOpen) return headerTarget(x, y, true, slider)
-        val header = headerTarget(x, y, false, slider)
+        val hasManual = CompanionManual.hasManual(item)
+        if (infoOpen || badgesOpen) {
+            return headerTarget(x, y, badgesOpen, slider, infoOpen, hasManual)
+        }
+        val header = headerTarget(x, y, false, slider, false, hasManual)
         if (header !== Target.NONE) return header
         if (tray.hit(x, y) >= 0) return Target.PIN
         if (y > 673 + extra && y < 790 + extra && x >= trophyLeft && x < trophyLeft + 620)
@@ -540,6 +616,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun openDrawer() {
         slider = false
+        activity.closeBadges()
+        activity.closeInfo()
         drawer = AppDrawer(this, activity, extra)
         drawerY.settle(0f, SystemClock.uptimeMillis())
     }
@@ -547,6 +625,12 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     fun dismissDrawer() {
         drawerY.settle(drawerHeight, SystemClock.uptimeMillis())
         invalidate()
+    }
+
+    internal fun closeDrawerImmediate() {
+        if (drawer != null) {
+            closeDrawer()
+        }
     }
 
     private fun closeDrawer() {
@@ -572,10 +656,23 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             Target.HOME -> activity.goHome(null)
             Target.APPS -> openDrawer()
             Target.LINK -> activity.light.toggle()
-            Target.TROPHY,
-            Target.CLOSE -> {
+            Target.INFO -> {
+                slider = false
+                activity.toggleInfo()
+            }
+            Target.TAB_INFO -> activity.selectInfoTab(CompanionManual.Tab.INFO)
+            Target.TAB_MANUAL -> activity.selectInfoTab(CompanionManual.Tab.MANUAL)
+            Target.TROPHY -> {
                 slider = false
                 activity.toggleBadges()
+            }
+            Target.CLOSE -> {
+                slider = false
+                if (infoOpen) {
+                    activity.closeInfo()
+                } else if (badgesOpen) {
+                    activity.closeBadges()
+                }
             }
             Target.SUN -> slider = !slider
             Target.NONE -> slider = false
@@ -614,6 +711,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 !pulling &&
                 !activity.sleeping() &&
                 !badgesOpen &&
+                !infoOpen &&
                 (drawer != null || down !== Target.SLIDER && drag.startY > 135 && drag.dy < 0)
         ) {
             cancelHoldCue()
@@ -711,17 +809,170 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
         internal fun panelRight(panel: PanelLayout): Float = 1280f + panel.inset
 
+        internal fun headerControls(
+            sleeping: Boolean,
+            badgesOpen: Boolean,
+            infoOpen: Boolean,
+            infoTab: CompanionManual.Tab,
+            hasManual: Boolean,
+            sliderOpen: Boolean,
+            linkedBrightness: Boolean,
+            itemTitle: String,
+            infoButtonLabel: String,
+            panelHeight: Float,
+        ): List<HeaderControl> {
+            if (sleeping) {
+                return listOf(
+                    HeaderControl("wake", "Wake lower screen", 0f, 0f, 1280f, panelHeight, Target.WAKE)
+                )
+            }
+            if (infoOpen) {
+                val out = ArrayList<HeaderControl>(4)
+                out.add(
+                    HeaderControl(
+                        "infoTitle",
+                        itemTitle,
+                        0f,
+                        0f,
+                        if (hasManual) 650f else 1060f,
+                        135f,
+                        Target.NONE,
+                        heading = true,
+                    )
+                )
+                if (hasManual) {
+                    out.add(
+                        HeaderControl(
+                            "tabInfo",
+                            "Game info",
+                            660f,
+                            20f,
+                            855f,
+                            110f,
+                            Target.TAB_INFO,
+                            selected = infoTab == CompanionManual.Tab.INFO,
+                        )
+                    )
+                    out.add(
+                        HeaderControl(
+                            "tabManual",
+                            "Manual",
+                            865f,
+                            20f,
+                            1060f,
+                            110f,
+                            Target.TAB_MANUAL,
+                            selected = infoTab == CompanionManual.Tab.MANUAL,
+                        )
+                    )
+                }
+                out.add(
+                    HeaderControl(
+                        "closeInfo",
+                        if (hasManual && infoTab == CompanionManual.Tab.MANUAL) "Close manual"
+                        else "Close game info",
+                        1060f,
+                        0f,
+                        1280f,
+                        135f,
+                        Target.CLOSE,
+                    )
+                )
+                return out
+            }
+            if (badgesOpen) {
+                return listOf(
+                    HeaderControl(
+                        "title",
+                        "$itemTitle achievements",
+                        0f,
+                        0f,
+                        1060f,
+                        145f,
+                        Target.NONE,
+                        heading = true,
+                    ),
+                    HeaderControl(
+                        "close",
+                        "Close achievements",
+                        1060f,
+                        0f,
+                        1280f,
+                        145f,
+                        Target.CLOSE,
+                    ),
+                )
+            }
+            val out = ArrayList<HeaderControl>(6)
+            out.add(HeaderControl("home", "Home", 0f, 0f, 211f, 135f, Target.HOME))
+            if (sliderOpen) {
+                out.add(
+                    HeaderControl(
+                        "link",
+                        if (linkedBrightness) "Both screens, unlink brightness"
+                        else "Lower screen, link brightness",
+                        211f,
+                        0f,
+                        478f,
+                        135f,
+                        Target.LINK,
+                    )
+                )
+                out.add(
+                    HeaderControl(
+                        "level",
+                        if (linkedBrightness) "Brightness of both screens"
+                        else "Lower screen brightness",
+                        478f,
+                        0f,
+                        912f,
+                        135f,
+                        Target.NONE,
+                        isSlider = true,
+                    )
+                )
+            } else {
+                out.add(HeaderControl("apps", "Apps", 211f, 0f, 478f, 135f, Target.APPS))
+                out.add(HeaderControl("info", infoButtonLabel, 772f, 0f, 912f, 135f, Target.INFO))
+            }
+            out.add(
+                HeaderControl(
+                    "sun",
+                    if (sliderOpen) "Hide brightness" else "Brightness",
+                    912f,
+                    0f,
+                    1069f,
+                    135f,
+                    Target.SUN,
+                )
+            )
+            out.add(HeaderControl("moon", "Blank lower screen", 1069f, 0f, 1280f, 135f, Target.MOON))
+            return out
+        }
+
         internal fun headerTarget(
             x: Float,
             y: Float,
             badgesOpen: Boolean,
             sliderOpen: Boolean,
+            infoOpen: Boolean = false,
+            hasManual: Boolean = false,
         ): Target {
+            if (infoOpen) {
+                if (y >= 145f) return Target.NONE
+                if (x > 1060f) return Target.CLOSE
+                if (hasManual) {
+                    if (x in 660f..855f) return Target.TAB_INFO
+                    if (x in 865f..1060f) return Target.TAB_MANUAL
+                }
+                return Target.NONE
+            }
             if (badgesOpen) return if (y < 145f && x > 1060f) Target.CLOSE else Target.NONE
             if (y < 135f) {
                 if (x < 211f) return Target.HOME
                 if (x > 1069f) return Target.MOON
-                if (x >= 893f) return Target.SUN
+                if (x >= 912f) return Target.SUN
+                if (!sliderOpen && x >= 772f) return Target.INFO
                 if (x < 478f) return if (sliderOpen) Target.LINK else Target.APPS
                 if (sliderOpen) return Target.SLIDER
             }

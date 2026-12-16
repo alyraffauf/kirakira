@@ -6,9 +6,10 @@ import kotlin.math.abs
 
 /** Home and each folder have independent positions. A move is a preview until confirmed. */
 class Browser {
-    enum class SortOrder {
-        TITLE,
-        RECENT,
+    enum class SortOrder(val label: String) {
+        TITLE("Title"),
+        RECENT("Recent"),
+        PLAYTIME("Most played"),
     }
 
     // ES-DE identifiers cannot contain a colon. Keep raw system keys distinct from UI routes.
@@ -58,7 +59,8 @@ class Browser {
     var query = ""
     var cursor = 0
     var sortOrder: SortOrder = SortOrder.TITLE
-    internal var layout = TileLayout.forPanel(wide = false, dense = false, overview = false)
+    internal var layout =
+        TileLayout.forPanel(wide = false, density = TileLayout.Density.MEDIUM, overview = false)
         private set
     val columns
         get() = layout.columns
@@ -66,8 +68,20 @@ class Browser {
         get() = layout.rows
     private var origin = -1
 
+    internal fun resize(wide: Boolean, density: TileLayout.Density, docked: Boolean = false) {
+        layout = TileLayout.forPanel(wide, density, overview(), docked)
+    }
+
+    internal fun resize(panel: PanelLayout, density: TileLayout.Density) {
+        layout = TileLayout.forPanel(panel, density, overview())
+    }
+
     fun resize(wide: Boolean, dense: Boolean) {
-        layout = TileLayout.forPanel(wide, dense, overview())
+        resize(
+            wide,
+            if (dense) TileLayout.Density.COMPACT else TileLayout.Density.MEDIUM,
+            docked = false,
+        )
     }
 
     fun capacity(): Int = columns * rows
@@ -164,7 +178,8 @@ class Browser {
                     fresh.cover == existing.cover &&
                     fresh.hero == existing.hero &&
                     fresh.ambient == existing.ambient &&
-                    fresh.previews == existing.previews
+                    fresh.previews == existing.previews &&
+                    fresh.previewFallbacks == existing.previewFallbacks
             ) {
                 continue
             }
@@ -197,6 +212,12 @@ class Browser {
                 compareByDescending<Entry> { it.lastPlayed }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            SortOrder.PLAYTIME ->
+                compareByDescending<Entry> { it.playtime }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { it.lastPlayed }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         }
 
     fun contents(folder: String): List<Entry> {
@@ -204,7 +225,7 @@ class Browser {
         val platform = index[folder]?.system ?: return pins
         val raw = gamesBySystem[platform].orEmpty()
         val games =
-            if (sortOrder == SortOrder.RECENT) raw.sortedWith(itemComparator())
+            if (sortOrder != SortOrder.TITLE) raw.sortedWith(itemComparator())
             else raw
         if (pins.isEmpty()) return games
         val pinned = pins.toHashSet()

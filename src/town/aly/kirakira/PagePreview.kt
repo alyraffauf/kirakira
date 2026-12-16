@@ -117,9 +117,22 @@ internal class PagePreview(
         }
     }
 
+    private fun showingGridPreview(page: Page): Boolean =
+        page == Page.APPEARANCE && pages.index == LauncherPages.GRID_SIZE_INDEX
+
+    private fun gridSummary(): String {
+        val gp = pages.gridPanel
+        val overview = TileLayout.forPanel(gp, home.density, overview = true)
+        val games = TileLayout.forPanel(gp, home.density, overview = false)
+        val base = "${overview.columns} × ${overview.rows} Home  ·  ${games.columns} × ${games.rows} Games"
+        return if (gp.docked) "$base  ·  Docked" else base
+    }
+
     private fun subtitle(page: Page): String =
         when (page) {
-            Page.APPEARANCE,
+            Page.APPEARANCE ->
+                if (showingGridPreview(page)) "${home.density.label} grid, ${gridSummary()}"
+                else pages.selectedTheme.shortName
             Page.LIGHT,
             Page.DARK -> pages.selectedTheme.shortName
             Page.COMPANION ->
@@ -132,6 +145,10 @@ internal class PagePreview(
             Page.SCRAPER -> home.scraper.summaryStatus()
             Page.ACHIEVEMENTS -> pages.account.ifEmpty { "Connect to RetroAchievements" }
             Page.CONTROLS -> "Controller and touch shortcuts"
+            Page.SYSTEM ->
+                home.updateStatus.ifEmpty {
+                    "KiraKira ${home.appVersion ?: "version unknown"}  ·  Displays, backups and updates"
+                }
             else -> "Displays, Home app and Android settings"
         }
 
@@ -152,18 +169,27 @@ internal class PagePreview(
         c.scale(scale, scale)
         if (page == Page.CONTROLS) guide(c)
         else {
+            val gridPreview = showingGridPreview(page)
             val appearance = section == Page.APPEARANCE || page.isPalette
             when {
+                gridPreview -> gridPreview(c)
                 appearance -> cards(c)
                 section == Page.COMPANION -> companion(c)
                 else -> illustration(c, section)
             }
-            val detail = appearance && page != Page.SETTINGS
-            val title = if (detail) paint.colors.theme.shortName else section.title
+            val detail = appearance && page != Page.SETTINGS && !gridPreview
+            val title =
+                when {
+                    gridPreview -> "${home.density.label} grid"
+                    detail -> paint.colors.theme.shortName
+                    else -> section.title
+                }
             val text =
-                if (detail) {
-                    if (paint.colors.dark) "Dark theme" else "Light theme"
-                } else subtitle(section)
+                when {
+                    gridPreview -> gridSummary()
+                    detail -> if (paint.colors.dark) "Dark theme" else "Light theme"
+                    else -> subtitle(section)
+                }
             paint.label(c, title, 960f, 780f, 93f, font = paint.draw.heavy)
             paint.draw.fit(c, text, 960f, 912f, 49f, 1680f, paint.muted, CENTER)
         }
@@ -221,6 +247,85 @@ internal class PagePreview(
             draw.sparkle(c, 673f, 244f, 21f, accent, -12f)
             draw.sparkle(c, 1534f, 520f, 26f, colors.accentSoft, 16f)
             draw.sparkle(c, 362f, 379f, 25f, colors.starGold, -5f)
+        }
+
+    private fun gridPreview(c: Canvas) =
+        with(paint) {
+            val gp = pages.gridPanel
+            val games = TileLayout.forPanel(gp, home.density, overview = false)
+            val frameW = if (gp.wide) 780f else 600f
+            val frameH = if (gp.wide) 440f else 450f
+            val left = 960f - frameW / 2f
+            val top = 430f - frameH / 2f
+            draw.box(c, left, top, left + frameW, top + frameH, 44f, colors.canvas)
+            draw.edge(
+                c,
+                left,
+                top,
+                left + frameW,
+                top + frameH,
+                44f,
+                withAlpha(accent, if (colors.dark) 128 else 96),
+                4f,
+            )
+            val s = minOf(frameW / gp.width, frameH / gp.height)
+            val ox = left + (frameW - gp.width * s) / 2f
+            val oy = top + (frameH - gp.height * s) / 2f
+            val barHalf = gp.toolbarHalf * s
+            val barH = PanelLayout.BAR_HEIGHT * s * 0.72f
+            val barY = oy + PanelLayout.BAR_INSET * s
+            draw.box(
+                c,
+                960f - barHalf,
+                barY - barH / 2f,
+                960f + barHalf,
+                barY + barH / 2f,
+                barH / 2f,
+                withAlpha(muted, 48),
+            )
+            val trayHalf = barHalf * 0.56f
+            val trayY = oy + (gp.height - PanelLayout.BAR_INSET) * s
+            draw.box(
+                c,
+                960f - trayHalf,
+                trayY - barH / 2f,
+                960f + trayHalf,
+                trayY + barH / 2f,
+                barH / 2f,
+                withAlpha(muted, 48),
+            )
+            val count = games.capacity()
+            val highlightIndex = games.columns / 2
+            val halfTile = games.tile * s * 0.48f
+            val corner = maxOf(6f, halfTile * 0.34f)
+            for (i in 0 until count) {
+                val tx = ox + (gp.width / 2f + games.x(i, count)) * s
+                val ty = oy + games.y(i, count, gp) * s
+                val active = i == highlightIndex
+                val r = if (active) halfTile * 1.1f else halfTile
+                draw.box(
+                    c,
+                    tx - r,
+                    ty - r,
+                    tx + r,
+                    ty + r,
+                    corner,
+                    if (active) colors.selection else colors.tile,
+                )
+                draw.edge(
+                    c,
+                    tx - r,
+                    ty - r,
+                    tx + r,
+                    ty + r,
+                    corner,
+                    if (active) accent else withAlpha(muted, 72),
+                    if (active) 3f else 1.5f,
+                )
+            }
+            draw.sparkle(c, left + frameW + 38f, top + 46f, 32f, colors.starGold, 10f)
+            draw.sparkle(c, left - 42f, top + frameH - 64f, 24f, accent, -14f)
+            draw.sparkle(c, left + frameW + 24f, top + frameH - 96f, 20f, colors.accentSoft, 18f)
         }
 
     private fun illustration(c: Canvas, section: Page) =

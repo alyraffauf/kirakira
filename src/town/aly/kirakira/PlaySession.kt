@@ -77,15 +77,47 @@ object PlaySession {
     }
 
     fun recordPlaytime(item: Entry, prefs: SharedPreferences, elapsedMs: Long) {
-        if (elapsedMs <= 0L) return
-        val key = "playtime/" + item.key
+        recordPlaytime(item.key, prefs, elapsedMs)
+    }
+
+    fun recordPlaytime(entryKey: String, prefs: SharedPreferences, elapsedMs: Long) {
+        if (entryKey.isBlank() || elapsedMs <= 0L) return
+        val key = ActivityLog.PLAYTIME_PREFIX + entryKey
         val current = prefs.getLong(key, 0L).coerceAtLeast(0L)
         val total = if (Long.MAX_VALUE - current < elapsedMs) Long.MAX_VALUE else current + elapsedMs
         prefs.edit().putLong(key, total).apply()
     }
 
-    fun playtime(item: Entry, prefs: SharedPreferences): Long =
-        prefs.getLong("playtime/" + item.key, 0L).coerceAtLeast(0L)
+    fun playtime(item: Entry, prefs: SharedPreferences): Long = playtime(item.key, prefs)
+
+    fun playtime(entryKey: String, prefs: SharedPreferences): Long =
+        prefs.getLong(ActivityLog.PLAYTIME_PREFIX + entryKey, 0L).coerceAtLeast(0L)
+
+    fun playCount(item: Entry, prefs: SharedPreferences): Int = playCount(item.key, prefs)
+
+    fun playCount(entryKey: String, prefs: SharedPreferences): Int =
+        prefs
+            .getLong(ActivityLog.PLAYS_PREFIX + entryKey, 0L)
+            .coerceAtLeast(0L)
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
+
+    fun formatPlayStats(playtimeMs: Long, playCount: Int): String {
+        val safeMs = maxOf(0L, playtimeMs)
+        val safeCount = maxOf(0, playCount)
+        val sessionsText =
+            when (safeCount) {
+                0 -> ""
+                1 -> "1 session"
+                else -> "$safeCount sessions"
+            }
+        return when {
+            safeMs > 0L && safeCount > 0 -> "Played ${formatPlaytime(safeMs)} · $sessionsText"
+            safeMs > 0L -> "Played ${formatPlaytime(safeMs)}"
+            safeCount > 0 -> sessionsText
+            else -> ""
+        }
+    }
 
     fun formatPlaytime(ms: Long): String {
         val safe = maxOf(0L, ms)

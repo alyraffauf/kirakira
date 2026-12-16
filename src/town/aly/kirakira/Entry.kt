@@ -18,15 +18,30 @@ class Entry {
         private set
     var cover: File? = null
     var hero: File? = null
+    internal var originalsCaptured = false
+    var originalCover: File? = null
+    var originalHero: File? = null
+    var originalAmbient: File? = null
     var ambient: File? = null
     var logo: File? = null
+    var manual: File? = null
     val previews: MutableList<File> = ArrayList(4)
+    val previewFallbacks: MutableList<File?> = ArrayList(4)
+    val screenshots: MutableList<File> = ArrayList()
     var favorite = false
     var hideLogo = false
     var count = 0
     var lastPlayed = 0L
+    var playtime = 0L
+    var playCount = 0
 
     fun folder(): Boolean = app == null && rom == null
+
+    fun captureOriginalArtwork() {
+        originalCover = cover
+        originalHero = hero
+        originalsCaptured = true
+    }
 
     constructor(
         system: Platform,

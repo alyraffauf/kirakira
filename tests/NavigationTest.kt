@@ -5,10 +5,10 @@ import java.io.File
 object NavigationTest {
     @JvmStatic
     fun main(args: Array<String>) {
-        for (wide in booleanArrayOf(false, true)) {
-            for (dense in booleanArrayOf(false, true)) {
-                systems(wide, dense)
-            }
+        for (density in TileLayout.Density.entries) {
+            systems(wide = false, density = density, docked = false)
+            systems(wide = true, density = density, docked = false)
+            systems(wide = true, density = density, docked = true)
         }
         systemNamesAreIndependentOfCollections()
         largePageSteps()
@@ -159,11 +159,11 @@ object NavigationTest {
         check(browser.items.size == ids.size && !browser.isFolder())
     }
 
-    private fun systems(wide: Boolean, dense: Boolean) {
+    private fun systems(wide: Boolean, density: TileLayout.Density, docked: Boolean) {
         val b = Browser()
         val library = Library()
         b.tab = "gba"
-        b.resize(wide, dense)
+        b.resize(wide, density, docked)
         val page = b.capacity()
         val columns = b.columns
         for (platform in listOf(Fixtures.DS, Fixtures.ADVANCE, Fixtures.N64, Fixtures.COLOR)) {

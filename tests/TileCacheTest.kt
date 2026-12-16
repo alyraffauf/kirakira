@@ -22,9 +22,9 @@ object TileCacheTest {
     private fun apps(prefix: String, count: Int) =
         List(count) { Entry.app("example.$prefix$it", "Main", "$prefix $it") }
 
-    private fun visibleIconsSurvivePrefetch(lowRam: Boolean) {
+    private fun visibleIconsSurvivePrefetch(lowRam: Boolean, docked: Boolean = false) {
         val browser = Browser()
-        browser.resize(wide = true, dense = true)
+        browser.resize(wide = true, density = TileLayout.Density.COMPACT, docked = docked)
         val size = browser.capacity()
         browser.items.addAll(apps("app", 3 * size))
         browser.tray.addAll(apps("tray", Shelf.TRAY_SIZE))
@@ -32,7 +32,7 @@ object TileCacheTest {
         val active = browser.items.take(size) + browser.tray
         val folder = apps("folder", size)
         val all = browser.items + browser.tray + folder
-        val budget = if (lowRam) 44 else 64
+        val budget = maxOf(if (lowRam) 44 else 64, size + Shelf.TRAY_SIZE)
         val decoder = Decoder(lowRam)
         val tiles = decoder.tiles
         tiles.loadPage(browser, 1)
@@ -131,8 +131,10 @@ object TileCacheTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        visibleIconsSurvivePrefetch(lowRam = true)
-        visibleIconsSurvivePrefetch(lowRam = false)
+        visibleIconsSurvivePrefetch(lowRam = true, docked = false)
+        visibleIconsSurvivePrefetch(lowRam = false, docked = false)
+        visibleIconsSurvivePrefetch(lowRam = true, docked = true)
+        visibleIconsSurvivePrefetch(lowRam = false, docked = true)
         folderWarmupYieldsToNewDemand()
         lateResultsFollowTheCurrentPage()
         drawerKeepsGameAndTray()

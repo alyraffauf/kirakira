@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.*
 import android.os.*
 import android.util.LruCache
@@ -119,6 +120,7 @@ class Artwork(
             palette: Palette,
             acquireScratch: ((Int, Int) -> Bitmap)? = null,
             releaseScratch: ((Bitmap) -> Unit)? = null,
+            heroFile: File? = item.hero,
         ) {
             val wide = panel.wide
             this.item = item
@@ -129,7 +131,9 @@ class Artwork(
                 edge = null
                 clipPath = null
                 logo = null
-                wash = ambientWash(item.ambient ?: item.hero, palette)
+                wash =
+                    ambientWash(item.ambient ?: item.hero, palette)
+                        ?: ambientWash(item.originalAmbient ?: item.originalHero, palette)
                 backdrop = gallery(item, wide, palette)
                 return
             }
@@ -140,7 +144,11 @@ class Artwork(
                 RectF(margin, panel.statusHeight + 2, panel.width - margin, panel.height - margin)
             val posterW = maxOf(1, Math.round(frame.width() * panel.scale))
             val posterH = maxOf(1, Math.round(frame.height() * panel.scale))
-            val source = decodeCover(item.hero, posterW, posterH, false)
+            val source =
+                decodeEntryHero(item, posterW, posterH, false)
+                    ?: heroFile
+                        ?.takeIf { it != item.hero && it != item.originalHero }
+                        ?.let { decodeCover(it, posterW, posterH, false) }
             val mark = if (hideLogo) null else decode(item.logo, if (wide) 760 else 645, false)
             if (source == null) {
                 bounds = null
@@ -397,13 +405,15 @@ class Artwork(
                     val width = size
                     val height = size
                     val file = if (main) folder.hero else folder.previews[i]
+                    val fallbackFile =
+                        if (main) folder.originalHero else folder.previewFallbacks.getOrNull(i)
+                    val targetW = Math.ceil(width.toDouble()).toInt()
+                    val targetH = Math.ceil(height.toDouble()).toInt()
                     val b =
-                        decodeCover(
-                            file,
-                            Math.ceil(width.toDouble()).toInt(),
-                            Math.ceil(height.toDouble()).toInt(),
-                            false,
-                        )
+                        decodeCover(file, targetW, targetH, false)
+                            ?: fallbackFile
+                                ?.takeIf { it != file }
+                                ?.let { decodeCover(it, targetW, targetH, false) }
                     if (b == null) continue
                     rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
                     val corner = height * .135f
@@ -607,6 +617,10 @@ class Artwork(
     }
 
     private val context = context.applicationContext
+    private val prefs: SharedPreferences =
+        this.context.getSharedPreferences("kirakira", Context.MODE_PRIVATE)
+    private val customArtDir: File = CustomArt.dir(this.context)
+    private val embedded = EmbeddedArt(File(this.context.cacheDir, "embedded-art"))
     private val lowRam = isLowRam(this.context)
     private val main = Handler(Looper.getMainLooper())
     private val tiles = Executors.newSingleThreadExecutor(workerThreads("KiraKira-Tiles"))
@@ -646,6 +660,7 @@ class Artwork(
     @Volatile var wallpaperHardwareDrawn = false
     var wallpaper: Bitmap? = null
     var field: Bitmap? = null
+    var fieldSlot: CustomArt.WallpaperSlot? = null
     var glass: Bitmap? = null
     var litGlass: Bitmap? = null
     var halo: Bitmap? = null
@@ -702,11 +717,26 @@ class Artwork(
     // Only allocate backdrops for the current arrangement. Returning from a game
     // recreates them off the UI thread. A late result cannot refill a stopped Home.
     @Volatile private var backgroundGeneration = 0
-    @Volatile private var arrangement: Pair<PanelLayout, PanelLayout?>? = null
+    @Volatile private var arrangement: Triple<PanelLayout, PanelLayout?, Boolean>? = null
 
-    internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout?) {
-        val screens = gridLayout to heroLayout
-        if (closed || arrangement == screens) return
+    internal fun reloadWallpapers() {
+        val currentArrangement = arrangement ?: return
+        prepare(
+            currentArrangement.first,
+            currentArrangement.second,
+            swapped = currentArrangement.third,
+            force = true,
+        )
+    }
+
+    internal fun prepare(
+        gridLayout: PanelLayout,
+        heroLayout: PanelLayout?,
+        swapped: Boolean = false,
+        force: Boolean = false,
+    ) {
+        val screens = Triple(gridLayout, heroLayout, swapped)
+        if (closed || (!force && arrangement == screens)) return
         if (heroLayout == null) {
             releaseScenes()
             panel = null
@@ -718,6 +748,11 @@ class Artwork(
         val glassSize = if (gridLayout.wide) 384 else 320
         val needMaterials =
             glass == null || litGlass == null || halo == null || glass?.width != glassSize
+        val gridSlot =
+            if (heroLayout != null && swapped) CustomArt.WallpaperSlot.UPPER
+            else CustomArt.WallpaperSlot.LOWER
+        val heroSlot =
+            if (swapped) CustomArt.WallpaperSlot.LOWER else CustomArt.WallpaperSlot.UPPER
         scenes.execute(
             PriorityJob(
                 0,
@@ -728,18 +763,42 @@ class Artwork(
                     val tile = if (needMaterials) background.glass(false, glassSize) else null
                     val lit = if (needMaterials) background.glass(true, glassSize) else null
                     val pool = if (needMaterials) background.halo() else null
-                    val grid = background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
+                    val gridFile = CustomArt.resolveWallpaper(gridSlot, prefs, customArtDir)
+                    val grid =
+                        CustomArt.renderWallpaper(
+                            gridFile,
+                            gridLayout.widthPx,
+                            gridLayout.heightPx,
+                            false,
+                            palette,
+                            lowRam,
+                        ) ?: background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
                     val art =
-                        heroLayout?.let { background.backdrop(it.widthPx, it.heightPx, true) }
+                        heroLayout?.let {
+                            val heroFile = CustomArt.resolveWallpaper(heroSlot, prefs, customArtDir)
+                            CustomArt.renderWallpaper(
+                                heroFile,
+                                it.widthPx,
+                                it.heightPx,
+                                true,
+                                palette,
+                                lowRam,
+                            ) ?: background.backdrop(it.widthPx, it.heightPx, true)
+                        }
                     main.post {
                         if (closed || generation != backgroundGeneration) {
                             art?.recycle()
+                            grid.recycle()
+                            tile?.recycle()
+                            lit?.recycle()
+                            pool?.recycle()
                             return@post
                         }
                         if (tile != null) glass = tile
                         if (lit != null) litGlass = lit
                         if (pool != null) halo = pool
                         field = grid
+                        fieldSlot = gridSlot
                         recyclePaper(wallpaper)
                         wallpaperHardwareDrawn = false
                         wallpaper = art
@@ -772,6 +831,7 @@ class Artwork(
         halo = null
         if (!keepCompanion || !palette.dark) {
             field = null
+            fieldSlot = null
             glass = null
         }
         releaseScenes()
@@ -806,15 +866,27 @@ class Artwork(
 
     fun loadApps(apps: List<Entry>, pages: AppPages) = icons.loadApps(apps, pages)
 
+    internal fun mayHaveEmbeddedArt(item: Entry): Boolean = embedded.mayHaveAny(item)
+
+    internal fun coverFile(item: Entry): File? = embedded.coverFor(item)
+
+    internal fun heroFile(item: Entry): File? = embedded.heroFor(item)
+
     private fun decodeTile(item: Entry) {
         if (closed) return
         val wideGrid = arrangement?.first?.wide == true
         tiles.execute {
             var cover: Bitmap? =
-                if (item.app != null) null
-                else if (item.folder()) decodeCover(item.cover, 178, 167, false)
-                else decode(item.cover, 244, false)
-            if (item.app != null) {
+                if (item.folder()) {
+                    decodeCover(item.cover, 178, 167, false)
+                        ?: item.originalCover
+                            ?.takeIf { it != item.cover }
+                            ?.let { decodeCover(it, 178, 167, false) }
+                } else {
+                    decodeEntryCover(item, 244, false)
+                        ?: embedded.resolveCover(item)?.let { decode(it, 244, false) }
+                }
+            if (item.app != null && cover == null) {
                 try {
                     val drawable = context.packageManager.getActivityIcon(item.app.component)
                     val appBitmap = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
@@ -861,8 +933,7 @@ class Artwork(
         return cache.get(entry)?.also { it.hardwareDrawn = true }
     }
 
-    fun forget(item: Entry) {
-        icons.forget(item)
+    fun forget(item: Entry, includeTile: Boolean = true) {
         cache.remove(item)
         if (current?.item === item) {
             setCurrent(null)
@@ -870,6 +941,9 @@ class Artwork(
         val job = loading.remove(item)
         if (job != null) {
             scenes.remove(job)
+        }
+        if (includeTile) {
+            icons.invalidate(item)
         }
     }
 
@@ -896,11 +970,14 @@ class Artwork(
         loading.entries.removeIf { !isStillNeeded(it.key) && scenes.remove(it.value) }
     }
 
+    fun expectsScene(item: Entry): Boolean =
+        item.hero != null || item.logo != null || embedded.mayHaveHero(item)
+
     private fun preload(item: Entry?, priority: Int) {
         if (
             closed ||
                 item == null ||
-                item.hero == null && item.logo == null ||
+                item.hero == null && item.logo == null && !embedded.mayHaveHero(item) ||
                 loading.containsKey(item) ||
                 cache.get(item) != null
         )
@@ -913,8 +990,17 @@ class Artwork(
                 priority,
                 ++sequence,
                 {
+                    val heroFile = if (item.folder()) item.hero else embedded.heroFor(item)
                     val ready =
-                        Scene(item, layout, hideLogo, palette, ::acquireScratch, ::releaseScratch)
+                        Scene(
+                            item,
+                            layout,
+                            hideLogo,
+                            palette,
+                            ::acquireScratch,
+                            ::releaseScratch,
+                            heroFile,
+                        )
                     main.post {
                         if (!loading.remove(item, job) || !isStillNeeded(item)) {
                             ready.release()
@@ -923,7 +1009,7 @@ class Artwork(
                         if (item === wanted) setCurrent(ready)
                         cache.put(item, ready)
                         if (item === wanted) sceneReady()
-                        else if (item === neighbor) pageChanged()
+                        else if (item === neighbor && !ready.usesTile) pageChanged()
                     }
                 },
             )
@@ -975,6 +1061,23 @@ class Artwork(
                 name,
             )
         }
+
+        fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
+            decode(item.cover, max, lowRam)
+                ?: item.originalCover
+                    ?.takeIf { it != item.cover }
+                    ?.let { decode(it, max, lowRam) }
+
+        fun decodeEntryHero(
+            item: Entry,
+            targetW: Int,
+            targetH: Int,
+            lowRam: Boolean = false,
+        ): Bitmap? =
+            decodeCover(item.hero, targetW, targetH, lowRam)
+                ?: item.originalHero
+                    ?.takeIf { it != item.hero }
+                    ?.let { decodeCover(it, targetW, targetH, lowRam) }
 
         fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? =
             decode(file, lowRam) { width, height -> max.toFloat() / maxOf(width, height) }

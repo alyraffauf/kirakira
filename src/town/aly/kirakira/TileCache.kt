@@ -30,7 +30,9 @@ internal class TileCache<Icon : Any>(
     fun loadPage(browser: Browser, stride: Int) {
         val size = browser.capacity()
         val count = browser.items.size
-        budget = (size * 2 + 12).coerceIn(32, if (lowRam) 44 else 64)
+        val floor = size + Shelf.TRAY_SIZE
+        val cap = maxOf(if (lowRam) 44 else 64, floor)
+        budget = (size * 2 + 12).coerceIn(maxOf(32, floor), cap)
         visible.clear()
         browser.highlighted()?.let(visible::add)
         visible.addAll(browser.tray)
@@ -113,6 +115,13 @@ internal class TileCache<Icon : Any>(
         beginRequests()
         icons.clear()
         budget = 0
+    }
+
+    fun invalidate(item: Entry) {
+        icons.remove(item)
+        if (decoding === item) {
+            generation++
+        }
     }
 
     private fun beginRequests(preview: Preview? = null) {
