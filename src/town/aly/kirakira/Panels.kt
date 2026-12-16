@@ -205,10 +205,12 @@ class Panels(private val home: Home) {
         val icon: String,
         val name: String,
         val action: () -> Unit,
+        val active: Boolean = false,
+        val muted: Boolean = false,
     )
 
-    private fun choices(title: String, options: List<Choice>) {
-        var selected = 0
+    private fun choices(title: String, options: List<Choice>, initialSelection: Int = 0) {
+        var selected = initialSelection.coerceIn(0, (options.size - 1).coerceAtLeast(0))
         lateinit var adapter: ArrayAdapter<Choice>
         val dialog =
             showDialog { b ->
@@ -225,12 +227,15 @@ class Panels(private val home: Home) {
                             val row = super.getView(i, view, parent) as TextView
                             val option = options[i]
                             row.setText(option.name)
-                            row.contentDescription = option.name
+                            row.contentDescription =
+                                if (option.active) "${option.name}, selected" else option.name
                             row.typeface = type.bold
                             row.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34f, scale))
                             row.setSingleLine(true)
                             row.ellipsize = android.text.TextUtils.TruncateAt.END
-                            row.setTextColor(colors.ink)
+                            row.setTextColor(
+                                if (option.muted && !option.active) colors.muted else colors.ink
+                            )
                             row.setHeight(px(98, scale))
                             row.setPadding(px(36, scale), 0, px(33, scale), 0)
                             row.background =
@@ -283,7 +288,7 @@ class Panels(private val home: Home) {
         list.isFocusable = true
         list.requestFocus()
         if (options.isNotEmpty()) {
-            list.setSelection(0)
+            list.setSelection(selected)
         }
         dialog.setOnKeyListener { _, code, event ->
             if (options.isEmpty()) return@setOnKeyListener handle(dialog, code, event)
@@ -321,6 +326,7 @@ class Panels(private val home: Home) {
             "trash" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
             "trophy",
             "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
+            "timer-duotone" -> colors.accentInk
             "folder-open",
             "folder-simple-plus",
             "push-pin",
@@ -336,7 +342,11 @@ class Panels(private val home: Home) {
     }
 
     // A rescan can replace the selection, close a system folder or clear tray focus.
-    private fun shelfChoices(title: String, options: List<Choice>) {
+    private fun shelfChoices(
+        title: String,
+        options: List<Choice>,
+        initialSelection: Int = 0,
+    ) {
         val opened = home.browser.library
         val guarded =
             options.map { option ->
@@ -350,7 +360,7 @@ class Panels(private val home: Home) {
                     }
                 )
             }
-        choices(title, guarded)
+        choices(title, guarded, initialSelection)
     }
 
     private fun trayChoice(item: Entry): Choice {
@@ -417,6 +427,16 @@ class Panels(private val home: Home) {
             actions.add(Choice("arrows-out-cardinal", "Move", home::arrange))
         }
         if (item.folder()) {
+            item.system?.takeIf { it.commands.isNotEmpty() }?.let { system ->
+                val playerLabel = Players.systemPlayerName(home, system, home.prefs)
+                actions.add(
+                    Choice(
+                        "game-controller",
+                        "Emulator: $playerLabel",
+                        { chooseSystemEmulator(system) },
+                    )
+                )
+            }
             actions.add(trayChoice(item))
             actions.add(Choice("pencil-simple", "Rename folder", { nameFolder(item, null) }))
             actions.add(Choice("folder-simple-plus", "New folder", { nameFolder(null, null) }))
@@ -454,6 +474,16 @@ class Panels(private val home: Home) {
                 )
             }
             actions.add(Choice("folder-open", "Add to folder", { chooseFolder(item) }))
+            if (item.rom != null && item.system != null && item.system.commands.isNotEmpty()) {
+                val playerLabel = Players.playerName(home, item, home.prefs)
+                actions.add(
+                    Choice(
+                        "game-controller",
+                        "Emulator: $playerLabel",
+                        { chooseGameEmulator(item) },
+                    )
+                )
+            }
             if (home.hasSecondDisplay()) {
                 val currentMode = PlaySession.mode(item, home.prefs)
                 val modeLabel =
@@ -477,6 +507,74 @@ class Panels(private val home: Home) {
         shelfChoices(item.title, actions)
     }
 
+    private fun chooseSystemEmulator(system: Platform) {
+        val pm = home.packageManager
+        val entries =
+            Players.systemOptions(system, home.prefs) { Players.isCommandAvailable(pm, system, it) }
+        val options =
+            entries.map { option ->
+                val icon =
+                    when {
+                        option.active -> "check-fat-duotone"
+                        option.commandLabel == null -> "sliders-horizontal"
+                        else -> "game-controller"
+                    }
+                Choice(
+                    icon = icon,
+                    name = option.label,
+                    action = {
+                        Players.setSystemOverride(system, home.prefs, option.commandLabel)
+                        val summary =
+                            if (option.commandLabel != null && !option.installed) {
+                                option.label
+                            } else {
+                                Players.systemPlayerName(home, system, home.prefs)
+                            }
+                        home.message("Emulator: $summary")
+                    },
+                    active = option.active,
+                    muted = option.commandLabel != null && !option.installed,
+                )
+            }
+        val initial = options.indexOfFirst { it.active }.coerceAtLeast(0)
+        shelfChoices("${system.title} emulator", options, initial)
+    }
+
+    private fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)? = null) {
+        val system = item.system ?: return
+        val pm = home.packageManager
+        val entries =
+            Players.gameOptions(item, home.prefs) { Players.isCommandAvailable(pm, system, it) }
+        val options =
+            entries.map { option ->
+                val icon =
+                    when {
+                        option.active -> "check-fat-duotone"
+                        option.commandLabel == null -> "sliders-horizontal"
+                        else -> "game-controller"
+                    }
+                Choice(
+                    icon = icon,
+                    name = option.label,
+                    action = {
+                        Players.setGameOverride(item, home.prefs, option.commandLabel)
+                        val summary =
+                            if (option.commandLabel != null && !option.installed) {
+                                option.label
+                            } else {
+                                Players.playerName(home, item, home.prefs)
+                            }
+                        onUpdated?.invoke()
+                        home.message("Emulator: $summary")
+                    },
+                    active = option.active,
+                    muted = option.commandLabel != null && !option.installed,
+                )
+            }
+        val initial = options.indexOfFirst { it.active }.coerceAtLeast(0)
+        shelfChoices("Emulator", options, initial)
+    }
+
     private fun chooseDisplayMode(item: Entry) {
         val current = PlaySession.mode(item, home.prefs)
         val options =
@@ -486,15 +584,17 @@ class Panels(private val home: Home) {
                 PlaySession.Mode.BOTH to "Both screens",
             ).map { (mode, label) ->
                 Choice(
-                    if (mode == current) "check-fat-duotone" else "monitor-play-duotone",
-                    label,
-                    {
+                    icon = if (mode == current) "check-fat-duotone" else "monitor-play-duotone",
+                    name = label,
+                    action = {
                         PlaySession.setMode(item, home.prefs, mode)
                         home.message("Second screen: $label")
                     },
+                    active = mode == current,
                 )
             }
-        shelfChoices("Second screen", options)
+        val initial = options.indexOfFirst { it.active }.coerceAtLeast(0)
+        shelfChoices("Second screen", options, initial)
     }
 
     private fun artwork(game: Entry) {
@@ -698,16 +798,16 @@ class Panels(private val home: Home) {
         options.add(Choice("pencil-simple", "Enter folder path…", ::enterScreenshotFolder))
         if (!currentPath.equals(defaultDir.absolutePath, ignoreCase = true)) {
             options.add(
-                Choice("squares-four", "Use Pictures/Screenshots") {
+                Choice("squares-four", "Use Pictures/Screenshots", action = {
                     home.setScreenshotFolder(defaultDir.absolutePath)
-                }
+                })
             )
         }
         if (currentPath.isNotEmpty()) {
             options.add(
-                Choice("trash", "Clear screenshots folder") {
+                Choice("trash", "Clear screenshots folder", action = {
                     home.setScreenshotFolder(null)
-                }
+                })
             )
         }
         choices(title, options)
@@ -753,7 +853,8 @@ class Panels(private val home: Home) {
         val dismissed = AtomicBoolean(false)
         lateinit var scroll: ScrollView
         lateinit var dialog: AlertDialog
-        val actions = ArrayList<Button>(4)
+        var emulatorButton: Button? = null
+        val actions = ArrayList<Button>(5)
         var focusedIndex = 0
         val thumbViews = ArrayList<ImageView>(minOf(shots.size, MAX_STRIP_THUMBS))
 
@@ -796,10 +897,6 @@ class Panels(private val home: Home) {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 )
             style(btn, tint, colors, type, scale)
-            val idx = actions.size
-            btn.setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus) focusedIndex = idx
-            }
             btn.setOnClickListener { onClick() }
             actions.add(btn)
             return btn
@@ -809,6 +906,7 @@ class Panels(private val home: Home) {
             showDialog(onDismiss = { dismissed.set(true) }) { b ->
                 val ctx = b.context
                 resolvedOnSecond = ctx.display?.displayId != home.display.displayId
+                emulatorButton = null
                 actions.clear()
                 thumbViews.clear()
                 val scale = uiScale(ctx)
@@ -827,7 +925,7 @@ class Panels(private val home: Home) {
                 left.addView(image, leftWidth, -2)
                 home.loader.execute {
                     if (dismissed.get()) return@execute
-                    val cover = Artwork.decode(item.cover, 640) ?: return@execute
+                    val cover = Artwork.decode(home.art.coverFile(item), 640) ?: return@execute
                     if (dismissed.get()) {
                         cover.recycle()
                         return@execute
@@ -844,10 +942,66 @@ class Panels(private val home: Home) {
                 console.gravity = Gravity.CENTER
                 console.setPadding(0, px(21, scale), 0, px(1, scale))
                 left.addView(console)
-                val emulator =
-                    text(Players.playerName(home, item), px(27, scale), colors.muted, type.regular, ctx)
-                emulator.gravity = Gravity.CENTER
-                left.addView(emulator)
+                val playerLabel = Players.playerName(home, item, home.prefs)
+                if (system.commands.isNotEmpty()) {
+                    val picker = Button(ctx)
+                    picker.text = playerLabel
+                    picker.contentDescription = "Emulator: $playerLabel. Change emulator"
+                    picker.typeface = type.bold
+                    picker.setAllCaps(false)
+                    picker.setTextColor(colors.ink)
+                    picker.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(26f, scale))
+                    picker.gravity = Gravity.CENTER
+                    picker.maxLines = 2
+                    picker.ellipsize = android.text.TextUtils.TruncateAt.END
+                    picker.minWidth = 0
+                    picker.minimumWidth = 0
+                    val minH = px(56, scale).coerceAtLeast(48)
+                    picker.minHeight = minH
+                    picker.minimumHeight = minH
+                    picker.setPadding(px(22, scale), px(10, scale), px(22, scale), px(10, scale))
+                    val states = StateListDrawable()
+                    states.addState(
+                        intArrayOf(android.R.attr.state_pressed),
+                        surface(colors.buttonPress, 999),
+                    )
+                    states.addState(
+                        intArrayOf(android.R.attr.state_focused),
+                        surface(colors.buttonFocus, 999),
+                    )
+                    states.addState(intArrayOf(), surface(colors.buttonSecondary, 999))
+                    picker.background = states
+                    picker.setDefaultFocusHighlightEnabled(false)
+                    val iconSize = px(30, scale)
+                    val icon =
+                        type.glyphs.drawable(
+                            home,
+                            "game-controller",
+                            iconColor("game-controller"),
+                            iconSize,
+                        )
+                    icon.setBounds(0, 0, iconSize, iconSize)
+                    picker.setCompoundDrawables(icon, null, null, null)
+                    picker.compoundDrawablePadding = px(12, scale)
+                    picker.setOnClickListener {
+                        chooseGameEmulator(item) { details(item) }
+                    }
+                    val lp =
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            gravity = Gravity.CENTER_HORIZONTAL
+                            topMargin = px(12, scale)
+                        }
+                    left.addView(picker, lp)
+                    emulatorButton = picker
+                } else {
+                    val emulator =
+                        text(playerLabel, px(27, scale), colors.muted, type.regular, ctx)
+                    emulator.gravity = Gravity.CENTER
+                    left.addView(emulator)
+                }
                 card.addView(left, leftWidth, -2)
                 val copy = column(ctx)
                 copy.setPadding(px(48, scale), 0, px(15, scale), 0)
@@ -870,8 +1024,10 @@ class Panels(private val home: Home) {
                     }
                 } catch (_: NumberFormatException) {}
                 val playtimeMs = PlaySession.playtime(item, home.prefs)
-                if (playtimeMs > 0L) {
-                    data.add("Played " + PlaySession.formatPlaytime(playtimeMs))
+                val playCount = PlaySession.playCount(item, home.prefs)
+                val playSummary = PlaySession.formatPlayStats(playtimeMs, playCount)
+                if (playSummary.isNotEmpty()) {
+                    data.add(playSummary)
                 }
                 if (data.length() > 0) {
                     copy.addView(text(data.toString(), px(30, scale), colors.muted, type.bold, ctx))
@@ -1073,8 +1229,18 @@ class Panels(private val home: Home) {
                 }
             }
         }
-        val first = actions.first()
-        first.post { if (dialog.isShowing) focusAction(0) }
+        val firstBarIndex =
+            emulatorButton?.let {
+                actions.add(0, it)
+                1
+            } ?: 0
+        for (i in actions.indices) {
+            actions[i].setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) focusedIndex = i
+            }
+        }
+        val first = actions.getOrNull(firstBarIndex) ?: actions.first()
+        first.post { if (dialog.isShowing) focusAction(firstBarIndex) }
         val scrollStep = px(180, scale)
         dialog.setOnKeyListener { _, code, event ->
             when {
@@ -1105,6 +1271,16 @@ class Panels(private val home: Home) {
                         actions.getOrNull(focusedIndex)?.performClick()
                     }
                     true
+                }
+                code == KeyEvent.KEYCODE_BUTTON_Y -> {
+                    if (system.commands.isNotEmpty()) {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            chooseGameEmulator(item) { details(item) }
+                        }
+                        true
+                    } else {
+                        false
+                    }
                 }
                 else -> handle(dialog, code, event)
             }
@@ -1512,6 +1688,457 @@ class Panels(private val home: Home) {
                 list.setMessage(badgeLabels(rows, colors))
             },
         )
+    }
+
+    fun activityLog() {
+        val summary = ActivityLog.summarize(home.prefs, home.browser.index)
+        val nowMs = System.currentTimeMillis()
+        lateinit var scroll: ScrollView
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+
+                val heading = text("Activity log", px(43, scale), colors.ink, type.heavy, ctx)
+                heading.isAccessibilityHeading = true
+                heading.setPadding(px(36, scale), px(24, scale), px(36, scale), px(18, scale))
+                heading.setCompoundDrawablesRelative(
+                    type.glyphs.drawable(home, "timer-duotone", colors.accentInk, px(48, scale)),
+                    null,
+                    null,
+                    null,
+                )
+                heading.compoundDrawablePadding = px(20, scale)
+
+                val body = column(ctx)
+                body.setPadding(px(32, scale), px(6, scale), px(32, scale), px(20, scale))
+
+                // Summary totals strip: Total time · Games played · Sessions
+                val statsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                fun statCard(value: String, caption: String, accentValue: Boolean, gapStart: Boolean) {
+                    val card =
+                        column(ctx).apply {
+                            gravity = Gravity.CENTER
+                            background =
+                                surface(colors.tile, px(24, scale)).apply {
+                                    setStroke(px(2, scale), this@Panels.colors.hairline)
+                                }
+                            setPadding(px(20, scale), px(22, scale), px(20, scale), px(20, scale))
+                            isScreenReaderFocusable = true
+                            contentDescription = "$caption: $value"
+                        }
+                    val v =
+                        text(
+                            value,
+                            px(42, scale),
+                            if (accentValue) colors.accentInk else colors.ink,
+                            type.heavy,
+                            ctx,
+                        )
+                    v.gravity = Gravity.CENTER
+                    v.maxLines = 1
+                    v.ellipsize = android.text.TextUtils.TruncateAt.END
+                    val c = text(caption, px(26, scale), colors.muted, type.bold, ctx)
+                    c.gravity = Gravity.CENTER
+                    c.maxLines = 1
+                    c.ellipsize = android.text.TextUtils.TruncateAt.END
+                    c.setPadding(0, px(6, scale), 0, 0)
+                    card.addView(v)
+                    card.addView(c)
+                    val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    if (gapStart) lp.marginStart = px(16, scale)
+                    statsRow.addView(card, lp)
+                }
+
+                val totalTimeText =
+                    if (summary.totalPlaytimeMs > 0L) {
+                        PlaySession.formatPlaytime(summary.totalPlaytimeMs)
+                    } else {
+                        "0m"
+                    }
+                statCard(totalTimeText, "Total time", accentValue = true, gapStart = false)
+                statCard(
+                    summary.gamesPlayed.toString(),
+                    if (summary.gamesPlayed == 1) "Game played" else "Games played",
+                    accentValue = false,
+                    gapStart = true,
+                )
+                statCard(
+                    summary.totalSessions.toString(),
+                    if (summary.totalSessions == 1) "Session" else "Sessions",
+                    accentValue = false,
+                    gapStart = true,
+                )
+                body.addView(
+                    statsRow,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+
+                fun addSectionTitle(label: String) {
+                    val header = text(label, px(34, scale), colors.ink, type.heavy, ctx)
+                    header.isAccessibilityHeading = true
+                    header.setPadding(px(6, scale), px(30, scale), px(6, scale), px(12, scale))
+                    body.addView(header)
+                }
+
+                fun addEntryRow(
+                    primary: String,
+                    secondary: String,
+                    rightPrimary: String,
+                    rightSecondary: String,
+                    accentRight: Boolean,
+                    description: String,
+                ) {
+                    val row =
+                        LinearLayout(ctx).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            background =
+                                surface(colors.tile, px(22, scale)).apply {
+                                    setStroke(px(2, scale), this@Panels.colors.hairline)
+                                }
+                            setPadding(px(26, scale), px(18, scale), px(26, scale), px(18, scale))
+                            isScreenReaderFocusable = true
+                            contentDescription = description
+                        }
+                    val leftCol = column(ctx)
+                    val titleView = text(primary, px(31, scale), colors.ink, type.bold, ctx)
+                    titleView.maxLines = 1
+                    titleView.ellipsize = android.text.TextUtils.TruncateAt.END
+                    leftCol.addView(titleView)
+                    if (secondary.isNotEmpty()) {
+                        val subView = text(secondary, px(25, scale), colors.muted, type.regular, ctx)
+                        subView.maxLines = 1
+                        subView.ellipsize = android.text.TextUtils.TruncateAt.END
+                        subView.setPadding(0, px(4, scale), 0, 0)
+                        leftCol.addView(subView)
+                    }
+                    val leftLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    leftLp.marginEnd = px(20, scale)
+                    row.addView(leftCol, leftLp)
+
+                    val rightCol = column(ctx).apply { gravity = Gravity.END }
+                    val rpView =
+                        text(
+                            rightPrimary,
+                            px(31, scale),
+                            if (accentRight) colors.accentInk else colors.ink,
+                            type.heavy,
+                            ctx,
+                        )
+                    rpView.gravity = Gravity.END
+                    rpView.maxLines = 1
+                    rightCol.addView(rpView)
+                    if (rightSecondary.isNotEmpty()) {
+                        val rsView =
+                            text(rightSecondary, px(24, scale), colors.muted, type.regular, ctx)
+                        rsView.gravity = Gravity.END
+                        rsView.maxLines = 1
+                        rsView.setPadding(0, px(4, scale), 0, 0)
+                        rightCol.addView(rsView)
+                    }
+                    row.addView(
+                        rightCol,
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ),
+                    )
+                    val rowLp =
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        )
+                    rowLp.bottomMargin = px(12, scale)
+                    body.addView(row, rowLp)
+                }
+
+                if (summary.mostPlayed.isEmpty() && summary.recentSessions.isEmpty()) {
+                    val empty =
+                        text(
+                            "No play sessions recorded yet. Launch any game or app to start" +
+                                " tracking your playtime.",
+                            px(32, scale),
+                            colors.muted,
+                            type.regular,
+                            ctx,
+                        )
+                    empty.gravity = Gravity.CENTER
+                    empty.setPadding(px(28, scale), px(54, scale), px(28, scale), px(42, scale))
+                    body.addView(empty)
+                } else {
+                    if (summary.mostPlayed.isNotEmpty()) {
+                        addSectionTitle("Most played")
+                        val topLimit = 15
+                        for ((i, stat) in summary.mostPlayed.take(topLimit).withIndex()) {
+                            val timeLabel =
+                                if (stat.playtimeMs > 0L) PlaySession.formatPlaytime(stat.playtimeMs)
+                                else "<1m"
+                            val countLabel =
+                                when (stat.playCount) {
+                                    0 -> ""
+                                    1 -> "1 session"
+                                    else -> "${stat.playCount} sessions"
+                                }
+                            val desc =
+                                buildString {
+                                    append("${i + 1}. ${stat.title}")
+                                    if (stat.system.isNotEmpty()) append(", ${stat.system}")
+                                    append(", $timeLabel")
+                                    if (countLabel.isNotEmpty()) append(", $countLabel")
+                                }
+                            addEntryRow(
+                                primary = stat.title,
+                                secondary = stat.system,
+                                rightPrimary = timeLabel,
+                                rightSecondary = countLabel,
+                                accentRight = true,
+                                description = desc,
+                            )
+                        }
+                        if (summary.mostPlayed.size > topLimit) {
+                            val extra = summary.mostPlayed.size - topLimit
+                            val more =
+                                text(
+                                    "+ $extra more ${if (extra == 1) "title" else "titles"}",
+                                    px(26, scale),
+                                    colors.muted,
+                                    type.bold,
+                                    ctx,
+                                )
+                            more.setPadding(px(8, scale), px(4, scale), px(8, scale), px(8, scale))
+                            body.addView(more)
+                        }
+                    }
+
+                    if (summary.recentSessions.isNotEmpty()) {
+                        addSectionTitle("Recent sessions")
+                        val recentLimit = 50
+                        for (session in summary.recentSessions.take(recentLimit)) {
+                            val whenText = ActivityLog.formatSessionTime(session.startedAt, nowMs)
+                            val sub =
+                                listOf(whenText, session.system)
+                                    .filter { it.isNotEmpty() }
+                                    .joinToString("  ·  ")
+                            val dur = PlaySession.formatPlaytime(session.durationMs)
+                            val desc =
+                                buildString {
+                                    append(session.title)
+                                    if (sub.isNotEmpty()) append(", $sub")
+                                    append(", $dur")
+                                }
+                            addEntryRow(
+                                primary = session.title,
+                                secondary = sub,
+                                rightPrimary = dur,
+                                rightSecondary = "",
+                                accentRight = false,
+                                description = desc,
+                            )
+                        }
+                    }
+                }
+
+                scroll = ScrollView(ctx)
+                scroll.addView(body)
+                scroll.setDefaultFocusHighlightEnabled(false)
+                scroll.setFocusable(false)
+                scroll.setVerticalScrollBarEnabled(true)
+
+                b.setCustomTitle(heading)
+                    .setView(scroll)
+                    .setPositiveButton("Close", null)
+            }
+
+        val scale = uiScale(dialog.context)
+        val hasActivity = summary.mostPlayed.isNotEmpty() || summary.recentSessions.isNotEmpty()
+        boundWindow(
+            dialog,
+            px(1480, scale),
+            if (hasActivity) px(920, scale) else ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        val closeButton = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        closeButton?.post { if (dialog.isShowing) closeButton.requestFocusFromTouch() }
+        val scrollStep = px(180, scale)
+        val pageStep = px(480, scale)
+        dialog.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroll.smoothScrollBy(0, dy)
+                        } else {
+                            scroll.scrollBy(0, dy)
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BUTTON_L1,
+                KeyEvent.KEYCODE_BUTTON_L2,
+                KeyEvent.KEYCODE_PAGE_UP,
+                KeyEvent.KEYCODE_BUTTON_R1,
+                KeyEvent.KEYCODE_BUTTON_R2,
+                KeyEvent.KEYCODE_PAGE_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val up =
+                            code == KeyEvent.KEYCODE_BUTTON_L1 ||
+                                code == KeyEvent.KEYCODE_BUTTON_L2 ||
+                                code == KeyEvent.KEYCODE_PAGE_UP
+                        val dy = if (up) -pageStep else pageStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroll.smoothScrollBy(0, dy)
+                        } else {
+                            scroll.scrollBy(0, dy)
+                        }
+                    }
+                    true
+                }
+                else -> handle(dialog, code, event)
+            }
+        }
+    }
+
+    fun updateAvailable(current: UpdateCheck.SemVer, release: UpdateCheck.Release) {
+        lateinit var scroll: ScrollView
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+                val root = column(ctx)
+                root.setPadding(px(42, scale), px(34, scale), px(42, scale), px(16, scale))
+
+                val heading = text("Update available", px(48, scale), colors.ink, type.heavy, ctx)
+                heading.isAccessibilityHeading = true
+                root.addView(heading)
+
+                val versions =
+                    text(
+                        "KiraKira $current  →  ${release.version}",
+                        px(34, scale),
+                        colors.accentInk,
+                        type.bold,
+                        ctx,
+                    )
+                versions.contentDescription =
+                    "Current version $current, new version ${release.version}"
+                versions.setPadding(0, px(8, scale), 0, px(18, scale))
+                root.addView(versions)
+
+                val notesColumn = column(ctx)
+                notesColumn.setPadding(0, 0, px(12, scale), px(8, scale))
+                if (release.apkUrl == null) {
+                    val fallback =
+                        text(
+                            "Direct APK download wasn’t found on this release. Open the release page to download.",
+                            px(30, scale),
+                            colors.muted,
+                            type.bold,
+                            ctx,
+                        )
+                    fallback.setPadding(0, 0, 0, px(18, scale))
+                    notesColumn.addView(fallback)
+                }
+                val notes =
+                    text(
+                        release.formattedNotes,
+                        px(32, scale),
+                        colors.ink,
+                        type.regular,
+                        ctx,
+                    )
+                notes.isScreenReaderFocusable = true
+                notesColumn.addView(notes)
+
+                scroll = ScrollView(ctx)
+                scroll.addView(notesColumn)
+                scroll.setDefaultFocusHighlightEnabled(false)
+                scroll.isFocusable = false
+                scroll.isVerticalScrollBarEnabled = true
+                root.addView(
+                    scroll,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+
+                b.setView(root).setNegativeButton("Later", null)
+                if (release.apkUrl != null) {
+                    b.setPositiveButton("Download APK") { _, _ ->
+                        openReleaseUrl(release.apkUrl, release.tagName, allowDownloadHost = true)
+                    }
+                        .setNeutralButton("Release page") { _, _ ->
+                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                        }
+                } else {
+                    b.setPositiveButton("Release page") { _, _ ->
+                        openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                    }
+                }
+            }
+        val scale = uiScale(dialog.context)
+        boundWindow(dialog, px(1400, scale))
+        val actions =
+            listOfNotNull(
+                dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
+                dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE),
+            ).filter { it.visibility == View.VISIBLE }
+        val initial =
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.takeIf {
+                it.visibility == View.VISIBLE
+            } ?: actions.firstOrNull()
+        initial?.post { if (dialog.isShowing) initial.requestFocusFromTouch() }
+        val scrollStep = px(180, scale)
+        dialog.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && actions.isNotEmpty()) {
+                        val index = actions.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
+                        val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                        actions[(index + step).coerceIn(actions.indices)].requestFocusFromTouch()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroll.smoothScrollBy(0, dy)
+                        } else {
+                            scroll.scrollBy(0, dy)
+                        }
+                    }
+                    true
+                }
+                else -> handle(dialog, code, event)
+            }
+        }
+    }
+
+    private fun openReleaseUrl(url: String, expectedTag: String, allowDownloadHost: Boolean) {
+        val trusted =
+            if (allowDownloadHost) UpdateCheck.isTrustedDownloadUrl(url, expectedTag)
+            else UpdateCheck.isTrustedReleaseUrl(url, expectedTag)
+        if (!trusted) {
+            home.message("Blocked untrusted release link.")
+            return
+        }
+        try {
+            home.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            home.message("No browser is available to open this link.")
+        } catch (_: SecurityException) {
+            home.message("Android blocked opening this link.")
+        }
     }
 
     fun disconnect() {

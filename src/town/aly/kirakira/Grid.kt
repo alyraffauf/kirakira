@@ -8,10 +8,14 @@ import android.view.*
 import kotlin.math.abs
 import town.aly.kirakira.Studio.Companion.WHITE
 
-class Grid(context: Context, private val home: Home, private val wide: Boolean) :
+class Grid internal constructor(
+    context: Context,
+    private val home: Home,
+    internal val panel: PanelLayout,
+) :
     android.widget.FrameLayout(context) {
+    private val wide = panel.wide
     private val tray: QuickTray
-    internal val panel = PanelLayout.forWindow(context, wide)
     private val toolbar = Bloom(home.palette, PanelLayout.BAR_HEIGHT)
     private val toolStep = panel.toolStep
     private val toolbarHalf = panel.toolbarHalf
@@ -132,10 +136,11 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     fun selected() {
         if (!committing && !(dragging && browser.moving())) cancelGesture()
-        val oldTile = tile
+        val oldTiles = tiles
         tiles = browser.layout
         val folder = oldTab != browser.tab
-        val jump = oldStart != browser.start() || folder || oldTile != tile
+        val layoutChanged = oldTiles !== tiles
+        val jump = oldStart != browser.start() || folder || layoutChanged
         val now = SystemClock.uptimeMillis()
         val x = x(browser.cursor)
         val y = y(browser.cursor)
@@ -143,7 +148,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             previousPage = if (oldStart < 0) 0 else oldStart / browser.capacity()
             pageSign =
                 if (turnDirection != 0) turnDirection
-                else if (folder || oldTile != tile) 0
+                else if (folder || layoutChanged) 0
                 else Integer.compare(browser.start(), oldStart)
             sourceX = if (oldStart < 0) logicalWidth / 2 else if (browser.overview()) x else selection.toX
             sourceY = if (oldStart < 0) logicalHeight / 2 else if (browser.overview()) y else selection.toY
@@ -488,8 +493,12 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             if (i == 0 && !browser.overview()) {
                 name = "arrow-left-bold"
             }
-            if (i == 6 && home.dense) {
-                name = "grid-four-fill"
+            if (i == 6) {
+                when (home.density) {
+                    TileLayout.Density.LARGE -> name = "squares-four"
+                    TileLayout.Density.MEDIUM -> name = "dots-nine-bold"
+                    TileLayout.Density.COMPACT -> name = "grid-four-fill"
+                }
             }
             val focusedTool = i == home.tool
             val baseSize = (if (i == 3) 82 else if (i == 0 || i == 6) 65 else 68).toFloat()
@@ -516,7 +525,10 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
             else home.art.glass
         draw.icon(c, home.art, item, base, colors, x, y, r)
         if (item.favorite) {
-            draw.heart(c, x + r - 12, y - r + 14, 19f, colors)
+            val heartSize = minOf(19f, r * .30f)
+            val insetX = minOf(12f, r * .19f)
+            val insetY = minOf(14f, r * .22f)
+            draw.heart(c, x + r - insetX, y - r + insetY, heartSize, colors)
         }
     }
 
@@ -690,8 +702,13 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
 
     private fun toolLabel(index: Int): String {
         if (index == 0 && !browser.overview()) return "Library"
-        if (index == 6 && home.dense) return "Larger tiles"
+        if (index == 6) return "Grid size: ${home.density.label}"
         return TOOLS[index]
+    }
+
+    @Suppress("DEPRECATION")
+    fun announceDensity(text: String) {
+        announceForAccessibility(text)
     }
 
     override fun getAccessibilityNodeProvider(): CanvasAccess = access
@@ -717,8 +734,9 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 val left = if (i == 0) logicalWidth / 2 - toolbarHalf else toolX(i) - toolStep / 2
                 val right = if (i == TOOLS.lastIndex) logicalWidth / 2 + toolbarHalf else toolX(i) + toolStep / 2
                 val name = toolLabel(i)
+                val key = if (i == 6) "tool/grid" else "tool/$name"
                 val control =
-                    out.add("tool/" + name, name, left, 0f, right, 132f, { home.shortcut(index) })
+                    out.add(key, name, left, 0f, right, 132f, { home.shortcut(index) })
                         .selected(home.tool == i)
                 if (index == 0) control.extra("Menu", home.pages::menu)
             }
@@ -1294,7 +1312,7 @@ class Grid(context: Context, private val home: Home, private val wide: Boolean) 
                 "All games",
                 "Search",
                 "Apps",
-                "Smaller tiles",
+                "Grid size",
             )
     }
 }

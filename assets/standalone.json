@@ -1,12 +1,10 @@
 {
   "emulators": {
     "AZAHAR-RF": [
-      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity",
-      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity"
+      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity"
     ],
     "AZAHAR": [
-      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity",
-      "io.github.rfandango.azahar/org.citra.citra_emu.activities.EmulationActivity"
+      "org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity"
     ],
     "SEEDLESSDS": ["com.seedlessds.app/.LaunchGame"],
     "MELONDS": [
@@ -29,19 +27,49 @@
     ]
   },
   "systems": [
-    {"id":"n3ds", "banner":"ultra sun", "name":"Nintendo 3DS", "extensions":"zcci cci cia 3ds 3dsx cxi zcxi", "dual":true, "label":"Azahar RF", "command":"%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%"},
-    {"id":"nds", "banner":"chrono trigger", "name":"Nintendo DS", "extensions":"nds zip", "dual":true, "achievements":18, "label":"SeedlessDS", "command":"%EMULATOR_SEEDLESSDS% %EXTRA_rom_path%=%ROM%"},
-    {"id":"gba", "banner":"mother 3", "name":"Game Boy Advance", "extensions":"gba zip 7z", "achievements":5, "label":"mGBA", "core":"mgba"},
-    {"id":"gbc", "banner":"gold version", "name":"Game Boy Color", "extensions":"gbc zip 7z", "achievements":6, "label":"Gambatte", "core":"gambatte"},
-    {"id":"gb", "banner":"dream land 2", "name":"Game Boy", "extensions":"gb zip 7z", "achievements":4, "label":"Gambatte", "core":"gambatte"},
-    {"id":"n64", "banner":"ocarina of time", "name":"Nintendo 64", "extensions":"n64 z64 v64 zip", "achievements":2, "label":"Joey64", "command":"%EMULATOR_JOEY64% %DATA%=%ROMSAF%"},
-    {"id":"snes", "banner":"yoshi's island", "name":"Super Nintendo Entertainment System", "extensions":"smc sfc zip 7z", "achievements":3, "label":"Snes9x", "core":"snes9x"},
-    {"id":"nes", "name":"Nintendo Entertainment System", "extensions":"nes zip 7z", "achievements":7, "label":"Nestopia", "core":"nestopia"},
-    {"id":"psx", "name":"PlayStation", "extensions":"bin chd cue iso m3u pbp", "label":"DuckStation", "command":"%EMULATOR_DUCKSTATION% %EXTRA_bootPath%=%ROM%"},
+    {"id":"n3ds", "banner":"ultra sun", "name":"Nintendo 3DS", "extensions":"zcci cci cia 3ds 3dsx cxi zcxi", "dual":true, "label":"Azahar RF", "command":"%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%", "commands":[
+      {"label":"Azahar (Standalone)", "command":"%EMULATOR_AZAHAR% %DATA%=%ROMSAF%"}
+    ]},
+    {"id":"nds", "banner":"chrono trigger", "name":"Nintendo DS", "extensions":"nds zip", "dual":true, "achievements":18, "label":"SeedlessDS", "command":"%EMULATOR_SEEDLESSDS% %EXTRA_rom_path%=%ROM%", "commands":[
+      {"label":"melonDS (Standalone)", "command":"%EMULATOR_MELONDS% %DATA%=%ROMSAF%"},
+      {"label":"DraStic (Standalone)", "command":"%EMULATOR_DRASTIC% %DATA%=%ROMSAF%"},
+      {"label":"melonDS DS", "core":"melondsds"}
+    ]},
+    {"id":"gba", "banner":"mother 3", "name":"Game Boy Advance", "extensions":"gba zip 7z", "achievements":5, "label":"mGBA", "core":"mgba", "commands":[
+      {"label":"gpSP", "core":"gpsp"},
+      {"label":"VBA-M", "core":"vbam"}
+    ]},
+    {"id":"gbc", "banner":"gold version", "name":"Game Boy Color", "extensions":"gbc zip 7z", "achievements":6, "label":"Gambatte", "core":"gambatte", "commands":[
+      {"label":"SameBoy", "core":"sameboy"},
+      {"label":"mGBA", "core":"mgba"}
+    ]},
+    {"id":"gb", "banner":"dream land 2", "name":"Game Boy", "extensions":"gb zip 7z", "achievements":4, "label":"Gambatte", "core":"gambatte", "commands":[
+      {"label":"SameBoy", "core":"sameboy"},
+      {"label":"mGBA", "core":"mgba"}
+    ]},
+    {"id":"n64", "banner":"ocarina of time", "name":"Nintendo 64", "extensions":"n64 z64 v64 zip", "achievements":2, "label":"Joey64", "command":"%EMULATOR_JOEY64% %DATA%=%ROMSAF%", "commands":[
+      {"label":"Mupen64Plus-Next", "core":"mupen64plus_next_gles3"}
+    ]},
+    {"id":"snes", "banner":"yoshi's island", "name":"Super Nintendo Entertainment System", "extensions":"smc sfc zip 7z", "achievements":3, "label":"Snes9x", "core":"snes9x", "commands":[
+      {"label":"bsnes", "core":"bsnes"},
+      {"label":"Mesen-S", "core":"mesen-s"}
+    ]},
+    {"id":"nes", "name":"Nintendo Entertainment System", "extensions":"nes zip 7z", "achievements":7, "label":"Nestopia", "core":"nestopia", "commands":[
+      {"label":"FCEUmm", "core":"fceumm"},
+      {"label":"Mesen", "core":"mesen"}
+    ]},
+    {"id":"psx", "name":"PlayStation", "extensions":"bin chd cue iso m3u pbp", "label":"DuckStation", "command":"%EMULATOR_DUCKSTATION% %EXTRA_bootPath%=%ROM%", "commands":[
+      {"label":"SwanStation", "core":"swanstation"},
+      {"label":"PCSX ReARMed", "core":"pcsx_rearmed"}
+    ]},
     {"id":"ps2", "name":"PlayStation 2", "extensions":"chd cso gz iso", "label":"NetherSX2", "command":"%EMULATOR_NETHERSX2% %EXTRA_bootPath%=%ROM%"},
-    {"id":"psp", "name":"PlayStation Portable", "extensions":"chd cso iso pbp", "label":"PPSSPP", "command":"%EMULATOR_PPSSPP% %DATA%=%ROMSAF%"},
+    {"id":"psp", "name":"PlayStation Portable", "extensions":"chd cso iso pbp", "label":"PPSSPP", "command":"%EMULATOR_PPSSPP% %DATA%=%ROMSAF%", "commands":[
+      {"label":"PPSSPP (RetroArch)", "core":"ppsspp"}
+    ]},
     {"id":"gc", "name":"Nintendo GameCube", "extensions":"ciso gcm gcz iso m3u rvz wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
     {"id":"wii", "name":"Nintendo Wii", "extensions":"ciso gcz iso m3u rvz wbfs wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
-    {"id":"dreamcast", "name":"Sega Dreamcast", "extensions":"cdi chd cue gdi m3u", "label":"Flycast", "command":"%EMULATOR_FLYCAST% %DATA%=%ROMSAF%"}
+    {"id":"dreamcast", "name":"Sega Dreamcast", "extensions":"cdi chd cue gdi m3u", "label":"Flycast", "command":"%EMULATOR_FLYCAST% %DATA%=%ROMSAF%", "commands":[
+      {"label":"Flycast (RetroArch)", "core":"flycast"}
+    ]}
   ]
 }

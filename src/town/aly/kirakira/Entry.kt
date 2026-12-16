@@ -19,12 +19,15 @@ class Entry {
     var hero: File? = null
     var ambient: File? = null
     var logo: File? = null
+    var manual: File? = null
     val previews: MutableList<File> = ArrayList(4)
     val screenshots: MutableList<File> = ArrayList()
     var favorite = false
     var hideLogo = false
     var count = 0
     var lastPlayed = 0L
+    var playtime = 0L
+    var playCount = 0
 
     fun folder(): Boolean = app == null && rom == null
 

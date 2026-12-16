@@ -90,7 +90,8 @@ internal class PagePainter(context: Context, colors: Palette) {
 
     fun tone(glyph: String): Int =
         when (glyph) {
-            "sparkle-duotone" -> accent
+            "sparkle-duotone",
+            "timer-duotone" -> accent
             "monitor-play-duotone",
             "moon-stars-duotone",
             "squares-four-fill",
@@ -108,6 +109,7 @@ internal class PagePainter(context: Context, colors: Palette) {
             "heart-fill",
             "minus-circle" -> colors.toolbar[1]
             "link-bold" -> highlight
+            "grid-four-fill" -> colors.toolbar[6]
             else -> muted
         }
 
