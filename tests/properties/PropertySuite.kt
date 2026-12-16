@@ -21,6 +21,7 @@ object PropertySuite {
                 "updates" to UpdateCheckProperties::run,
                 "players" to PlayerProperties::run,
                 "scaling" to DisplayScalingProperties::run,
+                "activity" to ActivityProperties::run,
             )
         require(selected == "all" || selected in suites) { "Choose a suite from ${suites.keys}" }
         for ((name, run) in suites) {

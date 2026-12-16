@@ -793,6 +793,8 @@ class Library {
                         prefs.getBoolean("star/${item.key}", defaultFav)
                     }
                 }
+            item.playtime = PlaySession.playtime(item, prefs)
+            item.playCount = PlaySession.playCount(item, prefs)
             if (item.rom == null) return
             item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
             item.lastPlayed = prefs.getLong("play/" + item.key, 0L)

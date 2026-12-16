@@ -26,6 +26,8 @@ class Companion : Activity() {
     private var badgeError: String? = null
     private var badgeScroll: ScrollView? = null
     private var list: TextView? = null
+    private var trackerId = 0L
+    private var suppressFinishOnDestroy = false
     private var infoOverlay: FrameLayout? = null
     private var infoTab: CompanionManual.Tab = CompanionManual.Tab.INFO
     private var manualSession: ManualSession? = null
@@ -35,7 +37,6 @@ class Companion : Activity() {
     private var manualNextButton: Button? = null
     private var manualZoomButton: Button? = null
     private var manualPageLabel: TextView? = null
-    private var lastRecordedElapsed = 0L
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(state: Bundle?) {
@@ -56,6 +57,7 @@ class Companion : Activity() {
         item = entry
         home.companion = this
         started = intent.getLongExtra("started", SystemClock.uptimeMillis())
+        trackerId = intent.getLongExtra("trackerId", 0L)
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         window.setBackgroundDrawable(null)
         light = CompanionLight(this)
@@ -123,19 +125,41 @@ class Companion : Activity() {
         tick.run()
     }
 
-    private fun recordPlaytime() {
-        if (!::home.isInitialized || !::item.isInitialized) return
-        val elapsed = maxOf(0L, SystemClock.uptimeMillis() - started)
-        val delta = elapsed - lastRecordedElapsed
-        if (delta > 0L) {
-            lastRecordedElapsed = elapsed
-            PlaySession.recordPlaytime(item, home.prefs, delta)
+    private fun flushPlaytime() {
+        if (!::home.isInitialized || !::item.isInitialized || trackerId <= 0L) return
+        home.sessionTracker.flush(
+            trackerId,
+            home.prefs,
+            SystemClock.uptimeMillis(),
+            System.currentTimeMillis(),
+            item,
+        )
+    }
+
+    internal fun finishSession() {
+        if (!::home.isInitialized || !::item.isInitialized || trackerId <= 0L) return
+        val recorded =
+            home.sessionTracker.finish(
+                id = trackerId,
+                prefs = home.prefs,
+                nowUptimeMs = SystemClock.uptimeMillis(),
+                nowWallMs = System.currentTimeMillis(),
+                requirePaused = false,
+            ) { key ->
+                if (home.browser.loaded()) home.browser.index[key] else null
+            }
+        if (recorded != null) {
+            home.onSessionRecorded(recorded)
         }
     }
 
     override fun onStop() {
         visible = false
-        recordPlaytime()
+        if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
+            finishSession()
+        } else if (!suppressFinishOnDestroy) {
+            flushPlaytime()
+        }
         closeManualSession()
         dismissFavorite()
         if (::light.isInitialized) {
@@ -146,7 +170,11 @@ class Companion : Activity() {
     }
 
     override fun onDestroy() {
-        recordPlaytime()
+        if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
+            finishSession()
+        } else if (!suppressFinishOnDestroy) {
+            flushPlaytime()
+        }
         closeManualSession()
         loading = false
         handler.removeCallbacksAndMessages(null)
@@ -417,7 +445,8 @@ class Companion : Activity() {
         val type = view.draw
         val side = ((view.panel.inset + 68) * scale).roundToInt()
         val sessionElapsed = maxOf(0L, SystemClock.uptimeMillis() - started)
-        val pendingDelta = maxOf(0L, sessionElapsed - lastRecordedElapsed)
+        val flushed = home.sessionTracker.active?.takeIf { it.id == trackerId }?.flushedMs ?: 0L
+        val pendingDelta = maxOf(0L, sessionElapsed - flushed)
         val totalPlaytimeMs = PlaySession.playtime(item, home.prefs) + pendingDelta
         val emulatorName = if (item.rom != null) Players.playerName(home, item) else ""
         val info = CompanionManual.buildGameInfo(item, emulatorName, totalPlaytimeMs)
@@ -960,8 +989,15 @@ class Companion : Activity() {
         private var owner: WeakReference<Home> = WeakReference(null)
         private var serial = 0L
 
-        fun start(home: Home, item: Entry, running: String, lower: Display) {
-            if (lower.displayId == Display.DEFAULT_DISPLAY || !lower.isValid()) return
+        fun start(
+            home: Home,
+            item: Entry,
+            running: String,
+            lower: Display,
+            startedUptime: Long = SystemClock.uptimeMillis(),
+            trackerId: Long = 0L,
+        ): Boolean {
+            if (lower.displayId == Display.DEFAULT_DISPLAY || !lower.isValid()) return false
             close(home)
             owner = WeakReference(home)
             val intent =
@@ -973,15 +1009,20 @@ class Companion : Activity() {
                     .putExtra("session", ++serial)
                     .putExtra("key", item.key)
                     .putExtra("running", running)
-                    .putExtra("started", SystemClock.uptimeMillis())
-            try {
+                    .putExtra("started", startedUptime)
+                    .putExtra("trackerId", trackerId)
+            return try {
                 home.startActivity(intent, options(lower.displayId))
+                true
             } catch (e: ActivityNotFoundException) {
                 close(home)
+                false
             } catch (e: SecurityException) {
                 close(home)
+                false
             } catch (e: IllegalArgumentException) {
                 close(home)
+                false
             }
         }
 
@@ -991,8 +1032,23 @@ class Companion : Activity() {
         fun close(home: Home) {
             if (owner.get() !== home) return
             owner.clear()
-            if (home.companion != null) {
-                home.companion?.finishAndRemoveTask()
+            val activeCompanion = home.companion
+            if (activeCompanion != null) {
+                activeCompanion.finishSession()
+                activeCompanion.finishAndRemoveTask()
+                home.companion = null
+            }
+        }
+
+        fun detachForRecreation(home: Home) {
+            if (owner.get() !== home) return
+            owner.clear()
+            val activeCompanion = home.companion
+            if (activeCompanion != null) {
+                activeCompanion.suppressFinishOnDestroy = true
+                activeCompanion.flushPlaytime()
+                home.sessionTracker.cancel()
+                activeCompanion.finishAndRemoveTask()
                 home.companion = null
             }
         }

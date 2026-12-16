@@ -6,9 +6,10 @@ import kotlin.math.abs
 
 /** Home and each folder have independent positions. A move is a preview until confirmed. */
 class Browser {
-    enum class SortOrder {
-        TITLE,
-        RECENT,
+    enum class SortOrder(val label: String) {
+        TITLE("Title"),
+        RECENT("Recent"),
+        PLAYTIME("Most played"),
     }
 
     // ES-DE identifiers cannot contain a colon. Keep raw system keys distinct from UI routes.
@@ -207,6 +208,12 @@ class Browser {
                 compareByDescending<Entry> { it.lastPlayed }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            SortOrder.PLAYTIME ->
+                compareByDescending<Entry> { it.playtime }
+                    .thenByDescending { it.playCount }
+                    .thenByDescending { it.lastPlayed }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         }
 
     fun contents(folder: String): List<Entry> {
@@ -214,7 +221,7 @@ class Browser {
         val platform = index[folder]?.system ?: return pins
         val raw = gamesBySystem[platform].orEmpty()
         val games =
-            if (sortOrder == SortOrder.RECENT) raw.sortedWith(itemComparator())
+            if (sortOrder != SortOrder.TITLE) raw.sortedWith(itemComparator())
             else raw
         if (pins.isEmpty()) return games
         val pinned = pins.toHashSet()

@@ -13,6 +13,7 @@ internal class PageItem(
     val icon: String,
     val label: String,
     val toggle: Boolean? = null,
+    val value: String? = null,
     val theme: Palette.Theme? = null,
     val destination: Page? = null,
     val select: () -> Unit,
@@ -76,7 +77,12 @@ internal class LauncherPages(private val home: Home) {
             when (page) {
                 Page.CONTROLS -> "Done"
                 Page.COMPANION -> "Toggle"
-                Page.LIBRARY -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Rescan"
+                Page.LIBRARY ->
+                    when {
+                        items.getOrNull(index)?.toggle != null -> "Toggle"
+                        items.getOrNull(index)?.value != null -> "Change"
+                        else -> "Rescan"
+                    }
                 Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
                 Page.LIGHT,
                 Page.DARK,
@@ -153,6 +159,7 @@ internal class LauncherPages(private val home: Home) {
                     },
                     PageItem("magnifying-glass-bold", "Search") { leave(home.panels::search) },
                     PageItem("squares-four-fill", "Apps") { leave { home.tab(Browser.APPS) } },
+                    PageItem("timer-duotone", "Activity log") { leave(home.panels::activityLog) },
                     PageItem("folder-simple-plus", "New folder") {
                         leave { home.panels.nameFolder(null, null) }
                     },
@@ -209,8 +216,8 @@ internal class LauncherPages(private val home: Home) {
                     },
                     PageItem(
                         "clock-counter-clockwise-bold",
-                        "Sort games by recent",
-                        home.browser.sortOrder == Browser.SortOrder.RECENT,
+                        "Sort games",
+                        value = home.browser.sortOrder.label,
                     ) {
                         home.toggleSortOrder()
                     },
@@ -355,6 +362,8 @@ internal class LauncherPages(private val home: Home) {
                     cycleMode(dx)
                 } else if (page == Page.APPEARANCE && index == GRID_SIZE_INDEX && dx != 0) {
                     cycleDensity(dx)
+                } else if (page == Page.LIBRARY && items.getOrNull(index)?.value != null && dx != 0) {
+                    home.toggleSortOrder(dx)
                 } else {
                     val previous = index
                     nav.move(dx, if (page?.isPalette == true) dx + dy else dy, items.size, layout)
