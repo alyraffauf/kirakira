@@ -1438,6 +1438,14 @@ class Scraper(private val home: Home) {
                             null
                         }
                     if (parsed != null) {
+                        if (parsed.metadata.isNotEmpty() && shouldContinue()) {
+                            val saved = store.saveMetadata(system.folder, relPath, parsed.metadata)
+                            val merged = ScraperStore.mergeMetadata(entry.metadata, saved)
+                            if (merged != entry.metadata) {
+                                scrapedMeta = saved
+                                metadataUpdated = true
+                            }
+                        }
                         if (needCover && shouldContinue()) {
                             downloadAndSave(ScraperStore.Slot.COVER, parsed.cover, "ScreenScraper", ssLimiter)?.let {
                                 coverFile = it
@@ -1457,14 +1465,6 @@ class Scraper(private val home: Home) {
                                 logoFile = it
                                 logoUpdated = true
                                 needLogo = false
-                            }
-                        }
-                        if (parsed.metadata.isNotEmpty() && shouldContinue()) {
-                            val saved = store.saveMetadata(system.folder, relPath, parsed.metadata)
-                            val merged = ScraperStore.mergeMetadata(entry.metadata, saved)
-                            if (merged != entry.metadata) {
-                                scrapedMeta = saved
-                                metadataUpdated = true
                             }
                         }
                     }

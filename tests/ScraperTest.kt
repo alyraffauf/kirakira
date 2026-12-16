@@ -699,6 +699,40 @@ object ScraperTest {
             "Expected backoff retries honoring Retry-After on media download, calls=$mediaGetBytesCalls sleeps=$mediaSleeps"
         }
 
+        // ScreenScraper metadata is preserved even when its artwork download hits a rate limit.
+        var ssMediaNow = 10_000L
+        val ssMediaLimiter = Scraper.RateLimiter(minSpacingMs = 0L, clockMs = { ssMediaNow }, sleeper = { ssMediaNow += it })
+        var ssBytesCalls = 0
+        val ssMediaLimitedTransport =
+            object : Scraper.Transport {
+                override fun getText(url: String, headers: Map<String, String>, provider: String): String =
+                    """{"response":{"jeu":{"developpeur":{"text":"Konami"},"medias":[{"type":"box-2D","region":"us","format":"png","url":"https://media.screenscraper.fr/cv-box.png"},{"type":"fanart","region":"wor","format":"jpg","url":"https://media.screenscraper.fr/cv-hero.jpg"}]}}}"""
+
+                override fun getBytes(url: String, maxBytes: Int, provider: String): ByteArray {
+                    ssBytesCalls++
+                    if (url.contains("cv-hero")) {
+                        throw AssertionError("Should not attempt hero download after cover download was rate-limited")
+                    }
+                    throw Scraper.Limited(provider, retryAfterMs = 1_000L)
+                }
+            }
+        val ssLimitedEntry = Entry(Fixtures.GBA, File(dir, "Castlevania.gba").apply { writeBytes(byteArrayOf(5)) }, emptyMap())
+        val ssLimitedRes =
+            Scraper.scrapeEntry(
+                entry = ssLimitedEntry,
+                store = store,
+                transport = ssMediaLimitedTransport,
+                steamGridKey = null,
+                screenScraper = ssCreds,
+                allowRescrapeScrapedSlots = true,
+                ssLimiter = ssMediaLimiter,
+                sleepMs = { ssMediaNow += it },
+            )
+        check(ssLimitedRes.metadataUpdated && ssLimitedRes.metadata["developer"] == "Konami") {
+            "Already-fetched ScreenScraper metadata must be persisted when artwork download is rate-limited"
+        }
+        check(!ssLimitedRes.coverUpdated && !ssLimitedRes.heroUpdated && ssBytesCalls >= 2)
+
         // Provider host allowlist validation.
         check(Scraper.isTrustedProviderUrl("https://www.steamgriddb.com/api/v2/games/steam/620", "SteamGridDB"))
         check(Scraper.isTrustedProviderUrl("https://cdn2.steamgriddb.com/file/sgdb-cdn/grid/abc.png", "SteamGridDB"))
