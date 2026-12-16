@@ -45,6 +45,7 @@ internal class PageView(
     private var pressed: Target? = null
     private val selection = TileFocus(paint.draw, colors)
     private var selectedIndex = -1
+    private var selectedCount = 0
     private var scrollY = 0f
     private var scrolledPage: Page? = null
     private var dragStartY = 0f
@@ -252,10 +253,10 @@ internal class PageView(
     private fun tileY(i: Int, count: Int) = pages.layout.y(i, count, panel) - offsetY
 
     private val confirmLabel
-        get() = if (home.swapAB) "B" else "A"
+        get() = home.buttons.confirm.name
 
     private val cancelLabel
-        get() = if (home.swapAB) "A" else "B"
+        get() = home.buttons.cancel.name
 
     private val modeLabels = listOf("System", "Light", "Dark")
     private val help
@@ -326,8 +327,9 @@ internal class PageView(
     fun update() {
         val page = pages.page ?: return
         val changed = accessibilityPaneTitle != page.title
-        val moved = changed || selectedIndex != pages.index
         val count = page.tileCount(pages.items.size)
+        val moved = changed || selectedIndex != pages.index || selectedCount != count
+        selectedCount = count
         if (scrolledPage != page) {
             scrolledPage = page
             scrollY = 0f

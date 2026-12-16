@@ -333,23 +333,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
         setSortOrder(next)
     }
 
-    fun isConfirm(keyCode: Int): Boolean =
-        when (keyCode) {
-            KEYCODE_DPAD_CENTER,
-            KEYCODE_ENTER -> true
-            KEYCODE_BUTTON_A -> !swapAB
-            KEYCODE_BUTTON_B -> swapAB
-            else -> false
-        }
+    internal val buttons
+        get() = ControllerButtons.forSwap(swapAB)
 
-    fun isCancel(keyCode: Int): Boolean =
-        when (keyCode) {
-            KEYCODE_BACK,
-            KEYCODE_ESCAPE -> true
-            KEYCODE_BUTTON_B -> !swapAB
-            KEYCODE_BUTTON_A -> swapAB
-            else -> false
-        }
+    fun isConfirm(keyCode: Int) = buttons.isConfirm(keyCode)
+
+    fun isCancel(keyCode: Int) = buttons.isCancel(keyCode)
 
     fun checkForUpdates() {
         if (checkingUpdates) {
@@ -2427,15 +2416,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
             isConfirm(code) -> launch()
             isCancel(code) -> back()
             code == KEYCODE_BUTTON_L1 -> page(-1)
-            code == KEYCODE_BUTTON_L2 -> {
-                pad.notifyDigitalTrigger(code)
-                page(-1)
-            }
             code == KEYCODE_BUTTON_R1 -> page(1)
-            code == KEYCODE_BUTTON_R2 -> {
-                pad.notifyDigitalTrigger(code)
-                page(1)
-            }
+            code == KEYCODE_BUTTON_L2 || code == KEYCODE_BUTTON_R2 ->
+                pad.digitalTrigger(event, ::page)
             code == KEYCODE_BUTTON_X -> {
                 if (tool < 0) {
                     details()

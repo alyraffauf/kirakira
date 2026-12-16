@@ -80,9 +80,42 @@ object PageNavigationTest {
         }
     }
 
+    private fun menuFitsAboveSettingsDock() {
+        val panels = listOf(
+            PanelLayout(false, 1280, 960),
+            PanelLayout(true, 1920, 1080),
+            PanelLayout(true, 3840, 2160, docked = true),
+        )
+        for (panel in panels) {
+            for (density in TileLayout.Density.entries) {
+                // Settings has 5 or 6 tiles depending on the display. Menu has 7 or 8.
+                for (count in 5..8) {
+                    val layout = TileLayout.forMenu(panel, density, count)
+                    check(layout.capacity() >= count)
+                    val radius = layout.tile * .61f
+                    for (index in 0 until count) {
+                        val x = layout.x(index, count)
+                        val y = layout.y(index, count, panel)
+                        val hits = (0 until count).count {
+                            kotlin.math.abs(x - layout.x(it, count)) <= radius &&
+                                kotlin.math.abs(y - layout.y(it, count, panel)) <= radius
+                        }
+                        check(hits == 1) { "Ambiguous tile $index at $density on $panel" }
+                    }
+                    val dockTop = panel.height - PanelLayout.BAR_INSET - 74f
+                    val lastRow = layout.y(count - 1, count, panel)
+                    check(lastRow + radius < dockTop) {
+                        "Menu overlaps Settings at $density on $panel with $count tiles"
+                    }
+                }
+            }
+        }
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
         grid()
+        menuFitsAboveSettingsDock()
         val nav = PageNavigation()
         nav.push(Page.MENU, 2)
         // The separate Settings button remembers the tile above it.

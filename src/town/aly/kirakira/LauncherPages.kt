@@ -40,7 +40,7 @@ internal class LauncherPages(private val home: Home) {
         get() = panel
 
     val layout
-        get() = TileLayout.forPanel(panel, home.density, overview = true)
+        get() = TileLayout.forMenu(panel, home.density, page?.tileCount(items.size) ?: 0)
 
     private lateinit var controls: FrameLayout
     private var artwork: FrameLayout? = null

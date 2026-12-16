@@ -34,40 +34,19 @@ object InputProperties {
 
     private fun checkTriggers(samples: List<TriggerSample>) {
         var active = 0
-        for (s in samples) {
-            val next = Pad.triggerDirection(s.left, s.right, active)
-            val l = if (s.left > 0f) s.left else 0f
-            val r = if (s.right > 0f) s.right else 0f
+        for (sample in samples) {
+            val next = Pad.triggerDirection(sample.left, sample.right, active)
+            // A held trigger wins until release. Otherwise the stronger press wins, ties cancel.
+            val held = if (active < 0) sample.left else sample.right
             val expected =
-                when (active) {
-                    -1 ->
-                        when {
-                            l >= Pad.TRIGGER_RELEASE -> -1
-                            r >= Pad.TRIGGER_PRESS -> 1
-                            else -> 0
-                        }
-                    1 ->
-                        when {
-                            r >= Pad.TRIGGER_RELEASE -> 1
-                            l >= Pad.TRIGGER_PRESS -> -1
-                            else -> 0
-                        }
-                    else ->
-                        when {
-                            l >= Pad.TRIGGER_PRESS && r >= Pad.TRIGGER_PRESS ->
-                                when {
-                                    l > r -> -1
-                                    r > l -> 1
-                                    else -> 0
-                                }
-                            l >= Pad.TRIGGER_PRESS -> -1
-                            r >= Pad.TRIGGER_PRESS -> 1
-                            else -> 0
-                        }
+                when {
+                    active != 0 && held >= .25f -> active
+                    maxOf(sample.left, sample.right) < .55f -> 0
+                    else -> sample.right.compareTo(sample.left)
                 }
             if (next != expected) {
                 throw AssertionError(
-                    "active $active sample $s expected $expected actual $next"
+                    "active $active sample $sample expected $expected actual $next"
                 )
             }
             active = next

@@ -36,6 +36,7 @@ class Reader : Instrumentation() {
             when (screen) {
                 "companion" -> checkCompanion()
                 "details" -> checkDetails()
+                "empty-tray" -> checkEmptyTray()
                 else -> checkHome()
             }
             result.putString("stream", "\nKiraKira accessibility passed\n")
@@ -121,6 +122,7 @@ class Reader : Instrumentation() {
         }
         checkPaging(app)
         find("Library").act()
+        checkMenu()
         find("Settings").act()
         val appearance = find("Appearance")
         check(appearance.window.displayId == grid)
@@ -135,6 +137,35 @@ class Reader : Instrumentation() {
         find("Back to Appearance").act()
         find("Back to Settings").act()
         find("Back to Home").act()
+        find("Settings")
+    }
+
+    private fun checkMenu() {
+        val toolbar = find("Settings")
+        toolbar.act(toolbar.actionList.first { it.label == "Menu" }.id)
+        find("New folder")
+        val settings = find("Settings")
+        val dock = Rect().also(settings::getBoundsInScreen)
+        for (node in nodes) {
+            if (node == settings || !node.isClickable || node.windowId != settings.windowId) continue
+            val bounds = Rect().also(node::getBoundsInScreen)
+            check(!Rect.intersects(bounds, dock)) { "Settings overlaps ${node.label}" }
+        }
+        find("Back to Home").act()
+        find("Apps")
+    }
+
+    private fun checkEmptyTray() {
+        find("Apps").act()
+        find("Library")
+        find("Shortcut options")
+        val app = await("app tile") { it.isLongClickable && ", app" in it.label }
+        // Even the tallest docked grid has only five rows.
+        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        await("empty tray focus") { it.label == "Shortcut options" && it.isSelected }
+        app.act(ACTION_SELECT)
+        await("tile focus after leaving empty tray") { it == app && it.isSelected }
+        find("Library").act()
         find("Settings")
     }
 
@@ -184,7 +215,7 @@ class Reader : Instrumentation() {
             nodes.firstOrNull { it.isClickable && it.label.startsWith("Screenshots,") }
         if (screenshots != null) {
             focused(screenshots.label)
-            key(KeyEvent.KEYCODE_BUTTON_A)
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
             find("Close screenshot viewer")
             val total =
                 Regex("""Screenshots, (\d+) available""")
@@ -199,7 +230,7 @@ class Reader : Instrumentation() {
                 key(KeyEvent.KEYCODE_DPAD_LEFT)
                 find("Screenshot 1 of $total")
             }
-            key(KeyEvent.KEYCODE_BUTTON_B)
+            key(KeyEvent.KEYCODE_BACK)
             focused(screenshots.label)
             stick(1f)
         }
@@ -219,7 +250,7 @@ class Reader : Instrumentation() {
         focused("Play")
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         focused("Back")
-        key(KeyEvent.KEYCODE_BUTTON_A)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
         check(game().label == selected) { "Back changed the selected game" }
     }
 

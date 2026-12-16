@@ -1629,7 +1629,7 @@ class Panels(private val home: Home) {
                         dotViews.add(dot)
                     }
                 }
-                val cancelLabel = if (home.swapAB) "A" else "B"
+                val cancelLabel = home.buttons.cancel.name
                 val hint =
                     if (shots.size > 1) "◀ ▶  Switch    ·    $cancelLabel  Close"
                     else "$cancelLabel  Close"

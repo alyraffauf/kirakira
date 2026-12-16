@@ -1,5 +1,6 @@
 package town.aly.kirakira
 
+import android.view.KeyEvent
 import java.io.File
 
 object NavigationTest {
@@ -22,7 +23,9 @@ object NavigationTest {
         check((search.tab == Browser.ALL) && (search.items == search.library.games))
         check(Pad.direction(0f, 0f, Float.NaN, 0f, 0) == 0) { "NaN stick must return neutral" }
         check(Pad.direction(Float.NaN, 0f, 0f, 0f, 0) == 0) { "NaN hat must return neutral" }
-        analogTriggerAndRightStick()
+        analogTriggers()
+        eachTriggerPressTurnsOnePage()
+        buttonPromptsMatchDispatch()
         crossPageEdgeDrag()
         accessibilitySemanticsAndStatusLabels()
         val midAnim = Pager(5, 0, 1280f)
@@ -202,7 +205,7 @@ object NavigationTest {
         }
     }
 
-    private fun analogTriggerAndRightStick() {
+    private fun analogTriggers() {
         check(Pad.triggerDirection(Float.NaN, 0f, 0) == 0) { "NaN left trigger must return neutral" }
         check(Pad.triggerDirection(0f, Float.POSITIVE_INFINITY, 0) == 0) {
             "Infinite right trigger must return neutral"
@@ -218,21 +221,39 @@ object NavigationTest {
         check(Pad.triggerDirection(0.8f, 0.8f, 0) == 0) { "Exact trigger tie must stay neutral" }
         check(Pad.triggerDirection(0.9f, 0.6f, 0) == -1)
         check(Pad.triggerDirection(0.6f, 0.9f, 0) == 1)
+    }
 
-        check(Pad.shouldSuppressAnalog(-1, -1, 0L))
-        check(Pad.shouldSuppressAnalog(-1, -1, Pad.DIGITAL_DEDUP_MS - 1))
-        check(!Pad.shouldSuppressAnalog(-1, -1, Pad.DIGITAL_DEDUP_MS))
-        check(!Pad.shouldSuppressAnalog(1, -1, 10L))
-        check(!Pad.shouldSuppressAnalog(0, 0, 10L))
+    private fun eachTriggerPressTurnsOnePage() {
+        val axis = TriggerPress.Source.AXIS
+        val key = TriggerPress.Source.KEY
+        for ((first, second) in listOf(axis to key, key to axis)) {
+            val press = TriggerPress()
+            check(press.accept(first, 1, 1000))
+            check(!press.accept(second, 1, 1005))
+            // A quick second press can arrive in the opposite order, including a batched axis.
+            check(press.accept(second, 1, 1040))
+            check(!press.accept(first, 1, 1035))
+            check(press.accept(first, 1, 1100))
+            check(press.accept(first, 1, 1130))
+            check(press.accept(second, 1, 1280))
+            check(press.accept(first, 2, 1285))
+            press.reset()
+            check(press.accept(second, 2, 1290))
+        }
+    }
 
-        check(Pad.rightStickAxis(Float.NaN) == 0f)
-        check(Pad.rightStickAxis(0f) == 0f)
-        check(Pad.rightStickAxis(Pad.RIGHT_STICK_DEADZONE) == 0f)
-        check(Pad.rightStickAxis(-Pad.RIGHT_STICK_DEADZONE) == 0f)
-        check(Pad.rightStickAxis(1f) == 1f)
-        check(Pad.rightStickAxis(-1f) == -1f)
-        check(Pad.rightStickAxis(0.6f) > 0f && Pad.rightStickAxis(0.6f) < 1f)
-        check(Pad.rightStickAxis(-0.6f) < 0f && Pad.rightStickAxis(-0.6f) > -1f)
+    private fun buttonPromptsMatchDispatch() {
+        for (swapped in listOf(false, true)) {
+            val buttons = ControllerButtons.forSwap(swapped)
+            val confirm = if (swapped) KeyEvent.KEYCODE_BUTTON_B else KeyEvent.KEYCODE_BUTTON_A
+            val cancel = if (swapped) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_BUTTON_B
+            check(buttons.confirm.name == if (swapped) "B" else "A")
+            check(buttons.cancel.name == if (swapped) "A" else "B")
+            check(buttons.isConfirm(confirm) && !buttons.isCancel(confirm))
+            check(buttons.isCancel(cancel) && !buttons.isConfirm(cancel))
+            check(buttons.isConfirm(KeyEvent.KEYCODE_ENTER))
+            check(buttons.isCancel(KeyEvent.KEYCODE_BACK))
+        }
     }
 
     private fun crossPageEdgeDrag() {
