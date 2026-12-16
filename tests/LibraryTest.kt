@@ -480,10 +480,26 @@ object LibraryTest {
         hashTests()
         searchAndSortTests()
         libraryRootTests()
+        manualExtensionTests()
         println(
             "Library, folders, tray, artwork, D-pad, appearance, motion, navigation and ROM" +
                 " hash tests passed"
         )
+    }
+
+    private fun manualExtensionTests() {
+        check(Library.hasPdfExtension("Chrono.pdf"), "lowercase pdf")
+        check(Library.hasPdfExtension("Chrono.PDF"), "uppercase pdf")
+        check(Library.hasPdfExtension("Game (USA).Pdf"), "mixed case pdf")
+        check(!Library.hasPdfExtension(".pdf"), "dotfile without stem")
+        check(!Library.hasPdfExtension("pdf"), "missing dot")
+        check(!Library.hasPdfExtension("Manual.pdf.bak"), "trailing extension")
+        check(!Library.hasPdfExtension("Manual.txt"), "non-pdf text")
+        check(CompanionManual.isPdf(File("Manual.pdf")), "isPdf positive")
+        check(!CompanionManual.isPdf(File("Manual.png")), "isPdf rejects png")
+        check(!CompanionManual.isPdf(null), "isPdf null safe")
+        check(CompanionManual.isImage(File("Manual.webp")), "isImage positive")
+        check(!CompanionManual.isImage(File("Manual.pdf")), "isImage rejects pdf")
     }
 
     private fun searchAndSortTests() {
