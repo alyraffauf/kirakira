@@ -150,7 +150,7 @@ class Browser {
      * Rebuild folder Entries containing [item] whose resolved art changed so artwork caches
      * reflect updated recents/favorites without evicting unchanged folder snapshots.
      */
-    fun refreshFoldersFor(item: Entry) {
+    fun refreshFoldersFor(item: Entry, force: Boolean = false) {
         if (!loaded()) return
         var any = false
         for (existing in folders()) {
@@ -159,7 +159,8 @@ class Browser {
             val fresh = Entry(existing.key, existing.title, existing.system)
             updateFolder(fresh, entries)
             if (
-                fresh.count == existing.count &&
+                !force &&
+                    fresh.count == existing.count &&
                     fresh.cover == existing.cover &&
                     fresh.hero == existing.hero &&
                     fresh.ambient == existing.ambient &&

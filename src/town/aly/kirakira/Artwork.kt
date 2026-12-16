@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.*
 import android.os.*
 import android.util.LruCache
@@ -607,6 +608,9 @@ class Artwork(
     }
 
     private val context = context.applicationContext
+    private val prefs: SharedPreferences =
+        this.context.getSharedPreferences("kirakira", Context.MODE_PRIVATE)
+    private val customArtDir: File = CustomArt.dir(this.context)
     private val lowRam = isLowRam(this.context)
     private val main = Handler(Looper.getMainLooper())
     private val tiles = Executors.newSingleThreadExecutor(workerThreads("KiraKira-Tiles"))
@@ -704,9 +708,18 @@ class Artwork(
     @Volatile private var backgroundGeneration = 0
     @Volatile private var arrangement: Pair<PanelLayout, PanelLayout?>? = null
 
-    internal fun prepare(gridLayout: PanelLayout, heroLayout: PanelLayout?) {
+    internal fun reloadWallpapers() {
+        val currentArrangement = arrangement ?: return
+        prepare(currentArrangement.first, currentArrangement.second, force = true)
+    }
+
+    internal fun prepare(
+        gridLayout: PanelLayout,
+        heroLayout: PanelLayout?,
+        force: Boolean = false,
+    ) {
         val screens = gridLayout to heroLayout
-        if (closed || arrangement == screens) return
+        if (closed || (!force && arrangement == screens)) return
         if (heroLayout == null) {
             releaseScenes()
             panel = null
@@ -728,12 +741,45 @@ class Artwork(
                     val tile = if (needMaterials) background.glass(false, glassSize) else null
                     val lit = if (needMaterials) background.glass(true, glassSize) else null
                     val pool = if (needMaterials) background.halo() else null
-                    val grid = background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
+                    val lowerFile =
+                        CustomArt.resolveWallpaper(
+                            CustomArt.WallpaperSlot.LOWER,
+                            prefs,
+                            customArtDir,
+                        )
+                    val grid =
+                        CustomArt.renderWallpaper(
+                            lowerFile,
+                            gridLayout.widthPx,
+                            gridLayout.heightPx,
+                            false,
+                            palette,
+                            lowRam,
+                        ) ?: background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
                     val art =
-                        heroLayout?.let { background.backdrop(it.widthPx, it.heightPx, true) }
+                        heroLayout?.let {
+                            val upperFile =
+                                CustomArt.resolveWallpaper(
+                                    CustomArt.WallpaperSlot.UPPER,
+                                    prefs,
+                                    customArtDir,
+                                )
+                            CustomArt.renderWallpaper(
+                                upperFile,
+                                it.widthPx,
+                                it.heightPx,
+                                true,
+                                palette,
+                                lowRam,
+                            ) ?: background.backdrop(it.widthPx, it.heightPx, true)
+                        }
                     main.post {
                         if (closed || generation != backgroundGeneration) {
                             art?.recycle()
+                            grid.recycle()
+                            tile?.recycle()
+                            lit?.recycle()
+                            pool?.recycle()
                             return@post
                         }
                         if (tile != null) glass = tile
@@ -811,10 +857,9 @@ class Artwork(
         val wideGrid = arrangement?.first?.wide == true
         tiles.execute {
             var cover: Bitmap? =
-                if (item.app != null) null
-                else if (item.folder()) decodeCover(item.cover, 178, 167, false)
+                if (item.folder()) decodeCover(item.cover, 178, 167, false)
                 else decode(item.cover, 244, false)
-            if (item.app != null) {
+            if (item.app != null && cover == null) {
                 try {
                     val drawable = context.packageManager.getActivityIcon(item.app.component)
                     val appBitmap = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
@@ -861,7 +906,7 @@ class Artwork(
         return cache.get(entry)?.also { it.hardwareDrawn = true }
     }
 
-    fun forget(item: Entry) {
+    fun forget(item: Entry, includeTile: Boolean = true) {
         cache.remove(item)
         if (current?.item === item) {
             setCurrent(null)
@@ -869,6 +914,9 @@ class Artwork(
         val job = loading.remove(item)
         if (job != null) {
             scenes.remove(job)
+        }
+        if (includeTile) {
+            icons.invalidate(item)
         }
     }
 

@@ -180,7 +180,7 @@ internal class PageView(
                 val minTop = contentTop + 56f + 16f
                 maxOf(naturalTop, minTop) + i * 134f
             }
-            page == Page.APPEARANCE -> 480f + (i - 1) * 204
+            page == Page.APPEARANCE -> 236f + 166 * i
             page == Page.LIBRARY || (page == Page.ACHIEVEMENTS && pages.account.isNotEmpty()) ->
                 347f + 166 * i
             page == Page.SYSTEM -> 281f + 166 * i
@@ -407,6 +407,7 @@ internal class PageView(
                     item.toggle != null -> if (item.toggle) ", on" else ", off"
                     page.isPalette -> if (item.theme == chosenTheme) ", active" else ""
                     item.theme != null -> ", " + item.theme.label
+                    item.detail != null -> ", " + item.detail
                     else -> ""
                 }
             val isSwitch = item.toggle != null
@@ -565,6 +566,17 @@ internal class PageView(
                         }
                     }
                     item.toggle != null -> toggle(c, y, item.toggle)
+                    item.detail != null -> {
+                        label(c, item.detail, right - 110, y, 40f, if (on) ink else muted, RIGHT)
+                        icon(
+                            c,
+                            "caret-right-bold",
+                            right - 66,
+                            y,
+                            39f,
+                            if (on) highlight else muted,
+                        )
+                    }
                     else ->
                         icon(
                             c,

@@ -108,6 +108,13 @@ internal class TileCache<Icon : Any>(
         budget = 0
     }
 
+    fun invalidate(item: Entry) {
+        icons.remove(item)
+        if (decoding === item) {
+            generation++
+        }
+    }
+
     private fun beginRequests(preview: Preview? = null) {
         this.preview = preview
         requested.clear()

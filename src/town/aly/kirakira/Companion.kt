@@ -68,9 +68,22 @@ class Companion : Activity() {
             home.loader.execute {
                 val material = Porcelain(view.colors)
                 val field =
-                    if (needsField)
-                        material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
-                    else null
+                    if (needsField) {
+                        val lowerFile =
+                            CustomArt.resolveWallpaper(
+                                CustomArt.WallpaperSlot.LOWER,
+                                home.prefs,
+                                CustomArt.dir(this),
+                            )
+                        CustomArt.renderWallpaper(
+                            lowerFile,
+                            view.panel.widthPx,
+                            view.panel.heightPx,
+                            false,
+                            view.colors,
+                            false,
+                        ) ?: material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
+                    } else null
                 val glass = if (needsField) material.glass(false) else null
                 val banner = Artwork.decodeCover(item.hero, 1280, 774, true)
                 val cover = Artwork.decode(item.cover, 280, true)

@@ -13,6 +13,7 @@ object Preferences {
         ) { proxy, method, args ->
             when (method.name) {
                 "contains" -> data.containsKey(args[0] as String)
+                "getAll" -> HashMap(data)
                 "getString",
                 "getBoolean",
                 "getLong" -> data.getOrDefault(args[0] as String, args[1])

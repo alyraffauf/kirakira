@@ -17,6 +17,9 @@ class Entry {
     val metadata: Map<String, String>
     var cover: File? = null
     var hero: File? = null
+    internal var originalsCaptured = false
+    var originalCover: File? = null
+    var originalHero: File? = null
     var ambient: File? = null
     var logo: File? = null
     val previews: MutableList<File> = ArrayList(4)
@@ -26,6 +29,12 @@ class Entry {
     var lastPlayed = 0L
 
     fun folder(): Boolean = app == null && rom == null
+
+    fun captureOriginalArtwork() {
+        originalCover = cover
+        originalHero = hero
+        originalsCaptured = true
+    }
 
     constructor(
         system: Platform,
