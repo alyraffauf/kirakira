@@ -321,22 +321,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
-    private fun isExcludedBackupPref(key: String): Boolean {
-        val lower = key.lowercase(Locale.ROOT)
-        return key == "shelf.v1" ||
-            key == "shelf.v1.backup" ||
-            lower.contains("account") ||
-            lower.contains("apikey") ||
-            lower.contains("api_key") ||
-            lower.contains("token") ||
-            lower.contains("secret") ||
-            lower.contains("password") ||
-            lower.startsWith("ra.") ||
-            lower.startsWith("ra_") ||
-            lower == "key" ||
-            lower == "iv"
-    }
-
     private fun writeBackup(uri: Uri) {
         ShelfStore.save(prefs, browser.shelf)
         val shelfRaw = prefs.getString("shelf.v1", null)
@@ -1273,7 +1257,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         loader.execute {
             val resolved =
                 try {
-                    Result.success(Players.intent(this, item))
+                    Result.success(Players.intent(this, item, prefs))
                 } catch (e: Exception) {
                     Result.failure(e)
                 }
@@ -1325,14 +1309,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } catch (_: ActivityNotFoundException) {
             failLaunch(
                 "Could not start " +
-                    (if (item.app == null) Players.playerName(this, item)
+                    (if (item.app == null) Players.playerName(this, item, prefs)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
         } catch (_: SecurityException) {
             failLaunch(
                 "Could not start " +
-                    (if (item.app == null) Players.playerName(this, item)
+                    (if (item.app == null) Players.playerName(this, item, prefs)
                     else item.title) +
                     ". Check the app and folder permissions."
             )
@@ -1452,6 +1436,23 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val REQUEST_EXPORT_BACKUP = 1001
         private const val REQUEST_IMPORT_BACKUP = 1002
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        internal fun isExcludedBackupPref(key: String): Boolean {
+            if (key.startsWith(Players.PREF_PREFIX)) return false
+            val lower = key.lowercase(Locale.ROOT)
+            return key == "shelf.v1" ||
+                key == "shelf.v1.backup" ||
+                lower.contains("account") ||
+                lower.contains("apikey") ||
+                lower.contains("api_key") ||
+                lower.contains("token") ||
+                lower.contains("secret") ||
+                lower.contains("password") ||
+                lower.startsWith("ra.") ||
+                lower.startsWith("ra_") ||
+                lower == "key" ||
+                lower == "iv"
+        }
 
         @Suppress("DEPRECATION")
         fun immersive(w: Window) {

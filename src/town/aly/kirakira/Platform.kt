@@ -53,7 +53,18 @@ internal constructor(
     // A single ES-DE folder can mix storefront IDs with desktop shortcuts.
     private val shortcuts = commands.values.groupBy { it.shortcutSource }
 
-    fun player(game: Entry, installed: (Command) -> Boolean = { true }): Command? {
+    fun player(
+        game: Entry,
+        gameOverride: String? = null,
+        systemOverride: String? = null,
+        installed: (Command) -> Boolean = { true },
+    ): Command? {
+        if (!gameOverride.isNullOrBlank()) {
+            commands[gameOverride]?.let { return it }
+        }
+        if (!systemOverride.isNullOrBlank()) {
+            commands[systemOverride]?.let { return it }
+        }
         val override = game.field("altemulator")
         if (override.isNotBlank()) return commands[override]
         val preference = preferred
@@ -66,7 +77,11 @@ internal constructor(
                 else -> ext
             }
         val matches = source?.let(shortcuts::get)
-        if (matches.isNullOrEmpty()) return preferredPlayer ?: commands.values.firstOrNull()
+        if (matches.isNullOrEmpty()) {
+            return preferredPlayer
+                ?: commands.values.firstOrNull(installed)
+                ?: commands.values.firstOrNull()
+        }
         // Retain explicit system choices, including third-party players with other intent formats.
         if (
             preferredPlayer != null &&
@@ -77,14 +92,48 @@ internal constructor(
         return matches.firstOrNull(installed) ?: matches.first()
     }
 
-    fun playerName(game: Entry, installed: (Command) -> Boolean = { true }): String {
-        val command = player(game, installed) ?: return "Check the emulator in ES-DE"
-        return if (command.launcher == "%EMULATOR_RETROARCH%") "RetroArch  ·  " + command.label
-        else command.label.removeSuffix(" (Standalone)")
+    fun systemPlayer(
+        systemOverride: String? = null,
+        installed: (Command) -> Boolean = { true },
+    ): Command? {
+        if (!systemOverride.isNullOrBlank()) {
+            commands[systemOverride]?.let { return it }
+        }
+        val preference = preferred
+        if (!preference.isNullOrBlank()) {
+            return commands[preference]
+        }
+        return commands.values.firstOrNull(installed) ?: commands.values.firstOrNull()
+    }
+
+    fun playerName(
+        game: Entry,
+        gameOverride: String? = null,
+        systemOverride: String? = null,
+        installed: (Command) -> Boolean = { true },
+    ): String {
+        val command =
+            player(game, gameOverride, systemOverride, installed)
+                ?: return if (commands.isEmpty()) "No emulator configured" else "Choose an emulator"
+        return formatCommand(command)
+    }
+
+    fun systemPlayerName(
+        systemOverride: String? = null,
+        installed: (Command) -> Boolean = { true },
+    ): String {
+        val command =
+            systemPlayer(systemOverride, installed)
+                ?: return if (commands.isEmpty()) "No emulator configured" else "Choose an emulator"
+        return formatCommand(command)
     }
 
     companion object {
         private val WHITESPACE = Regex("\\s+")
+
+        fun formatCommand(command: Command): String =
+            if (command.launcher == "%EMULATOR_RETROARCH%") "RetroArch  ·  " + command.label
+            else command.label.removeSuffix(" (Standalone)")
 
         internal fun tokenizeCommand(template: String): List<String> {
             val result = ArrayList<String>()
