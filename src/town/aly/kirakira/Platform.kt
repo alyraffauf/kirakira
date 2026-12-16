@@ -53,19 +53,19 @@ internal constructor(
     // A single ES-DE folder can mix storefront IDs with desktop shortcuts.
     private val shortcuts = commands.values.groupBy { it.shortcutSource }
 
-    private fun shortcutMatches(game: Entry): List<Command>? {
-        val source =
-            when (val ext = game.rom?.extension?.uppercase()) {
-                "STEAMAPPID" -> "STEAM"
-                "PCGAME" -> "CUSTOM_GAME"
-                else -> ext
-            }
-        return source?.let(shortcuts::get)?.takeIf { it.isNotEmpty() }
-    }
+    private fun fileShortcutSource(game: Entry): String? =
+        when (val ext = game.rom?.extension?.uppercase()) {
+            "STEAMAPPID" -> "STEAM"
+            "PCGAME" -> "CUSTOM_GAME"
+            else -> ext
+        }
+
+    private fun shortcutMatches(game: Entry): List<Command>? =
+        fileShortcutSource(game)?.let(shortcuts::get)?.takeIf { it.isNotEmpty() }
 
     fun isCompatible(game: Entry, command: Command): Boolean {
-        val matches = shortcutMatches(game) ?: return true
-        return command.shortcutSource == null || command in matches
+        val required = command.shortcutSource ?: return true
+        return fileShortcutSource(game) == required
     }
 
     fun player(

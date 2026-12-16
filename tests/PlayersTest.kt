@@ -373,6 +373,33 @@ object PlayersTest {
             "Incompatible Winlator command leaked into .steam game picker: $steamOpts"
         }
 
+        // Mixed system with a generic player + Steam command (no .desktop shortcut command):
+        // .desktop files must NOT accept or list Steam.
+        val genericAndSteam =
+            Platform(
+                "windows",
+                "Windows",
+                "windows",
+                ".steam .desktop",
+                linkedMapOf(
+                    "Generic Runner" to "%EMULATOR_WINLATOR% %DATA%=%ROM%",
+                    "GameNative Steam" to "%EMULATOR_GAMENATIVE% %EXTRA_game_source%=STEAM %EXTRA_app_id%=%INJECT%=%ROM%",
+                ),
+                catalog,
+            )
+        val desktopInMixed = Entry(genericAndSteam, File("Balatro.desktop"), emptyMap())
+        Players.setSystemOverride(genericAndSteam, prefs, "GameNative Steam")
+        check(Players.resolvePlayer(desktopInMixed, prefs)?.label == "Generic Runner") {
+            "Steam system override must not route .desktop when only generic + Steam commands exist"
+        }
+        Players.setGameOverride(desktopInMixed, prefs, "GameNative Steam")
+        check(Players.resolvePlayer(desktopInMixed, prefs)?.label == "Generic Runner") {
+            "Steam game override must not route .desktop files"
+        }
+        check(Players.gameOptions(desktopInMixed, prefs).mapNotNull { it.commandLabel } == listOf("Generic Runner")) {
+            "Steam command must be filtered out of .desktop gameOptions"
+        }
+
         // Malformed non-string player/ prefs must not throw ClassCastException.
         prefs.edit().putBoolean(Players.systemPrefKey(nds), true).apply()
         prefs.edit().putLong(Players.gamePrefKey(dsGame), 42L).apply()

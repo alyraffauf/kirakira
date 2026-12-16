@@ -196,7 +196,24 @@ object Players {
 
     private fun resolve(pm: PackageManager, system: Platform, command: Platform.Command): ComponentName? {
         val key = command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
-        return system.catalog.packages[key]
+        val direct =
+            system.catalog.packages[key]
+                .orEmpty()
+                .asSequence()
+                .mapNotNull(ComponentName::unflattenFromString)
+                .firstOrNull { available(pm, it) }
+        if (direct != null) return direct
+        // Preserve automatic Azahar <-> Azahar RF fallback for custom single-Azahar XML configs
+        // while keeping explicit dual-command standalone entries distinct.
+        val sibling =
+            when (key) {
+                "AZAHAR" -> "AZAHAR-RF"
+                "AZAHAR-RF" -> "AZAHAR"
+                else -> null
+            } ?: return null
+        val siblingToken = "%EMULATOR_$sibling%"
+        if (system.commands.values.any { it.launcher == siblingToken }) return null
+        return system.catalog.packages[sibling]
             .orEmpty()
             .asSequence()
             .mapNotNull(ComponentName::unflattenFromString)
