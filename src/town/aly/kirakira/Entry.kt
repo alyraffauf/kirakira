@@ -19,6 +19,7 @@ class Entry {
     var hero: File? = null
     var ambient: File? = null
     var logo: File? = null
+    var manual: File? = null
     val previews: MutableList<File> = ArrayList(4)
     var favorite = false
     var hideLogo = false

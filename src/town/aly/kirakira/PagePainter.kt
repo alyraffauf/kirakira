@@ -108,6 +108,7 @@ internal class PagePainter(context: Context, colors: Palette) {
             "heart-fill",
             "minus-circle" -> colors.toolbar[1]
             "link-bold" -> highlight
+            "grid-four-fill" -> colors.toolbar[6]
             else -> muted
         }
 

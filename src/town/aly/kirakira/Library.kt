@@ -286,6 +286,7 @@ class Library {
         val covers = artwork(system, "icon", "covers", "miximages", "3dboxes")
         val heroes = artwork(system, "hero", "fanart")
         val logos = artwork(system, "logo", "marquees")
+        val manuals = manuals(system)
         var shots: ArtworkIndex? = null
         val entries = ArrayList<Entry>(files.size)
         val allowUnlistedZip = system.supportsExtension("zip")
@@ -301,6 +302,7 @@ class Library {
             item.cover = covers.resolve(relStem, name)
             item.hero = heroes.resolve(relStem, name)
             item.logo = logos.resolve(relStem, name)
+            item.manual = manuals.resolve(relStem, name)
             if (item.hero == null) {
                 if (shots == null) {
                     shots = artwork(system, "screenshot_gameplay", "screenshots", "titlescreens")
@@ -399,6 +401,53 @@ class Library {
             val stem = Entry.stem(file)
             val relStem = if (prefix.isEmpty()) stem else "$prefix/$stem"
             index.add(relStem, file)
+        }
+    }
+
+    private fun manuals(system: Platform): ArtworkIndex {
+        val index = ArtworkIndex()
+        val imageFallback = ArrayList<kotlin.Pair<String, File>>()
+        for (volume in roots) {
+            val base = File(volume, "ES-DE/downloaded_media/" + system.folder + "/manuals")
+            if (base.isDirectory) scanManualDir(index, imageFallback, base, "", 0)
+        }
+        for (volume in roots) {
+            val base = File(volume, "Cocoon/downloaded_media/" + system.folder + "/manuals")
+            if (base.isDirectory) scanManualDir(index, imageFallback, base, "", 0)
+        }
+        for ((relStem, file) in imageFallback) {
+            index.add(relStem, file)
+        }
+        return index
+    }
+
+    private fun scanManualDir(
+        index: ArtworkIndex,
+        imageFallback: MutableList<kotlin.Pair<String, File>>,
+        dir: File,
+        prefix: String,
+        depth: Int,
+    ) {
+        val list = dir.listFiles() ?: return
+        list.sortBy { it.name }
+        for (file in list) {
+            val name = file.name
+            if (name.startsWith(".")) continue
+            if (file.isDirectory) {
+                if (depth < MAX_ARTWORK_DEPTH) {
+                    val nextPrefix = if (prefix.isEmpty()) name else "$prefix/$name"
+                    scanManualDir(index, imageFallback, file, nextPrefix, depth + 1)
+                }
+                continue
+            }
+            if (!file.isFile) continue
+            val stem = Entry.stem(file)
+            val relStem = if (prefix.isEmpty()) stem else "$prefix/$stem"
+            if (hasPdfExtension(name)) {
+                index.add(relStem, file)
+            } else if (hasImageExtension(name)) {
+                imageFallback.add(relStem to file)
+            }
         }
     }
 
@@ -602,7 +651,14 @@ class Library {
                 "playcount",
             )
 
-        private fun hasImageExtension(name: String): Boolean {
+        internal fun hasPdfExtension(name: String): Boolean {
+            val dot = name.lastIndexOf('.')
+            return dot > 0 &&
+                name.length - dot - 1 == 3 &&
+                name.regionMatches(dot + 1, "pdf", 0, 3, true)
+        }
+
+        internal fun hasImageExtension(name: String): Boolean {
             val dot = name.lastIndexOf('.')
             if (dot <= 0) return false
             val len = name.length - dot - 1
