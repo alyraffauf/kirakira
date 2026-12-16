@@ -197,12 +197,16 @@ object ScreenshotsTest {
             Files.createFile(snes.resolve("Mario.sfc"))
             val sagaDir = Files.createDirectories(gba.resolve("Saga"))
             Files.createFile(sagaDir.resolve("Disc1.gba"))
+            val glyphsDir = Files.createDirectories(gba.resolve("Glyphs"))
+            Files.createFile(glyphsDir.resolve("Disc1.gba"))
+            Files.createFile(snes.resolve("Glyphs.sfc"))
             val lists = Files.createDirectories(root.resolve("ES-DE/gamelists/gba"))
             lists.resolve("gamelist.xml").writeText(
                 """
                 <gameList>
                   <game><path>./Mario.gba</path><name>Mario GBA</name></game>
                   <game><path>./Saga/Disc1.gba</path><name>Saga</name></game>
+                  <game><path>./Glyphs/Disc1.gba</path><name>Glyphs Disc</name></game>
                   <game><path>./usa/Hero.gba</path><name>Hero</name></game>
                 </gameList>
                 """
@@ -219,6 +223,9 @@ object ScreenshotsTest {
             Files.createFile(Files.createDirectories(gba.resolve("usa")).resolve("Hero.gba"))
             val usaMarioShot =
                 Files.createFile(Files.createDirectories(userDir.resolve("usa")).resolve("Mario.png"))
+            // Parent folder matching another ROM's stem (snes/Glyphs.sfc) must NOT leak into gba/Glyphs/Disc1.gba.
+            val glyphsShot =
+                Files.createFile(Files.createDirectories(userDir.resolve("Glyphs")).resolve("stage.png"))
 
             val prefs = Preferences.create()
             prefs.edit().putString(Screenshots.PREF_DIR, userDir.toString()).apply()
@@ -249,6 +256,12 @@ object ScreenshotsTest {
             }
             check(usaMarioShot.toFile() !in byKey.getValue("gba/usa/Hero.gba").screenshots) {
                 "shots/usa/Mario.png leaked into gba/usa/Hero.gba: ${byKey.getValue("gba/usa/Hero.gba").screenshots}"
+            }
+            check(byKey.getValue("snes/Glyphs.sfc").screenshots == listOf(glyphsShot.toFile())) {
+                "snes/Glyphs.sfc should own shots/Glyphs/stage.png: ${byKey.getValue("snes/Glyphs.sfc").screenshots}"
+            }
+            check(glyphsShot.toFile() !in byKey.getValue("gba/Glyphs/Disc1.gba").screenshots) {
+                "shots/Glyphs/stage.png leaked into gba/Glyphs/Disc1.gba: ${byKey.getValue("gba/Glyphs/Disc1.gba").screenshots}"
             }
         } finally {
             root.toFile().deleteRecursively()

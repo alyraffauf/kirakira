@@ -320,9 +320,11 @@ object Screenshots {
                         val scoped = shot.systemScope != null
                         if (scoped) {
                             if (shot.systemScope != sysKey || !systemParentUnique) return@forEach
+                            if (parentKey in systemRomStems) return@forEach
                             if (belongsToOtherRom(shot, systemRomStems, allowKey = parentKey)) return@forEach
                         } else {
                             if (!globalParentUnique) return@forEach
+                            if (parentKey in globalRomStems) return@forEach
                             if (belongsToOtherRom(shot, globalRomStems, allowKey = parentKey)) return@forEach
                         }
                         candidates.add(shot)
@@ -404,6 +406,8 @@ object Screenshots {
                             }
                         }
                     } catch (_: IOException) {
+                        return
+                    } catch (_: java.nio.file.DirectoryIteratorException) {
                         return
                     } catch (_: SecurityException) {
                         return
