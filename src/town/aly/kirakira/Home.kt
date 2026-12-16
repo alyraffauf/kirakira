@@ -19,8 +19,6 @@ import java.nio.charset.StandardCharsets
 import java.util.*
 import java.util.concurrent.*
 import kotlin.math.abs
-import org.json.JSONException
-import org.json.JSONObject
 import town.aly.kirakira.Companion as GameCompanion
 
 class Home : Activity(), DisplayManager.DisplayListener {
@@ -805,50 +803,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
     }
 
-    private fun isExcludedBackupPref(key: String): Boolean = Companion.isExcludedBackupPref(key)
-
     private fun writeBackup(uri: Uri) {
         ShelfStore.save(prefs, browser.shelf)
-        val shelfRaw = prefs.getString("shelf.v1", null)
         val snapshot = HashMap(prefs.all)
         loader.execute {
             try {
-                val root = JSONObject()
-                root.put("version", 1)
-                if (shelfRaw != null) {
-                    root.put("shelf", JSONObject(shelfRaw))
-                }
-                val prefsObj = JSONObject()
-                for ((key, value) in snapshot) {
-                    if (value == null || isExcludedBackupPref(key)) continue
-                    val entry = JSONObject()
-                    when (value) {
-                        is Boolean -> {
-                            entry.put("type", "boolean")
-                            entry.put("value", value)
-                        }
-                        is Int -> {
-                            entry.put("type", "int")
-                            entry.put("value", value)
-                        }
-                        is Long -> {
-                            entry.put("type", "long")
-                            entry.put("value", value)
-                        }
-                        is Float -> {
-                            entry.put("type", "float")
-                            entry.put("value", value.toDouble())
-                        }
-                        is String -> {
-                            entry.put("type", "string")
-                            entry.put("value", value)
-                        }
-                        else -> continue
-                    }
-                    prefsObj.put(key, entry)
-                }
-                root.put("prefs", prefsObj)
-                val bytes = root.toString(2).toByteArray(StandardCharsets.UTF_8)
+                val bytes = LauncherBackup.encode(snapshot).toByteArray(StandardCharsets.UTF_8)
+                if (bytes.size > MAX_BACKUP_BYTES) throw IOException("Backup file too large")
                 val out =
                     contentResolver.openOutputStream(uri)
                         ?: throw IOException("Could not open destination file")
@@ -884,60 +845,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         }
                         buffer.toByteArray()
                     }
-                val root = JSONObject(String(bytes, StandardCharsets.UTF_8))
-                val shelfObj = root.optJSONObject("shelf")
-                val prefsObj = root.optJSONObject("prefs")
-                if (shelfObj == null && prefsObj == null) {
-                    throw JSONException("Missing backup sections")
-                }
-                if (shelfObj != null) {
-                    // Validate required shelf structure before applying.
-                    shelfObj.getJSONObject("names")
-                    shelfObj.getJSONObject("rows")
-                }
-                val parsedPrefs = linkedMapOf<String, Any>()
-                if (prefsObj != null) {
-                    for (key in prefsObj.keys()) {
-                        if (isExcludedBackupPref(key)) continue
-                        val item = prefsObj.optJSONObject(key) ?: continue
-                        val value = item.opt("value") ?: continue
-                        val type = item.optString("type")
-                        if (key == Screenshots.PREF_DIR && type != "string") continue
-                        if (key == TileLayout.Density.PREF_KEY && type != "string") continue
-                        if (key == TileLayout.Density.LEGACY_PREF_KEY && type != "boolean") continue
-                        if (key.startsWith(Players.PREF_PREFIX) && type != "string") continue
-                        when (type) {
-                            "boolean" -> if (value is Boolean) parsedPrefs[key] = value
-                            "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
-                            "long" -> if (value is Number) parsedPrefs[key] = value.toLong()
-                            "float" -> if (value is Number) parsedPrefs[key] = value.toFloat()
-                            "string" -> if (value is String) parsedPrefs[key] = value
-                        }
-                    }
-                }
-                val shelfJson = shelfObj?.toString()
+                val backup = LauncherBackup.decode(bytes.decodeToString(throwOnInvalidSequence = true))
                 main.post {
                     if (isDestroyed()) return@post
-                    val editor = prefs.edit()
-                    if (shelfJson != null) {
-                        editor.putString("shelf.v1", shelfJson)
-                    }
-                    for ((key, value) in parsedPrefs) {
-                        when (value) {
-                            is Boolean -> editor.putBoolean(key, value)
-                            is Int -> editor.putInt(key, value)
-                            is Long -> editor.putLong(key, value)
-                            is Float -> editor.putFloat(key, value)
-                            is String -> editor.putString(key, value)
-                        }
-                    }
-                    if (
-                        parsedPrefs.containsKey(TileLayout.Density.LEGACY_PREF_KEY) &&
-                            !parsedPrefs.containsKey(TileLayout.Density.PREF_KEY)
-                    ) {
-                        editor.remove(TileLayout.Density.PREF_KEY)
-                    }
-                    editor.apply()
+                    backup.restore(prefs)
                     swapped = prefs.getBoolean("swap", false)
                     density = TileLayout.Density.read(prefs)
                     singleScreen = prefs.getBoolean("singleScreen", false)
@@ -2608,55 +2519,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val REQUEST_EXTRA_ROM_FOLDER = 1009
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
-        internal fun isExcludedBackupPref(key: String): Boolean {
-            if (
-                key == ActivityLog.LOG_KEY ||
-                    key.startsWith(ActivityLog.PLAYTIME_PREFIX) ||
-                    key.startsWith(ActivityLog.PLAYS_PREFIX) ||
-                    key.startsWith(Players.PREF_PREFIX) ||
-                    key.startsWith("play/") ||
-                    key.startsWith("star/") ||
-                    key.startsWith("dual/") ||
-                    key.startsWith("dualMode/") ||
-                    key.startsWith("hideLogo/") ||
-                    key == NowPlaying.PREF_AUTO_CLOSE_PREVIOUS ||
-                    key == NowPlaying.PREF_CLOSE_COMPANION_ON_QUIT ||
-                    key == VideoSnap.PREF_ENABLED ||
-                    key == AmbientParticles.PREF_ENABLED
-            ) {
-                return false
-            }
-            val lower = key.lowercase(Locale.ROOT)
-            return key == "shelf.v1" ||
-                key == "shelf.v1.backup" ||
-                key == ActivityLog.FLUSHED_KEY ||
-                key == NowPlaying.PREF_SESSIONS ||
-                key == NowPlaying.PREF_BOOT_COUNT ||
-                key == LibraryRoots.PREF_SETUP_SEEN ||
-                key.startsWith(CustomArt.PREF_PREFIX) ||
-                lower.contains("account") ||
-                lower.contains("apikey") ||
-                lower.contains("api_key") ||
-                lower.contains("token") ||
-                lower.contains("secret") ||
-                lower.contains("password") ||
-                lower.contains("scraper") ||
-                lower.contains("steamgrid") ||
-                lower.contains("sgdb") ||
-                lower.contains("screenscraper") ||
-                lower.contains("devid") ||
-                lower.contains("dev_id") ||
-                lower.contains("devpass") ||
-                lower.contains("dev_pass") ||
-                lower.startsWith("ra.") ||
-                lower.startsWith("ra_") ||
-                lower.startsWith("ss.") ||
-                lower.startsWith("ss_") ||
-                lower.endsWith("_iv") ||
-                lower.endsWith("_key") ||
-                lower == "key" ||
-                lower == "iv"
-        }
+        internal fun isExcludedBackupPref(key: String): Boolean = LauncherBackup.excludes(key)
 
         @Suppress("DEPRECATION")
         fun immersive(w: Window) {

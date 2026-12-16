@@ -27,28 +27,33 @@ object ShelfStore {
 
     fun read(prefs: SharedPreferences): Shelf {
         lastCorruptBackup = false
-        val result = Shelf()
         val raw =
             try {
                 prefs.getString(KEY, null)
             } catch (_: ClassCastException) {
-                return result
+                return Shelf()
             }
-        if (raw == null) return result
-        try {
-            val store = JSONObject(raw)
-            readMap(store.getJSONObject("names"), result.names)
-            readMap(store.optJSONObject("covers"), result.covers)
-            readMap(store.optJSONObject("banners"), result.banners)
-            result.legacyPins = store.optJSONArray("legacyPins")?.let { strings(it).toSet() }
-            val rows = store.getJSONObject("rows")
-            for (name in rows.keys()) {
-                result.restoreOrder(decodeRow(name), strings(rows.getJSONArray(name)).asSequence())
-            }
+        if (raw == null) return Shelf()
+        return try {
+            decode(JSONObject(raw))
         } catch (_: JSONException) {
             prefs.edit().putString(KEY + ".backup", raw).apply()
             lastCorruptBackup = true
-            return Shelf()
+            Shelf()
+        }
+    }
+
+    internal fun decode(store: JSONObject): Shelf {
+        val result = Shelf()
+        readMap(store.getJSONObject("names"), result.names)
+        if (store.has("covers")) readMap(store.getJSONObject("covers"), result.covers)
+        if (store.has("banners")) readMap(store.getJSONObject("banners"), result.banners)
+        if (!store.isNull("legacyPins")) {
+            result.legacyPins = strings(store.getJSONArray("legacyPins")).toSet()
+        }
+        val rows = store.getJSONObject("rows")
+        for (name in rows.keys()) {
+            result.restoreOrder(decodeRow(name), strings(rows.getJSONArray(name)).asSequence())
         }
         return result
     }
@@ -57,8 +62,7 @@ object ShelfStore {
         array.opt(it) as? String ?: throw JSONException("Non-string shelf entry")
     }
 
-    private fun readMap(source: JSONObject?, target: MutableMap<String, String>) {
-        if (source == null) return
+    private fun readMap(source: JSONObject, target: MutableMap<String, String>) {
         for (key in source.keys()) {
             val value = source.opt(key)
             if (value !is String) throw JSONException("Non-string map value")

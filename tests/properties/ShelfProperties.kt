@@ -14,6 +14,7 @@ object ShelfProperties {
         SWAP,
         EMPTY,
         RESTART,
+        RESTORE_BACKUP,
         DELETE_FOLDER,
     }
 
@@ -33,6 +34,7 @@ object ShelfProperties {
                         Op.TOGGLE_MEDIA,
                         Op.TOGGLE_MEDIA,
                         Op.RESTART,
+                        Op.RESTORE_BACKUP,
                         Op.DELETE_FOLDER,
                         Op.EMPTY,
                     )
@@ -135,6 +137,13 @@ object ShelfProperties {
                     shelf.order(Shelf.TRAY).clear()
                 }
                 ShelfProperties.Op.RESTART -> restart()
+                ShelfProperties.Op.RESTORE_BACKUP -> {
+                    val source = Preferences.create()
+                    ShelfStore.save(source, shelf)
+                    val target = Preferences.create()
+                    LauncherBackup.decode(LauncherBackup.encode(source.all)).restore(target)
+                    browser.shelf = ShelfStore.read(target)
+                }
             }
             verify()
         }

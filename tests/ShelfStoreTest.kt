@@ -1,6 +1,7 @@
 package town.aly.kirakira
 
 import java.io.File
+import org.json.JSONException
 
 object ShelfStoreTest {
     private fun missingRomKeepsItsTraySlot() {
@@ -26,8 +27,58 @@ object ShelfStoreTest {
         check(browser.tray == listOf(rom, app)) { "Returning ROM lost its pin to the app" }
     }
 
+    private fun rejectInvalidBackupBeforeAnyWrites() {
+        val prefs = Preferences.create()
+        prefs.edit().putBoolean("swap", false).apply()
+        ShelfStore.save(prefs, Shelf().apply { add(Shelf.TRAY, "old") })
+        val original = prefs.all
+        val validPrefs = """"prefs":{"swap":{"type":"boolean","value":true}}"""
+        val validShelf = """"shelf":{"names":{},"rows":{"tray":["new"]}}"""
+        for (backup in listOf(
+            """{$validShelf,"prefs":{"swap":{"type":"string","value":"true"}}}""",
+            """{$validShelf,"prefs":{"swap":{"type":"boolean","value":"true"}}}""",
+            """{$validShelf,"prefs":{"plays/game":{"type":"long","value":1.5}}}""",
+            """{$validPrefs,"shelf":{"names":{},"rows":{"tray":[42]}}}""",
+            """{$validPrefs,"shelf":{"names":{},"rows":{},"covers":[]}}""",
+            """{$validPrefs,"version":2}""",
+            """{$validPrefs}trailing""",
+        )) {
+            val failure = runCatching { LauncherBackup.decode(backup).restore(prefs) }.exceptionOrNull()
+            check(failure is JSONException) { "Accepted invalid backup $backup" }
+            check(prefs.all == original)
+        }
+    }
+
+    private fun backupRestoresTypedPrefsAndLayout() {
+        val source = Preferences.create()
+        source.edit()
+            .putBoolean("swap", true)
+            .putBoolean("dense", true)
+            .putString("romRoot", "/new")
+            .putString("ra.token", "private")
+            .putLong("playtime/gba/Secret.gba", 4242L)
+            .putLong("plays/game", Long.MAX_VALUE)
+            .putInt("manualPage/game", 7)
+            .apply()
+        ShelfStore.save(source, Shelf().apply { add(Shelf.TRAY, "game") })
+        val encoded = LauncherBackup.encode(source.all)
+        check("private" !in encoded)
+        val target = Preferences.create()
+        target.edit().putString("gridDensity", "LARGE").apply()
+        LauncherBackup.decode(encoded).restore(target)
+        check(target.getBoolean("swap", false))
+        check(TileLayout.Density.read(target) == TileLayout.Density.COMPACT)
+        check(target.getString("romRoot", null) == "/new")
+        check(target.getLong("playtime/gba/Secret.gba", 0L) == 4242L)
+        check(target.getLong("plays/game", 0L) == Long.MAX_VALUE)
+        check(target.getInt("manualPage/game", 0) == 7)
+        check(ShelfStore.read(target).order(Shelf.TRAY) == listOf("game"))
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        rejectInvalidBackupBeforeAnyWrites()
+        backupRestoresTypedPrefsAndLayout()
         missingRomKeepsItsTraySlot()
         val prefs = Preferences.create()
         val legacy =
