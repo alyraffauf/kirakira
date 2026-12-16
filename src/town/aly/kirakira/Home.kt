@@ -595,6 +595,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         hero?.bind()
+                        hero?.controlsChanged()
                     }
                 },
                 { paper ->
@@ -1291,7 +1292,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun toggleLogo() {
         val item = browser.highlighted()
-        if (item == null || item.hero == null || item.logo == null) return
+        val hasHero =
+            item != null &&
+                (item.hero != null || art.current?.takeIf { it.item === item }?.backdrop != null)
+        if (item == null || !hasHero || item.logo == null) return
         item.hideLogo = !item.hideLogo
         prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply()
         if (reading) {

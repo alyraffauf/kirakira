@@ -199,7 +199,7 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
         val item = snapshot.item
         if (
             item != null &&
-                (item.hero != null || item.logo != null) &&
+                home.art.expectsScene(item) &&
                 (snapshot.scene == null || snapshot.scene.item !== item)
         ) {
             snapshot.release()
@@ -486,7 +486,10 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
                 if (item.folder()) "Open "
                 else if (item.rom == null) "App info for " else "Game details for "
             val artwork = out.add("art/" + item.key, action + label, 0f, top, w, h, home::details)
-            if (item.hero != null && item.logo != null) {
+            val hasHero =
+                item.hero != null ||
+                    home.art.current?.takeIf { it.item === item }?.backdrop != null
+            if (hasHero && item.logo != null) {
                 artwork.hold(if (item.hideLogo) "Show logo" else "Hide logo", home::toggleLogo)
             }
             val titles = if (b.inTray()) b.tray else b.items
@@ -520,7 +523,10 @@ class Hero(context: Context, private val home: Home, private val wide: Boolean) 
             val item = visible
             if (item == null || item !== home.browser.highlighted()) return
             longPressed = true
-            if (item.hero != null && item.logo != null) {
+            val hasHero =
+                item.hero != null ||
+                    home.art.current?.takeIf { it.item === item }?.backdrop != null
+            if (hasHero && item.logo != null) {
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 home.toggleLogo()
             }
