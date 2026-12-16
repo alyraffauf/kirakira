@@ -34,8 +34,11 @@ internal class LauncherPages(private val home: Home) {
         get() = page != null
 
     private lateinit var panel: PanelLayout
+    val gridPanel
+        get() = panel
+
     val layout
-        get() = TileLayout.forPanel(panel.wide, home.dense, overview = true)
+        get() = TileLayout.forPanel(panel, home.density, overview = true)
 
     private lateinit var controls: FrameLayout
     private var artwork: FrameLayout? = null
@@ -171,6 +174,7 @@ internal class LauncherPages(private val home: Home) {
                     PageItem("circle-half-duotone", "Mode") { cycleMode(1) },
                     palette("sun-duotone", Page.LIGHT, home.lightTheme),
                     palette("moon-stars-duotone", Page.DARK, home.darkTheme),
+                    PageItem("grid-four-fill", "Grid size") { cycleDensity(1) },
                 )
             Page.LIGHT,
             Page.DARK ->
@@ -305,6 +309,15 @@ internal class LauncherPages(private val home: Home) {
         mode(modes[Math.floorMod(home.appearance.ordinal + delta, modes.size)])
     }
 
+    fun density(density: TileLayout.Density) {
+        nav.focus(GRID_SIZE_INDEX)
+        home.setDensity(density)
+    }
+
+    private fun cycleDensity(delta: Int) {
+        density(home.density.next(delta))
+    }
+
     fun key(code: Int): Boolean {
         when {
             home.isCancel(code) -> back()
@@ -329,6 +342,8 @@ internal class LauncherPages(private val home: Home) {
                     }
                 if (page == Page.APPEARANCE && index == 0 && dx != 0) {
                     cycleMode(dx)
+                } else if (page == Page.APPEARANCE && index == GRID_SIZE_INDEX && dx != 0) {
+                    cycleDensity(dx)
                 } else {
                     val previous = index
                     nav.move(dx, if (page?.isPalette == true) dx + dy else dy, items.size, layout)
@@ -422,6 +437,7 @@ internal class LauncherPages(private val home: Home) {
     }
 
     companion object {
+        internal const val GRID_SIZE_INDEX = 3
         private const val STATE_PAGES = "pages.stack"
         private const val STATE_INDICES = "pages.indices"
     }

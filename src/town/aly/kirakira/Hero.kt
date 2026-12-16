@@ -9,12 +9,16 @@ import android.view.*
 import android.widget.FrameLayout
 
 /** Artwork stays still at rest. Publish a complete scene in a single frame. */
-class Hero(context: Context, private val home: Home, private val wide: Boolean) :
+class Hero internal constructor(
+    context: Context,
+    private val home: Home,
+    internal val panel: PanelLayout,
+) :
     SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback {
+    private val wide = panel.wide
     private val colors: Palette
     private val draw: Studio
     private val statusBar: StatusBar
-    internal val panel = PanelLayout.forWindow(context, wide)
     private val w = panel.width
     private val h = panel.height
     val frame: FrameLayout

@@ -98,7 +98,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var fileAccess = false
     private var filePromptPending = false
     private var gridWindowBackgroundCleared = false
-    var dense = false
+    internal var density: TileLayout.Density = TileLayout.Density.MEDIUM
     var tool = -1
     private var lastMove = 0L
     private var scannedAt = 0L
@@ -151,8 +151,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         )
             return@Runnable
         val games = browser.contents(entry.key)
-        val wide = if (::grid.isInitialized) grid.panel.wide else isWideDisplay(this)
-        val size = if (dense) (if (wide) 36 else 18) else if (wide) 21 else 10
+        val gridPanel = if (::grid.isInitialized) grid.panel else panelFor(this, hasSecondDisplay())
+        val size = TileLayout.forPanel(gridPanel, density, overview = false).capacity()
         val position = browser.positions.getOrDefault(entry.key, 0)
         val start = position / size * size
         art.warmFolder(games, start, size)
@@ -172,7 +172,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         super.onCreate(state)
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
         swapped = prefs.getBoolean("swap", false)
-        dense = prefs.getBoolean("dense", false)
+        density = TileLayout.Density.read(prefs)
         singleScreen = prefs.getBoolean("singleScreen", false)
         swapAB = prefs.getBoolean("swapAB", false)
         browser.sortOrder =
@@ -456,9 +456,15 @@ class Home : Activity(), DisplayManager.DisplayListener {
                             is String -> editor.putString(key, value)
                         }
                     }
+                    if (
+                        parsedPrefs.containsKey(TileLayout.Density.LEGACY_PREF_KEY) &&
+                            !parsedPrefs.containsKey(TileLayout.Density.PREF_KEY)
+                    ) {
+                        editor.remove(TileLayout.Density.PREF_KEY)
+                    }
                     editor.apply()
                     swapped = prefs.getBoolean("swap", false)
-                    dense = prefs.getBoolean("dense", false)
+                    density = TileLayout.Density.read(prefs)
                     singleScreen = prefs.getBoolean("singleScreen", false)
                     swapAB = prefs.getBoolean("swapAB", false)
                     browser.sortOrder =
@@ -719,6 +725,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
         return w.toFloat() / h.toFloat() >= 1.5f
     }
 
+    private fun panelFor(context: Context, dualScreen: Boolean): PanelLayout {
+        val wide = isWideDisplay(context)
+        val externalDisplay =
+            !dualScreen &&
+                (context.display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        return PanelLayout.forWindow(
+            context,
+            wide,
+            dualScreen = dualScreen,
+            externalDisplay = externalDisplay,
+        )
+    }
+
     private fun chooseSecondaryDisplay(): Display? {
         if (singleScreen) return null
         val screens = displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
@@ -768,16 +787,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (presentation != null) {
             try {
                 val other = presentation.context
-                val primaryWide = isWideDisplay(this)
-                val secondaryWide = isWideDisplay(other)
                 val gridContext = if (swapped) this else other
                 val heroContext = if (swapped) other else this
-                val gridWide = if (swapped) primaryWide else secondaryWide
-                val heroWide = if (swapped) secondaryWide else primaryWide
-                grid = Grid(gridContext, this, gridWide)
-                val preview = Hero(heroContext, this, heroWide)
+                val gridPanel = panelFor(gridContext, dualScreen = true)
+                val heroPanel = panelFor(heroContext, dualScreen = true)
+                grid = Grid(gridContext, this, gridPanel)
+                val preview = Hero(heroContext, this, heroPanel)
                 hero = preview
-                browser.resize(gridWide, dense)
+                browser.resize(gridPanel, density)
                 val (controls, artwork) = pages.attach(grid, preview)
                 checkNotNull(artwork)
                 setContentView(if (swapped) controls else artwork)
@@ -789,10 +806,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
         }
         if (second == null) {
-            val gridWide = isWideDisplay(this)
+            val gridPanel = panelFor(this, dualScreen = false)
             hero = null
-            browser.resize(gridWide, dense)
-            grid = Grid(this, this, gridWide)
+            browser.resize(gridPanel, density)
+            grid = Grid(this, this, gridPanel)
             setContentView(pages.attach(grid, null).first)
         }
         val attachedDisplay = second?.display
@@ -827,13 +844,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private fun resizeIfNeeded() {
         if (!visible || !::grid.isInitialized) return
         val preview = hero
-        val gridWide = isWideDisplay(grid.context)
-        val heroWide = preview?.let { isWideDisplay(it.context) }
+        val dual = hasSecondDisplay()
         if (
-            grid.panel != PanelLayout.forWindow(grid.context, gridWide) ||
-                preview != null &&
-                    heroWide != null &&
-                    preview.panel != PanelLayout.forWindow(preview.context, heroWide)
+            grid.panel != panelFor(grid.context, dual) ||
+                preview != null && preview.panel != panelFor(preview.context, dual)
         ) {
             attach()
         }
@@ -949,8 +963,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun changed() {
         if (!browser.loaded() || !visible) return
-        val large = if (::grid.isInitialized) grid.panel.wide else isWideDisplay(this)
-        browser.resize(large, dense)
+        val gridPanel = if (::grid.isInitialized) grid.panel else panelFor(this, hasSecondDisplay())
+        browser.resize(gridPanel, density)
         val item = browser.highlighted()
         subtitle = ""
         // Changing display dimensions clears the previous page before the new tiles load.
@@ -1030,6 +1044,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
         grid.assetsReady()
     }
 
+    internal fun setDensity(next: TileLayout.Density, announce: Boolean = false) {
+        if (density == next) return
+        density = next
+        TileLayout.Density.write(prefs, next)
+        changed()
+        if (pages.showing) pages.refresh()
+        if (announce) {
+            val text = "Grid size: ${next.label}"
+            message(text)
+            if (::grid.isInitialized) grid.announceDensity(text)
+        }
+    }
+
     fun shortcut(index: Int) {
         emptyTrayFocused = false
         if (browser.inTray()) {
@@ -1049,11 +1076,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             3 -> tab(Browser.ALL)
             4 -> panels.search()
             5 -> tab(Browser.APPS)
-            6 -> {
-                dense = !dense
-                prefs.edit().putBoolean("dense", dense).apply()
-                changed()
-            }
+            6 -> setDensity(density.next(), announce = true)
         }
     }
 

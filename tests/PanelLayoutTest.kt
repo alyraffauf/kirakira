@@ -1,41 +1,174 @@
 package town.aly.kirakira
 
+import android.content.res.Configuration
 import kotlin.math.abs
 
 object PanelLayoutTest {
-    @JvmStatic
-    fun main(args: Array<String>) {
-        // Include small windows, noninteger scales, square and ultrawide panels in either role.
-        for (width in listOf(480, 960, 1240, 1280, 1600, 1920, 2560, 3440)) {
-            for (height in listOf(480, 720, 800, 960, 1080, 1200, 1440)) {
-                for (wide in listOf(true, false)) {
-                    val layout = PanelLayout(wide, width, height)
-                    check(layout.inset >= 0 && layout.extraHeight >= 0)
-                    check(abs(layout.width * layout.scale - width) < .001f)
-                    check(abs(layout.height * layout.scale - height) < .001f)
-                    for (rows in 2..4) {
-                        check(abs(layout.rowGap(rows) * (rows + 1) - layout.extraHeight) < .001f)
-                    }
-                    for (dense in listOf(false, true)) {
-                        val tiles = TileLayout.forPanel(wide, dense, overview = true)
-                        val barEdge = PanelLayout.BAR_INSET + PanelLayout.BAR_HEIGHT / 2
-                        val radius = tiles.tile * .61f
-                        for (i in 0 until 6) {
-                            val x = tiles.x(i, 6)
-                            val y = tiles.y(i, 6, layout)
-                            check(abs(x) + radius < layout.width / 2)
-                            check(y - radius > barEdge && y + radius < layout.height - barEdge)
+    private fun checkGridGeometry(layout: PanelLayout) {
+        val barEdge = PanelLayout.BAR_INSET + PanelLayout.BAR_HEIGHT / 2
+        val titleSize = if (layout.wide) 49f else 46f
+        val titleY = layout.height - if (layout.wide) 218f else 258f
+        val gamesTitleTop = titleY - titleSize * .36f - 22f
+        for (overview in listOf(true, false)) {
+            var prevTile = Float.MAX_VALUE
+            var prevCap = 0
+            for (density in TileLayout.Density.entries) {
+                val tiles = TileLayout.forPanel(layout, density, overview)
+                val cap = tiles.capacity()
+                check(tiles.tile < prevTile) {
+                    "Expected strictly smaller tiles for $density (wide=${layout.wide}, docked=${layout.docked}, overview=$overview)"
+                }
+                check(cap >= prevCap) {
+                    "Expected non-decreasing capacity for $density (wide=${layout.wide}, docked=${layout.docked}, overview=$overview)"
+                }
+                prevTile = tiles.tile
+                prevCap = cap
+
+                val radius = tiles.tile * .61f
+                val minSeparation = tiles.tile * 1.22f
+                check(tiles.pitch >= minSeparation) {
+                    "Horizontal tile overlap for $density (pitch=${tiles.pitch}, tile=${tiles.tile})"
+                }
+                check(tiles.step(layout) >= minSeparation) {
+                    "Vertical tile overlap for $density (step=${tiles.step(layout)}, tile=${tiles.tile})"
+                }
+
+                val sampleCounts =
+                    linkedSetOf(1, tiles.columns, tiles.columns + 1, cap - 1, cap)
+                        .filter { it in 1..cap }
+                for (count in sampleCounts) {
+                    for (i in 0 until count) {
+                        val x = tiles.x(i, count)
+                        val y = tiles.y(i, count, layout)
+                        check(abs(x) + radius < layout.width / 2) {
+                            "Horizontal clipping: x=$x r=$radius w=${layout.width} ($density, wide=${layout.wide}, docked=${layout.docked}, overview=$overview)"
+                        }
+                        check(y - radius > barEdge) {
+                            "Top toolbar overlap: y=$y r=$radius barEdge=$barEdge ($density, wide=${layout.wide}, docked=${layout.docked}, overview=$overview)"
+                        }
+                        check(y + radius < layout.height - barEdge) {
+                            "QuickTray overlap: y=$y r=$radius h=${layout.height} ($density, wide=${layout.wide}, docked=${layout.docked}, overview=$overview)"
+                        }
+                        if (!overview) {
+                            check(y + radius < gamesTitleTop) {
+                                "Caption overlap: y=$y r=$radius titleTop=$gamesTitleTop ($density, wide=${layout.wide}, docked=${layout.docked})"
+                            }
                         }
                     }
-                    val center = if (wide) 960f else 640f
-                    check(abs(layout.contentX(width / 2f) - center) < .001f)
-                    for (x in listOf(0f, 100f, center, 2 * center)) {
-                        val pixel = (layout.inset + x) * layout.scale
-                        check(abs(layout.contentX(pixel) - x) < .001f)
+                    // Verify balanced margins on centered and left-aligned grids.
+                    val rows = tiles.usedRows(count)
+                    for (line in 0 until rows) {
+                        val first = line * tiles.columns
+                        val last = first + tiles.rowSize(line, count) - 1
+                        if (overview) {
+                            check(abs(tiles.x(first, count) + tiles.x(last, count)) < .001f) {
+                                "Centered row $line is asymmetric for count=$count ($density)"
+                            }
+                        } else {
+                            check(abs(tiles.x(first, count) - tiles.x(0, count)) < .001f) {
+                                "Left-aligned row $line drifted for count=$count ($density)"
+                            }
+                            if (tiles.rowSize(line, count) == tiles.columns) {
+                                check(abs(tiles.x(first, count) + tiles.x(last, count)) < .001f) {
+                                    "Full left-aligned row $line is asymmetric ($density)"
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        println("Panel scale, row spacing and touch alignment passed")
+    }
+
+    private fun checkDockedDetection() {
+        // Handheld dual-screen panels (Duo Lite / AYN Thor) must never trigger docked mode.
+        check(!PanelLayout.isDockedDisplay(wide = false, widthPx = 1280, heightPx = 960, densityDpi = 360, dualScreen = true))
+        check(!PanelLayout.isDockedDisplay(wide = false, widthPx = 1280, heightPx = 960, densityDpi = 160, dualScreen = false))
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, dualScreen = true))
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 400, dualScreen = false))
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, dualScreen = false, xdpi = 367f, ydpi = 367f))
+        // High-DPI smartphones must stay handheld.
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 2400, heightPx = 1080, densityDpi = 420, dualScreen = false, xdpi = 395f, ydpi = 395f))
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 3120, heightPx = 1440, densityDpi = 560, dualScreen = false, xdpi = 512f, ydpi = 512f))
+        // Small 720p displays must stay handheld.
+        check(!PanelLayout.isDockedDisplay(wide = true, widthPx = 1280, heightPx = 720, densityDpi = 160, dualScreen = false))
+
+        // External / docked monitors, TVs, and large tablets trigger docked scaling.
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 160))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 213))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 240))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, uiModeType = Configuration.UI_MODE_TYPE_TELEVISION))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, uiModeType = Configuration.UI_MODE_TYPE_DESK))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, externalDisplay = true))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 1920, heightPx = 1080, densityDpi = 320, xdpi = 147f, ydpi = 147f))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 2560, heightPx = 1440, densityDpi = 320))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3840, heightPx = 2160, densityDpi = 480))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 3440, heightPx = 1440, densityDpi = 320))
+        check(PanelLayout.isDockedDisplay(wide = true, widthPx = 2560, heightPx = 1600, densityDpi = 320))
+
+        // Docked compact provides 5-row scaling.
+        val dockedCompact = TileLayout.forPanel(wide = true, density = TileLayout.Density.COMPACT, overview = false, docked = true)
+        check(dockedCompact.rows == 5 && dockedCompact.columns == 10)
+    }
+
+    private fun checkDensityPreferences() {
+        val fresh = Preferences.create()
+        check(TileLayout.Density.read(fresh) == TileLayout.Density.MEDIUM)
+
+        val legacyFalse = Preferences.create()
+        legacyFalse.edit().putBoolean(TileLayout.Density.LEGACY_PREF_KEY, false).apply()
+        check(TileLayout.Density.read(legacyFalse) == TileLayout.Density.MEDIUM)
+
+        val legacyTrue = Preferences.create()
+        legacyTrue.edit().putBoolean(TileLayout.Density.LEGACY_PREF_KEY, true).apply()
+        check(TileLayout.Density.read(legacyTrue) == TileLayout.Density.COMPACT)
+
+        for (density in TileLayout.Density.entries) {
+            TileLayout.Density.write(fresh, density)
+            check(TileLayout.Density.read(fresh) == density)
+            check(fresh.getBoolean(TileLayout.Density.LEGACY_PREF_KEY, false) == (density == TileLayout.Density.COMPACT))
+        }
+
+        // Unknown value falls back gracefully to legacy dense flag.
+        fresh.edit().putString(TileLayout.Density.PREF_KEY, "UNKNOWN").putBoolean(TileLayout.Density.LEGACY_PREF_KEY, true).apply()
+        check(TileLayout.Density.read(fresh) == TileLayout.Density.COMPACT)
+        fresh.edit().putBoolean(TileLayout.Density.LEGACY_PREF_KEY, false).apply()
+        check(TileLayout.Density.read(fresh) == TileLayout.Density.MEDIUM)
+
+        // Cycling order: LARGE -> MEDIUM -> COMPACT -> LARGE.
+        check(TileLayout.Density.LARGE.next() == TileLayout.Density.MEDIUM)
+        check(TileLayout.Density.MEDIUM.next() == TileLayout.Density.COMPACT)
+        check(TileLayout.Density.COMPACT.next() == TileLayout.Density.LARGE)
+        check(TileLayout.Density.LARGE.next(-1) == TileLayout.Density.COMPACT)
+    }
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        // Include small windows, noninteger scales, square, 16:10, 4K and ultrawide panels.
+        for (width in listOf(480, 960, 1240, 1280, 1600, 1920, 2560, 3440, 3840)) {
+            for (height in listOf(480, 720, 800, 960, 1080, 1200, 1440, 1600, 2160)) {
+                for (wide in listOf(true, false)) {
+                    for (docked in if (wide) listOf(false, true) else listOf(false)) {
+                        val layout = PanelLayout(wide, width, height, docked)
+                        check(layout.inset >= 0 && layout.extraHeight >= 0)
+                        check(abs(layout.width * layout.scale - width) < .001f)
+                        check(abs(layout.height * layout.scale - height) < .001f)
+                        for (rows in 2..5) {
+                            check(abs(layout.rowGap(rows) * (rows + 1) - layout.extraHeight) < .001f)
+                        }
+                        checkGridGeometry(layout)
+                        val center = if (wide) 960f else 640f
+                        check(abs(layout.contentX(width / 2f) - center) < .001f)
+                        for (x in listOf(0f, 100f, center, 2 * center)) {
+                            val pixel = (layout.inset + x) * layout.scale
+                            check(abs(layout.contentX(pixel) - x) < .001f)
+                        }
+                    }
+                }
+            }
+        }
+        checkDockedDetection()
+        checkDensityPreferences()
+        println("Panel scale, docked scaling, 3-level density geometry and touch alignment passed")
     }
 }

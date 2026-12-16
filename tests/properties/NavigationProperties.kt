@@ -8,6 +8,14 @@ import org.quicktheories.generators.SourceDSL.*
 object NavigationProperties {
     private const val FOLDER = "folder:collection"
 
+    private enum class Profile(val wide: Boolean, val docked: Boolean) {
+        NARROW(false, false),
+        WIDE(true, false),
+        DOCKED(true, true);
+
+        fun next(): Profile = entries[(ordinal + 1) % entries.size]
+    }
+
     private enum class Action {
         LEFT,
         RIGHT,
@@ -21,19 +29,19 @@ object NavigationProperties {
         SAVE,
         CANCEL,
         SWAP_SCREEN,
-        TOGGLE_DENSITY,
+        CYCLE_DENSITY,
         OPEN_OTHER,
         REOPEN_MISSING,
         REOPEN_FOCUS_LAST,
     }
 
     fun run(seed: Long, cases: Int) {
-        // Include short rows and both sides of every page boundary.
+        // Include short rows and both sides of every page boundary across all 18 grid shapes.
         val count =
             arbitrary()
-                .pick(0, 1, 4, 5, 6, 7, 8, 9, 10, 18, 21, 36, 72)
+                .pick(0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 12, 18, 21, 32, 36, 50, 72, 100)
                 .zip(integers().between(-1, 1), { n, offset -> maxOf(0, n + offset) })
-                .mix(integers().between(0, 95))
+                .mix(integers().between(0, 115))
         val action =
             arbitrary()
                 .enumValues(Action::class.java)
@@ -183,15 +191,27 @@ object NavigationProperties {
         }
 
         companion object {
-            fun of(home: Boolean, wide: Boolean, dense: Boolean): Layout {
-                if (dense) {
-                    return (if (wide) Layout(9, 4) else Layout(6, 3))
+            fun of(home: Boolean, profile: Profile, density: TileLayout.Density): Layout =
+                when (profile) {
+                    Profile.NARROW ->
+                        when (density) {
+                            TileLayout.Density.LARGE -> if (home) Layout(3, 2) else Layout(4, 2)
+                            TileLayout.Density.MEDIUM -> if (home) Layout(4, 2) else Layout(5, 2)
+                            TileLayout.Density.COMPACT -> Layout(6, 3)
+                        }
+                    Profile.WIDE ->
+                        when (density) {
+                            TileLayout.Density.LARGE -> if (home) Layout(4, 2) else Layout(5, 2)
+                            TileLayout.Density.MEDIUM -> if (home) Layout(5, 2) else Layout(7, 3)
+                            TileLayout.Density.COMPACT -> Layout(9, 4)
+                        }
+                    Profile.DOCKED ->
+                        when (density) {
+                            TileLayout.Density.LARGE -> if (home) Layout(6, 2) else Layout(6, 3)
+                            TileLayout.Density.MEDIUM -> if (home) Layout(7, 3) else Layout(8, 4)
+                            TileLayout.Density.COMPACT -> Layout(10, 5)
+                        }
                 }
-                if (home) {
-                    return (if (wide) Layout(5, 2) else Layout(4, 2))
-                }
-                return (if (wide) Layout(7, 3) else Layout(5, 2))
-            }
         }
     }
 
@@ -201,10 +221,10 @@ object NavigationProperties {
         val folder = Tab(browser, FOLDER, games)
         var tab = home
         browser.open(tab.id)
-        var wide = false
-        var dense = false
-        var layout = Layout.of(true, wide, dense)
-        browser.resize(wide, dense)
+        var profile = Profile.NARROW
+        var density = TileLayout.Density.MEDIUM
+        var layout = Layout.of(true, profile, density)
+        browser.resize(profile.wide, density, profile.docked)
         check(browser, tab, layout)
         for (step in actions.indices) {
             val action = actions[step]
@@ -263,8 +283,8 @@ object NavigationProperties {
                     browser.finishMove(action == Action.SAVE)
                     tab.finish(action == Action.SAVE)
                 }
-                Action.SWAP_SCREEN -> wide = !wide
-                Action.TOGGLE_DENSITY -> dense = !dense
+                Action.SWAP_SCREEN -> profile = profile.next()
+                Action.CYCLE_DENSITY -> density = density.next()
                 Action.OPEN_OTHER,
                 Action.REOPEN_MISSING,
                 Action.REOPEN_FOCUS_LAST -> {
@@ -284,8 +304,8 @@ object NavigationProperties {
                     }
                 }
             }
-            layout = Layout.of(tab === home, wide, dense)
-            browser.resize(wide, dense)
+            layout = Layout.of(tab === home, profile, density)
+            browser.resize(profile.wide, density, profile.docked)
             try {
                 check(browser, tab, layout)
                 home.checkSaved(browser)

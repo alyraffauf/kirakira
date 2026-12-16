@@ -58,7 +58,8 @@ class Browser {
     var query = ""
     var cursor = 0
     var sortOrder: SortOrder = SortOrder.TITLE
-    internal var layout = TileLayout.forPanel(wide = false, dense = false, overview = false)
+    internal var layout =
+        TileLayout.forPanel(wide = false, density = TileLayout.Density.MEDIUM, overview = false)
         private set
     val columns
         get() = layout.columns
@@ -66,8 +67,20 @@ class Browser {
         get() = layout.rows
     private var origin = -1
 
+    internal fun resize(wide: Boolean, density: TileLayout.Density, docked: Boolean = false) {
+        layout = TileLayout.forPanel(wide, density, overview(), docked)
+    }
+
+    internal fun resize(panel: PanelLayout, density: TileLayout.Density) {
+        layout = TileLayout.forPanel(panel, density, overview())
+    }
+
     fun resize(wide: Boolean, dense: Boolean) {
-        layout = TileLayout.forPanel(wide, dense, overview())
+        resize(
+            wide,
+            if (dense) TileLayout.Density.COMPACT else TileLayout.Density.MEDIUM,
+            docked = false,
+        )
     }
 
     fun capacity(): Int = columns * rows

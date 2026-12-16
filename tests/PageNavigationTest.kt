@@ -50,6 +50,34 @@ object PageNavigationTest {
             nav.back()
             nav.focus(5)
         }
+
+        // Large density (narrow 3x2, wide 4x2) and docked profiles (6x2, 7x3, 10x5).
+        val largeSmall = TileLayout.forPanel(panel, TileLayout.Density.LARGE, overview = true)
+        check(largeSmall.columns == 3 && largeSmall.rows == 2 && largeSmall.usedRows(6) == 2)
+        nav.focus(0)
+        nav.move(0, 1, 6, largeSmall)
+        check(nav.index == 3)
+        nav.move(-1, 0, 6, largeSmall)
+        check(nav.index == 5)
+        nav.move(0, -1, 6, largeSmall)
+        check(nav.index == 2)
+
+        val largeWide = TileLayout.forPanel(large, TileLayout.Density.LARGE, overview = true)
+        check(largeWide.columns == 4 && largeWide.rows == 2 && largeWide.usedRows(6) == 2)
+        nav.focus(0)
+        nav.move(0, 1, 6, largeWide)
+        check(nav.index == 4)
+
+        val docked = PanelLayout(true, 3840, 2160, docked = true)
+        for (density in TileLayout.Density.entries) {
+            val dockedLayout = TileLayout.forPanel(docked, density, overview = true)
+            check(dockedLayout.usedRows(6) == 1 && dockedLayout.x(0, 6) == -dockedLayout.x(5, 6))
+            nav.focus(5)
+            nav.move(1, 0, 6, dockedLayout)
+            check(nav.index == 0)
+            nav.move(0, 1, 6, dockedLayout)
+            check(nav.index == 0)
+        }
     }
 
     @JvmStatic
