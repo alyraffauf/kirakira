@@ -93,12 +93,17 @@ object CustomArt {
     fun centerCropRect(srcW: Int, srcH: Int, dstW: Int, dstH: Int): CropRect {
         require(srcW > 0 && srcH > 0) { "Source dimensions must be positive: ${srcW}x$srcH" }
         require(dstW > 0 && dstH > 0) { "Destination dimensions must be positive: ${dstW}x$dstH" }
-        val scale = maxOf(dstW.toFloat() / srcW.toFloat(), dstH.toFloat() / srcH.toFloat())
+        val scale = maxOf(dstW.toDouble() / srcW.toDouble(), dstH.toDouble() / srcH.toDouble())
         val scaledW = srcW * scale
         val scaledH = srcH * scale
-        val left = (dstW - scaledW) * 0.5f
-        val top = (dstH - scaledH) * 0.5f
-        return CropRect(left, top, left + scaledW, top + scaledH)
+        val left = (dstW - scaledW) * 0.5
+        val top = (dstH - scaledH) * 0.5
+        return CropRect(
+            left.toFloat(),
+            top.toFloat(),
+            (left + scaledW).toFloat(),
+            (top + scaledH).toFloat(),
+        )
     }
 
     internal fun safeResolve(baseDir: File, relativePath: String?): File? {

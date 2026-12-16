@@ -61,11 +61,13 @@ object CustomArtProperties {
                 check(crop.right >= dstW - 1e-3f && crop.bottom >= dstH - 1e-3f) {
                     "centerCropRect did not cover bottom-right ($dstW x $dstH): $crop"
                 }
-                // Symmetric centering around destination center
-                check(abs((crop.left + crop.right) - dstW) <= 1e-2f) {
+                // Symmetric centering around destination center (accounting for Float ULP at extreme aspect ratios)
+                val hTol = maxOf(1e-2f, 2f * Math.ulp(maxOf(abs(crop.left), abs(crop.right))))
+                val vTol = maxOf(1e-2f, 2f * Math.ulp(maxOf(abs(crop.top), abs(crop.bottom))))
+                check(abs((crop.left + crop.right) - dstW) <= hTol) {
                     "centerCropRect horizontal asymmetry: $crop for dstW=$dstW"
                 }
-                check(abs((crop.top + crop.bottom) - dstH) <= 1e-2f) {
+                check(abs((crop.top + crop.bottom) - dstH) <= vTol) {
                     "centerCropRect vertical asymmetry: $crop for dstH=$dstH"
                 }
             }
