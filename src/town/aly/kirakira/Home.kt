@@ -212,6 +212,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy())
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+        }
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
         nowPlaying = NowPlayingStore(prefs, NowPlaying.readBootCount(this))
         ShizukuBridge.addListener(shizukuListener)
@@ -1173,8 +1183,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private fun panelFor(context: Context, dualScreen: Boolean): PanelLayout {
         val wide = isWideDisplay(context)
-        val display = context.display
-        val isNonDefaultDisplay = (display?.displayId ?: Display.DEFAULT_DISPLAY) != Display.DEFAULT_DISPLAY
+        val isNonDefaultDisplay = context.display.displayId != Display.DEFAULT_DISPLAY
         val externalDisplay = !dualScreen && isNonDefaultDisplay
         return PanelLayout.forWindow(
             context,
