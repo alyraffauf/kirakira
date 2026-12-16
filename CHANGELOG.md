@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.9.0
+
+- **Now Playing & Quick-Kill:** Pressing Home while playing suspends your game in **Now playing** with live badges on tiles, a center upper status pill, and a **Now playing** switcher (`A` to resume, `X` to close, `Y` for options). Enable optional **Enhanced access** via Shizuku (**Settings → System → Enhanced access**) for one-press Quick-Kill of emulators and companion apps, automatic liveness checks, and optional auto-closing of previous emulators when switching games.
+- **Artwork, scraping & visual polish:** Scrape missing covers, logos, and metadata on-device with **SteamGridDB** and **ScreenScraper**, extract zero-scrape embedded artwork directly from ROMs, customize Home wallpapers and per-game covers/backdrops, browse a full-screen **Screenshots** gallery in Game Details, toggle optional **Video snaps** on the upper display (disabled by default), and enjoy lightweight theme-matched **Seasonal effects**.
+- **Library, onboarding & PC streaming:** Set up primary and extra ROM folders across internal storage and SD cards with the guided **ROM folders & setup** picker, choose per-system or per-game emulators in-app, and launch **Moonlight**, **Artemis**, and **GameHub / GameHub Lite** streaming shortcuts alongside your retro library.
+- **Companion, Activity Log & display scaling:** Read in-game **Game Info** and flip through **PDF manuals** right on the lower companion display, track universal playtime in the new **Activity Log** with a **Most played** sort option, cycle three grid zoom levels with automatic external/docked display scaling, and check for new GitHub releases under **Settings → System**.
+
 ## 0.8.0
 
 - **Controls & navigation:** Swap **A / B** (Confirm / Back) in **Settings → System**, turn pages with analog **L2 / R2** triggers, drag tiles across pages by touch, focus the empty tray `+` with the D-pad, scroll **Settings** and **Achievements** with a controller, and get immediate haptic feedback when holding the upper artwork to toggle logos.
