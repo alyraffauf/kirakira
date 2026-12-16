@@ -80,7 +80,11 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
         }
     }
 
-    fun read(input: InputStream, parser: XmlPullParser) {
+    fun read(
+        input: InputStream,
+        parser: XmlPullParser,
+        preserveStandaloneStreaming: Boolean = false,
+    ) {
         val found = linkedMapOf<String, Platform>()
         val rules = mutableMapOf<String, List<String>>()
         parser.setInput(input, "UTF-8")
@@ -105,7 +109,14 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
                 }
             }
         }
-        systems.putAll(found)
+        if (preserveStandaloneStreaming) {
+            for ((key, loaded) in found) {
+                val existing = systems[key]
+                systems[key] = if (existing != null) loaded.withStreamingFallback(existing) else loaded
+            }
+        } else {
+            systems.putAll(found)
+        }
         packages.putAll(rules)
     }
 
@@ -142,9 +153,13 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
         return Platform(id, title.ifEmpty { id }, directory, formats, commands, this)
     }
 
-    private fun readLayer(source: String, open: () -> InputStream?) {
+    private fun readLayer(
+        source: String,
+        preserveStandaloneStreaming: Boolean = false,
+        open: () -> InputStream?,
+    ) {
         try {
-            open()?.use { read(it, Xml.newPullParser()) }
+            open()?.use { read(it, Xml.newPullParser(), preserveStandaloneStreaming) }
         } catch (_: IOException) {
             warnings.add("Could not read " + source)
         } catch (_: XmlPullParserException) {
@@ -193,7 +208,7 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
                     )
                 ZipFile(app.publicSourceDir).use { apk ->
                     for (file in files) {
-                        catalog.readLayer("ES-DE " + file) {
+                        catalog.readLayer("ES-DE " + file, preserveStandaloneStreaming = true) {
                             apk.getEntry("assets/systems/android/" + file)?.let(apk::getInputStream)
                         }
                     }

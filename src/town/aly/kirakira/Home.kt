@@ -28,6 +28,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
     val loader: ExecutorService = Executors.newSingleThreadExecutor()
     private val updateWorker: ExecutorService =
         Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "KiraKira-Updates") }
+    private val processWorker: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "KiraKira-Session") }
     val heroRenderer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(
@@ -66,6 +68,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     lateinit var palette: Palette
     internal val pages = LauncherPages(this)
     internal val sessionTracker = SessionTracker()
+    lateinit var nowPlaying: NowPlayingStore
     lateinit var art: Artwork
     lateinit var prefs: SharedPreferences
     lateinit var achievements: Achievements
@@ -79,6 +82,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var online = false
     private lateinit var displays: DisplayManager
     private var second: Presentation? = null
+    private var singleAmbient: AmbientOverlay? = null
     var companion: GameCompanion? = null
     private lateinit var grid: Grid
     private var hero: Hero? = null
@@ -92,8 +96,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private set
     var emptyTrayFocused: Boolean = false
     private var visible = false
+    private var resumed = false
+    fun isActiveForeground(): Boolean = visible && resumed && !isDestroyed()
     private var launchingCompanion = false
     private var launching = false
+    internal var uiInteractionToken: Long = 0L
+        private set
+
+    internal fun bumpUiInteraction() {
+        uiInteractionToken++
+    }
     private var restoredTab: String? = null
     private var restoredFocus: String? = null
     private var pendingArtKey: String? = null
@@ -146,6 +158,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private val packageReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                ShizukuBridge.refreshStatusAsync(this@Home, processWorker)
                 scheduleScan()
             }
         }
@@ -156,6 +169,18 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 scheduleScan()
             }
         }
+
+    private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val shizukuListener: () -> Unit = {
+        if (!isDestroyed()) {
+            if (visible) {
+                pages.statusChanged(Page.SYSTEM)
+                if (pages.showing) pages.refresh()
+                probeRunningGames()
+            }
+        }
+    }
 
     // Warm just the page the user is likely to enter. Cancel on another directional press.
     private val warmFolder: Runnable = Runnable {
@@ -190,6 +215,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
+        nowPlaying = NowPlayingStore(prefs, NowPlaying.readBootCount(this))
+        ShizukuBridge.addListener(shizukuListener)
+        ShizukuBridge.refreshStatusAsync(this, processWorker)
         swapped = prefs.getBoolean("swap", false)
         density = TileLayout.Density.read(prefs)
         singleScreen = prefs.getBoolean("singleScreen", false)
@@ -612,11 +640,98 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (Environment.isExternalStorageManager()) scan()
     }
 
-    private fun applyScreenshotTreeUri(uri: Uri) {
-        if (uri.authority != "com.android.externalstorage.documents") {
-            message("Could not resolve that folder. Enter its path manually.")
+    @Suppress("DEPRECATION")
+    fun pickPrimaryRomFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        try {
+            startActivityForResult(intent, REQUEST_PRIMARY_ROM_FOLDER)
+        } catch (_: ActivityNotFoundException) {
+            message("No folder picker is available on this device.")
+        } catch (_: SecurityException) {
+            message("Android blocked folder selection.")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun pickExtraRomFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        try {
+            startActivityForResult(intent, REQUEST_EXTRA_ROM_FOLDER)
+        } catch (_: ActivityNotFoundException) {
+            message("No folder picker is available on this device.")
+        } catch (_: SecurityException) {
+            message("Android blocked folder selection.")
+        }
+    }
+
+    fun openLibrarySetup() {
+        val originToken = uiInteractionToken
+        try {
+            loader.execute {
+                val detected = LibraryRoots.detectCandidates(LibraryRoots.storageVolumes(this))
+                main.post {
+                    if (isDestroyed() || !visible || uiInteractionToken != originToken) return@post
+                    panels.librarySetup(detected)
+                }
+            }
+        } catch (_: RejectedExecutionException) {}
+    }
+
+    fun setPrimaryRomFolder(path: String?) {
+        val trimmed = path?.trim().orEmpty()
+        if (trimmed.isEmpty()) {
+            LibraryRoots.setPrimary(prefs, null)
+            RomProvider.clearCache()
+            pages.statusChanged(Page.LIBRARY)
+            if (pages.showing) pages.refresh()
+            message("Primary ROM folder reset to Auto.")
+            if (Environment.isExternalStorageManager()) scan()
             return
         }
+        val dir = File(trimmed)
+        if (!dir.isDirectory) {
+            message("Folder not found: $trimmed")
+            return
+        }
+        LibraryRoots.setPrimary(prefs, dir.absolutePath)
+        RomProvider.clearCache()
+        LibraryRoots.markSetupSeen(prefs)
+        pages.statusChanged(Page.LIBRARY)
+        if (pages.showing) pages.refresh()
+        message("Primary ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}")
+        if (Environment.isExternalStorageManager()) scan()
+    }
+
+    fun addExtraRomFolder(path: String) {
+        val dir = File(path.trim())
+        if (!dir.isDirectory) {
+            message("Folder not found: $path")
+            return
+        }
+        if (LibraryRoots.addExtra(prefs, dir.absolutePath)) {
+            RomProvider.clearCache()
+            LibraryRoots.markSetupSeen(prefs)
+            pages.statusChanged(Page.LIBRARY)
+            if (pages.showing) pages.refresh()
+            message("Added ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}")
+            if (Environment.isExternalStorageManager()) scan()
+        } else {
+            message("That ROM folder is already added.")
+        }
+    }
+
+    fun removeExtraRomFolder(path: String) {
+        if (LibraryRoots.removeExtra(prefs, path)) {
+            RomProvider.clearCache()
+            pages.statusChanged(Page.LIBRARY)
+            if (pages.showing) pages.refresh()
+            message("Removed ROM folder.")
+            if (Environment.isExternalStorageManager()) scan()
+        }
+    }
+
+    private fun resolvePickedFolder(uri: Uri): File? {
+        if (uri.authority != "com.android.externalstorage.documents") return null
         val docId =
             try {
                 DocumentsContract.getTreeDocumentId(uri)
@@ -633,16 +748,29 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     if (uuid != null && dir != null) uuid to dir else null
                 }
                 .toMap()
-        val resolved =
-            Screenshots.resolveTreeDocumentId(
-                docId,
-                volumes,
-                Environment.getExternalStorageDirectory(),
-            )
+        return Screenshots.resolveTreeDocumentId(
+            docId,
+            volumes,
+            Environment.getExternalStorageDirectory(),
+        )
+    }
+
+    private fun applyScreenshotTreeUri(uri: Uri) {
+        val resolved = resolvePickedFolder(uri)
         if (resolved != null) {
             setScreenshotFolder(resolved.absolutePath)
         } else {
             message("Could not resolve that folder. Enter its path manually.")
+        }
+    }
+
+    private fun applyRomTreeUri(uri: Uri, extra: Boolean) {
+        val resolved = resolvePickedFolder(uri)
+        if (resolved != null) {
+            if (extra) addExtraRomFolder(resolved.absolutePath)
+            else setPrimaryRomFolder(resolved.absolutePath)
+        } else {
+            message("Could not resolve that folder.")
         }
     }
 
@@ -672,6 +800,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 if (key != null) importEntryArt(uri, key, CustomArt.Kind.HERO)
             }
             REQUEST_SCREENSHOT_FOLDER -> applyScreenshotTreeUri(uri)
+            REQUEST_PRIMARY_ROM_FOLDER -> applyRomTreeUri(uri, extra = false)
+            REQUEST_EXTRA_ROM_FOLDER -> applyRomTreeUri(uri, extra = true)
         }
     }
 
@@ -1005,15 +1135,30 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } else {
             achievements.refresh(false)
         }
+        ShizukuBridge.refreshStatusAsync(this, processWorker)
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        val returningKey = sessionTracker.active?.key
         GameCompanion.close(this)
         finishActiveSession(requirePaused = true)
+        if (returningKey != null && nowPlaying.markSuspended(returningKey, System.currentTimeMillis())) {
+            if (visible) {
+                changed()
+                if (pages.showing) pages.refresh()
+            }
+        }
+        hero?.syncEffects()
+        syncSingleAmbient()
+        probeRunningGames()
     }
 
     override fun onPause() {
+        resumed = false
+        hero?.pauseEffects()
+        singleAmbient?.setActive(false)
         sessionTracker.markHomePaused()
         super.onPause()
     }
@@ -1099,6 +1244,16 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 if (!fileAccess && visible) {
                     filePromptPending = true
                     offerFileAccess()
+                } else if (
+                    fileAccess &&
+                        visible &&
+                        library.games.isEmpty() &&
+                        !LibraryRoots.wasSetupSeen(prefs) &&
+                        !pages.showing &&
+                        !panels.open()
+                ) {
+                    LibraryRoots.markSetupSeen(prefs)
+                    openLibrarySetup()
                 } else if (library.warnings.isNotEmpty()) {
                     message(library.warnings[0])
                 }
@@ -1201,7 +1356,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
             hero = null
             browser.resize(gridPanel, density)
             grid = Grid(this, this, gridPanel)
-            setContentView(pages.attach(grid, null).first)
+            val controls = pages.attach(grid, null).first
+            val overlay = AmbientOverlay(this, palette, gridPanel.width, gridPanel.height, count = 14)
+            singleAmbient = overlay
+            controls.addView(overlay)
+            setContentView(controls)
+        } else {
+            singleAmbient?.setActive(false)
+            singleAmbient = null
         }
         val attachedDisplay = second?.display
         attachedSecondaryId = attachedDisplay?.displayId ?: Display.INVALID_DISPLAY
@@ -1254,6 +1416,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     override fun onStop() {
+        bumpUiInteraction()
         pad.stop()
         if (::panels.isInitialized) {
             panels.dismiss()
@@ -1262,6 +1425,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
             browser.finishMove(false)
         }
         grid.cancelGesture()
+        hero?.pauseEffects()
+        singleAmbient?.setActive(false)
         visible = false
         remember()
         main.removeCallbacks(tick)
@@ -1292,6 +1457,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     override fun onDestroy() {
+        ShizukuBridge.removeListener(shizukuListener)
         if (::panels.isInitialized) panels.dismiss()
         unregisterReceivers()
         if (!isChangingConfigurations()) {
@@ -1302,6 +1468,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         main.removeCallbacksAndMessages(null)
         updateGeneration++
         updateWorker.shutdownNow()
+        processWorker.shutdownNow()
         loader.shutdown()
         achievements.close()
         if (::scraper.isInitialized) scraper.close()
@@ -1432,8 +1599,23 @@ class Home : Activity(), DisplayManager.DisplayListener {
         grid.getAccessibilityNodeProvider().changed()
         pages.controlsChanged()
         hero?.controlsChanged()
+        refreshVisualEffects()
         // A menu selection can open a dialog in the same input event.
         if (filePromptPending && !pages.showing && !panels.open()) main.post(::offerFileAccess)
+    }
+
+    private fun syncSingleAmbient() {
+        singleAmbient?.setActive(
+            AmbientParticles.isEnabled(prefs) &&
+                isActiveForeground() &&
+                !pages.showing &&
+                !panels.open()
+        )
+    }
+
+    fun refreshVisualEffects() {
+        hero?.syncEffects()
+        syncSingleAmbient()
     }
 
     fun toolbar(index: Int) {
@@ -1482,6 +1664,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun tab(name: String) {
+        bumpUiInteraction()
         emptyTrayFocused = false
         toolbar(-1)
         if (!browser.loaded() || browser.moving()) return
@@ -1532,6 +1715,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun page(direction: Int) {
+        bumpUiInteraction()
         if (emptyTrayFocused) {
             emptyTrayFocused = false
             changed()
@@ -1548,6 +1732,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun move(delta: Int) {
+        bumpUiInteraction()
         if (emptyTrayFocused) {
             if (delta < -1) {
                 emptyTrayFocused = false
@@ -1696,24 +1881,428 @@ class Home : Activity(), DisplayManager.DisplayListener {
             tab(item.key)
             return
         }
-        if (launching) return
+        val suspended = nowPlaying.findByKey(item.key)
+        if (suspended != null) {
+            resumeSuspended(suspended)
+            return
+        }
+        launchFresh(item)
+    }
+
+    fun launchFresh(item: Entry) {
+        if (item.folder() || launching) return
         launching = true
-        loader.execute {
-            val resolved =
-                try {
-                    Result.success(Players.intent(this, item, prefs))
-                } catch (e: Exception) {
-                    Result.failure(e)
+        val autoClose = item.rom != null && NowPlaying.autoClosePrevious(prefs)
+        val closeCompanions = NowPlaying.closeCompanionOnQuit(prefs)
+        // Serialize launches with kills/probes on processWorker so an in-flight kill never races a new launch.
+        try {
+            processWorker.execute {
+                val resolved =
+                    try {
+                        Result.success(Players.intent(this, item, prefs))
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                val targetPkg = resolved.getOrNull()?.component?.packageName
+                if (
+                    autoClose &&
+                        targetPkg != null &&
+                        ShizukuBridge.defaultBackend.isReady()
+                ) {
+                    val previous = nowPlaying.previousGamesToAutoClose(targetPkg)
+                    val remaining = nowPlaying.sessions().toMutableList()
+                    for (old in previous) {
+                        val surviving = remaining.filter { it.entryKey != old.entryKey }
+                        val result =
+                            ShizukuBridge.quitSession(
+                                session = old,
+                                closeCompanionOnQuit = closeCompanions,
+                                otherSessions = surviving,
+                                protectedPackages = listOf(targetPkg),
+                            )
+                        if (result.usedEnhancedAccess && result.stoppedGame) {
+                            nowPlaying.removeIfGeneration(old.entryKey, old.generation)
+                            remaining.removeAll { it.entryKey == old.entryKey }
+                        }
+                    }
                 }
-            main.post {
-                launching = false
-                if (isDestroyed() || !visible) return@post
-                launchResolved(item, resolved)
+                val done = CountDownLatch(1)
+                val posted =
+                    main.post {
+                        try {
+                            launching = false
+                            if (!isDestroyed() && visible) {
+                                launchResolved(item, resolved, freshStart = true)
+                            }
+                        } finally {
+                            done.countDown()
+                        }
+                    }
+                if (posted) {
+                    try {
+                        done.await(5, TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                } else {
+                    launching = false
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            launching = false
         }
     }
 
-    private fun launchResolved(item: Entry, resolved: Result<Intent>) {
+    fun resumeSuspended(session: SuspendedGame) {
+        if (launching) return
+        launching = true
+        try {
+            processWorker.execute {
+                val alive =
+                    if (ShizukuBridge.defaultBackend.isReady()) {
+                        ShizukuBridge.queryRunningPackages(listOf(session.packageName))
+                    } else {
+                        null
+                    }
+                val confirmedDead = alive != null && session.packageName !in alive
+                val resumeIntent =
+                    if (!confirmedDead) NowPlaying.buildResumeIntent(this, session) else null
+                val done = CountDownLatch(1)
+                val posted =
+                    main.post {
+                        try {
+                            launching = false
+                            if (isDestroyed() || !visible) return@post
+                            val liveEntry =
+                                if (browser.loaded()) browser.index[session.entryKey] else null
+                            if (confirmedDead || resumeIntent == null) {
+                                nowPlaying.removeIfGeneration(session.entryKey, session.generation)
+                                changed()
+                                if (pages.showing) pages.refresh()
+                                if (liveEntry != null) {
+                                    message("Relaunching ${session.title}…")
+                                    launchFresh(liveEntry)
+                                } else {
+                                    message("${session.title} is no longer running.")
+                                }
+                                return@post
+                            }
+                            startResumedActivity(session, liveEntry, resumeIntent)
+                        } finally {
+                            done.countDown()
+                        }
+                    }
+                if (posted) {
+                    try {
+                        done.await(5, TimeUnit.SECONDS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                    }
+                } else {
+                    launching = false
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            launching = false
+        }
+    }
+
+    private fun handleFailedResume(session: SuspendedGame, liveEntry: Entry?) {
+        nowPlaying.removeIfGeneration(session.entryKey, session.generation)
+        if (launchingCompanion) {
+            launchingCompanion = false
+            GameCompanion.close(this)
+        }
+        changed()
+        if (pages.showing) pages.refresh()
+        if (liveEntry != null) {
+            message("Relaunching ${session.title}…")
+            launchFresh(liveEntry)
+        } else {
+            failLaunch("Could not resume ${session.title}.")
+        }
+    }
+
+    private fun startResumedActivity(
+        session: SuspendedGame,
+        liveEntry: Entry?,
+        resumeIntent: Intent,
+    ) {
+        try {
+            val second = second
+            val nowUptime = SystemClock.uptimeMillis()
+            val nowWall = System.currentTimeMillis()
+            val useCompanion =
+                liveEntry != null &&
+                    second != null &&
+                    prefs.getBoolean("companion", true) &&
+                    !PlaySession.usesBothScreens(liveEntry, prefs)
+            val trackerId =
+                if (liveEntry != null) {
+                    sessionTracker.begin(liveEntry, nowUptime, nowWall, useCompanion)
+                } else {
+                    0L
+                }
+            if (useCompanion) {
+                val companionEntry = requireNotNull(liveEntry)
+                launchingCompanion = true
+                val started =
+                    GameCompanion.start(
+                        this,
+                        companionEntry,
+                        session.packageName,
+                        second.display,
+                        nowUptime,
+                        trackerId,
+                    )
+                if (!started) {
+                    launchingCompanion = false
+                    sessionTracker.setCompanionManaged(trackerId, false)
+                }
+            }
+            remember()
+            hero?.pauseEffects()
+            singleAmbient?.setActive(false)
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+            startActivity(resumeIntent, options.toBundle())
+            nowPlaying.markSuspended(session.entryKey, nowWall)
+        } catch (_: ActivityNotFoundException) {
+            handleFailedResume(session, liveEntry)
+        } catch (_: SecurityException) {
+            handleFailedResume(session, liveEntry)
+        }
+    }
+
+    fun quickKill(session: SuspendedGame, onComplete: (() -> Unit)? = null) {
+        if (!ShizukuBridge.isReadyCached()) {
+            panels.closeGameFallback(session)
+            return
+        }
+        val originToken = uiInteractionToken
+        val originPages = pages.showing
+        val closeCompanions = NowPlaying.closeCompanionOnQuit(prefs)
+        try {
+            processWorker.execute {
+                val live = nowPlaying.findByKey(session.entryKey)
+                if (live == null || live.generation != session.generation) {
+                    return@execute
+                }
+                val others = nowPlaying.sessions().filter { it.entryKey != live.entryKey }
+                val result = ShizukuBridge.quitSession(live, closeCompanions, others)
+                if (result.usedEnhancedAccess && result.stoppedGame) {
+                    nowPlaying.removeIfGeneration(live.entryKey, live.generation)
+                }
+                main.post {
+                    if (isDestroyed()) return@post
+                    if (visible) {
+                        changed()
+                        if (pages.showing) pages.refresh()
+                    }
+                    val sameContext =
+                        visible &&
+                            !panels.open() &&
+                            uiInteractionToken == originToken &&
+                            pages.showing == originPages
+                    if (!result.usedEnhancedAccess) {
+                        if (sameContext) {
+                            panels.closeGameFallback(live)
+                        } else {
+                            message("Enhanced access is unavailable.")
+                        }
+                        return@post
+                    }
+                    val summary =
+                        when {
+                            !result.stoppedGame -> "Could not close ${live.title}"
+                            result.stoppedCompanions == 1 ->
+                                "Closed ${live.title} and 1 companion app"
+                            result.stoppedCompanions > 1 ->
+                                "Closed ${live.title} and ${result.stoppedCompanions} companion apps"
+                            else -> "Closed ${live.title}"
+                        }
+                    message(summary)
+                    if (result.stoppedGame && sameContext) {
+                        onComplete?.invoke()
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {}
+    }
+
+    fun quickKillAll() {
+        val snapshot = nowPlaying.sessions()
+        if (snapshot.isEmpty()) return
+        if (!ShizukuBridge.isReadyCached()) {
+            for (session in snapshot) {
+                nowPlaying.removeIfGeneration(session.entryKey, session.generation)
+            }
+            if (visible) {
+                changed()
+                if (pages.showing) pages.refresh()
+            }
+            message("Cleared Now Playing")
+            return
+        }
+        val closeCompanions = NowPlaying.closeCompanionOnQuit(prefs)
+        try {
+            processWorker.execute {
+                if (!ShizukuBridge.defaultBackend.isReady()) {
+                    main.post {
+                        if (!isDestroyed()) message("Enhanced access is unavailable.")
+                    }
+                    return@execute
+                }
+                var closedGames = 0
+                var closedCompanions = 0
+                var failedGames = 0
+                val stoppedPackages = HashSet<String>()
+                val currentAll = nowPlaying.sessions()
+                val snapshotKeys = snapshot.mapTo(HashSet()) { it.entryKey }
+                val untouchedSessions = currentAll.filter { it.entryKey !in snapshotKeys }
+                for (session in snapshot) {
+                    val live = nowPlaying.findByKey(session.entryKey)
+                    if (live == null || live.generation != session.generation) continue
+                    val targets =
+                        NowPlaying.packagesToStop(
+                            session = live,
+                            closeCompanionOnQuit = closeCompanions,
+                            otherSessions = untouchedSessions,
+                        )
+                    var gameStopped = false
+                    for (pkg in targets) {
+                        val ok =
+                            if (pkg in stoppedPackages) true
+                            else ShizukuBridge.forceStopPackage(pkg).also { if (it) stoppedPackages.add(pkg) }
+                        if (ok) {
+                            if (pkg == live.packageName) gameStopped = true else closedCompanions++
+                        }
+                    }
+                    if (gameStopped) {
+                        nowPlaying.removeIfGeneration(live.entryKey, live.generation)
+                        closedGames++
+                    } else {
+                        failedGames++
+                    }
+                }
+                main.post {
+                    if (isDestroyed()) return@post
+                    if (visible) {
+                        changed()
+                        if (pages.showing) pages.refresh()
+                    }
+                    val gameWord = if (closedGames == 1) "game" else "games"
+                    val extra =
+                        when (closedCompanions) {
+                            0 -> ""
+                            1 -> " and 1 companion app"
+                            else -> " and $closedCompanions companion apps"
+                        }
+                    val msg =
+                        when {
+                            closedGames > 0 && failedGames > 0 ->
+                                "Closed $closedGames $gameWord$extra ($failedGames failed)"
+                            closedGames > 0 -> "Closed $closedGames $gameWord$extra"
+                            failedGames > 0 -> "Could not close running games"
+                            else -> "Cleared Now Playing"
+                        }
+                    message(msg)
+                }
+            }
+        } catch (_: RejectedExecutionException) {}
+    }
+
+    fun dismissSuspended(entryKey: String) {
+        val removed = nowPlaying.remove(entryKey) ?: return
+        if (visible) {
+            changed()
+            if (pages.showing) pages.refresh()
+        }
+        message("Dismissed ${removed.title}")
+    }
+
+    fun probeRunningGames() {
+        if (!ShizukuBridge.isReadyCached() || nowPlaying.isEmpty()) return
+        if (!probeQueued.compareAndSet(false, true)) return
+        try {
+            processWorker.execute {
+                try {
+                    val snapshot = nowPlaying.captureProbeSnapshot()
+                    if (snapshot.packages.isEmpty()) return@execute
+                    val alive = ShizukuBridge.queryRunningPackages(snapshot.packages) ?: return@execute
+                    val pruned = nowPlaying.pruneDead(alive, snapshot.generations)
+                    if (pruned.isNotEmpty()) {
+                        main.post {
+                            if (!isDestroyed() && visible) {
+                                changed()
+                                if (pages.showing) pages.refresh()
+                            }
+                        }
+                    }
+                } finally {
+                    probeQueued.set(false)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            probeQueued.set(false)
+        }
+    }
+
+    fun refreshShizukuStatus() {
+        ShizukuBridge.refreshStatusAsync(this, processWorker)
+    }
+
+    fun openAppSettingsForPackage(packageName: String) {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                )
+            )
+        } catch (_: ActivityNotFoundException) {
+            openFallbackSettings("Could not open app settings.")
+        } catch (_: SecurityException) {
+            openFallbackSettings("Android blocked access to app settings.")
+        }
+    }
+
+    fun openShizukuManager() {
+        val launch =
+            try {
+                packageManager.getLaunchIntentForPackage(ShizukuBridge.MANAGER_PACKAGE)
+            } catch (_: Exception) {
+                null
+            }
+        if (launch == null) {
+            message("Install Shizuku to enable Enhanced access.")
+            return
+        }
+        try {
+            startActivity(launch)
+        } catch (_: ActivityNotFoundException) {
+            message("Could not open Shizuku.")
+        } catch (_: SecurityException) {
+            message("Android blocked opening Shizuku.")
+        }
+    }
+
+    fun requestShizukuPermission() {
+        if (!ShizukuBridge.pingBinder()) {
+            openShizukuManager()
+            return
+        }
+        if (ShizukuBridge.hasPermission()) {
+            message("Enhanced access is already connected.")
+            pages.statusChanged(Page.SYSTEM)
+            if (pages.showing) pages.refresh()
+            return
+        }
+        if (!ShizukuBridge.requestPermission()) {
+            message("Could not request Shizuku permission. Open Shizuku to check its status.")
+        }
+    }
+
+    private fun launchResolved(item: Entry, resolved: Result<Intent>, freshStart: Boolean = false) {
         try {
             val intent = resolved.getOrThrow()
             val component =
@@ -1721,6 +2310,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     ?: throw IllegalArgumentException("Could not resolve launch component")
             val second = second
             val player = component.packageName
+            val playerLabel =
+                if (item.app == null) Players.playerName(this, item, prefs) else item.title
             val nowUptime = SystemClock.uptimeMillis()
             val nowWall = System.currentTimeMillis()
             val useCompanion =
@@ -1738,8 +2329,22 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 }
             }
             remember()
+            hero?.pauseEffects()
+            singleAmbient?.setActive(false)
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
             startActivity(intent, options.toBundle())
+            nowPlaying.recordLaunch(
+                entryKey = item.key,
+                title = item.title,
+                systemLabel = item.system?.label.orEmpty(),
+                packageName = player,
+                componentName = component.flattenToString(),
+                playerName = playerLabel,
+                nowWallMs = nowWall,
+                usesCompanion = useCompanion,
+                isRom = item.rom != null,
+                freshStart = freshStart,
+            )
             if (item.rom != null) {
                 item.lastPlayed = System.currentTimeMillis()
                 browser.refreshFoldersFor(item)
@@ -1999,6 +2604,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         private const val REQUEST_WALLPAPER_UPPER = 1005
         private const val REQUEST_CUSTOM_COVER = 1006
         private const val REQUEST_CUSTOM_HERO = 1007
+        private const val REQUEST_PRIMARY_ROM_FOLDER = 1008
+        private const val REQUEST_EXTRA_ROM_FOLDER = 1009
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
         internal fun isExcludedBackupPref(key: String): Boolean {
@@ -2011,7 +2618,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     key.startsWith("star/") ||
                     key.startsWith("dual/") ||
                     key.startsWith("dualMode/") ||
-                    key.startsWith("hideLogo/")
+                    key.startsWith("hideLogo/") ||
+                    key == NowPlaying.PREF_AUTO_CLOSE_PREVIOUS ||
+                    key == NowPlaying.PREF_CLOSE_COMPANION_ON_QUIT ||
+                    key == VideoSnap.PREF_ENABLED ||
+                    key == AmbientParticles.PREF_ENABLED
             ) {
                 return false
             }
@@ -2019,6 +2630,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
             return key == "shelf.v1" ||
                 key == "shelf.v1.backup" ||
                 key == ActivityLog.FLUSHED_KEY ||
+                key == NowPlaying.PREF_SESSIONS ||
+                key == NowPlaying.PREF_BOOT_COUNT ||
+                key == LibraryRoots.PREF_SETUP_SEEN ||
                 key.startsWith(CustomArt.PREF_PREFIX) ||
                 lower.contains("account") ||
                 lower.contains("apikey") ||

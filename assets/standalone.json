@@ -24,6 +24,22 @@
     "RETROARCH": [
       "com.retroarch.aarch64/com.retroarch.browser.retroactivity.RetroActivityFuture",
       "com.retroarch/com.retroarch.browser.retroactivity.RetroActivityFuture"
+    ],
+    "ARTEMIS": [
+      "com.limelight.noir/com.limelight.ShortcutTrampoline"
+    ],
+    "MOONLIGHT": [
+      "com.limelight/com.limelight.ShortcutTrampoline"
+    ],
+    "GAMEHUB": [
+      "com.xiaoji.egggame/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity",
+      "gamehub.lite/com.xj.landscape.launcher.ui.gamedetail.GameDetailActivity"
+    ],
+    "GAMENATIVE": [
+      "app.gamenative/.MainActivity"
+    ],
+    "WINLATOR": [
+      "com.winlator/.MainActivity"
     ]
   },
   "systems": [
@@ -70,6 +86,16 @@
     {"id":"wii", "name":"Nintendo Wii", "extensions":"ciso gcz iso m3u rvz wbfs wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
     {"id":"dreamcast", "name":"Sega Dreamcast", "extensions":"cdi chd cue gdi m3u", "label":"Flycast", "command":"%EMULATOR_FLYCAST% %DATA%=%ROMSAF%", "commands":[
       {"label":"Flycast (RetroArch)", "core":"flycast"}
+    ]},
+    {"id":"steam", "name":"Steam", "extensions":"steam gamehub artemis moonlight", "label":"GameNative", "command":"%EMULATOR_GAMENATIVE% %ACTION%=app.gamenative.LAUNCH_GAME %EXTRAINTEGER_app_id%=%INJECT%=%ROM% %EXTRA_game_source%=STEAM", "commands":[
+      {"label":"GameHub", "command":"%PC_GAMEHUB%"},
+      {"label":"Artemis", "command":"%STREAM_ARTEMIS%"},
+      {"label":"Moonlight", "command":"%STREAM_MOONLIGHT%"}
+    ]},
+    {"id":"windows", "name":"Windows", "extensions":"desktop gamehub artemis moonlight steam", "label":"Artemis", "command":"%STREAM_ARTEMIS%", "commands":[
+      {"label":"Moonlight", "command":"%STREAM_MOONLIGHT%"},
+      {"label":"GameHub", "command":"%PC_GAMEHUB%"},
+      {"label":"Winlator", "command":"%EMULATOR_WINLATOR% %EXTRA_selected_title%=%BASENAME% %EXTRA_shortcut_path%=%ROM%"}
     ]}
   ]
 }

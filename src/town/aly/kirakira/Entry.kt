@@ -25,6 +25,7 @@ class Entry {
     var ambient: File? = null
     var logo: File? = null
     var manual: File? = null
+    var video: File? = null
     val previews: MutableList<File> = ArrayList(4)
     val previewFallbacks: MutableList<File?> = ArrayList(4)
     val screenshots: MutableList<File> = ArrayList()

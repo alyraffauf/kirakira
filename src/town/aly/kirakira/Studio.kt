@@ -92,6 +92,25 @@ class Studio(context: Context) {
         c.drawCircle(x - r * .24f, y - r * .20f, maxOf(1.8f, r * .15f), fill(0xd8ffffff.toInt()))
     }
 
+    /** Glossy porcelain charm dot indicating a game or app is currently suspended/running. */
+    fun liveBadge(c: Canvas, x: Float, y: Float, r: Float, colors: Palette) {
+        c.drawCircle(x, y + r * .16f, r * 1.06f, fill(colors.color(0x28344c68, 0x6202060e)))
+        c.drawCircle(x, y, r * 1.04f, fill(colors.color(0xf8fffcff.toInt(), 0xf4222838.toInt())))
+        c.drawCircle(
+            x,
+            y,
+            r * 1.01f,
+            stroke(colors.color(0xffb7f5d8.toInt(), 0x664ef0a8), maxOf(1.6f, r * .12f)),
+        )
+        c.drawCircle(
+            x,
+            y,
+            r * .60f,
+            fill(colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())),
+        )
+        c.drawCircle(x - r * .20f, y - r * .20f, maxOf(1.6f, r * .15f), fill(0xd8ffffff.toInt()))
+    }
+
     /** Zero-allocation four-point KiraKira star sparkle. */
     fun sparkle(c: Canvas, x: Float, y: Float, r: Float, color: Int, rotation: Float = 0f) {
         if (r < .8f) return

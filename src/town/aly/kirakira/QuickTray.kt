@@ -152,6 +152,9 @@ class QuickTray(
             } else {
                 draw.bitmap(c, icon, x - r, cy - r, x + r, cy + r, false)
             }
+            if (!entry.folder() && home.nowPlaying.isSuspended(entry.key)) {
+                draw.liveBadge(c, x - r + 11f, cy - r + 11f, 11.5f, colors)
+            }
             if (entry.favorite) draw.heart(c, x + r - 11f, cy - r + 11f, 11.5f, colors)
         }
     }

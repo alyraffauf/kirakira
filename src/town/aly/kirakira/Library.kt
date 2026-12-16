@@ -39,25 +39,35 @@ class Library {
         catalog: SystemCatalog,
         scrapedRoot: File? = null,
         customArtDir: File? = null,
+    ) : this(listOf(root), internal, prefs, parsers, catalog, scrapedRoot, customArtDir)
+
+    constructor(
+        romRoots: List<File>,
+        internal: File,
+        prefs: SharedPreferences,
+        parsers: () -> XmlPullParser,
+        catalog: SystemCatalog,
+        scrapedRoot: File? = null,
+        customArtDir: File? = null,
     ) {
-        roots = storage(root, internal)
+        roots = storageAll(romRoots, internal)
         scrapedStore = scrapedRoot?.let(::ScraperStore)
         this.customArtDir = customArtDir
-        scan(root, prefs, parsers, catalog)
+        scanAll(romRoots, prefs, parsers, catalog)
     }
 
     constructor(context: Context, prefs: SharedPreferences) {
-        val root = findLibrary(context)
-        roots = storage(root, Environment.getExternalStorageDirectory())
+        val romRoots = LibraryRoots.findAll(context, prefs)
+        roots = storageAll(romRoots, Environment.getExternalStorageDirectory())
         scrapedStore = ScraperStore(context.filesDir)
         customArtDir = CustomArt.dir(context)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
         val appScan = Thread({ readApps(context, prefs) }, "KiraKira-Apps")
         appScan.start()
-        if (root == null) {
-            warnings.add("No ROMs/roms folder found. Check the SD card and file access.")
+        if (romRoots.isEmpty()) {
+            warnings.add("No ROM folder found. Open Settings → Library → ROM folders & setup.")
         } else {
-            scan(root, prefs, Xml::newPullParser, SystemCatalog.load(context, roots))
+            scanAll(romRoots, prefs, Xml::newPullParser, SystemCatalog.load(context, roots))
         }
         try {
             appScan.join()
@@ -78,25 +88,81 @@ class Library {
         val warnings: MutableList<String> = ArrayList(),
     )
 
-    private fun scan(
-        root: File,
+    private fun scanAll(
+        romRoots: List<File>,
         prefs: SharedPreferences,
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
     ) {
         warnings.addAll(catalog.warnings)
-        val directories =
-            root.listFiles()
-                ?.filter { it.isDirectory && SystemCatalog.validId(it.name) }
-                ?.sortedBy { it.name }
-                .orEmpty()
-        val configured = catalog.systems.values.groupBy { it.topDirectory.lowercase() }
+        if (romRoots.isEmpty()) return
+        for (system in catalog.systems.values) {
+            system.preferred = null
+        }
+        val seenGameKeys = HashSet<String>()
+        val systemsByKey = LinkedHashMap<String, Entry>()
+        val gamesBySystem = LinkedHashMap<String, MutableList<Entry>>()
+        for (root in romRoots) {
+            if (!root.isDirectory) continue
+            val rootGames = ArrayList<Entry>()
+            val rootSystems = ArrayList<Entry>()
+            val rootWarnings = ArrayList<String>()
+            scanRoot(root, prefs, parsers, catalog, rootGames, rootSystems, rootWarnings)
+            for (w in rootWarnings) {
+                if (w !in warnings) warnings.add(w)
+            }
+            for (sys in rootSystems) {
+                systemsByKey.putIfAbsent(sys.key, sys)
+            }
+            for (g in rootGames) {
+                if (seenGameKeys.add(g.key)) {
+                    val sysKey = g.system?.folder ?: continue
+                    gamesBySystem.getOrPut(sysKey) { ArrayList() }.add(g)
+                }
+            }
+        }
+        val sortedSystemKeys = systemsByKey.keys.sorted()
+        for (sysKey in sortedSystemKeys) {
+            val sysEntry = systemsByKey[sysKey] ?: continue
+            val sysGames = gamesBySystem[sysKey].orEmpty()
+            if (sysGames.isEmpty()) continue
+            val sortedGames =
+                sysGames.sortedWith(
+                    compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) {
+                            it.field("sortname").ifEmpty { it.title }
+                        }
+                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+                )
+            systems.add(sysEntry)
+            games.addAll(sortedGames)
+        }
         val userScreenshotPath =
             prefs.getString(Screenshots.PREF_DIR, null)?.trim()?.takeIf { it.isNotEmpty() }
         val userScreenshots =
             userScreenshotPath?.let { path ->
                 Screenshots.UserFolderIndex.scan(File(path), catalog.systems.keys)
             }
+        if (userScreenshots != null) {
+            resolveUserScreenshots(userScreenshots)
+        }
+        fingerprint = Achievements.libraryFingerprint(games)
+    }
+
+    private fun scanRoot(
+        root: File,
+        prefs: SharedPreferences,
+        parsers: () -> XmlPullParser,
+        catalog: SystemCatalog,
+        outGames: MutableList<Entry>,
+        outSystems: MutableList<Entry>,
+        outWarnings: MutableList<String>,
+    ) {
+        val directories =
+            root.listFiles()
+                ?.filter { it.isDirectory && SystemCatalog.validId(it.name) }
+                ?.sortedBy { it.name }
+                .orEmpty()
+        val configured = catalog.systems.values.groupBy { it.topDirectory.lowercase() }
         fun scanDirectory(directory: File): SystemScan {
             val out = SystemScan()
             // Match case aliases only if the volume agrees, and keep the on-disk spelling for SAF.
@@ -106,20 +172,20 @@ class Library {
                 }
             for (system in definitions) {
                 val folder = File(directory, system.directory.substringAfter('/', ""))
-                readGames(folder, system, prefs, parsers, out)
+                readGames(root, folder, system, prefs, parsers, out)
             }
             if (definitions.isEmpty() && !catalog.systems.containsKey(directory.name)) {
-                val list = gameList(directory.name)
+                val list = gameList(directory.name, root, directory)
                 if (
                     list != null &&
                         catalog.systems.keys.none { other ->
-                            gameList(other)?.let { sameFile(list, it) } == true
+                            gameList(other, root)?.let { sameFile(list, it) } == true
                         }
                 ) {
                     // An exported collection may outlive its custom system definition.
                     val id = directory.name
                     val system = Platform(id, id, id, "", emptyMap(), catalog)
-                    readGames(directory, system, prefs, parsers, out)
+                    readGames(root, directory, system, prefs, parsers, out)
                 }
             }
             return out
@@ -127,14 +193,10 @@ class Library {
         if (directories.size < 4) {
             for (directory in directories) {
                 val result = scanDirectory(directory)
-                games.addAll(result.games)
-                systems.addAll(result.systems)
-                warnings.addAll(result.warnings)
+                outGames.addAll(result.games)
+                outSystems.addAll(result.systems)
+                outWarnings.addAll(result.warnings)
             }
-            if (userScreenshots != null) {
-                resolveUserScreenshots(userScreenshots)
-            }
-            fingerprint = Achievements.libraryFingerprint(games)
             return
         }
         val pool = Executors.newFixedThreadPool(minOf(4, directories.size))
@@ -142,17 +204,13 @@ class Library {
             val futures = directories.map { dir -> pool.submit(Callable { scanDirectory(dir) }) }
             for (future in futures) {
                 val result = future.get()
-                games.addAll(result.games)
-                systems.addAll(result.systems)
-                warnings.addAll(result.warnings)
+                outGames.addAll(result.games)
+                outSystems.addAll(result.systems)
+                outWarnings.addAll(result.warnings)
             }
         } finally {
             pool.shutdownNow()
         }
-        if (userScreenshots != null) {
-            resolveUserScreenshots(userScreenshots)
-        }
-        fingerprint = Achievements.libraryFingerprint(games)
     }
 
     private fun resolveUserScreenshots(userScreenshots: Screenshots.UserFolderIndex) {
@@ -244,11 +302,22 @@ class Library {
         }
     }
 
-    private fun gameList(id: String) =
-        roots
+    private fun gameList(id: String, romRoot: File? = null, directory: File? = null): File? {
+        if (directory != null) {
+            val inline = File(directory, "gamelist.xml")
+            if (inline.isFile) return inline
+        }
+        if (romRoot != null) {
+            for (local in storageAncestors(romRoot)) {
+                val localList = File(local, "ES-DE/gamelists/$id/gamelist.xml")
+                if (localList.isFile) return localList
+            }
+        }
+        return roots
             .asSequence()
             .map { File(it, "ES-DE/gamelists/$id/gamelist.xml") }
             .firstOrNull { it.isFile }
+    }
 
     private fun foldKey(base: java.nio.file.Path, file: File): String {
         val rel =
@@ -382,6 +451,7 @@ class Library {
     private fun File.anyHidden() = path.split(File.separatorChar).any { it.startsWith('.') }
 
     private fun readGames(
+        romRoot: File,
         rawDirectory: File,
         system: Platform,
         prefs: SharedPreferences,
@@ -390,14 +460,14 @@ class Library {
     ) {
         val directory = rawDirectory.toPath().normalize().toFile()
         if (!directory.isDirectory) return
-        system.preferred = null
-        val metadata = parse(system, directory, parsers, out.warnings)
+        val metadata = parse(romRoot, system, directory, parsers, out.warnings)
         val files = candidates(directory, system, metadata, out.warnings)
         if (files.isEmpty()) return
         val covers = artwork(system, "icon", ScraperStore.Slot.COVER, "covers", "miximages", "3dboxes")
         val heroes = artwork(system, "hero", null, "fanart")
         val logos = artwork(system, "logo", ScraperStore.Slot.LOGO, "marquees")
         val manuals = manuals(system)
+        val videos = videos(system)
         val mediaScreenshots = Screenshots.buildMediaIndex(roots, system.folder)
         val scrapedMeta = scrapedStore?.readMetadata(system.folder).orEmpty()
         var scrapedHeroes: ArtworkIndex? = null
@@ -436,6 +506,7 @@ class Library {
             item.hero = heroes.resolve(relStem, name)
             item.logo = logos.resolve(relStem, name)
             item.manual = manuals.resolve(relStem, name)
+            item.video = videos.resolve(relStem, name)
             val seenIds = HashSet<Any>(4)
             val seenPaths = HashSet<String>(4)
             mediaScreenshots.collect(
@@ -639,14 +710,53 @@ class Library {
         }
     }
 
+    private fun videos(system: Platform): ArtworkIndex {
+        val index = ArtworkIndex()
+        for (volume in roots) {
+            val base = File(volume, "ES-DE/downloaded_media/" + system.folder + "/videos")
+            if (base.isDirectory) scanVideoDir(index, base, "", 0)
+        }
+        for (volume in roots) {
+            val base = File(volume, "Cocoon/downloaded_media/" + system.folder + "/videos")
+            if (base.isDirectory) scanVideoDir(index, base, "", 0)
+        }
+        return index
+    }
+
+    private fun scanVideoDir(
+        index: ArtworkIndex,
+        dir: File,
+        prefix: String,
+        depth: Int,
+    ) {
+        val list = dir.listFiles() ?: return
+        list.sortBy { it.name }
+        for (file in list) {
+            val name = file.name
+            if (name.startsWith(".")) continue
+            if (file.isDirectory) {
+                if (depth < MAX_ARTWORK_DEPTH && !Files.isSymbolicLink(file.toPath())) {
+                    val nextPrefix = if (prefix.isEmpty()) name else "$prefix/$name"
+                    scanVideoDir(index, file, nextPrefix, depth + 1)
+                }
+                continue
+            }
+            if (!file.isFile || !VideoSnap.isSupportedVideo(name)) continue
+            val stem = Entry.stem(file)
+            val relStem = if (prefix.isEmpty()) stem else "$prefix/$stem"
+            index.add(relStem, file)
+        }
+    }
+
     private fun parse(
+        romRoot: File,
         system: Platform,
         directory: File,
         parsers: () -> XmlPullParser,
         scanWarnings: MutableList<String>,
     ): MutableMap<File, Map<String, String>> {
         val records: MutableMap<File, Map<String, String>> = LinkedHashMap()
-        val file = gameList(system.folder) ?: return records
+        val file = gameList(system.folder, romRoot, directory) ?: return records
         try {
             file.inputStream().buffered().use { stream ->
                 val parser = parsers()
@@ -865,8 +975,19 @@ class Library {
         private fun hasFrontendDir(dir: File): Boolean =
             dir.child("ES-DE")?.isDirectory == true || dir.child("Cocoon")?.isDirectory == true
 
-        internal fun storage(root: File?, internal: File): List<File> {
-            val candidates = ArrayList<File>(3)
+        internal fun storageAll(romRoots: List<File>, internal: File): List<File> {
+            val out = ArrayList<File>(romRoots.size * 2 + 1)
+            for (root in romRoots) {
+                for (candidate in storage(root, internal)) {
+                    if (candidate !in out) out.add(candidate)
+                }
+            }
+            if (internal !in out) out.add(internal)
+            return out
+        }
+
+        internal fun storageAncestors(root: File?): List<File> {
+            val candidates = ArrayList<File>(2)
             val parent = root?.parentFile
             if (parent != null) {
                 if (hasFrontendDir(parent)) {
@@ -888,6 +1009,12 @@ class Library {
                     candidates.add(parent)
                 }
             }
+            return candidates.distinct()
+        }
+
+        internal fun storage(root: File?, internal: File): List<File> {
+            val candidates = ArrayList<File>(3)
+            candidates.addAll(storageAncestors(root))
             candidates.add(internal)
             return candidates.distinct()
         }

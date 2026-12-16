@@ -90,8 +90,9 @@ internal class LauncherPages(private val home: Home) {
                     if (home.scraper.batchRunning && index == 0) "Cancel" else "Select"
                 Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
                 Page.LIGHT,
-                Page.DARK,
-                Page.APPEARANCE -> "Select"
+                Page.DARK -> "Select"
+                Page.APPEARANCE ->
+                    if (items.getOrNull(index)?.toggle != null) "Toggle" else "Select"
                 else -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Open"
             }
 
@@ -124,7 +125,10 @@ internal class LauncherPages(private val home: Home) {
     }
 
     fun menu() {
-        if (!showing && !home.browser.moving()) enter(Page.MENU, 2)
+        if (!showing && !home.browser.moving()) {
+            val start = if (!home.nowPlaying.isEmpty()) 0 else 2
+            enter(Page.MENU, start)
+        }
     }
 
     fun settings() {
@@ -132,6 +136,7 @@ internal class LauncherPages(private val home: Home) {
     }
 
     private fun enter(next: Page, start: Int = 0) {
+        home.bumpUiInteraction()
         home.pad.stop()
         if (!showing) home.leaveGrid()
         nav.push(next, start)
@@ -139,12 +144,14 @@ internal class LauncherPages(private val home: Home) {
     }
 
     fun back() {
+        home.bumpUiInteraction()
         home.pad.stop()
         nav.back()
         refresh()
     }
 
     private fun leave(action: () -> Unit = {}) {
+        home.bumpUiInteraction()
         home.pad.stop()
         nav.close()
         refresh()
@@ -154,22 +161,34 @@ internal class LauncherPages(private val home: Home) {
     private fun options(page: Page): List<PageItem> =
         when (page) {
             Page.MENU ->
-                listOf(
-                    PageItem("heart-fill", "Favorites") { leave { home.tab(Browser.FAVORITES) } },
-                    PageItem("clock-counter-clockwise-bold", "Recent") {
-                        leave { home.tab(Browser.RECENT) }
-                    },
-                    PageItem("game-controller-fill", "All games") {
-                        leave { home.tab(Browser.ALL) }
-                    },
-                    PageItem("magnifying-glass-bold", "Search") { leave(home.panels::search) },
-                    PageItem("squares-four-fill", "Apps") { leave { home.tab(Browser.APPS) } },
-                    PageItem("timer-duotone", "Activity log") { leave(home.panels::activityLog) },
-                    PageItem("folder-simple-plus", "New folder") {
-                        leave { home.panels.nameFolder(null, null) }
-                    },
-                    section("gear-six-fill", Page.SETTINGS),
-                )
+                buildList {
+                    val runningCount = home.nowPlaying.count()
+                    if (runningCount > 0) {
+                        val label =
+                            if (runningCount == 1) "Now playing" else "Now playing ($runningCount)"
+                        add(PageItem("monitor-play-duotone", label) { leave(home.panels::nowPlaying) })
+                    }
+                    add(PageItem("heart-fill", "Favorites") { leave { home.tab(Browser.FAVORITES) } })
+                    add(
+                        PageItem("clock-counter-clockwise-bold", "Recent") {
+                            leave { home.tab(Browser.RECENT) }
+                        }
+                    )
+                    add(
+                        PageItem("game-controller-fill", "All games") {
+                            leave { home.tab(Browser.ALL) }
+                        }
+                    )
+                    add(PageItem("magnifying-glass-bold", "Search") { leave(home.panels::search) })
+                    add(PageItem("squares-four-fill", "Apps") { leave { home.tab(Browser.APPS) } })
+                    add(PageItem("timer-duotone", "Activity log") { leave(home.panels::activityLog) })
+                    add(
+                        PageItem("folder-simple-plus", "New folder") {
+                            leave { home.panels.nameFolder(null, null) }
+                        }
+                    )
+                    add(section("gear-six-fill", Page.SETTINGS))
+                }
             Page.SETTINGS ->
                 buildList {
                     add(section("sparkle-duotone", Page.APPEARANCE))
@@ -188,6 +207,24 @@ internal class LauncherPages(private val home: Home) {
                     add(palette("moon-stars-duotone", Page.DARK, home.darkTheme))
                     add(PageItem("grid-four-fill", "Grid size") { cycleDensity(1) })
                     val dual = home.hasSecondDisplay()
+                    val seasonal = AmbientParticles.isEnabled(home.prefs)
+                    add(
+                        PageItem("sparkle-duotone", "Seasonal effects", seasonal) {
+                            AmbientParticles.setEnabled(home.prefs, !seasonal)
+                            home.refreshVisualEffects()
+                            refresh()
+                        }
+                    )
+                    if (dual) {
+                        val videos = VideoSnap.isEnabled(home.prefs)
+                        add(
+                            PageItem("monitor-play-duotone", "Video snaps", videos) {
+                                VideoSnap.setEnabled(home.prefs, !videos)
+                                home.refreshVisualEffects()
+                                refresh()
+                            }
+                        )
+                    }
                     val lowerLabel = if (dual) "Lower screen wallpaper" else "Home wallpaper"
                     val hasLower = home.hasCustomWallpaper(CustomArt.WallpaperSlot.LOWER)
                     add(
@@ -271,6 +308,13 @@ internal class LauncherPages(private val home: Home) {
                     ) {
                         home.toggleSortOrder()
                     },
+                    PageItem(
+                        "folder-open-fill",
+                        "ROM folders & setup",
+                        detail = LibraryRoots.summary(home.prefs),
+                    ) {
+                        home.openLibrarySetup()
+                    },
                     PageItem("folder-open", "Screenshots folder") {
                         home.panels.screenshotFolder()
                     },
@@ -348,6 +392,14 @@ internal class LauncherPages(private val home: Home) {
                         PageItem("swap", "Swap A / B buttons", home.swapAB) {
                             home.setSwapAB(!home.swapAB)
                         }
+                    )
+                    add(
+                        PageItem(
+                            "sparkle-duotone",
+                            "Enhanced access",
+                            detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
+                            select = home.panels::enhancedAccess,
+                        )
                     )
                     add(PageItem("folder-open", "Export backup", select = home::exportBackup))
                     add(PageItem("folder-open-fill", "Import backup", select = home::importBackup))

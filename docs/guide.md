@@ -26,7 +26,7 @@ Tap a shortcut once to open it. With a controller, press **Down** from the botto
 
 Tap the gear on Home or press **Start → Settings**. Move between the six sections to preview each one on the artwork screen. Press **A** to open a section and **B** to go back. Press **Start** again to return to the library.
 
-In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color.
+In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color. Toggle **Seasonal effects** for subtle theme-matched Canvas particles (petals, fireflies, leaves, snow, or starlight), or enable **Video snaps** (disabled by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
 ## In-game companion
 
@@ -36,7 +36,7 @@ Launch a single-screen game or app from KiraKira to keep it on the upper screen 
 - Tap **Apps** or swipe up to browse all the apps in KiraKira's drawer. Drag sideways to peek at the next page. Release past halfway or flick to turn the page. You can also tap the arrows. Swipe down or tap the back arrow to return.
 - Tap an app in the **drawer** or **tray** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
 - Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in KiraKira. Press **A** when you want to switch. A pinned folder opens in KiraKira.
-- Tap the **house** to return to KiraKira.
+- Tap the **house** to return to KiraKira. Hold the **house** to suspend or quit the running game.
 
 The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking leave the game and Home brightness alone.
 
@@ -45,6 +45,20 @@ Tap the **sun** and drag the slider. Tap the chain beside it to switch between *
 Use **Start → Settings → Companion** to change **Dim when idle** or **Link brightness**. Linking needs Android's **Modify system settings** access. KiraKira only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
 
 DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, turn off **Start → Settings → Companion → Show companion**.
+
+## Now playing and Quick-Kill
+
+Pressing Home while playing suspends the game in **Now playing** instead of losing track of your session. Suspended games show a green live dot on their grid and tray tiles, a live pill in the upper status bar, and a **Now playing** entry at the top of **Start → Menu**.
+
+- Press **A** on a suspended tile (or pick it in **Now playing**) to resume the existing task without reloading the ROM.
+- Press **Y** on a suspended tile to **Resume**, **Launch again**, or **Close game**.
+- In **Now playing**, press **A** to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch.
+
+**Enhanced access (optional, via Shizuku):** Now playing and Resume work with zero extra permissions. If you install and start [Shizuku](https://shizuku.rikka.app/), open **Start → Settings → System → Enhanced access** to grant permission and unlock:
+
+- **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
+- **Automatic liveness checks** when returning Home so games closed inside an emulator disappear from Now playing automatically.
+- **Auto-close previous game** (optional toggle) to free memory automatically before launching a game in a different emulator.
 
 ## Controls
 
@@ -74,7 +88,7 @@ On the companion, open **Brightness** for the adjustable slider. The control say
 
 ## Library and launching
 
-Grant **All files access** when prompted. KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. The original folder spelling is preserved, including `roms/roms`. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Library → Rescan library** after a sync.
+Grant **All files access** when prompted. KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. You can also open **Start → Settings → Library → ROM folders & setup** to pick a custom primary folder or add extra ROM folders across both internal storage and an SD card. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Library → Rescan library** after a sync.
 
 On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.kirakira MANAGE_EXTERNAL_STORAGE allow`.
 
@@ -104,6 +118,8 @@ These are examples from the Duo Lite library. Players depend on the local config
 Install and configure the game in its Android player first. Keep the shortcut in the system directory specified by ES-DE, then rescan. KiraKira reads the shortcut and launches the player. The player manages the game installation, account and saves.
 
 - **GameNative** uses a numeric game ID in a shortcut such as `steam/Hades.steam`. For systems with the corresponding GameNative commands, KiraKira matches Steam, GOG, Epic, Amazon and custom game IDs to the correct source.
+- **GameHub** uses a `.gamehub` shortcut (either a numeric Steam App ID or `steamAppId=...` / `id=...` key-value lines) or an existing `.steam` shortcut when GameHub is chosen as the player.
+- **Artemis / Moonlight** use `.artemis` or `.moonlight` shortcuts containing `Name=`/`UUID=`, `AppName=`/`AppId=`, and optional `HDR=true` (or `Host|AppName` shorthand) to launch directly into a PC stream.
 - **Winlator** uses a `.desktop` shortcut exported by the player. In a mixed Windows folder, KiraKira passes the shortcut path to a compatible installed player. Choose a specific variant in ES-DE if several are installed.
 
 During development on the Thor, Hades reached its title screen through GameNative. Android then stopped KiraKira under memory pressure. The updated artwork cache still needs a repeat of that run. Winlator routing has host test coverage only.

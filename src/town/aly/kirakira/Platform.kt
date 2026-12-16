@@ -10,11 +10,40 @@ internal constructor(
     templates: Map<String, String>,
     val catalog: SystemCatalog,
 ) {
+    internal val rawFormats: String = formats
+    internal val rawTemplates: Map<String, String> = LinkedHashMap(templates)
     val topDirectory = directory.substringBefore('/')
     val commands = templates.mapValues { (label, template) -> Command(label, template) }
     private val extensions =
         formats.lowercase().split(WHITESPACE).map { it.removePrefix(".") }.filter { it.isNotEmpty() }.toSet()
     private val compoundExtensions = extensions.filter { '.' in it }
+
+    internal fun withStreamingFallback(fallback: Platform): Platform {
+        val missingExts =
+            STREAMING_EXTENSIONS.filter { ext ->
+                fallback.supportsExtension(ext) && !supportsExtension(ext)
+            }
+        val existingLaunchers = commands.values.mapTo(HashSet()) { it.launcher }
+        val extraTemplates = LinkedHashMap<String, String>()
+        for ((label, template) in fallback.rawTemplates) {
+            val cmd = fallback.commands[label] ?: continue
+            if (cmd.launcher !in STREAMING_LAUNCHERS) continue
+            if (label in rawTemplates || cmd.launcher in existingLaunchers) continue
+            extraTemplates[label] = template
+        }
+        if (missingExts.isEmpty() && extraTemplates.isEmpty()) return this
+        val mergedFormats =
+            buildString {
+                append(rawFormats.trim())
+                for (ext in missingExts) {
+                    if (isNotEmpty()) append(' ')
+                    append('.').append(ext)
+                }
+            }
+        val mergedTemplates = LinkedHashMap<String, String>(rawTemplates)
+        mergedTemplates.putAll(extraTemplates)
+        return Platform(folder, title, directory, mergedFormats, mergedTemplates, catalog)
+    }
     private val profile = catalog.profile(folder)
     val consoleId = profile?.optInt("achievements") ?: 0
     val dual = profile?.optBoolean("dual") == true
@@ -50,11 +79,16 @@ internal constructor(
             launcher = words.firstOrNull().orEmpty()
             arguments = words.drop(1)
             shortcutSource =
-                if ("%EXTRA_shortcut_path%=%ROM%" in arguments) "DESKTOP"
-                else
-                    arguments.firstOrNull { it.startsWith("%EXTRA_game_source%=") }
-                        ?.substringAfter('=')
-                        ?.ifEmpty { null }
+                when {
+                    launcher == StreamingShortcuts.LAUNCHER_ARTEMIS -> "ARTEMIS"
+                    launcher == StreamingShortcuts.LAUNCHER_MOONLIGHT -> "MOONLIGHT"
+                    launcher == StreamingShortcuts.LAUNCHER_GAMEHUB -> "GAMEHUB"
+                    "%EXTRA_shortcut_path%=%ROM%" in arguments -> "DESKTOP"
+                    else ->
+                        arguments.firstOrNull { it.startsWith("%EXTRA_game_source%=") }
+                            ?.substringAfter('=')
+                            ?.ifEmpty { null }
+                }
         }
     }
 
@@ -73,7 +107,14 @@ internal constructor(
 
     fun isCompatible(game: Entry, command: Command): Boolean {
         val required = command.shortcutSource ?: return true
-        return fileShortcutSource(game) == required
+        val ext = fileShortcutSource(game)
+        if (ext == required) return true
+        return when (required) {
+            "ARTEMIS" -> ext == "MOONLIGHT"
+            "MOONLIGHT" -> ext == "ARTEMIS"
+            "GAMEHUB" -> ext == "STEAM"
+            else -> false
+        }
     }
 
     fun player(
@@ -150,6 +191,13 @@ internal constructor(
 
     companion object {
         private val WHITESPACE = Regex("\\s+")
+        private val STREAMING_EXTENSIONS = listOf("artemis", "moonlight", "gamehub")
+        private val STREAMING_LAUNCHERS =
+            setOf(
+                StreamingShortcuts.LAUNCHER_ARTEMIS,
+                StreamingShortcuts.LAUNCHER_MOONLIGHT,
+                StreamingShortcuts.LAUNCHER_GAMEHUB,
+            )
 
         fun formatCommand(command: Command): String =
             if (command.launcher == "%EMULATOR_RETROARCH%") "RetroArch  ·  " + command.label

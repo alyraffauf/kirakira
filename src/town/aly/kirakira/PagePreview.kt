@@ -147,7 +147,8 @@ internal class PagePreview(
             Page.CONTROLS -> "Controller and touch shortcuts"
             Page.SYSTEM ->
                 home.updateStatus.ifEmpty {
-                    "KiraKira ${home.appVersion ?: "version unknown"}  ·  Displays, backups and updates"
+                    val access = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus())
+                    "KiraKira ${home.appVersion ?: "version unknown"}  ·  $access"
                 }
             else -> "Displays, Home app and Android settings"
         }

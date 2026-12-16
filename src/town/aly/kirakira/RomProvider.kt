@@ -17,7 +17,8 @@ class RomProvider : ContentProvider() {
 
     private fun resolve(uri: Uri): File {
         val ctx = requireNotNull(context)
-        return resolvePath(uri.path.orEmpty()) { Library.findLibrary(ctx) }
+        val prefs = ctx.getSharedPreferences("kirakira", android.content.Context.MODE_PRIVATE)
+        return resolvePathInRoots(uri.path.orEmpty()) { LibraryRoots.findAll(ctx, prefs) }
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
@@ -57,24 +58,36 @@ class RomProvider : ContentProvider() {
         throw UnsupportedOperationException()
 
     companion object {
-        @Volatile private var cachedRoot: File? = null
+        @Volatile private var cachedRoots: List<File> = emptyList()
 
         internal fun clearCache() {
-            cachedRoot = null
+            cachedRoots = emptyList()
         }
 
-        internal fun resolvePath(path: String, finder: () -> File?): File {
-            val cached = cachedRoot
-            if (cached != null && cached.isDirectory) {
-                try {
-                    return gameFile(cached, path)
-                } catch (_: FileNotFoundException) {
-                    // Re-resolve in case romRoot changed or removable storage remounted.
+        internal fun resolvePath(path: String, finder: () -> File?): File =
+            resolvePathInRoots(path) { finder()?.let(::listOf).orEmpty() }
+
+        internal fun resolvePathInRoots(path: String, finder: () -> List<File>): File {
+            val cached = cachedRoots
+            if (cached.isNotEmpty()) {
+                for (root in cached) {
+                    if (!root.isDirectory) continue
+                    try {
+                        return gameFile(root, path)
+                    } catch (_: FileNotFoundException) {
+                        // Try remaining cached roots, or refresh below in case roots changed.
+                    }
                 }
             }
-            val fresh = finder() ?: throw FileNotFoundException("Game library unavailable")
-            cachedRoot = fresh
-            return gameFile(fresh, path)
+            val fresh = finder().filter { it.isDirectory }
+            if (fresh.isEmpty()) throw FileNotFoundException("Game library unavailable")
+            cachedRoots = fresh
+            for (root in fresh) {
+                try {
+                    return gameFile(root, path)
+                } catch (_: FileNotFoundException) {}
+            }
+            throw FileNotFoundException("Game unavailable")
         }
 
         internal fun uri(file: File): Uri =

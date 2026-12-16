@@ -48,6 +48,15 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         slider = false
         controlsChanged()
     }
+    private var homeLongPressed = false
+    private val holdHome: Runnable = Runnable {
+        if (down === Target.HOME && !activity.sleeping() && !activity.promptOpen() && drawer == null) {
+            homeLongPressed = true
+            down = Target.NONE
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            activity.askQuitGame()
+        }
+    }
     private val holdCue: Runnable = Runnable {
         if (!isAttachedToWindow() || activity.sleeping() || activity.promptOpen()) return@Runnable
         val pinHoldable =
@@ -149,6 +158,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(hideSlider)
+        removeCallbacks(holdHome)
         cancelHoldCue()
         super.onDetachedFromWindow()
     }
@@ -282,6 +292,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 )
             if (c.selected) {
                 node.selected(true)
+            }
+            if (c.target === Target.HOME) {
+                node.hold("Quit or suspend game", activity::askQuitGame)
             }
             if (c.isSlider) {
                 node.slider(
@@ -695,6 +708,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val tapped = pressedPin
         if (drag.ended || drag.horizontal || drag.vertical) {
             pressedPin = null
+            removeCallbacks(holdHome)
             if (drag.cancelled || drag.horizontal || drag.vertical) {
                 cancelHoldCue()
             } else {
@@ -750,15 +764,22 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         when (action) {
             MotionEvent.ACTION_DOWN -> {
                 removeCallbacks(hideSlider)
+                removeCallbacks(holdHome)
+                homeLongPressed = false
                 down = hit(x, y)
                 val pinHit = tray.hit(x, y)
                 pressedPin = PressedEntry.capture(home.browser.tray, pinHit)
                 startHoldCue(
                     if (down === Target.PIN && pinHit >= 0) home.browser.tray[pinHit] else null
                 )
+                if (down === Target.HOME && !activity.sleeping() && !badgesOpen && !infoOpen) {
+                    postDelayed(holdHome, TouchDrag.HOLD_MS.toLong())
+                }
             }
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(holdHome)
+                homeLongPressed = false
                 cancelHoldCue()
                 if (down === Target.SLIDER) {
                     activity.light.finishSlide()
@@ -776,6 +797,14 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             invalidate()
         }
         if (action == MotionEvent.ACTION_UP) {
+            removeCallbacks(holdHome)
+            if (homeLongPressed) {
+                homeLongPressed = false
+                down = Target.NONE
+                cancelHoldCue()
+                invalidate()
+                return true
+            }
             if (down === Target.SLIDER) {
                 activity.light.finishSlide()
                 access.changed()

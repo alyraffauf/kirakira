@@ -192,6 +192,7 @@ class Companion : Activity() {
         }
         closeManualSession()
         dismissFavorite()
+        dismissQuit()
         if (::light.isInitialized) {
             light.stop()
         }
@@ -300,7 +301,7 @@ class Companion : Activity() {
             badgesOpen = list != null,
             infoOpen = infoOverlay != null,
             drawerOpen = view.drawer != null,
-            promptOpen = favoritePrompt != null,
+            promptOpen = promptOpen(),
         )
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -843,16 +844,137 @@ class Companion : Activity() {
     // Keep the prompt inside the companion window. Some Android 13 builds omit
     // a second non-focusable dialog from the accessibility tree on this display.
     private var favoritePrompt: View? = null
+    private var quitPrompt: View? = null
 
-    fun promptOpen() = favoritePrompt != null
+    fun promptOpen() = favoritePrompt != null || quitPrompt != null
 
     private fun dismissFavorite() {
         val prompt = favoritePrompt ?: return
         root.removeView(prompt)
         favoritePrompt = null
-        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        if (!promptOpen()) {
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
         controlsChanged()
         if (visible) light.touch(true)
+    }
+
+    private fun dismissQuit() {
+        val prompt = quitPrompt ?: return
+        root.removeView(prompt)
+        quitPrompt = null
+        if (!promptOpen()) {
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    fun askQuitGame() {
+        if (promptOpen() || !visible) return
+        val scale = view.panel.scale
+        val colors = view.colors
+        val type = view.draw
+        val enhanced = ShizukuBridge.isReadyCached()
+        val runningPkg = intent.getStringExtra("running").orEmpty()
+        val overlay =
+            FrameLayout(this).apply {
+                setBackgroundColor(0x50000000)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setOnClickListener { dismissQuit() }
+            }
+        val card =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                isClickable = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background =
+                    Panels.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
+                setPadding(px(44), px(38), px(44), px(38))
+            }
+        card.addView(
+            TextView(this).apply {
+                text = item.title
+                typeface = type.bold
+                setTextColor(colors.ink)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * scale)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                isAccessibilityHeading = true
+                setPadding(0, 0, 0, px(12))
+            }
+        )
+        card.addView(
+            TextView(this).apply {
+                text =
+                    if (enhanced) {
+                        "Suspend keeps your game in Now Playing, or quit closes the emulator and companion apps."
+                    } else {
+                        "Suspend keeps your game in Now Playing. Enable Enhanced access in Settings → System for one-tap Quit."
+                    }
+                typeface = type.regular
+                setTextColor(colors.muted)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 31f * scale)
+                setLineSpacing(3f * scale, 1.12f)
+                setPadding(0, 0, 0, px(26))
+            }
+        )
+        val actions = LinearLayout(this).apply { gravity = Gravity.END }
+        fun button(label: String, tint: Int, action: () -> Unit) {
+            val button = Button(this)
+            actions.addView(button)
+            Panels.style(button, tint, colors, type)
+            button.text = label
+            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32f * scale)
+            button.setPadding(px(32), px(18), px(32), px(18))
+            button.minimumWidth = px(152)
+            button.setOnClickListener {
+                if (quitPrompt === overlay) {
+                    dismissQuit()
+                    action()
+                }
+            }
+        }
+        button("Cancel", 0xff313949.toInt()) {}
+        button("Suspend", 0xff37485f.toInt()) { goHome(null) }
+        if (enhanced) {
+            button("Quit game", 0xffa6344d.toInt()) { quitActiveGame() }
+        } else if (NowPlaying.isValidPackageName(runningPkg)) {
+            button("App info", 0xff37485f.toInt()) {
+                goHome(null)
+                home.main.post { home.openAppSettingsForPackage(runningPkg) }
+            }
+        }
+        card.addView(actions)
+        overlay.addView(card, FrameLayout.LayoutParams(px(980), -2, Gravity.CENTER))
+        quitPrompt = overlay
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        root.addView(overlay)
+        overlay.accessibilityPaneTitle = "Close or suspend ${item.title}"
+        controlsChanged()
+    }
+
+    private fun quitActiveGame() {
+        val runningPkg = intent.getStringExtra("running").orEmpty()
+        val session =
+            home.nowPlaying.findByKey(item.key)
+                ?: runningPkg
+                    .takeIf { NowPlaying.isValidPackageName(it) }
+                    ?.let { pkg ->
+                        SuspendedGame(
+                            entryKey = item.key,
+                            title = item.title,
+                            systemLabel = item.system?.label.orEmpty(),
+                            packageName = pkg,
+                            componentName = "",
+                            playerName = item.title,
+                            isRom = item.rom != null,
+                        )
+                    }
+        goHome(null)
+        if (session != null) {
+            home.quickKill(session)
+        }
     }
 
     fun askFavorite(entry: Entry) {
@@ -947,11 +1069,13 @@ class Companion : Activity() {
                 Toast.makeText(this, "Already on the top screen", Toast.LENGTH_SHORT).show()
             PlaySession.Destination.LOWER -> {
                 try {
+                    val app = requireNotNull(entry.app)
                     val intent =
-                        Intent.makeMainActivity(requireNotNull(entry.app).component)
+                        Intent.makeMainActivity(app.component)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     openingApp = true
                     startActivity(intent, options(display.displayId))
+                    home.nowPlaying.recordCompanionApp(item.key, app.packageName)
                 } catch (e: ActivityNotFoundException) {
                     openingApp = false
                     Toast.makeText(this, "Could not open this shortcut here", Toast.LENGTH_SHORT)

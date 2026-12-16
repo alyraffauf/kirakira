@@ -524,6 +524,12 @@ class Grid internal constructor(
                 home.art.litGlass
             else home.art.glass
         draw.icon(c, home.art, item, base, colors, x, y, r)
+        if (!item.folder() && home.nowPlaying.isSuspended(item.key)) {
+            val badgeSize = minOf(19f, r * .30f)
+            val insetX = minOf(12f, r * .19f)
+            val insetY = minOf(14f, r * .22f)
+            draw.liveBadge(c, x - r + insetX, y - r + insetY, badgeSize, colors)
+        }
         if (item.favorite) {
             val heartSize = minOf(19f, r * .30f)
             val insetX = minOf(12f, r * .19f)
@@ -886,7 +892,11 @@ class Grid internal constructor(
                 home.changed()
             }
         }
-        val label = (if (pin) "Tray, " else "") + CanvasAccess.label(item)
+        val suspended = if (item.folder()) null else home.nowPlaying.findByKey(item.key)
+        val label =
+            (if (pin) "Tray, " else "") +
+                (if (suspended != null) "Suspended, " else "") +
+                CanvasAccess.label(item)
         val control =
             out.add(
                     (if (pin) "pin/" else "tile/") + item.key,

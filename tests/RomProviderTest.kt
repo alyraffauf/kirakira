@@ -45,6 +45,24 @@ object RomProviderTest {
         }
         val fourth = RomProvider.resolvePath(movedGame.toString()) { lookups++; movedRoot.toFile() }
         check(fourth == third && lookups == 2) { "Expected new root to stay cached, lookups=$lookups" }
+
+        // Multi-root resolution serves games from both primary and extra roots and drops removed roots on clearCache.
+        RomProvider.clearCache()
+        var multiLookups = 0
+        val bothRoots = listOf(root.toFile(), movedRoot.toFile())
+        val fromPrimary = RomProvider.resolvePathInRoots(game.toString()) { multiLookups++; bothRoots }
+        val fromExtra = RomProvider.resolvePathInRoots(movedGame.toString()) { multiLookups++; bothRoots }
+        check(fromPrimary == game.toFile().canonicalFile)
+        check(fromExtra == movedGame.toFile().canonicalFile)
+        check(multiLookups == 1) { "Expected cached multi-root lookup count 1, got $multiLookups" }
+        RomProvider.clearCache()
+        var rejectedRemoved = false
+        try {
+            RomProvider.resolvePathInRoots(movedGame.toString()) { listOf(root.toFile()) }
+        } catch (_: FileNotFoundException) {
+            rejectedRemoved = true
+        }
+        check(rejectedRemoved) { "Expected removed extra root to be rejected after clearCache" }
         RomProvider.clearCache()
     }
 }

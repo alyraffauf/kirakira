@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
     <queries>
         <package android:name="org.es_de.frontend"/>
         <package android:name="io.github.rfandango.azahar"/>
@@ -27,6 +28,11 @@
         <package android:name="info.cemu.cemu"/>
         <package android:name="app.gamenative"/>
         <package android:name="com.winlator"/>
+        <package android:name="com.limelight.noir"/>
+        <package android:name="com.limelight"/>
+        <package android:name="com.xiaoji.egggame"/>
+        <package android:name="gamehub.lite"/>
+        <package android:name="moe.shizuku.privileged.api"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
@@ -38,6 +44,10 @@
         android:hardwareAccelerated="true">
         <provider android:name=".RomProvider" android:authorities="town.aly.kirakira.rom"
             android:exported="false" android:grantUriPermissions="true"/>
+        <provider android:name=".ShizukuProvider" android:authorities="town.aly.kirakira.shizuku"
+            android:exported="true" android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true"/>
         <activity android:name=".Home" android:exported="true" android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode">

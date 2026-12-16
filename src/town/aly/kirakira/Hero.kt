@@ -22,6 +22,8 @@ class Hero internal constructor(
     private val w = panel.width
     private val h = panel.height
     val frame: FrameLayout
+    private val videoSnap: VideoSnapPlayer
+    private val ambientOverlay: AmbientOverlay
     private val touchLayer: TouchLayer
     private var transitionStart = 0L
     private var lastSwap = 0L
@@ -46,6 +48,20 @@ class Hero internal constructor(
         frame = FrameLayout(context)
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
         frame.addView(this)
+        val marginPx = Math.round((if (wide) 32f else 26f) * panel.scale)
+        val topPx = Math.round((panel.statusHeight + 2f) * panel.scale)
+        val cornerPx = (if (wide) 64f else 50f) * panel.scale
+        videoSnap = VideoSnapPlayer(context, cornerPx) { syncAmbient() }
+        val videoLp =
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ).apply {
+                setMargins(marginPx, topPx, marginPx, marginPx)
+            }
+        frame.addView(videoSnap.view, videoLp)
+        ambientOverlay = AmbientOverlay(context, colors, w, h)
+        frame.addView(ambientOverlay)
         touchLayer = TouchLayer(context)
         frame.addView(touchLayer)
         getHolder().addCallback(this)
@@ -60,6 +76,7 @@ class Hero internal constructor(
         val date: String,
         val online: Boolean,
         val collection: String,
+        val nowPlaying: String,
     )
 
     // Keep the artwork and labels in one snapshot, never a new title over the previous game.
@@ -68,6 +85,7 @@ class Hero internal constructor(
         val scene: Artwork.Scene? = home.art.current?.takeIf { it.retain() }
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
         val subtitle: String = home.subtitle
+        val suspended: Boolean = item != null && !item.folder() && home.nowPlaying.isSuspended(item.key)
         val status = Status(
             paper = home.art.wallpaper,
             progress = home.progress,
@@ -82,6 +100,7 @@ class Hero internal constructor(
                         (home.browser.shelf.custom(home.browser.tab) || home.browser.tab == Browser.SEARCH)
                 ) home.browser.title()
                 else "",
+            nowPlaying = if (wide) NowPlaying.formatStatusPill(home.nowPlaying.sessions()) else "",
         )
         val empty: String = if (!home.browser.loaded()) "Opening library…" else home.browser.title()
         private var released = false
@@ -154,7 +173,46 @@ class Hero internal constructor(
         live = false
         pending = null
         visible = null
+        pauseEffects()
         releaseOverlay()
+    }
+
+    override fun onDetachedFromWindow() {
+        pauseEffects()
+        super.onDetachedFromWindow()
+    }
+
+    fun pauseEffects() {
+        videoSnap.stop()
+        ambientOverlay.setActive(false)
+    }
+
+    fun syncEffects() {
+        val item = home.browser.highlighted()
+        val videoEnabled = VideoSnap.isEnabled(home.prefs)
+        val eligible =
+            VideoSnap.isEligible(
+                enabled = videoEnabled,
+                hasVideo = item?.video != null,
+                isFolder = item?.folder() != false,
+                pagesShowing = home.pages.showing,
+                panelsOpen = home.panels.open(),
+                moving = home.browser.moving(),
+                touchActive = touchLayer.active,
+                windowFocused = home.isActiveForeground(),
+            )
+        videoSnap.schedule(if (eligible) item?.video else null)
+        syncAmbient()
+    }
+
+    private fun syncAmbient() {
+        val showAmbient =
+            AmbientParticles.isEnabled(home.prefs) &&
+                home.isActiveForeground() &&
+                !home.pages.showing &&
+                !home.panels.open() &&
+                !videoSnap.isPlaying()
+        ambientOverlay.setActive(showAmbient)
     }
 
     override fun doFrame(nanos: Long) {
@@ -186,6 +244,7 @@ class Hero internal constructor(
         }
         visible = snapshot.item
         refreshPreview()
+        syncEffects()
         val overlay = overlay
         if (overlay == null || shown && (!changed || !animate && !zooming)) return
         vsync.removeFrameCallback(this)
@@ -302,7 +361,16 @@ class Hero internal constructor(
     }
 
     private fun content(c: Canvas, data: Snapshot) {
-        content(c, draw, data.item, data.scene, data.tile, data.subtitle, data.empty)
+        content(
+            c,
+            draw,
+            data.item,
+            data.scene,
+            data.tile,
+            data.subtitle,
+            data.empty,
+            data.suspended,
+        )
     }
 
     private fun content(
@@ -313,6 +381,7 @@ class Hero internal constructor(
         tile: Bitmap?,
         subtitle: String,
         empty: String,
+        suspended: Boolean = false,
     ) {
         if (item == null) {
             draw.fit(c, empty, w / 2, h * .52f, 68f, w - 160, colors.ink, CENTER)
@@ -395,6 +464,51 @@ class Hero internal constructor(
                 draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
             else -> scene.drawPoster(c, draw, colors, wide)
         }
+        if (suspended) {
+            val label = "Suspended  ·  Press A to resume"
+            val size = if (wide) 34f else 30f
+            val dotSpace = 30f
+            val textW = minOf(w - 180f, draw.measure(label, size, draw.bold))
+            val pillHalf = (textW + dotSpace) * .5f + 34f
+            val pillMid = h - if (wide) 68f else 60f
+            val pillH = if (wide) 29f else 26f
+            draw.box(
+                c,
+                w / 2 - pillHalf,
+                pillMid - pillH,
+                w / 2 + pillHalf,
+                pillMid + pillH,
+                pillH,
+                colors.color(0xdcf7fcff.toInt(), 0xd818202c.toInt()),
+            )
+            draw.edge(
+                c,
+                w / 2 - pillHalf,
+                pillMid - pillH,
+                w / 2 + pillHalf,
+                pillMid + pillH,
+                pillH,
+                colors.color(0xaa00b36b.toInt(), 0x8836e89b.toInt()),
+                2.2f,
+            )
+            val startX = w / 2 - (textW + dotSpace) / 2
+            c.drawCircle(
+                startX + 8f,
+                pillMid,
+                8.5f,
+                draw.fill(colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())),
+            )
+            draw.fit(
+                c,
+                label,
+                startX + dotSpace,
+                pillMid + size * .35f,
+                size,
+                textW,
+                colors.ink,
+                LEFT,
+            )
+        }
     }
 
     private fun status(c: Canvas, data: Status) {
@@ -405,8 +519,15 @@ class Hero internal constructor(
                 else -> ""
             }
         statusBar.draw(
-            c, w, data.online, data.date, data.clock, data.battery, trophies,
+            c,
+            w,
+            data.online,
+            data.date,
+            data.clock,
+            data.battery,
+            trophies,
             if (wide) data.collection else "",
+            if (wide) data.nowPlaying else "",
         )
     }
 
@@ -415,6 +536,7 @@ class Hero internal constructor(
     }
 
     fun selectionChanged() {
+        videoSnap.stop()
         if (!touchLayer.committing) {
             touchLayer.reset()
         }
@@ -453,30 +575,101 @@ class Hero internal constructor(
         override fun dispatchHoverEvent(event: MotionEvent): Boolean =
             access.hover(event) || super.dispatchHoverEvent(event)
 
+        private fun currentCollectionLabel(): String {
+            val b = home.browser
+            val item = b.highlighted()
+            return if (
+                wide &&
+                    item != null &&
+                    (b.shelf.custom(b.tab) || b.tab == Browser.SEARCH)
+            ) b.title()
+            else ""
+        }
+
+        private fun activeNowPlayingPillLayout(): Pair<String, StatusBar.NowPlayingPillLayout>? {
+            if (!wide) return null
+            val collection = currentCollectionLabel()
+            val pill = NowPlaying.formatStatusPill(home.nowPlaying.sessions())
+            if (!StatusBar.showsNowPlayingPill(collection, pill)) return null
+            val earned = if (home.progress.isEmpty()) home.achievements.total() else 0
+            val trophies =
+                when {
+                    home.progress.isNotEmpty() -> home.progress.removeSuffix(" earned")
+                    earned > 0 -> earned.toString()
+                    else -> ""
+                }
+            val layout =
+                StatusBar.measureNowPlayingPill(
+                    draw = painter,
+                    width = w,
+                    wide = wide,
+                    online = home.online,
+                    date = home.date,
+                    clock = home.clock,
+                    trophies = trophies,
+                    collection = collection,
+                    nowPlaying = pill,
+                ) ?: return null
+            return pill to layout
+        }
+
         private fun describe(out: CanvasAccess) {
             val b = home.browser
             if (home.pages.showing || home.panels.open() || !b.loaded() || b.moving()) return
             val top = panel.statusHeight
             val total = if (home.progress.isEmpty()) home.achievements.total() else 0
-            out.add(
-                    "home",
-                    StatusBar.homeLabel(home.online, home.progress, total),
+            val pillMatch = activeNowPlayingPillLayout()
+            if (pillMatch != null) {
+                val (nowPlayingPill, pillBounds) = pillMatch
+                out.add(
+                        "home",
+                        StatusBar.homeLabel(home.online, home.progress, total),
+                        0f,
+                        0f,
+                        pillBounds.left,
+                        top,
+                        { home.tab(Shelf.HOME) },
+                    )
+                    .extra("Menu", home.pages::menu)
+                out.add(
+                    "nowPlaying",
+                    "Now playing, $nowPlayingPill",
+                    pillBounds.left,
                     0f,
-                    0f,
-                    w / 2,
+                    pillBounds.right,
                     top,
-                    { home.tab(Shelf.HOME) },
+                    home.panels::nowPlaying,
                 )
-                .extra("Menu", home.pages::menu)
-            out.add(
-                "settings",
-                StatusBar.settingsLabel(home.date, home.clock, home.battery),
-                w / 2,
-                0f,
-                w,
-                top,
-                home.pages::settings,
-            )
+                out.add(
+                    "settings",
+                    StatusBar.settingsLabel(home.date, home.clock, home.battery),
+                    pillBounds.right,
+                    0f,
+                    w,
+                    top,
+                    home.pages::settings,
+                )
+            } else {
+                out.add(
+                        "home",
+                        StatusBar.homeLabel(home.online, home.progress, total),
+                        0f,
+                        0f,
+                        w / 2,
+                        top,
+                        { home.tab(Shelf.HOME) },
+                    )
+                    .extra("Menu", home.pages::menu)
+                out.add(
+                    "settings",
+                    StatusBar.settingsLabel(home.date, home.clock, home.battery),
+                    w / 2,
+                    0f,
+                    w,
+                    top,
+                    home.pages::settings,
+                )
+            }
             val item = b.highlighted()
             if (item == null) {
                 out.add("empty", b.title(), 0f, top, w, h, null)
@@ -619,7 +812,17 @@ class Hero internal constructor(
                     if (item.folder())
                         item.count.toString() + (if (item.count == 1) " title" else " titles")
                     else ""
-                content(c, painter, item, home.art.preview(item), home.art.tile(item), subtitle, "")
+                val isSuspended = !item.folder() && home.nowPlaying.isSuspended(item.key)
+                content(
+                    c,
+                    painter,
+                    item,
+                    home.art.preview(item),
+                    home.art.tile(item),
+                    subtitle,
+                    "",
+                    isSuspended,
+                )
             }
             c.restore()
         }
@@ -662,6 +865,7 @@ class Hero internal constructor(
             if (!touch.read(this, event, w, h)) return true
             held = !touch.ended
             if (touch.down) {
+                videoSnap.stop()
                 cancelHold()
                 longPressed = false
                 caught = pager?.grab() == true
@@ -700,7 +904,13 @@ class Hero internal constructor(
             } else if (touch.ended && !touch.cancelled) {
                 // Status controls work even when the collection is empty or its artwork is loading.
                 if (touch.startY < panel.statusHeight) {
-                    if (touch.startX < w / 2) home.tab(Shelf.HOME) else home.pages.settings()
+                    val pillBounds = activeNowPlayingPillLayout()?.second
+                    when {
+                        pillBounds != null && touch.startX in pillBounds.left..pillBounds.right ->
+                            home.panels.nowPlaying()
+                        touch.startX < w / 2 -> home.tab(Shelf.HOME)
+                        else -> home.pages.settings()
+                    }
                 } else if (visible != null && visible === home.browser.highlighted()) {
                     home.details()
                 }

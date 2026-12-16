@@ -4,7 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint.Align.*
 
 /** Each rendering thread owns its own Studio and paints. Read only the supplied status snapshot. */
-internal class StatusBar(private val draw: Studio, private val colors: Palette, wide: Boolean) {
+internal class StatusBar(private val draw: Studio, private val colors: Palette, private val wide: Boolean) {
     private val glass = Bloom(colors, if (wide) 82f else 72f)
     private val y = if (wide) 69f else 60f
     private val margin = if (wide) 40f else 26f
@@ -18,6 +18,7 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         battery: Int,
         trophies: String = "",
         collection: String = "",
+        nowPlaying: String = "",
     ) {
         val network = if (online) "Internet" else "Offline"
         val end = width - margin
@@ -50,6 +51,39 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
                 glass.draw(c, width / 2, y, textWidth + 68)
                 draw.fit(c, collection, width / 2, y + 13, 38f, textWidth, ink, CENTER)
             }
+        } else if (showsNowPlayingPill(collection, nowPlaying)) {
+            val pill =
+                measureNowPlayingPill(
+                    draw = draw,
+                    width = width,
+                    wide = wide,
+                    online = online,
+                    date = date,
+                    clock = clock,
+                    trophies = trophies,
+                    collection = collection,
+                    nowPlaying = nowPlaying,
+                )
+            if (pill != null) {
+                glass.draw(c, width / 2, y, pill.pillWidth)
+                val startX = width / 2 - (pill.textWidth + pill.dotSpace) / 2
+                c.drawCircle(
+                    startX + 10f,
+                    y,
+                    9.5f,
+                    draw.fill(colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())),
+                )
+                draw.fit(
+                    c,
+                    nowPlaying,
+                    startX + pill.dotSpace,
+                    y + 12,
+                    36f,
+                    pill.textWidth,
+                    ink,
+                    LEFT,
+                )
+            }
         }
         glass.draw(c, (right + end) / 2, y, end - right)
         draw.label(c, date, right + 34, y + 14, 40f, ink, draw.regular, LEFT)
@@ -73,7 +107,51 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         }
     }
 
+    internal data class NowPlayingPillLayout(
+        val left: Float,
+        val right: Float,
+        val textWidth: Float,
+        val dotSpace: Float,
+        val pillWidth: Float,
+    )
+
     companion object {
+        internal fun showsNowPlayingPill(collection: String, nowPlaying: String): Boolean =
+            collection.isEmpty() && nowPlaying.isNotEmpty()
+
+        internal fun measureNowPlayingPill(
+            draw: Studio,
+            width: Float,
+            wide: Boolean,
+            online: Boolean,
+            date: String,
+            clock: String,
+            trophies: String,
+            collection: String,
+            nowPlaying: String,
+        ): NowPlayingPillLayout? {
+            if (!showsNowPlayingPill(collection, nowPlaying)) return null
+            val margin = if (wide) 40f else 26f
+            val network = if (online) "Internet" else "Offline"
+            val end = width - margin
+            val dateWidth = draw.measure(date, 40f, draw.regular)
+            val timeWidth = draw.measure(clock, 41f, draw.bold)
+            val divider = end - 174f - timeWidth
+            val right = divider - dateWidth - 68f
+            val nameEnd = margin + 86 + draw.measure(network, 40f, draw.bold)
+            val extra = if (trophies.isEmpty()) 0f else 86 + draw.measure(trophies, 40f, draw.bold)
+            val leftEnd = minOf(nameEnd + 59 + extra, right - 24)
+            val space = 2 * minOf(width / 2 - leftEnd, right - width / 2) - 112f
+            if (space <= 90f) return null
+            val dotSpace = 34f
+            val maxText = minOf(space - dotSpace, 600f)
+            val textWidth = minOf(maxText, draw.measure(nowPlaying, 36f, draw.bold))
+            val pillWidth = textWidth + dotSpace + 64f
+            val left = (width / 2f - pillWidth / 2f).coerceAtLeast(leftEnd)
+            val rightEdge = (width / 2f + pillWidth / 2f).coerceAtMost(right)
+            return NowPlayingPillLayout(left, rightEdge, textWidth, dotSpace, pillWidth)
+        }
+
         internal fun homeLabel(online: Boolean, progress: String, totalAchievements: Int): String {
             val network = if (online) "online" else "offline"
             val trophies =

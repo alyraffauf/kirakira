@@ -195,7 +195,13 @@ object Players {
     }
 
     private fun resolve(pm: PackageManager, system: Platform, command: Platform.Command): ComponentName? {
-        val key = command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
+        val key =
+            when (command.launcher) {
+                StreamingShortcuts.LAUNCHER_ARTEMIS -> "ARTEMIS"
+                StreamingShortcuts.LAUNCHER_MOONLIGHT -> "MOONLIGHT"
+                StreamingShortcuts.LAUNCHER_GAMEHUB -> "GAMEHUB"
+                else -> command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
+            }
         val direct =
             system.catalog.packages[key]
                 .orEmpty()
@@ -283,6 +289,15 @@ object Players {
                         Platform.formatCommand(command) +
                         " or choose another emulator in Options"
                 )
+        if (
+            command.launcher == StreamingShortcuts.LAUNCHER_ARTEMIS ||
+                command.launcher == StreamingShortcuts.LAUNCHER_MOONLIGHT
+        ) {
+            return StreamingShortcuts.buildMoonlightIntent(target, file, game.title)
+        }
+        if (command.launcher == StreamingShortcuts.LAUNCHER_GAMEHUB) {
+            return StreamingShortcuts.buildGameHubIntent(target, file, game.title)
+        }
         val pkg = target.packageName
         val internalData =
             context.applicationInfo?.dataDir?.let { File(it).parent } ?: "/data/user/0"
