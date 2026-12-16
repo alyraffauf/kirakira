@@ -89,9 +89,10 @@ internal constructor(
         val preferredPlayer =
             if (preference.isNullOrBlank()) null else commands[preference] ?: return null
         if (matches == null) {
-            return preferredPlayer
-                ?: commands.values.firstOrNull(installed)
-                ?: commands.values.firstOrNull()
+            val compatible = commands.values.filter { isCompatible(game, it) }
+            return preferredPlayer?.takeIf { isCompatible(game, it) }
+                ?: compatible.firstOrNull(installed)
+                ?: compatible.firstOrNull()
         }
         // Retain explicit system choices, including third-party players with other intent formats.
         if (

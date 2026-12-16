@@ -400,6 +400,44 @@ object PlayersTest {
             "Steam command must be filtered out of .desktop gameOptions"
         }
 
+        // Steam listed first and/or only Steam installed must STILL never launch .desktop files.
+        val steamFirst =
+            Platform(
+                "windows",
+                "Windows",
+                "windows",
+                ".steam .desktop",
+                linkedMapOf(
+                    "GameNative Steam" to "%EMULATOR_GAMENATIVE% %EXTRA_game_source%=STEAM %EXTRA_app_id%=%INJECT%=%ROM%",
+                    "Generic Runner" to "%EMULATOR_WINLATOR% %DATA%=%ROM%",
+                ),
+                catalog,
+            )
+        val desktopSteamFirst = Entry(steamFirst, File("Celeste.desktop"), emptyMap())
+        check(Players.resolvePlayer(desktopSteamFirst, prefs)?.label == "Generic Runner") {
+            "Steam listed first must not be chosen for .desktop automatic fallback"
+        }
+        check(
+            Players.resolvePlayer(desktopSteamFirst, prefs) { it.label == "GameNative Steam" }?.label ==
+                "Generic Runner"
+        ) {
+            "When only Steam is installed, fallback must still pick compatible Generic Runner over incompatible Steam"
+        }
+        val steamOnly =
+            Platform(
+                "windows",
+                "Windows",
+                "windows",
+                ".steam .desktop",
+                linkedMapOf(
+                    "GameNative Steam" to "%EMULATOR_GAMENATIVE% %EXTRA_game_source%=STEAM %EXTRA_app_id%=%INJECT%=%ROM%",
+                ),
+                catalog,
+            )
+        check(Players.resolvePlayer(Entry(steamOnly, File("Celeste.desktop"), emptyMap()), prefs) == null) {
+            "Incompatible Steam-only command must not launch .desktop files"
+        }
+
         // Malformed non-string player/ prefs must not throw ClassCastException.
         prefs.edit().putBoolean(Players.systemPrefKey(nds), true).apply()
         prefs.edit().putLong(Players.gamePrefKey(dsGame), 42L).apply()
