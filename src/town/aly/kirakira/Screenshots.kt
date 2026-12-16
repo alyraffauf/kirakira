@@ -196,12 +196,13 @@ object Screenshots {
             out: MutableList<File>,
             seenIds: MutableSet<Any>,
             seenPaths: MutableSet<String>,
+            ambiguousRomStems: Set<String> = emptySet(),
         ) {
             val relKey = normalizeKey(relativeStem)
             val flatKey = normalizeKey(flatStem)
             val collected = ArrayList<IndexedShot>(4)
             exact[relKey]?.let(collected::addAll)
-            if (relKey != flatKey) {
+            if (relKey != flatKey && flatKey !in ambiguousRomStems) {
                 exact[flatKey]?.let(collected::addAll)
                 if (flatKey !in ambiguousFlat) {
                     flat[flatKey]?.let(collected::addAll)
@@ -251,10 +252,12 @@ object Screenshots {
             out: MutableList<File>,
             seenIds: MutableSet<Any>,
             seenPaths: MutableSet<String>,
+            ambiguousRomStems: Set<String> = emptySet(),
         ) {
             val sysKey = normalizeKey(systemFolder)
             val relKey = normalizeKey(relativeStem)
             val stemKey = normalizeKey(flatStem)
+            val stemAmbiguous = stemKey in ambiguousRomStems
             val candidates = ArrayList<UserShot>(4)
 
             fun addMatching(shots: List<UserShot>?) {
@@ -275,13 +278,15 @@ object Screenshots {
             if (relKey != stemKey) {
                 addMatching(byExactRel[relKey])
             }
-            addMatching(byStem[stemKey])
-            if (stemKey !in ambiguousNestedStems) {
-                addMatching(byNestedStem[stemKey])
-            }
-            byGameDir[stemKey]?.forEach { shot ->
-                if (shot.systemScope == null || shot.systemScope == sysKey) {
-                    candidates.add(shot)
+            if (!stemAmbiguous) {
+                addMatching(byStem[stemKey])
+                if (stemKey !in ambiguousNestedStems) {
+                    addMatching(byNestedStem[stemKey])
+                }
+                byGameDir[stemKey]?.forEach { shot ->
+                    if (shot.systemScope == null || shot.systemScope == sysKey) {
+                        candidates.add(shot)
+                    }
                 }
             }
             if (!romParentFolder.isNullOrEmpty()) {
@@ -319,6 +324,24 @@ object Screenshots {
                 val ambiguousNestedStems = hashSetOf<String>()
                 val byGameDir = hashMapOf<String, MutableList<UserShot>>()
                 var scanned = 0
+                var visitedEntries = 0
+                val visitedDirs = HashSet<Any>()
+                val visitedDirPaths = HashSet<String>()
+                val maxVisitedEntries = MAX_USER_FILES * 4
+
+                fun markDirVisited(dir: File): Boolean {
+                    val key = fileIdentity(dir)
+                    if (key != null) {
+                        if (!visitedDirs.add(key)) return false
+                    }
+                    val canonical =
+                        try {
+                            dir.canonicalPath
+                        } catch (_: IOException) {
+                            dir.absolutePath
+                        }
+                    return visitedDirPaths.add(canonical)
+                }
 
                 fun recordNestedStem(key: String, owner: String, shot: UserShot) {
                     val existing = nestedStemOwners[key]
@@ -337,15 +360,22 @@ object Screenshots {
                     relPrefix: String,
                     gameDirKey: String?,
                 ) {
-                    if (scanned >= MAX_USER_FILES) return
+                    if (scanned >= MAX_USER_FILES || visitedEntries >= maxVisitedEntries) return
+                    if (!markDirVisited(dir)) return
                     val list = dir.listFiles() ?: return
-                    list.sortBy { it.name }
+                    if (list.size > maxVisitedEntries - visitedEntries) {
+                        list.sortBy { it.name }
+                    } else {
+                        list.sortBy { it.name }
+                    }
                     for (file in list) {
-                        if (scanned >= MAX_USER_FILES) return
+                        if (scanned >= MAX_USER_FILES || visitedEntries >= maxVisitedEntries) return
+                        visitedEntries++
                         val name = file.name
                         if (name.startsWith(".")) continue
                         if (file.isDirectory) {
                             if (depth >= MAX_USER_DEPTH) continue
+                            if (Files.isSymbolicLink(file.toPath())) continue
                             val dirKey = normalizeKey(name)
                             if (depth == 0 && dirKey in normalizedSystems) {
                                 walk(

@@ -763,11 +763,12 @@ class Panels(private val home: Home) {
             actions[focusedIndex].requestFocusFromTouch()
         }
 
+        var resolvedOnSecond = false
+
         fun openViewer(startIndex: Int) {
             if (shots.isEmpty() || !dialog.isShowing) return
             val returnIndex = actions.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 } ?: focusedIndex
-            val useSecond = dialog.context !== home
-            screenshotViewer(item, shots, startIndex, useSecond) {
+            screenshotViewer(item, shots, startIndex, resolvedOnSecond) {
                 if (dialog.isShowing) {
                     dialog.window?.decorView?.post {
                         if (dialog.isShowing) focusAction(returnIndex)
@@ -807,6 +808,9 @@ class Panels(private val home: Home) {
         dialog =
             showDialog(onDismiss = { dismissed.set(true) }) { b ->
                 val ctx = b.context
+                resolvedOnSecond = ctx.display?.displayId != home.display.displayId
+                actions.clear()
+                thumbViews.clear()
                 val scale = uiScale(ctx)
                 val root = column(ctx)
                 val leftWidth = px(398, scale)
@@ -1447,7 +1451,18 @@ class Panels(private val home: Home) {
                     }
                     true
                 }
-                code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> true
+                code == KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
+                        step(-1)
+                    }
+                    true
+                }
+                code == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
+                        step(1)
+                    }
+                    true
+                }
                 home.isCancel(code) &&
                     code != KeyEvent.KEYCODE_BACK &&
                     code != KeyEvent.KEYCODE_ESCAPE -> {

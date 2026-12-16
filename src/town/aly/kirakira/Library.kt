@@ -296,14 +296,18 @@ class Library {
         val mediaScreenshots = Screenshots.buildMediaIndex(roots, system.folder)
         val allowUnlistedZip = system.supportsExtension("zip")
         val romStems = HashSet<String>(files.size * 2)
+        val romFlatStemCounts = hashMapOf<String, Int>()
         val parentDirCounts = hashMapOf<String, Int>()
         for (file in files) {
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
             if ("true" == metadata[file]?.get("hidden")) continue
             val relative = file.relativeTo(directory).invariantSeparatorsPath
-            romStems.add(Screenshots.normalizeKey(relativeStem(relative)))
-            romStems.add(Screenshots.normalizeKey(Entry.stem(file)))
+            val relKey = Screenshots.normalizeKey(relativeStem(relative))
+            val flatKey = Screenshots.normalizeKey(Entry.stem(file))
+            romStems.add(relKey)
+            romStems.add(flatKey)
+            romFlatStemCounts[flatKey] = (romFlatStemCounts[flatKey] ?: 0) + 1
             val parentDir =
                 relative.substringBeforeLast('/', "").substringAfterLast('/')
             if (parentDir.isNotEmpty()) {
@@ -311,6 +315,8 @@ class Library {
                 parentDirCounts[parentKey] = (parentDirCounts[parentKey] ?: 0) + 1
             }
         }
+        val ambiguousRomStems =
+            romFlatStemCounts.entries.filter { it.value > 1 }.mapTo(HashSet()) { it.key }
         val entries = ArrayList<Entry>(files.size)
         for (file in files) {
             val relative = file.relativeTo(directory).invariantSeparatorsPath
@@ -326,7 +332,15 @@ class Library {
             item.logo = logos.resolve(relStem, name)
             val seenIds = HashSet<Any>(4)
             val seenPaths = HashSet<String>(4)
-            mediaScreenshots.collect(relStem, name, romStems, item.screenshots, seenIds, seenPaths)
+            mediaScreenshots.collect(
+                relStem,
+                name,
+                romStems,
+                item.screenshots,
+                seenIds,
+                seenPaths,
+                ambiguousRomStems,
+            )
             if (userScreenshots != null) {
                 val rawParent =
                     relative
@@ -344,6 +358,7 @@ class Library {
                     item.screenshots,
                     seenIds,
                     seenPaths,
+                    ambiguousRomStems,
                 )
             }
             if (item.hero == null) {

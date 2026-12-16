@@ -509,7 +509,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         if (isExcludedBackupPref(key)) continue
                         val item = prefsObj.optJSONObject(key) ?: continue
                         val value = item.opt("value") ?: continue
-                        when (item.optString("type")) {
+                        val type = item.optString("type")
+                        if (key == Screenshots.PREF_DIR && type != "string") continue
+                        when (type) {
                             "boolean" -> if (value is Boolean) parsedPrefs[key] = value
                             "int" -> if (value is Number) parsedPrefs[key] = value.toInt()
                             "long" -> if (value is Number) parsedPrefs[key] = value.toLong()
@@ -928,6 +930,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     override fun onStop() {
         pad.stop()
+        if (::panels.isInitialized) {
+            panels.dismiss()
+        }
         if (browser.moving()) {
             browser.finishMove(false)
         }
