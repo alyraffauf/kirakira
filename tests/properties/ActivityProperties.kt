@@ -41,6 +41,13 @@ object ActivityProperties {
         var flushedMs: Long,
     )
 
+    private data class PersistedWatermark(
+        val key: String,
+        val uptime: Long,
+        val wall: Long,
+        val flushedMs: Long,
+    )
+
     fun run(seed: Long, cases: Int) {
         val op =
             arbitrary()
@@ -99,6 +106,7 @@ object ActivityProperties {
         var uptimeMs = 1_000_000L
         var wallMs = 1_700_000_000_000L
         var active: ModelActive? = null
+        var persistedWatermark: PersistedWatermark? = null
         var modelNextId = 0L
         val modelPlaytime = linkedMapOf<String, Long>()
         val modelPlays = linkedMapOf<String, Int>()
@@ -221,6 +229,8 @@ object ActivityProperties {
                         }
                         if (expectedDelta > 0L) {
                             cur.flushedMs = total
+                            persistedWatermark =
+                                PersistedWatermark(cur.key, cur.startedUptime, cur.startedWall, total)
                             modelPlaytime[cur.key] = (modelPlaytime[cur.key] ?: 0L) + expectedDelta
                         }
                     } else {
@@ -244,6 +254,8 @@ object ActivityProperties {
                         check(detachDelta == expectedDetach)
                         if (expectedDetach > 0L) {
                             cur.flushedMs = total
+                            persistedWatermark =
+                                PersistedWatermark(cur.key, cur.startedUptime, cur.startedWall, total)
                             modelPlaytime[cur.key] = (modelPlaytime[cur.key] ?: 0L) + expectedDetach
                         }
                         val oldTracker = tracker
@@ -261,11 +273,20 @@ object ActivityProperties {
                             prefs = prefs,
                         )
                         val newId = checkNotNull(tracker.active).id
+                        val matchedWatermark =
+                            persistedWatermark
+                                ?.takeIf {
+                                    it.key == cur.key &&
+                                        it.uptime == cur.startedUptime &&
+                                        it.wall == cur.startedWall
+                                }
+                                ?.flushedMs ?: 0L
                         active =
                             cur.copy(
                                 id = newId,
                                 companionManaged = false,
                                 paused = true,
+                                flushedMs = maxOf(staleSavedFlushed, matchedWatermark),
                             )
                         modelNextId = newId
                     }
@@ -317,6 +338,7 @@ object ActivityProperties {
                                 val rem = (total - cur.flushedMs).coerceAtLeast(0L)
                                 modelPlaytime[cur.key] = (modelPlaytime[cur.key] ?: 0L) + rem
                                 modelPlays[cur.key] = (modelPlays[cur.key] ?: 0) + 1
+                                persistedWatermark = null
                                 modelSessions.add(0, expected)
                                 if (modelSessions.size > ActivityLog.MAX_SESSIONS) {
                                     modelSessions.removeAt(modelSessions.lastIndex)
