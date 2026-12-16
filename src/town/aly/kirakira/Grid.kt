@@ -886,10 +886,8 @@ class Grid internal constructor(
             if (pin) {
                 home.focusTray(index)
             } else {
-                home.tool = -1
-                browser.quick = -1
                 browser.go(index)
-                home.changed()
+                home.focusTray(-1)
             }
         }
         val suspended = if (item.folder()) null else home.nowPlaying.findByKey(item.key)
@@ -958,8 +956,8 @@ class Grid internal constructor(
         }
         val cy = logicalHeight - 72
         if (browser.moving()) {
-            key(c, logicalWidth / 2 - 118, cy, "B", "Cancel")
-            key(c, logicalWidth / 2 + 118, cy, "A", "Place")
+            key(c, logicalWidth / 2 - 118, cy, home.buttons.cancel.name, "Cancel")
+            key(c, logicalWidth / 2 + 118, cy, home.buttons.confirm.name, "Place")
         } else {
             tray.render(c, 1f, -1, heldShortcut, home.emptyTrayFocused)
         }

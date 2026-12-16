@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case "${1:-home}" in
-  home|details|companion) ;;
-  *) echo "Usage: $0 [home|details|companion]" >&2; exit 2 ;;
+  home|details|companion|empty-tray|--build-only) ;;
+  *) echo "Usage: $0 [home|details|companion|empty-tray|--build-only]" >&2; exit 2 ;;
 esac
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
@@ -12,12 +12,6 @@ export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
 platform="$sdk/platforms/android-35/android.jar"
 key="$HOME/.android/kirakira-dev.keystore"
 test -f "$key" || { echo 'Run ./build.sh first' >&2; exit 1; }
-adb get-state >/dev/null
-package=town.aly.kirakira.check
-if adb shell pm path "$package" | grep -q '^package:'; then
-  echo "Test package $package already exists" >&2
-  exit 1
-fi
 mkdir -p build
 work=$(mktemp -d build/reader.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -37,6 +31,17 @@ d8 --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/test.jar
 )
 zipalign -f 4 "$work/reader.apk" "$work/aligned.apk"
 apksigner sign --ks "$key" --ks-pass pass:android --out "$work/test.apk" "$work/aligned.apk"
+apksigner verify "$work/test.apk"
+if [[ ${1:-} == --build-only ]]; then
+  mv "$work/test.apk" build/kirakira-reader.apk
+  exit 0
+fi
+adb get-state >/dev/null
+package=town.aly.kirakira.check
+if adb shell pm path "$package" | grep -q '^package:'; then
+  echo "Test package $package already exists" >&2
+  exit 1
+fi
 adb install -t --no-incremental "$work/test.apk"
 trap 'adb uninstall "$package"; rm -rf "$work"' EXIT
 adb shell am instrument -w -e screen "${1:-home}" "$package/.Reader" | tee "$work/result"

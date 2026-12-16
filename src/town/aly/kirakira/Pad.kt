@@ -1,18 +1,72 @@
 package town.aly.kirakira
 
 import android.os.Handler
-import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.KeyEvent.*
 import android.view.MotionEvent
 import kotlin.math.abs
+
+internal enum class FaceButton(val code: Int) {
+    A(KEYCODE_BUTTON_A),
+    B(KEYCODE_BUTTON_B),
+}
+
+internal enum class ControllerButtons(val confirm: FaceButton, val cancel: FaceButton) {
+    STANDARD(FaceButton.A, FaceButton.B),
+    SWAPPED(FaceButton.B, FaceButton.A);
+
+    fun isConfirm(code: Int) =
+        code == confirm.code || code == KEYCODE_DPAD_CENTER || code == KEYCODE_ENTER
+
+    fun isCancel(code: Int) =
+        code == cancel.code || code == KEYCODE_BACK || code == KEYCODE_ESCAPE
+
+    companion object {
+        fun forSwap(swapped: Boolean) = if (swapped) SWAPPED else STANDARD
+    }
+}
+
+/** Some controllers report one press as both an axis edge and a key down, in either order. */
+internal class TriggerPress {
+    enum class Source { AXIS, KEY }
+
+    private var pending: Source? = null
+    private var timeMs = 0L
+    private var device = 0
+
+    fun reset() {
+        pending = null
+    }
+
+    fun accept(source: Source, deviceId: Int, eventTimeMs: Long): Boolean {
+        // Historical axis samples may arrive after a newer key event. Consume a pair only once.
+        if (
+            pending != null &&
+                source != pending &&
+                device == deviceId &&
+                abs(eventTimeMs - timeMs) < PAIR_WINDOW_MS
+        ) {
+            reset()
+            return false
+        }
+        pending = source
+        timeMs = eventTimeMs
+        device = deviceId
+        return true
+    }
+
+    private companion object {
+        const val PAIR_WINDOW_MS = 150L
+    }
+}
 
 /** Both Retroid controller profiles are supported. Hat axes take precedence over stick drift. */
 class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
     private var held = 0
     private var generation = 0
     private var triggerHeld = 0
-    private var lastDigitalDir = 0
-    private var lastDigitalTime = 0L
+    private val leftTrigger = TriggerPress()
+    private val rightTrigger = TriggerPress()
     private val repeat: Runnable =
         object : Runnable {
             override fun run() {
@@ -35,28 +89,32 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
     fun stop() {
         stopStick()
         triggerHeld = 0
+        leftTrigger.reset()
+        rightTrigger.reset()
     }
 
     private fun axis(e: MotionEvent, code: Int, i: Int): Float =
         if (i == e.historySize) e.getAxisValue(code) else e.getHistoricalAxisValue(code, i)
 
-    fun notifyDigitalTrigger(keyCode: Int) {
-        val dir =
-            when (keyCode) {
+    private fun triggerFor(direction: Int) = if (direction < 0) leftTrigger else rightTrigger
+
+    fun digitalTrigger(event: KeyEvent, onPage: (Int) -> Unit) {
+        val direction =
+            when (event.keyCode) {
                 KEYCODE_BUTTON_L2 -> -1
                 KEYCODE_BUTTON_R2 -> 1
                 else -> return
             }
-        lastDigitalDir = dir
-        lastDigitalTime = SystemClock.uptimeMillis()
+        if (triggerFor(direction).accept(TriggerPress.Source.KEY, event.deviceId, event.eventTime)) {
+            onPage(direction)
+        }
     }
 
-    fun trigger(event: MotionEvent, onPage: (Int) -> Unit): Boolean {
+    fun trigger(event: MotionEvent, onPage: (Int) -> Unit) {
         if (event.actionMasked != MotionEvent.ACTION_MOVE) {
             triggerHeld = 0
-            return false
+            return
         }
-        var fired = false
         for (i in 0..event.historySize) {
             val left =
                 maxOf(
@@ -72,19 +130,13 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
             if (next == triggerHeld) continue
             triggerHeld = next
             if (next != 0) {
-                val elapsed = SystemClock.uptimeMillis() - lastDigitalTime
-                if (!shouldSuppressAnalog(next, lastDigitalDir, elapsed)) {
+                val time =
+                    if (i == event.historySize) event.eventTime else event.getHistoricalEventTime(i)
+                if (triggerFor(next).accept(TriggerPress.Source.AXIS, event.deviceId, time)) {
                     onPage(next)
-                    fired = true
                 }
             }
         }
-        return fired
-    }
-
-    fun rightStickY(event: MotionEvent): Float {
-        if (event.actionMasked != MotionEvent.ACTION_MOVE) return 0f
-        return rightStickAxis(event.getAxisValue(MotionEvent.AXIS_RZ))
     }
 
     fun motion(e: MotionEvent) {
@@ -118,8 +170,6 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
     companion object {
         const val TRIGGER_PRESS = 0.55f
         const val TRIGGER_RELEASE = 0.25f
-        const val RIGHT_STICK_DEADZONE = 0.20f
-        internal const val DIGITAL_DEDUP_MS = 150L
 
         fun direction(hx: Float, hy: Float, stickX: Float, stickY: Float, held: Int): Int {
             val hat = hx.isFinite() && hy.isFinite() && maxOf(abs(hx), abs(hy)) >= .5f
@@ -162,19 +212,5 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
                     }
             }
         }
-
-        fun rightStickAxis(rz: Float): Float {
-            if (!rz.isFinite()) return 0f
-            val mag = abs(rz)
-            if (mag <= RIGHT_STICK_DEADZONE) return 0f
-            val scaled = ((mag - RIGHT_STICK_DEADZONE) / (1f - RIGHT_STICK_DEADZONE)).coerceIn(0f, 1f)
-            return if (rz < 0f) -scaled else scaled
-        }
-
-        internal fun shouldSuppressAnalog(
-            dir: Int,
-            lastDigitalDir: Int,
-            elapsedMs: Long,
-        ): Boolean = dir != 0 && dir == lastDigitalDir && elapsedMs in 0L until DIGITAL_DEDUP_MS
     }
 }
