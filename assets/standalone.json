@@ -63,13 +63,13 @@
       {"label":"PCSX ReARMed", "core":"pcsx_rearmed"}
     ]},
     {"id":"ps2", "name":"PlayStation 2", "extensions":"chd cso gz iso", "label":"NetherSX2", "command":"%EMULATOR_NETHERSX2% %EXTRA_bootPath%=%ROM%"},
-    {"id":"psp", "name":"PlayStation Portable", "extensions":"chd cso iso pbp", "label":"PPSSPP (Standalone)", "command":"%EMULATOR_PPSSPP% %DATA%=%ROMSAF%", "commands":[
-      {"label":"PPSSPP", "core":"ppsspp"}
+    {"id":"psp", "name":"PlayStation Portable", "extensions":"chd cso iso pbp", "label":"PPSSPP", "command":"%EMULATOR_PPSSPP% %DATA%=%ROMSAF%", "commands":[
+      {"label":"PPSSPP (RetroArch)", "core":"ppsspp"}
     ]},
     {"id":"gc", "name":"Nintendo GameCube", "extensions":"ciso gcm gcz iso m3u rvz wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
     {"id":"wii", "name":"Nintendo Wii", "extensions":"ciso gcz iso m3u rvz wbfs wia", "label":"Dolphin", "command":"%EMULATOR_DOLPHIN% %EXTRA_AutoStartFile%=%ROMSAF%"},
-    {"id":"dreamcast", "name":"Sega Dreamcast", "extensions":"cdi chd cue gdi m3u", "label":"Flycast (Standalone)", "command":"%EMULATOR_FLYCAST% %DATA%=%ROMSAF%", "commands":[
-      {"label":"Flycast", "core":"flycast"}
+    {"id":"dreamcast", "name":"Sega Dreamcast", "extensions":"cdi chd cue gdi m3u", "label":"Flycast", "command":"%EMULATOR_FLYCAST% %DATA%=%ROMSAF%", "commands":[
+      {"label":"Flycast (RetroArch)", "core":"flycast"}
     ]}
   ]
 }
