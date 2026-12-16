@@ -6,7 +6,6 @@ import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.os.SystemClock
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.cos
@@ -20,7 +19,6 @@ import kotlin.math.sin
 object AmbientParticles {
     const val PREF_ENABLED = "appearance.seasonalEffects"
     const val DEFAULT_COUNT = 18
-    internal const val FRAME_INTERVAL_MS = 33L // ~30 fps calm ambient motion
     internal const val MAX_DT_SEC = 0.05f
 
     enum class Kind {
@@ -187,12 +185,7 @@ internal class AmbientOverlay(
     private val shapePath = Path()
     private val draw = Studio(context)
     private var active = false
-    private var lastFrameMs = 0L
-
-    private val ticker = Runnable {
-        if (!active || !isAttachedToWindow) return@Runnable
-        invalidate()
-    }
+    private var lastFrameNs = 0L
 
     init {
         isFocusable = false
@@ -204,40 +197,38 @@ internal class AmbientOverlay(
         val shouldRun = enabled && ValueAnimator.areAnimatorsEnabled()
         if (active == shouldRun) return
         active = shouldRun
-        removeCallbacks(ticker)
-        lastFrameMs = 0L
+        lastFrameNs = 0L
         visibility = if (active) VISIBLE else GONE
         if (active && isAttachedToWindow) {
-            invalidate()
+            postInvalidateOnAnimation()
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (active) {
-            lastFrameMs = 0L
-            invalidate()
+            lastFrameNs = 0L
+            postInvalidateOnAnimation()
         }
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(ticker)
-        lastFrameMs = 0L
+        lastFrameNs = 0L
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(c: Canvas) {
-        if (!active || width <= 0 || height <= 0) return
-        val now = SystemClock.uptimeMillis()
-        if (lastFrameMs > 0L) {
-            field.step((now - lastFrameMs) / 1000f)
+        if (!active || !isAttachedToWindow || width <= 0 || height <= 0) return
+        val nowNs = System.nanoTime()
+        if (lastFrameNs > 0L) {
+            field.step((nowNs - lastFrameNs) / 1_000_000_000f)
         }
-        lastFrameMs = now
+        lastFrameNs = nowNs
         val save = c.save()
         c.scale(width / logicalWidth, height / logicalHeight)
         drawParticles(c)
         c.restoreToCount(save)
-        postDelayed(ticker, AmbientParticles.FRAME_INTERVAL_MS)
+        postInvalidateOnAnimation()
     }
 
     private fun drawParticles(c: Canvas) {
