@@ -654,6 +654,7 @@ class Artwork(
     @Volatile var wallpaperHardwareDrawn = false
     var wallpaper: Bitmap? = null
     var field: Bitmap? = null
+    var fieldSlot: CustomArt.WallpaperSlot? = null
     var glass: Bitmap? = null
     var litGlass: Bitmap? = null
     var halo: Bitmap? = null
@@ -791,6 +792,7 @@ class Artwork(
                         if (lit != null) litGlass = lit
                         if (pool != null) halo = pool
                         field = grid
+                        fieldSlot = gridSlot
                         recyclePaper(wallpaper)
                         wallpaperHardwareDrawn = false
                         wallpaper = art
@@ -823,6 +825,7 @@ class Artwork(
         halo = null
         if (!keepCompanion || !palette.dark) {
             field = null
+            fieldSlot = null
             glass = null
         }
         releaseScenes()

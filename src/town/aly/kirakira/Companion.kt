@@ -60,7 +60,7 @@ class Companion : Activity() {
         root.addView(view)
         home.art.loadCompanion(item, home.browser.tray)
         if (home.palette.dark) {
-            if (!home.isSwapped) {
+            if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER) {
                 view.field = home.art.field
             }
             view.glass = home.art.glass
