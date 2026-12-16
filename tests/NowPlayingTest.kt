@@ -13,6 +13,7 @@ object NowPlayingTest {
         verifyDeduplicationAndCapacity()
         verifyCompanionTrackingAndStopPackages()
         verifyGenerationScopedPruneDead()
+        verifyQueuedCloseAll()
         verifyFormattingAndStatusBarParity()
         verifyShizukuBridge()
         verifyBackupPolicy()
@@ -312,6 +313,41 @@ object NowPlayingTest {
         // Auto-close targets only ROM sessions using a different emulator (never ordinary Android apps).
         val toClose = store.previousGamesToAutoClose("io.github.rfandango.azahar")
         check(toClose.map { it.entryKey } == listOf("gba/Aria.gba"))
+    }
+
+    private fun verifyQueuedCloseAll() {
+        fun games(): NowPlayingStore {
+            val store = NowPlayingStore(Preferences.create())
+            for (key in listOf("first", "second")) {
+                store.recordLaunch(key, key, "", "org.$key", "", "", 1L, true, true)
+                store.recordCompanionApp(key, "org.shared")
+            }
+            return store
+        }
+
+        val store = games()
+        store.recordCompanionApp("first", "org.exited")
+        val snapshot = store.sessions()
+        store.pruneDead(setOf("org.first", "org.second", "org.shared"))
+        val commands = mutableListOf<String>()
+        val result = store.closeAll(snapshot, true, commands::add)
+        check(commands == listOf("org.second"))
+        check(result == NowPlayingStore.CloseResult(1, 0, 0))
+        check(store.sessions().single().entryKey == "first")
+
+        val both = games()
+        both.recordCompanionApp("first", "org.second")
+        commands.clear()
+        val all = both.closeAll(both.sessions(), true, commands::add)
+        check(all == NowPlayingStore.CloseResult(2, 1, 0))
+        check(commands.size == 3 && commands.toSet() == setOf("org.first", "org.second", "org.shared"))
+
+        val partial = games()
+        commands.clear()
+        val some = partial.closeAll(partial.sessions(), true) { commands.add(it) && it != "org.first" }
+        check(some == NowPlayingStore.CloseResult(1, 0, 1))
+        check("org.shared" !in commands)
+        check(partial.sessions().single().entryKey == "first")
     }
 
     private fun verifyGenerationScopedPruneDead() {

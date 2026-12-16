@@ -555,6 +555,41 @@ class NowPlayingStore(
         }
     }
 
+    internal data class CloseResult(val games: Int, val companions: Int, val failed: Int)
+
+    /** Run on the session worker. Never hold the store lock across a remote stop. */
+    internal fun closeAll(
+        snapshot: List<SuspendedGame>,
+        closeCompanions: Boolean,
+        stop: (String) -> Boolean,
+    ): CloseResult {
+        val pending = snapshot.associateTo(mutableMapOf()) { it.entryKey to it.generation }
+        val closed = mutableListOf<SuspendedGame>()
+        var failed = 0
+        for (session in snapshot) {
+            val live = findByKey(session.entryKey)
+            if (live == null || live.generation != session.generation) continue
+            // A probe queued before this request may have changed the owners of a package.
+            val survivors = sessions().filter { pending[it.entryKey] != it.generation }
+            val targets = NowPlaying.packagesToStop(live, false, survivors)
+            pending.remove(live.entryKey)
+            if (targets.isEmpty() || !stop(live.packageName)) {
+                failed++
+            } else {
+                removeIfGeneration(live.entryKey, live.generation)?.let(closed::add)
+            }
+        }
+
+        // A failed game still owns its companions. Count each stopped package in one role only.
+        val companions = linkedSetOf<String>()
+        if (closeCompanions) {
+            val survivors = sessions()
+            for (game in closed) companions += NowPlaying.packagesToStop(game, true, survivors)
+            companions.removeAll(closed.map { it.packageName }.toSet())
+        }
+        return CloseResult(closed.size, companions.count(stop), failed)
+    }
+
     /** Only previous ROM sessions using a different emulator are candidates for auto-close. */
     fun previousGamesToAutoClose(launchingPackage: String): List<SuspendedGame> =
         synchronized(lock) { entries.filter { it.isRom && it.packageName != launchingPackage } }
