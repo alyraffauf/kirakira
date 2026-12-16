@@ -15,9 +15,11 @@ object Preferences {
                 "contains" -> data.containsKey(args[0] as String)
                 "getString",
                 "getBoolean",
+                "getInt",
                 "getLong" -> data.getOrDefault(args[0] as String, args[1])
                 "putString",
                 "putBoolean",
+                "putInt",
                 "putLong" -> {
                     data[args[0] as String] = args[1]
                     proxy

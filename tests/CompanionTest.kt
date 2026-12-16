@@ -16,9 +16,12 @@ object CompanionTest {
         }
         verifyTouchGeometry()
         verifySecondaryBrightnessReader()
+        verifyInfoOverlayAndAccessibility()
+        verifyReadingAndDimming()
+        verifyManualStateAndFormatting()
         println(
-            "Companion app pages, swipes, touch targets, full-width geometry, linking, blanking" +
-                " and idle levels passed"
+            "Companion app pages, swipes, touch targets, full-width geometry, linking, blanking," +
+                " idle levels, game info, manual pagination and accessibility passed"
         )
     }
 
@@ -275,5 +278,334 @@ object CompanionTest {
                 if (key == "dual_screen_brightness_level") 101 else null
             } == null
         )
+    }
+
+    private fun verifyInfoOverlayAndAccessibility() {
+        // Normal header hit testing: INFO button sits between status area and SUN when slider is closed.
+        check(CompanionView.headerTarget(842f, 64f, false, false) === CompanionView.Target.INFO)
+        check(CompanionView.headerTarget(772f, 64f, false, false) === CompanionView.Target.INFO)
+        check(CompanionView.headerTarget(911f, 64f, false, false) === CompanionView.Target.INFO)
+        check(CompanionView.headerTarget(912f, 64f, false, false) === CompanionView.Target.SUN)
+        check(CompanionView.headerTarget(990f, 64f, false, false) === CompanionView.Target.SUN)
+        check(CompanionView.headerTarget(771f, 64f, false, false) === CompanionView.Target.NONE)
+        // When brightness slider is open, 842f is part of the slider instead of INFO.
+        check(CompanionView.headerTarget(842f, 64f, false, true) === CompanionView.Target.SLIDER)
+        check(CompanionView.headerTarget(990f, 64f, false, true) === CompanionView.Target.SUN)
+
+        // Info overlay hit testing without manual: only Close is active.
+        check(
+            CompanionView.headerTarget(
+                x = 1180f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                infoOpen = true,
+                hasManual = false,
+            ) === CompanionView.Target.CLOSE
+        )
+        check(
+            CompanionView.headerTarget(
+                x = 750f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                infoOpen = true,
+                hasManual = false,
+            ) === CompanionView.Target.NONE
+        )
+        check(
+            CompanionView.headerTarget(
+                x = 1180f,
+                y = 200f,
+                badgesOpen = false,
+                sliderOpen = false,
+                infoOpen = true,
+                hasManual = true,
+            ) === CompanionView.Target.NONE
+        )
+
+        // Info overlay hit testing with manual: Info tab, Manual tab, and Close all hit accurately.
+        check(
+            CompanionView.headerTarget(
+                x = 750f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                infoOpen = true,
+                hasManual = true,
+            ) === CompanionView.Target.TAB_INFO
+        )
+        check(
+            CompanionView.headerTarget(
+                x = 960f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                infoOpen = true,
+                hasManual = true,
+            ) === CompanionView.Target.TAB_MANUAL
+        )
+        check(
+            CompanionView.headerTarget(
+                x = 1350f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                infoOpen = true,
+                hasManual = true,
+            ) === CompanionView.Target.CLOSE
+        )
+
+        fun assertValidNodes(nodes: List<CompanionView.HeaderControl>, panelHeight: Float) {
+            check(nodes.isNotEmpty())
+            val keys = HashSet<String>()
+            for (n in nodes) {
+                check(keys.add(n.key)) { "Duplicate accessibility key ${n.key}" }
+                check(n.label.isNotBlank()) { "Blank label for ${n.key}" }
+                check(n.l >= 0f && n.t >= 0f && n.r <= 1280f && n.b <= panelHeight) {
+                    "Node ${n.key} out of bounds: (${n.l},${n.t},${n.r},${n.b})"
+                }
+                check(n.r > n.l && n.b > n.t) { "Empty bounds for ${n.key}" }
+            }
+            for (i in nodes.indices) {
+                for (j in i + 1 until nodes.size) {
+                    val a = nodes[i]
+                    val b = nodes[j]
+                    val overlaps = a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t
+                    check(!overlaps) { "Accessibility controls ${a.key} and ${b.key} overlap" }
+                }
+            }
+        }
+
+        val normal =
+            CompanionView.headerControls(
+                sleeping = false,
+                badgesOpen = false,
+                infoOpen = false,
+                infoTab = CompanionManual.Tab.INFO,
+                hasManual = true,
+                sliderOpen = false,
+                linkedBrightness = true,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info and manual",
+                panelHeight = 960f,
+            )
+        assertValidNodes(normal, 960f)
+        check(normal.map { it.key } == listOf("home", "apps", "info", "sun", "moon"))
+        check(normal.first { it.key == "info" }.label == "Game info and manual")
+
+        val slider =
+            CompanionView.headerControls(
+                sleeping = false,
+                badgesOpen = false,
+                infoOpen = false,
+                infoTab = CompanionManual.Tab.INFO,
+                hasManual = true,
+                sliderOpen = true,
+                linkedBrightness = false,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info and manual",
+                panelHeight = 960f,
+            )
+        assertValidNodes(slider, 960f)
+        check(slider.map { it.key } == listOf("home", "link", "level", "sun", "moon"))
+        check(slider.first { it.key == "level" }.isSlider)
+
+        val infoOnly =
+            CompanionView.headerControls(
+                sleeping = false,
+                badgesOpen = false,
+                infoOpen = true,
+                infoTab = CompanionManual.Tab.INFO,
+                hasManual = false,
+                sliderOpen = false,
+                linkedBrightness = true,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info",
+                panelHeight = 960f,
+            )
+        assertValidNodes(infoOnly, 960f)
+        check(infoOnly.map { it.key } == listOf("infoTitle", "closeInfo"))
+        check(infoOnly.first { it.key == "infoTitle" }.heading)
+        check(infoOnly.first { it.key == "closeInfo" }.label == "Close game info")
+
+        val infoWithManual =
+            CompanionView.headerControls(
+                sleeping = false,
+                badgesOpen = false,
+                infoOpen = true,
+                infoTab = CompanionManual.Tab.MANUAL,
+                hasManual = true,
+                sliderOpen = false,
+                linkedBrightness = true,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info and manual",
+                panelHeight = 960f,
+            )
+        assertValidNodes(infoWithManual, 960f)
+        check(infoWithManual.map { it.key } == listOf("infoTitle", "tabInfo", "tabManual", "closeInfo"))
+        check(!infoWithManual.first { it.key == "tabInfo" }.selected)
+        check(infoWithManual.first { it.key == "tabManual" }.selected)
+        check(infoWithManual.first { it.key == "closeInfo" }.label == "Close manual")
+
+        val infoTabSelected =
+            CompanionView.headerControls(
+                sleeping = false,
+                badgesOpen = false,
+                infoOpen = true,
+                infoTab = CompanionManual.Tab.INFO,
+                hasManual = true,
+                sliderOpen = false,
+                linkedBrightness = true,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info and manual",
+                panelHeight = 960f,
+            )
+        assertValidNodes(infoTabSelected, 960f)
+        check(infoTabSelected.first { it.key == "tabInfo" }.selected)
+        check(!infoTabSelected.first { it.key == "tabManual" }.selected)
+        check(infoTabSelected.first { it.key == "closeInfo" }.label == "Close game info")
+
+        val sleepingNodes =
+            CompanionView.headerControls(
+                sleeping = true,
+                badgesOpen = false,
+                infoOpen = true,
+                infoTab = CompanionManual.Tab.MANUAL,
+                hasManual = true,
+                sliderOpen = false,
+                linkedBrightness = true,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info and manual",
+                panelHeight = 960f,
+            )
+        assertValidNodes(sleepingNodes, 960f)
+        check(sleepingNodes.size == 1 && sleepingNodes[0].key == "wake")
+    }
+
+    private fun verifyReadingAndDimming() {
+        check(!Companion.isReading(badgesOpen = false, infoOpen = false, drawerOpen = false, promptOpen = false))
+        check(Companion.isReading(badgesOpen = true, infoOpen = false, drawerOpen = false, promptOpen = false))
+        check(Companion.isReading(badgesOpen = false, infoOpen = true, drawerOpen = false, promptOpen = false))
+        check(Companion.isReading(badgesOpen = false, infoOpen = false, drawerOpen = true, promptOpen = false))
+        check(Companion.isReading(badgesOpen = false, infoOpen = false, drawerOpen = false, promptOpen = true))
+
+        // While reading game info/manual, ScreenLevels stays at full active level instead of dimming.
+        val levels = ScreenLevels(0.6f, true, true)
+        val readingInfo = Companion.isReading(false, infoOpen = true, drawerOpen = false, promptOpen = false)
+        levels.idle(!readingInfo)
+        check(levels.bottom(false) == 0.6f) { "Info/Manual overlay dimmed while reading" }
+        // Closing info/manual allows idle dimming again.
+        val closedInfo = Companion.isReading(false, infoOpen = false, drawerOpen = false, promptOpen = false)
+        levels.idle(!closedInfo)
+        check(levels.bottom(false) < 0.6f && levels.bottom(false) <= 0.12f) {
+            "Companion failed to dim after closing Info/Manual"
+        }
+    }
+
+    private fun verifyManualStateAndFormatting() {
+        val prefs = Preferences.create()
+        val rom = java.io.File("Chrono.sfc")
+        val game =
+            Entry(
+                Fixtures.SNES,
+                rom,
+                mapOf(
+                    "name" to "Chrono Trigger",
+                    "releasedate" to "19950311T000000",
+                    "genre" to "Role-Playing",
+                    "players" to "1",
+                    "rating" to "0.95",
+                    "developer" to "Square",
+                    "publisher" to "Square",
+                    "desc" to "A timeless RPG across eras.",
+                ),
+            )
+        val app = Entry.app("com.example.notes", "Main", "Notes")
+
+        // Default tab and accessibility button labels.
+        check(!CompanionManual.hasManual(game))
+        check(CompanionManual.defaultTab(game) == CompanionManual.Tab.INFO)
+        check(CompanionManual.buttonLabel(game) == "Game info")
+        check(CompanionManual.buttonLabel(app) == "App info")
+
+        game.manual = java.io.File("Chrono.pdf")
+        check(CompanionManual.hasManual(game))
+        check(CompanionManual.defaultTab(game) == CompanionManual.Tab.MANUAL)
+        check(CompanionManual.buttonLabel(game) == "Game info and manual")
+
+        // Page clamping, stepping, label formatting, and SharedPreferences persistence.
+        check(CompanionManual.pageKey(game) == "manualPage/${game.key}")
+        check(CompanionManual.clampPage(-5, 24) == 0)
+        check(CompanionManual.clampPage(0, 24) == 0)
+        check(CompanionManual.clampPage(23, 24) == 23)
+        check(CompanionManual.clampPage(99, 24) == 23)
+        check(CompanionManual.clampPage(3, 0) == 0)
+        check(CompanionManual.clampPage(3, -1) == 0)
+        check(CompanionManual.stepPage(0, -1, 24) == 0)
+        check(CompanionManual.stepPage(0, 1, 24) == 1)
+        check(CompanionManual.stepPage(23, 1, 24) == 23)
+        check(CompanionManual.pageLabel(2, 24) == "Page 3 / 24")
+        check(CompanionManual.pageLabel(99, 24) == "Page 24 / 24")
+        check(CompanionManual.pageLabel(0, 0) == "")
+
+        check(CompanionManual.loadPage(game, prefs, 24) == 0)
+        CompanionManual.savePage(game, prefs, 7, 24)
+        check(prefs.getInt("manualPage/${game.key}", -1) == 7)
+        check(CompanionManual.loadPage(game, prefs, 24) == 7)
+        // Clamps saved page if a replaced manual has fewer pages.
+        check(CompanionManual.loadPage(game, prefs, 5) == 4)
+        // Saving out-of-range values clamps before persisting.
+        CompanionManual.savePage(game, prefs, 999, 10)
+        check(prefs.getInt("manualPage/${game.key}", -1) == 9)
+        CompanionManual.savePage(game, prefs, -4, 10)
+        check(prefs.getInt("manualPage/${game.key}", -1) == 0)
+
+        // Render dimensions stay within 4MP cap for extreme PDF aspect ratios.
+        for ((pw, ph) in listOf(612 to 792, 1200 to 600, 1 to 100_000, 10_000 to 10_000)) {
+            val (rw, rh) = CompanionManual.renderSize(pw, ph, 1280, 1.5f)
+            check(rw > 0 && rh > 0 && rw.toLong() * rh <= CompanionManual.MAX_RENDER_PIXELS) {
+                "Manual render size exceeded cap: ${rw}x$rh for ${pw}x$ph"
+            }
+        }
+        check(CompanionManual.renderSize(0, 792, 1280) == (0 to 0))
+        check(CompanionManual.renderSize(612, -10, 1280) == (0 to 0))
+
+        // Pan clamping, zoom toggle, and horizontal swipe thresholds.
+        check(CompanionManual.clampPan(-20f, 1500f, 960f) == 0f)
+        check(CompanionManual.clampPan(900f, 1500f, 960f) == 540f)
+        check(CompanionManual.clampPan(100f, 600f, 960f) == 0f)
+        check(CompanionManual.clampPan(Float.NaN, 1500f, 960f) == 0f)
+        check(CompanionManual.nextZoom(1f) == CompanionManual.TOGGLE_ZOOM)
+        check(CompanionManual.nextZoom(2f) == CompanionManual.MIN_ZOOM)
+        check(CompanionManual.swipeDirection(-260f, 10f, -300f, 1280f, 1f, 24f) == 1)
+        check(CompanionManual.swipeDirection(260f, -15f, 300f, 1280f, 1f, 24f) == -1)
+        check(CompanionManual.swipeDirection(-60f, 5f, -1400f, 1280f, 1f, 24f) == 1)
+        check(CompanionManual.swipeDirection(-260f, 10f, -1400f, 1280f, 2f, 24f) == 0)
+        check(CompanionManual.swipeDirection(-40f, 200f, -1400f, 1280f, 1f, 24f) == 0)
+
+        // Game info formatting (same developer/publisher deduplicated, playtime included).
+        val info = CompanionManual.buildGameInfo(game, "Snes9x", 3_900_000L)
+        check(info.title == "Chrono Trigger")
+        check(info.subtitle == "${Fixtures.SNES.title}  ·  Snes9x") { "Got ${info.subtitle}" }
+        check(info.metaLine == "1995  ·  Role-Playing  ·  1 player  ·  ★ 95%  ·  Played 1h 5m")
+        check(info.description == "A timeless RPG across eras.")
+        check(info.developer == "Square")
+        check(info.publisher == "")
+
+        val multi =
+            Entry(
+                Fixtures.ADVANCE,
+                java.io.File("Link.gba"),
+                mapOf(
+                    "players" to "4",
+                    "developer" to "Flagship",
+                    "publisher" to "Nintendo",
+                ),
+            )
+        val multiInfo = CompanionManual.buildGameInfo(multi, "mGBA", 0L)
+        check(multiInfo.metaLine == "4 players")
+        check(multiInfo.developer == "Flagship")
+        check(multiInfo.publisher == "Nintendo")
     }
 }
