@@ -123,16 +123,34 @@ object UpdateCheckTest {
             )
         for (url in validReleaseUrls) {
             check(UpdateCheck.isTrustedReleaseUrl(url)) { "Expected trusted release URL: $url" }
-            check(UpdateCheck.isTrustedDownloadUrl(url)) { "Expected trusted download URL: $url" }
+            check(UpdateCheck.isTrustedReleaseUrl(url, expectedTag = "v0.9.0")) {
+                "Expected matching-tag release URL: $url"
+            }
+            check(!UpdateCheck.isTrustedReleaseUrl(url, expectedTag = "v0.9.1")) {
+                "Accepted mismatched-tag release URL: $url"
+            }
+            check(!UpdateCheck.isTrustedDownloadUrl(url)) {
+                "Release page URL must NOT be accepted as download URL: $url"
+            }
         }
 
-        val objectsUrl =
-            "https://objects.githubusercontent.com/github-production-release-asset-123/kirakira.apk?X-Amz-Signature=abc"
-        check(!UpdateCheck.isTrustedReleaseUrl(objectsUrl)) {
-            "html_url should only allow github.com"
-        }
-        check(UpdateCheck.isTrustedDownloadUrl(objectsUrl)) {
-            "Download URL should allow objects.githubusercontent.com"
+        val validDownloadUrls =
+            listOf(
+                "https://github.com/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk",
+                "https://github.com:443/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk",
+                "HTTPS://GITHUB.COM/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk",
+            )
+        for (url in validDownloadUrls) {
+            check(UpdateCheck.isTrustedDownloadUrl(url)) { "Expected trusted download URL: $url" }
+            check(UpdateCheck.isTrustedDownloadUrl(url, expectedTag = "v0.9.0")) {
+                "Expected matching-tag download URL: $url"
+            }
+            check(!UpdateCheck.isTrustedDownloadUrl(url, expectedTag = "v0.9.1")) {
+                "Accepted mismatched-tag download URL: $url"
+            }
+            check(!UpdateCheck.isTrustedReleaseUrl(url)) {
+                "Download URL must NOT be accepted as release page URL: $url"
+            }
         }
 
         val untrustedUrls =
@@ -141,7 +159,18 @@ object UpdateCheckTest {
                 "",
                 "   ",
                 "http://github.com/alyraffauf/kirakira/releases/tag/v0.9.0",
-                "http://objects.githubusercontent.com/kirakira.apk",
+                "http://github.com/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk",
+                "https://github.com/otheruser/evilrepo/releases/tag/v0.9.0",
+                "https://github.com/otheruser/evilrepo/releases/download/v0.9.0/kirakira.apk",
+                "https://github.com/alyraffauf/otherrepo/releases/download/v0.9.0/kirakira.apk",
+                "https://github.com/alyraffauf/kirakira/releases/download/v0.9.0/other.apk",
+                "https://github.com/alyraffauf/kirakira/releases/download/v0.9.0/sub/kirakira.apk",
+                "https://github.com/alyraffauf/kirakira/releases/download/../other/kirakira.apk",
+                "https://github.com/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk?foo=bar",
+                "https://github.com/alyraffauf/kirakira/releases/tag/v0.9.0#frag",
+                "https://github.com/alyraffauf/kirakira/releases/tag/not-a-version",
+                "https://github.com/alyraffauf/kirakira/releases/download/not-a-version/kirakira.apk",
+                "https://objects.githubusercontent.com/github-production-release-asset-123/kirakira.apk?X-Amz-Signature=abc",
                 "https://github.com.evil.com/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk",
                 "https://objects.githubusercontent.com.evil.com/kirakira.apk",
                 "https://raw.githubusercontent.com/alyraffauf/kirakira/main/kirakira.apk",
@@ -191,8 +220,8 @@ object UpdateCheckTest {
         )
         check(parsed.notes.contains("Added update check"))
 
-        // objects.githubusercontent.com download asset URL is accepted.
-        val objectsAssetJson =
+        // Another repo's APK or mismatched tag URL is ignored (falls back to apkUrl == null).
+        val crossRepoAssetJson =
             """{
                 "tag_name": "v0.9.1",
                 "html_url": "https://github.com/alyraffauf/kirakira/releases/tag/v0.9.1",
@@ -200,15 +229,20 @@ object UpdateCheckTest {
                 "assets": [
                     {
                         "name": "kirakira.apk",
-                        "browser_download_url": "https://objects.githubusercontent.com/release/kirakira.apk"
+                        "browser_download_url": "https://github.com/attacker/fake/releases/download/v0.9.1/kirakira.apk"
+                    },
+                    {
+                        "name": "kirakira.apk",
+                        "browser_download_url": "https://github.com/alyraffauf/kirakira/releases/download/v0.9.0/kirakira.apk"
                     }
                 ]
             }"""
-        val objectsParsed = UpdateCheck.parseRelease(objectsAssetJson)
-        check(objectsParsed.notes.isEmpty()) { "JSON null body became: ${objectsParsed.notes}" }
-        check(
-            objectsParsed.apkUrl == "https://objects.githubusercontent.com/release/kirakira.apk"
-        )
+        val crossRepoParsed = UpdateCheck.parseRelease(crossRepoAssetJson)
+        check(crossRepoParsed.notes.isEmpty()) { "JSON null body became: ${crossRepoParsed.notes}" }
+        check(crossRepoParsed.formattedNotes == "No release notes provided.")
+        check(crossRepoParsed.apkUrl == null) {
+            "Cross-repo or mismatched-tag APK URL must be rejected: ${crossRepoParsed.apkUrl}"
+        }
 
         // Missing kirakira.apk asset falls back cleanly to apkUrl == null.
         val missingAssetJson =
@@ -261,6 +295,8 @@ object UpdateCheckTest {
         val invalidReleases =
             listOf(
                 """{"tag_name":"v0.9.0","html_url":"https://evil.com/v0.9.0"}""",
+                """{"tag_name":"v0.9.0","html_url":"https://github.com/other/repo/releases/tag/v0.9.0"}""",
+                """{"tag_name":"v0.9.0","html_url":"https://github.com/alyraffauf/kirakira/releases/tag/v0.9.1"}""",
                 """{"tag_name":"v0.9.0","html_url":"http://github.com/alyraffauf/kirakira/releases/tag/v0.9.0"}""",
                 """{"tag_name":"v0.9.0","html_url":null}""",
                 """{"tag_name":"not-semver","html_url":"https://github.com/alyraffauf/kirakira/releases/tag/not-semver"}""",
@@ -497,5 +533,17 @@ object UpdateCheckTest {
             formatted ==
                 "0.9.0\n\n• Updates: Check GitHub Releases for kirakira.apk.\n• Second item"
         ) { "Unexpected formatted notes:\n$formatted" }
+
+        // Bounded output truncates cleanly.
+        val bounded = UpdateCheck.formatReleaseNotes("a".repeat(200), maxChars = 50)
+        check(bounded.length == 51 && bounded.endsWith("…")) { "Unexpected bounded notes: $bounded" }
+
+        // Linear time on pathological unmatched brackets / links.
+        val pathological = "[".repeat(40_000) + "\n" + "[a](".repeat(10_000) + ")"
+        val startNs = System.nanoTime()
+        val fast = UpdateCheck.formatReleaseNotes(pathological)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        check(fast.length <= UpdateCheck.MAX_NOTES_CHARS + 1)
+        check(elapsedMs < 500L) { "formatReleaseNotes took ${elapsedMs}ms on pathological input" }
     }
 }

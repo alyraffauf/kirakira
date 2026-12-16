@@ -34,10 +34,11 @@ object UpdateCheck {
     internal const val CONNECT_TIMEOUT_MS = 10_000
     internal const val READ_TIMEOUT_MS = 15_000
     internal const val MAX_RESPONSE_BYTES = 512 * 1024
+    internal const val MAX_NOTES_CHARS = 16_384
 
+    private const val REPO_RELEASE_TAG_PREFIX = "/alyraffauf/kirakira/releases/tag/"
+    private const val REPO_RELEASE_DOWNLOAD_PREFIX = "/alyraffauf/kirakira/releases/download/"
     private val TRUSTED_RELEASE_HOSTS = setOf("github.com")
-    private val TRUSTED_DOWNLOAD_HOSTS = setOf("github.com", "objects.githubusercontent.com")
-    private val LINK_PATTERN = Regex("""\[([^\]]+)]\(([^)]+)\)""")
 
     data class SemVer(
         val major: Int,
@@ -70,6 +71,7 @@ object UpdateCheck {
         val htmlUrl: String,
         val apkUrl: String?,
         val notes: String,
+        val formattedNotes: String = formatReleaseNotes(notes),
     )
 
     enum class ErrorKind {
@@ -227,29 +229,54 @@ object UpdateCheck {
         return normA.compareTo(normB)
     }
 
-    fun isTrustedReleaseUrl(raw: String?): Boolean = isTrustedUrl(raw, TRUSTED_RELEASE_HOSTS)
+    fun isTrustedReleaseUrl(raw: String?, expectedTag: String? = null): Boolean {
+        val uri = parseTrustedGitHubUri(raw) ?: return false
+        val path = uri.rawPath ?: return false
+        if (!path.startsWith(REPO_RELEASE_TAG_PREFIX)) return false
+        val tag = path.removePrefix(REPO_RELEASE_TAG_PREFIX)
+        return isValidTagSegment(tag, expectedTag)
+    }
 
-    fun isTrustedDownloadUrl(raw: String?): Boolean = isTrustedUrl(raw, TRUSTED_DOWNLOAD_HOSTS)
+    fun isTrustedDownloadUrl(raw: String?, expectedTag: String? = null): Boolean {
+        val uri = parseTrustedGitHubUri(raw) ?: return false
+        val path = uri.rawPath ?: return false
+        if (!path.startsWith(REPO_RELEASE_DOWNLOAD_PREFIX)) return false
+        val remainder = path.removePrefix(REPO_RELEASE_DOWNLOAD_PREFIX)
+        val slash = remainder.indexOf('/')
+        if (slash <= 0) return false
+        val tag = remainder.substring(0, slash)
+        val file = remainder.substring(slash + 1)
+        return file == APK_ASSET_NAME && isValidTagSegment(tag, expectedTag)
+    }
 
-    private fun isTrustedUrl(raw: String?, allowedHosts: Set<String>): Boolean {
-        val trimmed = raw?.trim() ?: return false
-        if (trimmed.isEmpty()) return false
-        if (trimmed.any { it.isISOControl() || it.isWhitespace() }) return false
+    private fun isValidTagSegment(tag: String, expectedTag: String?): Boolean {
+        if (tag.isEmpty() || '/' in tag || '%' in tag || tag == "." || tag == "..") return false
+        if (expectedTag != null) return tag == expectedTag
+        return parseSemVer(tag) != null
+    }
+
+    private fun parseTrustedGitHubUri(raw: String?): URI? {
+        val trimmed = raw?.trim() ?: return null
+        if (trimmed.isEmpty()) return null
+        if (trimmed.any { it.isISOControl() || it.isWhitespace() }) return null
         val uri =
             try {
                 URI(trimmed)
             } catch (_: URISyntaxException) {
-                return false
+                return null
             }
-        if (!uri.scheme.equals("https", ignoreCase = true)) return false
-        if (uri.rawUserInfo != null || uri.userInfo != null) return false
-        val authority = uri.rawAuthority ?: return false
-        if ('@' in authority || '\\' in authority) return false
-        if (uri.port != -1 && uri.port != 443) return false
-        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
-        if (host !in allowedHosts) return false
-        val path = uri.rawPath ?: return false
-        return path.startsWith("/")
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        if (uri.rawUserInfo != null || uri.userInfo != null) return null
+        val authority = uri.rawAuthority ?: return null
+        if ('@' in authority || '\\' in authority) return null
+        if (uri.port != -1 && uri.port != 443) return null
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        if (host !in TRUSTED_RELEASE_HOSTS) return null
+        if (uri.rawQuery != null || uri.rawFragment != null) return null
+        val path = uri.rawPath ?: return null
+        if (!path.startsWith("/") || "//" in path || "\\" in path) return null
+        if (path.split('/').any { it == ".." || it == "." }) return null
+        return uri
     }
 
     private fun JSONObject.stringOrNull(key: String): String? =
@@ -268,7 +295,7 @@ object UpdateCheck {
         val htmlUrl =
             json.stringOrNull("html_url")?.trim()
                 ?: throw InvalidReleaseException("Missing release page URL")
-        if (!isTrustedReleaseUrl(htmlUrl)) {
+        if (!isTrustedReleaseUrl(htmlUrl, expectedTag = tagName)) {
             throw InvalidReleaseException("Untrusted release page URL")
         }
         val notes = json.stringOrNull("body").orEmpty()
@@ -279,7 +306,7 @@ object UpdateCheck {
                 val asset = assets.optJSONObject(i) ?: continue
                 if (asset.stringOrNull("name") != APK_ASSET_NAME) continue
                 val downloadUrl = asset.stringOrNull("browser_download_url")?.trim()
-                if (isTrustedDownloadUrl(downloadUrl)) {
+                if (isTrustedDownloadUrl(downloadUrl, expectedTag = tagName)) {
                     apkUrl = downloadUrl
                     break
                 }
@@ -291,6 +318,7 @@ object UpdateCheck {
             htmlUrl = htmlUrl,
             apkUrl = apkUrl,
             notes = notes,
+            formattedNotes = formatReleaseNotes(notes),
         )
     }
 
@@ -476,17 +504,28 @@ object UpdateCheck {
         return evaluate(installedVersion, release)
     }
 
-    fun formatReleaseNotes(raw: String): String {
+    fun formatReleaseNotes(raw: String, maxChars: Int = MAX_NOTES_CHARS): String {
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         if (normalized.isEmpty()) return "No release notes provided."
-        val lines = normalized.split('\n')
-        val out = StringBuilder(normalized.length)
+        val limit = maxOf(1, maxChars)
+        val out = StringBuilder(minOf(normalized.length, limit + 1))
+        var truncated = false
         var blankRun = 0
-        for (line in lines) {
-            val trimmed = line.trim()
+        var lineStart = 0
+        while (lineStart <= normalized.length) {
+            val nl = normalized.indexOf('\n', lineStart)
+            val lineEnd = if (nl >= 0) nl else normalized.length
+            val trimmed = normalized.substring(lineStart, lineEnd).trim()
+            lineStart = if (nl >= 0) nl + 1 else normalized.length + 1
             if (trimmed.isEmpty()) {
                 blankRun++
-                if (blankRun <= 1 && out.isNotEmpty()) out.append('\n')
+                if (blankRun <= 1 && out.isNotEmpty()) {
+                    if (out.length >= limit) {
+                        truncated = true
+                        break
+                    }
+                    out.append('\n')
+                }
                 continue
             }
             val cleaned =
@@ -499,15 +538,71 @@ object UpdateCheck {
             val stripped = stripInlineMarkdown(cleaned).trim()
             if (stripped.isEmpty()) continue
             blankRun = 0
-            if (out.isNotEmpty()) out.append('\n')
+            val separator = if (out.isNotEmpty()) 1 else 0
+            val remaining = limit - out.length - separator
+            if (remaining <= 0) {
+                truncated = true
+                break
+            }
+            if (separator == 1) out.append('\n')
+            if (stripped.length > remaining) {
+                out.append(stripped, 0, remaining)
+                truncated = true
+                break
+            }
             out.append(stripped)
         }
-        return out.toString().trim().ifEmpty { "No release notes provided." }
+        val text = out.toString().trim()
+        if (text.isEmpty()) return "No release notes provided."
+        return if (truncated) text.trimEnd() + "…" else text
     }
 
-    private fun stripInlineMarkdown(text: String): String =
-        LINK_PATTERN.replace(text, "$1")
-            .replace("**", "")
-            .replace("__", "")
-            .replace("`", "")
+    /** Linear-time Markdown link and emphasis stripper; visits every character at most once. */
+    private fun stripInlineMarkdown(text: String): String {
+        val n = text.length
+        val unlinked = StringBuilder(n)
+        var i = 0
+        while (i < n) {
+            if (text[i] == '[') {
+                var j = i + 1
+                while (j < n && text[j] != ']' && text[j] != '[') {
+                    j++
+                }
+                if (j < n && text[j] == ']' && j + 1 < n && text[j + 1] == '(') {
+                    var k = j + 2
+                    while (k < n && text[k] != ')' && text[k] != '[' && !text[k].isWhitespace()) {
+                        k++
+                    }
+                    if (k < n && text[k] == ')' && j > i + 1 && k > j + 2) {
+                        unlinked.append(text, i + 1, j)
+                        i = k + 1
+                    } else {
+                        unlinked.append(text, i, k)
+                        i = k
+                    }
+                } else {
+                    unlinked.append(text, i, j)
+                    i = j
+                }
+            } else {
+                unlinked.append(text[i])
+                i++
+            }
+        }
+        val out = StringBuilder(unlinked.length)
+        var p = 0
+        val m = unlinked.length
+        while (p < m) {
+            val c = unlinked[p]
+            if (c == '`') {
+                p++
+            } else if ((c == '*' || c == '_') && p + 1 < m && unlinked[p + 1] == c) {
+                p += 2
+            } else {
+                out.append(c)
+                p++
+            }
+        }
+        return out.toString()
+    }
 }

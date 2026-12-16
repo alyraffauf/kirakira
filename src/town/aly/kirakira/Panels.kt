@@ -891,7 +891,7 @@ class Panels(private val home: Home) {
                 }
                 val notes =
                     text(
-                        UpdateCheck.formatReleaseNotes(release.notes),
+                        release.formattedNotes,
                         px(32, scale),
                         colors.ink,
                         type.regular,
@@ -917,14 +917,14 @@ class Panels(private val home: Home) {
                 b.setView(root).setNegativeButton("Later", null)
                 if (release.apkUrl != null) {
                     b.setPositiveButton("Download APK") { _, _ ->
-                        openReleaseUrl(release.apkUrl, allowDownloadHost = true)
+                        openReleaseUrl(release.apkUrl, release.tagName, allowDownloadHost = true)
                     }
                         .setNeutralButton("Release page") { _, _ ->
-                            openReleaseUrl(release.htmlUrl, allowDownloadHost = false)
+                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
                         }
                 } else {
                     b.setPositiveButton("Release page") { _, _ ->
-                        openReleaseUrl(release.htmlUrl, allowDownloadHost = false)
+                        openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
                     }
                 }
             }
@@ -970,10 +970,10 @@ class Panels(private val home: Home) {
         }
     }
 
-    private fun openReleaseUrl(url: String, allowDownloadHost: Boolean) {
+    private fun openReleaseUrl(url: String, expectedTag: String, allowDownloadHost: Boolean) {
         val trusted =
-            if (allowDownloadHost) UpdateCheck.isTrustedDownloadUrl(url)
-            else UpdateCheck.isTrustedReleaseUrl(url)
+            if (allowDownloadHost) UpdateCheck.isTrustedDownloadUrl(url, expectedTag)
+            else UpdateCheck.isTrustedReleaseUrl(url, expectedTag)
         if (!trusted) {
             home.message("Blocked untrusted release link.")
             return
