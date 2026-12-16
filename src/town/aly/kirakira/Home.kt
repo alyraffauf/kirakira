@@ -23,6 +23,8 @@ import town.aly.kirakira.Companion as GameCompanion
 class Home : Activity(), DisplayManager.DisplayListener {
     val browser = Browser()
     val loader: ExecutorService = Executors.newSingleThreadExecutor()
+    private val updateWorker: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "KiraKira-Updates") }
     val heroRenderer: ExecutorService =
         Executors.newSingleThreadExecutor { runnable ->
             Thread(
@@ -93,8 +95,18 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
     private var receiversRegistered = false
+    private var cachedAppVersion: String? = null
+    val appVersion: String?
+        get() =
+            cachedAppVersion
+                ?: UpdateCheck.installedVersion(this)?.also { cachedAppVersion = it }
     internal var reading = false
         private set
+    internal var checkingUpdates = false
+        private set
+    internal var updateStatus = ""
+        private set
+    private var updateGeneration = 0
     private var fileAccess = false
     private var filePromptPending = false
     private var gridWindowBackgroundCleared = false
@@ -276,6 +288,70 @@ class Home : Activity(), DisplayManager.DisplayListener {
             KEYCODE_BUTTON_A -> swapAB
             else -> false
         }
+
+    fun checkForUpdates() {
+        if (checkingUpdates) {
+            message("Checking for updates…")
+            return
+        }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        if (connectivity?.activeNetwork == null) {
+            val offline = "You’re offline. Connect to the internet to check for updates."
+            updateStatus = offline
+            pages.statusChanged(Page.SYSTEM)
+            message(offline)
+            return
+        }
+        val ticket = ++updateGeneration
+        checkingUpdates = true
+        updateStatus = "Checking for updates…"
+        pages.statusChanged(Page.SYSTEM)
+        message("Checking for updates…")
+        val version = appVersion.orEmpty()
+        try {
+            updateWorker.execute {
+                val outcome = UpdateCheck.check(version)
+                main.post {
+                    if (isDestroyed() || ticket != updateGeneration) return@post
+                    checkingUpdates = false
+                    when (outcome) {
+                        is UpdateCheck.Outcome.UpdateAvailable -> {
+                            updateStatus =
+                                "Update available: ${outcome.current} → ${outcome.release.version}"
+                            pages.statusChanged(Page.SYSTEM)
+                            if (visible && !panels.open()) {
+                                panels.updateAvailable(outcome.current, outcome.release)
+                            } else {
+                                message("KiraKira ${outcome.release.version} is available")
+                            }
+                        }
+                        is UpdateCheck.Outcome.UpToDate -> {
+                            val msg = "KiraKira ${outcome.current} is up to date"
+                            updateStatus = msg
+                            pages.statusChanged(Page.SYSTEM)
+                            message(msg)
+                        }
+                        is UpdateCheck.Outcome.AheadOfRelease -> {
+                            val msg =
+                                "Development build (${outcome.current}) is ahead of latest release"
+                            updateStatus = msg
+                            pages.statusChanged(Page.SYSTEM)
+                            message(msg)
+                        }
+                        is UpdateCheck.Outcome.Error -> {
+                            updateStatus = outcome.message
+                            pages.statusChanged(Page.SYSTEM)
+                            message(outcome.message)
+                        }
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            checkingUpdates = false
+            updateStatus = ""
+            pages.statusChanged(Page.SYSTEM)
+        }
+    }
 
     @Suppress("DEPRECATION")
     fun exportBackup() {
@@ -505,6 +581,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 {
                     if (visible) {
                         hero?.bind()
+                        hero?.controlsChanged()
                     }
                 },
                 { paper ->
@@ -874,6 +951,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         unregisterReceivers()
         GameCompanion.close(this)
         main.removeCallbacksAndMessages(null)
+        updateGeneration++
+        updateWorker.shutdownNow()
         loader.shutdown()
         achievements.close()
         art.close()
@@ -1199,7 +1278,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun toggleLogo() {
         val item = browser.highlighted()
-        if (item == null || item.hero == null || item.logo == null) return
+        val hasHero =
+            item != null &&
+                (item.hero != null || art.current?.takeIf { it.item === item }?.backdrop != null)
+        if (item == null || !hasHero || item.logo == null) return
         item.hideLogo = !item.hideLogo
         prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply()
         if (reading) {

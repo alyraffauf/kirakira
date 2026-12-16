@@ -249,6 +249,13 @@ internal class LauncherPages(private val home: Home) {
                     add(PageItem("folder-open", "Export backup", select = home::exportBackup))
                     add(PageItem("folder-open-fill", "Import backup", select = home::importBackup))
                     add(
+                        PageItem(
+                            "arrows-clockwise",
+                            "Check for updates",
+                            select = home::checkForUpdates,
+                        )
+                    )
+                    add(
                         PageItem("house-simple", "Choose Home app") {
                             androidSettings(Settings.ACTION_HOME_SETTINGS)
                         }
