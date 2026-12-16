@@ -651,6 +651,54 @@ object ScraperTest {
         }
         check(fallbackRes.fatalErrorMessage?.contains("SteamGridDB") == true)
 
+        // Media download rate limits (Limited) propagate to the provider limiter and stop further hammering.
+        var mediaNow = 5_000L
+        val mediaSleeps = mutableListOf<Long>()
+        val mediaLimiter = Scraper.RateLimiter(minSpacingMs = 0L, clockMs = { mediaNow }, sleeper = { ms ->
+            mediaSleeps.add(ms)
+            mediaNow += ms
+        })
+        var mediaGetBytesCalls = 0
+        val mediaLimitedTransport =
+            object : Scraper.Transport {
+                override fun getText(url: String, headers: Map<String, String>, provider: String): String =
+                    when {
+                        url.contains("/search/autocomplete/") ->
+                            """{"success":true,"data":[{"id":88,"name":"Metroid","verified":true}]}"""
+                        url.contains("/grids/game/88") ->
+                            """{"success":true,"data":[{"id":1,"score":10,"width":600,"height":900,"mime":"image/png","url":"https://cdn2.steamgriddb.com/m-cover.png"}]}"""
+                        url.contains("/heroes/game/88") ->
+                            throw AssertionError("Should not continue hitting heroes after cover download was rate-limited")
+                        else -> """{"success":true,"data":[]}"""
+                    }
+
+                override fun getBytes(url: String, maxBytes: Int, provider: String): ByteArray {
+                    mediaGetBytesCalls++
+                    throw Scraper.Limited(provider, retryAfterMs = 1_500L)
+                }
+            }
+        val limitedEntry = Entry(Fixtures.GBA, File(dir, "Metroid.gba").apply { writeBytes(byteArrayOf(7)) }, emptyMap())
+        val limitedRes =
+            Scraper.scrapeEntry(
+                entry = limitedEntry,
+                store = store,
+                transport = mediaLimitedTransport,
+                steamGridKey = "ok-key",
+                screenScraper = null,
+                allowRescrapeScrapedSlots = true,
+                sgdbLimiter = mediaLimiter,
+                sleepMs = { ms ->
+                    mediaSleeps.add(ms)
+                    mediaNow += ms
+                },
+            )
+        check(!limitedRes.anyUpdated && limitedRes.error?.contains("rate limit", ignoreCase = true) == true) {
+            "Expected media rate limit error, got: $limitedRes"
+        }
+        check(mediaGetBytesCalls >= 2 && mediaSleeps.sum() >= 1_500L) {
+            "Expected backoff retries honoring Retry-After on media download, calls=$mediaGetBytesCalls sleeps=$mediaSleeps"
+        }
+
         // Provider host allowlist validation.
         check(Scraper.isTrustedProviderUrl("https://www.steamgriddb.com/api/v2/games/steam/620", "SteamGridDB"))
         check(Scraper.isTrustedProviderUrl("https://cdn2.steamgriddb.com/file/sgdb-cdn/grid/abc.png", "SteamGridDB"))

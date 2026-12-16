@@ -173,7 +173,7 @@ class Scraper(private val home: Home) {
         }
     }
 
-    private val liveTransport =
+    private fun transportFor(shouldContinue: () -> Boolean): Transport =
         object : Transport {
             override fun getText(
                 url: String,
@@ -191,7 +191,7 @@ class Scraper(private val home: Home) {
                         allowRedirects = false,
                         userAgent = userAgent,
                         activeConnection = activeConnection,
-                        shouldContinue = { !cancelBatchFlag.get() },
+                        shouldContinue = shouldContinue,
                     )
                 return String(bytes, StandardCharsets.UTF_8)
             }
@@ -207,7 +207,7 @@ class Scraper(private val home: Home) {
                     allowRedirects = true,
                     userAgent = userAgent,
                     activeConnection = activeConnection,
-                    shouldContinue = { !cancelBatchFlag.get() },
+                    shouldContinue = shouldContinue,
                 )
         }
 
@@ -244,8 +244,9 @@ class Scraper(private val home: Home) {
         home.pages.statusChanged(Page.SCRAPER)
         try {
             worker.execute {
+                val shouldRun = { ticket == generation.get() && !Thread.currentThread().isInterrupted }
                 try {
-                    verifySteamGridDb(trimmed, liveTransport)
+                    verifySteamGridDb(trimmed, transportFor(shouldRun))
                     val editor = account.prepareSaveSteamGridDb(trimmed)
                     home.main.post {
                         if (ticket != generation.get() || home.isDestroyed()) return@post
@@ -309,8 +310,9 @@ class Scraper(private val home: Home) {
         val creds = ScraperAccount.ScreenScraperCredentials(user, pass, dev, devPass)
         try {
             worker.execute {
+                val shouldRun = { ticket == generation.get() && !Thread.currentThread().isInterrupted }
                 try {
-                    verifyScreenScraper(creds, liveTransport)
+                    verifyScreenScraper(creds, transportFor(shouldRun))
                     val editor = account.prepareSaveScreenScraper(user, pass, dev, devPass)
                     home.main.post {
                         if (ticket != generation.get() || home.isDestroyed()) return@post
@@ -400,18 +402,19 @@ class Scraper(private val home: Home) {
                         }
                         return@execute
                     }
+                val shouldRun = { ticket == generation.get() && !Thread.currentThread().isInterrupted }
                 val result =
                     try {
                         scrapeEntry(
                             entry = entry,
                             store = store,
-                            transport = liveTransport,
+                            transport = transportFor(shouldRun),
                             steamGridKey = sgdbKey,
                             screenScraper = ssCreds,
                             allowRescrapeScrapedSlots = true,
                             sgdbLimiter = sgdbLimiter,
                             ssLimiter = ssLimiter,
-                            shouldContinue = { ticket == generation.get() && !Thread.currentThread().isInterrupted },
+                            shouldContinue = shouldRun,
                         )
                     } catch (_: InterruptedException) {
                         return@execute
@@ -475,7 +478,13 @@ class Scraper(private val home: Home) {
                 var updated = 0
                 var failed = 0
                 var stopReason: String? = null
-                val shouldRun = { !cancelBatchFlag.get() && ticket == generation.get() }
+                var providerWarning: String? = null
+                val shouldRun = {
+                    !cancelBatchFlag.get() &&
+                        ticket == generation.get() &&
+                        !Thread.currentThread().isInterrupted
+                }
+                val batchTransport = transportFor(shouldRun)
                 for (entry in targets) {
                     if (!shouldRun()) break
                     if (sgdbKey == null && ssCreds == null) break
@@ -484,7 +493,7 @@ class Scraper(private val home: Home) {
                             scrapeEntry(
                                 entry = entry,
                                 store = store,
-                                transport = liveTransport,
+                                transport = batchTransport,
                                 steamGridKey = sgdbKey,
                                 screenScraper = ssCreds,
                                 allowRescrapeScrapedSlots = false,
@@ -501,6 +510,9 @@ class Scraper(private val home: Home) {
                     }
                     if (result.fatalScreenScraper) {
                         ssCreds = null
+                    }
+                    if (result.fatalProviderError && providerWarning == null) {
+                        providerWarning = result.fatalErrorMessage ?: result.error
                     }
                     if (result.anyUpdated) {
                         updated++
@@ -526,6 +538,8 @@ class Scraper(private val home: Home) {
                     when {
                         stopReason != null -> "$stopReason ($updated updated)"
                         cancelled -> "Cancelled  ·  $updated of $processed updated"
+                        providerWarning != null ->
+                            "Scraped $updated of ${targets.size}  ·  $providerWarning"
                         failed > 0 -> "Scraped $updated of ${targets.size}  ·  $failed skipped"
                         else -> "Scraped $updated of ${targets.size} games"
                     }
@@ -1285,17 +1299,23 @@ class Scraper(private val home: Home) {
                 slot: ScraperStore.Slot,
                 candidate: MediaCandidate?,
                 provider: String,
+                limiter: RateLimiter,
             ): File? {
                 if (candidate == null || !shouldContinue()) return null
                 if (!isTrustedProviderUrl(candidate.url, provider)) return null
                 return try {
-                    val bytes = transport.getBytes(candidate.url, MAX_IMAGE_BYTES, provider)
+                    val bytes =
+                        executeWithBackoff(limiter, shouldContinue, sleepMs) {
+                            transport.getBytes(candidate.url, MAX_IMAGE_BYTES, provider)
+                        }
                     if (!shouldContinue()) throw InterruptedException("Cancelled")
                     val detectedExt = detectImageExtension(bytes) ?: return null
                     if (!shouldContinue()) throw InterruptedException("Cancelled")
                     store.saveMedia(system.folder, slot, relStem, detectedExt, bytes)
                 } catch (interrupted: InterruptedException) {
                     throw interrupted
+                } catch (limited: Limited) {
+                    throw limited
                 } catch (_: Exception) {
                     null
                 }
@@ -1331,7 +1351,7 @@ class Scraper(private val home: Home) {
                                     shouldContinue,
                                     sleepMs,
                                 )
-                            downloadAndSave(ScraperStore.Slot.COVER, cand, "SteamGridDB")?.let {
+                            downloadAndSave(ScraperStore.Slot.COVER, cand, "SteamGridDB", sgdbLimiter)?.let {
                                 coverFile = it
                                 coverUpdated = true
                                 needCover = false
@@ -1348,7 +1368,7 @@ class Scraper(private val home: Home) {
                                     shouldContinue,
                                     sleepMs,
                                 )
-                            downloadAndSave(ScraperStore.Slot.HERO, cand, "SteamGridDB")?.let {
+                            downloadAndSave(ScraperStore.Slot.HERO, cand, "SteamGridDB", sgdbLimiter)?.let {
                                 heroFile = it
                                 heroUpdated = true
                                 needHero = false
@@ -1365,7 +1385,7 @@ class Scraper(private val home: Home) {
                                     shouldContinue,
                                     sleepMs,
                                 )
-                            downloadAndSave(ScraperStore.Slot.LOGO, cand, "SteamGridDB")?.let {
+                            downloadAndSave(ScraperStore.Slot.LOGO, cand, "SteamGridDB", sgdbLimiter)?.let {
                                 logoFile = it
                                 logoUpdated = true
                                 needLogo = false
@@ -1419,21 +1439,21 @@ class Scraper(private val home: Home) {
                         }
                     if (parsed != null) {
                         if (needCover && shouldContinue()) {
-                            downloadAndSave(ScraperStore.Slot.COVER, parsed.cover, "ScreenScraper")?.let {
+                            downloadAndSave(ScraperStore.Slot.COVER, parsed.cover, "ScreenScraper", ssLimiter)?.let {
                                 coverFile = it
                                 coverUpdated = true
                                 needCover = false
                             }
                         }
                         if (needHero && shouldContinue()) {
-                            downloadAndSave(ScraperStore.Slot.HERO, parsed.hero, "ScreenScraper")?.let {
+                            downloadAndSave(ScraperStore.Slot.HERO, parsed.hero, "ScreenScraper", ssLimiter)?.let {
                                 heroFile = it
                                 heroUpdated = true
                                 needHero = false
                             }
                         }
                         if (needLogo && shouldContinue()) {
-                            downloadAndSave(ScraperStore.Slot.LOGO, parsed.logo, "ScreenScraper")?.let {
+                            downloadAndSave(ScraperStore.Slot.LOGO, parsed.logo, "ScreenScraper", ssLimiter)?.let {
                                 logoFile = it
                                 logoUpdated = true
                                 needLogo = false

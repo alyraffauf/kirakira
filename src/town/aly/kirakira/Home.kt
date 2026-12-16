@@ -1410,7 +1410,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             companion?.refreshLibrary()
         }
         if (showFeedback) {
-            val feedback =
+            val base =
                 when {
                     result.anyArtworkUpdated && result.metadataUpdated ->
                         "Updated artwork and metadata for ${entry.title}"
@@ -1418,6 +1418,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     result.metadataUpdated -> "Updated metadata for ${entry.title}"
                     result.error != null -> result.error
                     else -> "No new artwork found for ${entry.title}"
+                }
+            val feedback =
+                if (result.anyUpdated && !result.fatalErrorMessage.isNullOrEmpty()) {
+                    "$base (${result.fatalErrorMessage})"
+                } else {
+                    base
                 }
             message(feedback)
         }
