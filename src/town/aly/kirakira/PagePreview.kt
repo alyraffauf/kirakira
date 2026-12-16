@@ -133,7 +133,7 @@ internal class PagePreview(
             Page.CONTROLS -> "Controller and touch shortcuts"
             Page.SYSTEM ->
                 home.updateStatus.ifEmpty {
-                    "KiraKira ${home.appVersion}  ·  Displays, backups and updates"
+                    "KiraKira ${home.appVersion ?: "version unknown"}  ·  Displays, backups and updates"
                 }
             else -> "Displays, Home app and Android settings"
         }

@@ -105,7 +105,7 @@ internal class PageView(
         }
         val max = maxScroll(page)
         if (max > 0f) {
-            out.pages { step ->
+            out.pages(canBackward = scrollY > 0.5f, canForward = scrollY < max - 0.5f) { step ->
                 val jump = maxOf(166f, (contentBottom - contentTop) * 0.75f)
                 val next = (scrollY + step * jump).coerceIn(0f, max)
                 if (next != scrollY) {
@@ -113,6 +113,9 @@ internal class PageView(
                     rebuildTargets(page)
                     access.changed()
                     invalidate()
+                    true
+                } else {
+                    false
                 }
             }
         }
@@ -280,7 +283,8 @@ internal class PageView(
         when (page) {
             Page.SYSTEM ->
                 home.updateStatus.ifEmpty {
-                    "KiraKira ${home.appVersion}  ·  Systematic icons by baxysquare  ·  MIT"
+                    val ver = home.appVersion ?: "version unknown"
+                    "KiraKira $ver  ·  Systematic icons by baxysquare  ·  MIT"
                 }
             Page.LIBRARY ->
                 if (home.reading) "Scanning library…" else "Refresh games and ES-DE artwork"

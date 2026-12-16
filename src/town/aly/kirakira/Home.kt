@@ -95,7 +95,11 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
     private var receiversRegistered = false
-    val appVersion: String by lazy { UpdateCheck.installedVersion(this) }
+    private var cachedAppVersion: String? = null
+    val appVersion: String?
+        get() =
+            cachedAppVersion
+                ?: UpdateCheck.installedVersion(this)?.also { cachedAppVersion = it }
     internal var reading = false
         private set
     internal var checkingUpdates = false
@@ -303,7 +307,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         updateStatus = "Checking for updates…"
         pages.statusChanged(Page.SYSTEM)
         message("Checking for updates…")
-        val version = appVersion
+        val version = appVersion.orEmpty()
         try {
             updateWorker.execute {
                 val outcome = UpdateCheck.check(version)

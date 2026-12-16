@@ -534,16 +534,34 @@ object UpdateCheckTest {
                 "0.9.0\n\n• Updates: Check GitHub Releases for kirakira.apk.\n• Second item"
         ) { "Unexpected formatted notes:\n$formatted" }
 
-        // Bounded output truncates cleanly.
+        // Bounded output truncates cleanly on ASCII and never splits a UTF-16 surrogate pair.
         val bounded = UpdateCheck.formatReleaseNotes("a".repeat(200), maxChars = 50)
         check(bounded.length == 51 && bounded.endsWith("…")) { "Unexpected bounded notes: $bounded" }
+        val emojiBoundary = UpdateCheck.formatReleaseNotes("a".repeat(9) + "\uD83D\uDE00more", maxChars = 10)
+        check(emojiBoundary == "a".repeat(9) + "…") {
+            "Surrogate pair was split during truncation: $emojiBoundary"
+        }
+        check(emojiBoundary.none { Character.isHighSurrogate(it) || Character.isLowSurrogate(it) })
+        val emojiIncluded = UpdateCheck.formatReleaseNotes("a".repeat(8) + "\uD83D\uDE00more", maxChars = 10)
+        check(emojiIncluded == "a".repeat(8) + "\uD83D\uDE00…") {
+            "Complete surrogate pair should be preserved: $emojiIncluded"
+        }
 
-        // Linear time on pathological unmatched brackets / links.
-        val pathological = "[".repeat(40_000) + "\n" + "[a](".repeat(10_000) + ")"
-        val startNs = System.nanoTime()
-        val fast = UpdateCheck.formatReleaseNotes(pathological)
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-        check(fast.length <= UpdateCheck.MAX_NOTES_CHARS + 1)
-        check(elapsedMs < 500L) { "formatReleaseNotes took ${elapsedMs}ms on pathological input" }
+        // Linear time on pathological unmatched brackets and unterminated links in separate calls.
+        val bracketsStartNs = System.nanoTime()
+        val bracketsOut = UpdateCheck.formatReleaseNotes("[".repeat(40_000))
+        val bracketsMs = (System.nanoTime() - bracketsStartNs) / 1_000_000L
+        check(bracketsOut.length == UpdateCheck.MAX_NOTES_CHARS + 1 && bracketsOut.endsWith("…")) {
+            "Unexpected bracket output length: ${bracketsOut.length}"
+        }
+        check(bracketsMs < 500L) { "formatReleaseNotes took ${bracketsMs}ms on bracket input" }
+
+        val linksStartNs = System.nanoTime()
+        val linksOut = UpdateCheck.formatReleaseNotes("[a](".repeat(10_000))
+        val linksMs = (System.nanoTime() - linksStartNs) / 1_000_000L
+        check(linksOut.length == UpdateCheck.MAX_NOTES_CHARS + 1 && linksOut.endsWith("…")) {
+            "Unexpected unterminated link output length: ${linksOut.length}"
+        }
+        check(linksMs < 500L) { "formatReleaseNotes took ${linksMs}ms on unterminated link input" }
     }
 }

@@ -113,7 +113,7 @@ object UpdateCheck {
 
     internal class InvalidReleaseException(message: String) : Exception(message)
 
-    fun installedVersion(context: Context): String =
+    fun installedVersion(context: Context): String? =
         try {
             context.packageManager
                 .getPackageInfo(
@@ -125,7 +125,7 @@ object UpdateCheck {
                 ?.takeIf { it.isNotEmpty() }
         } catch (_: Exception) {
             null
-        } ?: "0.0.0"
+        }
 
     internal fun userAgent(versionName: String): String {
         val clean = versionName.trim().filter { it in '!'..'~' }
@@ -546,7 +546,11 @@ object UpdateCheck {
             }
             if (separator == 1) out.append('\n')
             if (stripped.length > remaining) {
-                out.append(stripped, 0, remaining)
+                var cut = remaining
+                if (cut > 0 && Character.isHighSurrogate(stripped[cut - 1])) {
+                    cut--
+                }
+                out.append(stripped, 0, cut)
                 truncated = true
                 break
             }
