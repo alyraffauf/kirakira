@@ -1,5 +1,9 @@
 # KiraKira releases
 
+## 0.9.1
+
+- **Smooth seasonal ambient effects:** Seasonal particles now sync to each display’s native VSync refresh rate (60Hz / 90Hz / 120Hz+) with sub-millisecond frame timing instead of capping at 30fps, while still pausing immediately in-game, during video snaps, in Settings/dialogs, or in the background.
+
 ## 0.9.0
 
 - **Now Playing & Quick-Kill:** Pressing Home while playing suspends your game in **Now playing** with live badges on tiles, a center upper status pill, and a **Now playing** switcher (`A` to resume, `X` to close, `Y` for options). Enable optional **Enhanced access** via Shizuku (**Settings → System → Enhanced access**) for one-press Quick-Kill of emulators and companion apps, automatic liveness checks, and optional auto-closing of previous emulators when switching games.
