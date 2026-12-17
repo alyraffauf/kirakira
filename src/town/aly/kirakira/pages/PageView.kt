@@ -188,6 +188,7 @@ internal class PageView(
                 if (grid) tileY(pages.index, count) else footerY,
                 SystemClock.uptimeMillis(),
                 jump,
+                animate = grid,
             )
         }
         accessibilityPaneTitle = page.title
@@ -289,7 +290,7 @@ internal class PageView(
             page == Page.CONTROLS -> guide(canvas)
         }
         if (page != Page.MENU) legend(canvas)
-        if (page.isGrid && elapsed < TileFocus.DURATION) postInvalidateOnAnimation()
+        if (page.isGrid && elapsed < TileMotion.DURATION) postInvalidateOnAnimation()
     }
 
     private fun header(c: Canvas, page: Page) =
@@ -349,7 +350,6 @@ internal class PageView(
                 } else if (pages.index == count) {
                     c.drawRoundRect(440f, footerY - 54, 840f, footerY + 54, 54f, 54f, focus)
                     tick(c, 640f, footerY + 54, 60f)
-                    selection.sparkles(c, 640f, footerY, 209f, 62f, 162f, elapsed)
                 }
                 icon(c, "gear-six-fill", 519f, footerY, 58f, muted)
                 label(c, "Settings", 683f, footerY, 46f)

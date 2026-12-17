@@ -33,7 +33,7 @@ Tap the gear on Home or press **Start → Settings**. Move between the six secti
   <img src="screenshots/thor-appearance.webp" width="48%" alt="Appearance settings with Dark theme selected on the Thor.">
 </p>
 
-In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color.
+In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. On Home, Menu and Settings, the selected tile lifts and glows as the underline moves to it. With Android animations disabled, focus changes instantly.
 
 **Seasonal effects** are on by default on both single- and dual-screen devices. Your theme sets the effect to petals, fireflies, leaves, snow, or starlight. Turn off **Seasonal effects** for a still backdrop. KiraKira keeps your choice when you update.
 
