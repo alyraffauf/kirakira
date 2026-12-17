@@ -3,7 +3,6 @@ package town.aly.kirakira
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
-import android.os.Environment
 import android.provider.Settings
 import android.view.KeyEvent.*
 import android.view.View
@@ -304,10 +303,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 )
             Page.LIBRARY ->
                 listOf(
-                    PageItem("arrows-clockwise", "Rescan library") {
-                        if (Environment.isExternalStorageManager()) home.scan()
-                        else home.requestFileAccess()
-                    },
+                    PageItem("arrows-clockwise", "Rescan library", select = home::rescanLibrary),
                     PageItem(
                         "clock-counter-clockwise-bold",
                         "Sort games",
@@ -317,7 +313,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     },
                     PageItem(
                         "folder-open-fill",
-                        "ROM folders & setup",
+                        "ROM folders",
                         detail = LibraryRoots.summary(home.prefs),
                     ) {
                         home.openLibrarySetup()
@@ -325,16 +321,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     PageItem("folder-open", "Screenshots folder") {
                         home.panels.screenshotFolder()
                     },
-                    PageItem("sparkle-duotone", "Scraper", destination = Page.SCRAPER) {
-                        enter(Page.SCRAPER)
-                    },
+                    section("sparkle-duotone", Page.SCRAPER),
                 )
             Page.SCRAPER ->
                 listOf(
                     if (home.scraper.batchRunning) {
-                        PageItem("x-bold", "Cancel scraping") { home.scraper.cancelBatch() }
+                        PageItem("x-bold", "Cancel downloads") { home.scraper.cancelBatch() }
                     } else {
-                        PageItem("arrows-clockwise", "Scrape missing artwork") {
+                        PageItem("arrows-clockwise", "Find missing artwork") {
                             home.scrapeMissingArtwork()
                         }
                     },
@@ -403,7 +397,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     add(
                         PageItem(
                             "sparkle-duotone",
-                            "Enhanced access",
+                            Page.ACCESS.title,
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
                             select = ::enhancedAccess,
                         )

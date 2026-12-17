@@ -73,7 +73,7 @@ In Details, press **Left** or **Right** to move between buttons. Press **Up** or
 
 <img src="screenshots/thor-details-focus.webp" width="48%" alt="Screenshots selected in Details after closing the gallery on the Thor.">
 
-**Enhanced access (AYN/Retroid built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin) and Retroid Pocket devices (such as the Pocket Duo Lite), KiraKira automatically uses the firmware's built-in privileged service when present — **Start → Settings → System → Enhanced access** shows **Connected (AYN)** or **Connected (Retroid)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
+**Game management (AYN/Retroid built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin) and Retroid Pocket devices (such as the Pocket Duo Lite), KiraKira automatically uses the firmware's built-in privileged service when present — **Start → Settings → System → Game management** shows **Connected (AYN)** or **Connected (Retroid)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
 
 - **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
 - **Automatic liveness checks** when returning Home so games closed inside an emulator disappear from Now playing automatically.
@@ -112,13 +112,17 @@ On the companion, open **Brightness** for the adjustable slider. The control say
 
 ## Library and launching
 
-Grant **All files access** when prompted. KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. You can also open **Start → Settings → Library → ROM folders & setup** to pick a custom primary folder or add extra ROM folders across both internal storage and an SD card. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Library → Rescan library** after a sync.
+Grant **All files access** when prompted. If you skipped this step, tap **Allow file access** on the empty grid or press the confirm button. Use **Choose ROM folder** to point KiraKira to the folder that contains your system folders. If KiraKira already found a folder, add games and select **Rescan library**.
+
+KiraKira reads the first removable storage volume with a `ROMs/roms` folder, falling back to the same path on internal shared storage. You can also open **Start → Settings → Library → ROM folders** to pick a custom primary folder or add extra ROM folders across both internal storage and an SD card. KiraKira checks each system folder for playable files and includes nested games listed in its game list. It skips hidden entries and hides discs referenced by an M3U playlist. Use **Start → Settings → Library → Rescan library** after a sync.
 
 On an authorized development device you can also grant file access with `adb shell appops set --uid town.aly.kirakira MANAGE_EXTERNAL_STORAGE allow`.
 
 KiraKira reads system definitions and Android player rules from the installed ES-DE app, then applies `ES-DE/custom_systems/es_systems.xml` and `es_find_rules.xml` when present. A system appears when the scan finds visible games. The available artwork never limits which systems appear. A system without a matching portrait uses a folder. Without ES-DE, KiraKira has [offline profiles](../assets/standalone.json) and can still display exported game lists. Launching a game needs a compatible player definition.
 
-KiraKira checks the ROM volume first, then internal storage. It reads ES-DE game lists from `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or scraped artwork.
+KiraKira checks the ROM volume first, then internal storage. It reads ES-DE game lists from `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or artwork.
+
+Open **Start → Settings → Library → Download artwork** to connect SteamGridDB or ScreenScraper. Select **Find missing artwork** to check all games. For one game, press **Y** and choose **Download artwork** or **Refresh artwork**. To use your own image, choose **Y → Custom artwork → Set game background**.
 
 ES-DE supplies metadata and initial favorites. KiraKira keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
 

@@ -42,6 +42,22 @@ class Browser {
 
     fun empty() = items.isEmpty()
 
+    internal enum class EmptyLibrary(val label: String, val hint: String? = null) {
+        SCANNING("Scanning library…"),
+        ACCESS("Allow file access", "KiraKira needs file access to find your games."),
+        CHOOSE("Choose ROM folder", "Select the folder that contains your system folders."),
+        RESCAN("Rescan library", "No games found. Add games to your ROM folder and scan again."),
+    }
+
+    internal fun emptyLibrary(fileAccess: Boolean, reading: Boolean): EmptyLibrary? =
+        when {
+            !loaded() || !empty() || inTray() || (!overview() && tab != ALL) -> null
+            reading -> EmptyLibrary.SCANNING
+            !fileAccess -> EmptyLibrary.ACCESS
+            !library.hasRomFolder -> EmptyLibrary.CHOOSE
+            else -> EmptyLibrary.RESCAN
+        }
+
     fun itemAt(index: Int) = items[index]
 
     fun hasShortcuts() = tray.isNotEmpty()

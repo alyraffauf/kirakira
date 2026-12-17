@@ -29,11 +29,13 @@ class Library {
     private val supportedPackages = LinkedHashSet<String>()
     var fingerprint: String = ""
         private set
+    internal val hasRomFolder: Boolean
     private val roots: List<File>
     private val scrapedStore: ScraperStore?
     private val customArtDir: File?
 
     constructor() {
+        hasRomFolder = false
         roots = emptyList()
         scrapedStore = null
         customArtDir = null
@@ -58,6 +60,7 @@ class Library {
         scrapedRoot: File? = null,
         customArtDir: File? = null,
     ) {
+        hasRomFolder = romRoots.isNotEmpty()
         roots = storageAll(romRoots, internal)
         scrapedStore = scrapedRoot?.let(::ScraperStore)
         this.customArtDir = customArtDir
@@ -66,6 +69,7 @@ class Library {
 
     constructor(context: Context, prefs: SharedPreferences) {
         val romRoots = LibraryRoots.findAll(context, prefs)
+        hasRomFolder = romRoots.isNotEmpty()
         roots = storageAll(romRoots, Environment.getExternalStorageDirectory())
         scrapedStore = ScraperStore(context.filesDir)
         customArtDir = CustomArt.dir(context)
@@ -74,7 +78,7 @@ class Library {
         val discoveredApps = scanWithApps({ readApps(context, prefs) }) {
             rememberSupportedPackages(catalog)
             if (romRoots.isEmpty()) {
-                warnings.add("No ROM folder found. Open Settings → Library → ROM folders & setup.")
+                warnings.add("No ROM folder found. Open Settings → Library → ROM folders.")
             } else {
                 scanAll(romRoots, prefs, Xml::newPullParser, catalog)
             }

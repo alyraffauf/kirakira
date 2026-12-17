@@ -26,6 +26,9 @@ class Grid internal constructor(
     private val draw: Studio
     private val logicalWidth = panel.width
     private val logicalHeight = panel.height
+    private val emptyButton =
+        RectF(logicalWidth / 2 - 238, logicalHeight / 2 - 54, logicalWidth / 2 + 238, logicalHeight / 2 + 54)
+    private var pressedEmpty: Browser.EmptyLibrary? = null
     private val titleY = logicalHeight - if (wide) 218f else 258f
     private val dotsY = titleY + if (wide) 42f else 50f
     private var tiles = home.browser.layout
@@ -292,7 +295,7 @@ class Grid internal constructor(
         }
         val item = browser.selected()
         if (item == null && !browser.inTray()) {
-            draw.center(c, emptyHint(), logicalWidth / 2, logicalHeight * .44f, 36f, colors.ink)
+            drawEmpty(c)
         }
         caption(c, item)
         if (dy != 0f) {
@@ -301,11 +304,34 @@ class Grid internal constructor(
         footer(c)
     }
 
+    private fun drawEmpty(c: Canvas) {
+        val state = home.emptyLibrary()
+        val x = emptyButton.centerX()
+        val y = emptyButton.centerY()
+        if (state?.hint == null) {
+            draw.center(c, state?.label ?: emptyHint(), x, logicalHeight * .44f, 36f, colors.ink)
+            return
+        }
+        draw.fit(c, state.hint, x, y - 108, 36f, logicalWidth - 120, colors.ink, CENTER)
+        val focused = home.tool < 0
+        c.drawRoundRect(emptyButton, 54f, 54f, draw.fill(if (focused) colors.selection else colors.panel))
+        if (focused) {
+            c.drawRoundRect(emptyButton, 54f, 54f, draw.stroke(colors.accent, 5f))
+            key(c, x, y, home.buttons.confirm.name, state.label)
+        } else {
+            draw.center(c, state.label, x, y + 10, 30f, colors.ink)
+        }
+    }
+
+    private fun activateEmpty(state: Browser.EmptyLibrary) {
+        if (state != home.emptyLibrary() || state == Browser.EmptyLibrary.SCANNING) return
+        if (home.tool >= 0) home.toolbar(-1)
+        home.launch()
+    }
+
     private fun emptyHint(): String {
         return when (browser.tab) {
             Browser.FAVORITES -> "Hold a game or app, or press Y → Add to favorites"
-            Shelf.HOME,
-            Browser.ALL -> "Open Settings → Library → Rescan library"
             Browser.APPS -> "No apps available"
             Browser.RECENT -> "Games you open will appear here"
             Browser.SEARCH -> "No games found"
@@ -715,15 +741,24 @@ class Grid internal constructor(
             out.collection(tiles.usedRows(countOnPage), minOf(browser.columns, countOnPage))
         }
         if (end == 0 && !browser.inTray()) {
-            out.add(
-                "empty",
-                browser.title() + ". " + emptyHint(),
-                0f,
-                150f,
-                logicalWidth,
-                logicalHeight - 150,
-                null,
-            )
+            val state = home.emptyLibrary()
+            if (state?.hint == null) {
+                out.add(
+                    "empty",
+                    browser.title() + ". " + (state?.label ?: emptyHint()),
+                    0f, 150f, logicalWidth, logicalHeight - 150, null,
+                )
+            } else {
+                out.add(
+                    "empty/hint", state.hint,
+                    60f, emptyButton.top - 120, logicalWidth - 60, emptyButton.top - 24, null,
+                )
+                out.add(
+                    "empty/${state.name}", state.label,
+                    emptyButton.left, emptyButton.top, emptyButton.right, emptyButton.bottom,
+                    { activateEmpty(state) },
+                ).selected(home.tool < 0)
+            }
         }
         val radius = tile * .5f
         for (i in start until end) {
@@ -1026,6 +1061,7 @@ class Grid internal constructor(
     }
 
     private fun clearPress() {
+        pressedEmpty = null
         if (pressed == null) return
         removeCallbacks(hold)
         pressed = null
@@ -1168,6 +1204,7 @@ class Grid internal constructor(
             caughtPage = pager?.grab() == true
             caughtPull = pull.grab()
             if (caughtPage || caughtPull) return true
+            if (emptyButton.contains(x, y)) pressedEmpty = home.emptyLibrary()
             val shortcut = if (home.tool < 0 && !browser.moving()) tray.hit(x, y) else -1
             pressed =
                 if (shortcut >= 0) PressedEntry.capture(browser.tray, shortcut)
@@ -1182,6 +1219,7 @@ class Grid internal constructor(
             return true
         }
         val tapped = pressed
+        val tappedEmpty = pressedEmpty
         if (touch.ended || touch.horizontal || touch.vertical) clearPress()
         if (dragging) {
             reorder(x, y)
@@ -1221,6 +1259,8 @@ class Grid internal constructor(
                     home.focusTray(-1)
                 }
             }
+        } else if (tappedEmpty != null && emptyButton.contains(x, y)) {
+            activateEmpty(tappedEmpty)
         } else if (y < 132) {
             if (browser.moving()) {
                 home.back()
