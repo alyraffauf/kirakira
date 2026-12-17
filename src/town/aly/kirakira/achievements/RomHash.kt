@@ -96,7 +96,7 @@ object RomHash {
         }
         if (size == 0L || size > LIMIT) throw IOException("Invalid cartridge length")
         if (size < 0L) {
-            if (canonical == "snes") {
+            if (canonical == "snes" || canonical == "pcengine") {
                 val buffered = readBounded(input, LIMIT)
                 if (buffered.isEmpty()) throw IOException("Invalid cartridge length")
                 read(system, ByteArrayInputStream(buffered), buffered.size.toLong(), digest)
@@ -114,12 +114,7 @@ object RomHash {
             stream.readFully(block, 0, count)
             var start = 0
             if (remaining == size.toInt()) {
-                if (canonical == "snes" && size % 8192L == 512L) {
-                    start = 512
-                }
-                if (canonical == "nes" && hasInesHeader(block, count)) {
-                    start = 16
-                }
+                start = headerSize(canonical, block, count, size)
                 if (canonical == "n64") {
                     swap = n64Swap(block[0])
                 }
@@ -144,9 +139,7 @@ object RomHash {
             if (total + count > LIMIT) throw IOException("Invalid cartridge length")
             var start = 0
             if (total == 0) {
-                if (canonical == "nes" && hasInesHeader(block, count)) {
-                    start = 16
-                }
+                start = headerSize(canonical, block, count, -1L)
                 if (canonical == "n64") {
                     swap = n64Swap(block[0])
                 }
@@ -182,6 +175,18 @@ object RomHash {
         }
         return out.toByteArray()
     }
+
+    // Match rcheevos rc_hash_pce and rc_hash_lynx, including the NUL after LYNX.
+    private fun headerSize(system: String, block: ByteArray, count: Int, size: Long): Int =
+        when {
+            system == "snes" && size % 8192L == 512L -> 512
+            system == "pcengine" && size and 512L != 0L -> 512
+            system == "atarilynx" && count > 64 && block[4] == 0.toByte() &&
+                block[0] == 'L'.code.toByte() && block[1] == 'Y'.code.toByte() &&
+                block[2] == 'N'.code.toByte() && block[3] == 'X'.code.toByte() -> 64
+            system == "nes" && hasInesHeader(block, count) -> 16
+            else -> 0
+        }
 
     private fun hasInesHeader(block: ByteArray, count: Int): Boolean =
         count >= 16 &&

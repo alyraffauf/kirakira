@@ -50,7 +50,9 @@ Press **Home** to suspend a game. Select its tile with the green dot and press *
 
 ## Settings
 
-Tap the gear on Home or press **Start → Settings**. Move between tiles to preview each section on the upper display. In **Appearance**, open **Light theme** or **Dark theme** and highlight a palette to try it. Press **A** to apply it or **B** to go back.
+Tap the gear on Home or press **Start → Settings**. On dual-screen devices, move between tiles and rows to preview the selection on the other screen. **Library** shows scanned games, systems and folders. **Achievements** shows saved progress and the latest unlock dates by game after you sync. **System** shows the device model, display assignments and software versions.
+
+In **Appearance**, highlight a wallpaper to see it or toggle **Seasonal effects** to preview the current theme’s animation. To try a different palette, open **Light theme** or **Dark theme** and highlight a palette. Press **A** to apply it or **B** to go back.
 
 <p align="center">
   <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the Thor’s lower screen with an Appearance preview above."></a>
