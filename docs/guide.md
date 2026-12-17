@@ -33,7 +33,11 @@ Tap the gear on Home or press **Start → Settings**. Move between the six secti
   <img src="screenshots/thor-appearance.webp" width="48%" alt="Appearance settings with Dark theme selected on the Thor.">
 </p>
 
-In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color. Toggle **Seasonal effects** for subtle theme-matched Canvas particles (petals, fireflies, leaves, snow, or starlight), or enable **Video snaps** (disabled by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
+In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color.
+
+**Seasonal effects** are on by default on both single- and dual-screen devices. Your theme sets the effect to petals, fireflies, leaves, snow, or starlight. Turn off **Seasonal effects** for a still backdrop. KiraKira keeps your choice when you update.
+
+Enable **Video snaps** (off by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
 A chevron marks a row that opens another screen. The hint at the bottom shows the confirm button and its action, such as **Swap** or **Check**. By default, **A** confirms and **B** goes back. With **Swap A / B buttons** enabled, **B** confirms and **A** goes back.
 
