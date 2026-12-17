@@ -391,12 +391,14 @@ class Panels(private val home: Home) : PanelWindow(home) {
     }
 
     fun confirmResetWallpapers() {
-        showDialog { b ->
+        val dialog = showDialog { b ->
             b.setTitle("Reset wallpapers?")
                 .setMessage("This removes custom wallpapers from both screens and restores the defaults.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Reset") { _, _ -> home.resetWallpapers() }
-        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+        }
+        val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+        cancel.post { if (dialog.isShowing) cancel.requestFocusFromTouch() }
     }
 
     fun wallpaperOptions(slot: CustomArt.WallpaperSlot, title: String) {

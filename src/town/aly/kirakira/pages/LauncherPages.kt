@@ -557,7 +557,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override fun activate(position: Int) {
         if (page == Page.CONTROLS) back()
         else if (position in items.indices) {
-            nav.focus(position)
+            if (position != index) focus(position)
             items[position].select()
         }
     }
