@@ -547,21 +547,18 @@ object UpdateCheckTest {
             "Complete surrogate pair should be preserved: $emojiIncluded"
         }
 
-        // Linear time on pathological unmatched brackets and unterminated links in separate calls.
-        val bracketsStartNs = System.nanoTime()
-        val bracketsOut = UpdateCheck.formatReleaseNotes("[".repeat(40_000))
-        val bracketsMs = (System.nanoTime() - bracketsStartNs) / 1_000_000L
-        check(bracketsOut.length == UpdateCheck.MAX_NOTES_CHARS + 1 && bracketsOut.endsWith("…")) {
-            "Unexpected bracket output length: ${bracketsOut.length}"
+        // Bound work directly so slow hosts and JIT warmup cannot change the result.
+        for (raw in listOf("[".repeat(40_000), "[a](".repeat(10_000))) {
+            var reads = 0
+            val counted = object : CharSequence by raw {
+                override fun get(index: Int): Char {
+                    reads++
+                    return raw[index]
+                }
+            }
+            check(UpdateCheck.stripInlineMarkdown(counted) == raw)
+            check(reads in raw.length..(8 * raw.length)) { "$reads reads for ${raw.length} chars" }
+            check(UpdateCheck.formatReleaseNotes(raw) == raw.take(UpdateCheck.MAX_NOTES_CHARS) + "…")
         }
-        check(bracketsMs < 500L) { "formatReleaseNotes took ${bracketsMs}ms on bracket input" }
-
-        val linksStartNs = System.nanoTime()
-        val linksOut = UpdateCheck.formatReleaseNotes("[a](".repeat(10_000))
-        val linksMs = (System.nanoTime() - linksStartNs) / 1_000_000L
-        check(linksOut.length == UpdateCheck.MAX_NOTES_CHARS + 1 && linksOut.endsWith("…")) {
-            "Unexpected unterminated link output length: ${linksOut.length}"
-        }
-        check(linksMs < 500L) { "formatReleaseNotes took ${linksMs}ms on unterminated link input" }
     }
 }

@@ -174,7 +174,7 @@ object CompanionTest {
             check(dimmed < top)
         }
         check(levels.bottom(true) == .01f)
-        levels.idle(false)
+        levels.wake()
         check(levels.bottom(false) == top)
         check(levels.bottom(true) == .01f && levels.level() == top)
         levels.link(false, top)
@@ -188,7 +188,7 @@ object CompanionTest {
             check(requested == setting)
         }
         check(levels.bottom(false) == ScreenLevels.primaryLevel(requested))
-        levels.idle(true)
+        levels.dim()
         levels.follow(top)
         check(levels.bottom(false) == dimmed && levels.level() == top)
         val fixed = ScreenLevels(top, false, false)
@@ -492,11 +492,11 @@ object CompanionTest {
         // While reading game info/manual, ScreenLevels stays at full active level instead of dimming.
         val levels = ScreenLevels(0.6f, true, true)
         val readingInfo = Companion.isReading(false, infoOpen = true, drawerOpen = false, promptOpen = false)
-        levels.idle(!readingInfo)
+        if (readingInfo) levels.wake() else levels.dim()
         check(levels.bottom(false) == 0.6f) { "Info/Manual overlay dimmed while reading" }
         // Closing info/manual allows idle dimming again.
         val closedInfo = Companion.isReading(false, infoOpen = false, drawerOpen = false, promptOpen = false)
-        levels.idle(!closedInfo)
+        if (closedInfo) levels.wake() else levels.dim()
         check(levels.bottom(false) < 0.6f && levels.bottom(false) <= 0.12f) {
             "Companion failed to dim after closing Info/Manual"
         }

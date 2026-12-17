@@ -27,8 +27,8 @@ internal constructor(
         context: Context
     ) : this(
         context.getSharedPreferences("account", Context.MODE_PRIVATE),
-        Companion::keystoreEncrypt,
-        Companion::keystoreDecrypt,
+        Keys::keystoreEncrypt,
+        Keys::keystoreDecrypt,
     )
 
     fun username(): String = synchronized(lock) { prefs.getString("name", "").orEmpty() }
@@ -87,7 +87,7 @@ internal constructor(
         synchronized(lock) { prefs.edit().clear().apply() }
     }
 
-    companion object {
+    companion object Keys {
         private const val ALIAS = "kirakira.retroachievements.v1"
 
         private fun keystoreKey(create: Boolean): SecretKey {

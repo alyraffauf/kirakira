@@ -63,15 +63,15 @@ internal class ParticleField(
     val count: Int = AmbientParticles.DEFAULT_COUNT,
     seed: Long = 0x51A7L,
 ) {
-    val x = FloatArray(count)
-    val y = FloatArray(count)
-    val vx = FloatArray(count)
-    val vy = FloatArray(count)
-    val size = FloatArray(count)
-    val phase = FloatArray(count)
-    val angle = FloatArray(count)
-    val spin = FloatArray(count)
-    val depth = FloatArray(count)
+    private val x = FloatArray(count)
+    private val y = FloatArray(count)
+    private val vx = FloatArray(count)
+    private val vy = FloatArray(count)
+    private val size = FloatArray(count)
+    private val phase = FloatArray(count)
+    private val angle = FloatArray(count)
+    private val spin = FloatArray(count)
+    private val depth = FloatArray(count)
     var elapsedSec: Float = 0f
         private set
 
@@ -159,7 +159,13 @@ internal class ParticleField(
         }
     }
 
-    fun alphaFactor(index: Int): Float {
+    inline fun forEachParticle(draw: (Int, Float, Float, Float, Float, Float) -> Unit) {
+        for (i in 0 until count) {
+            draw(i, x[i], y[i], size[i], angle[i], alphaFactor(i))
+        }
+    }
+
+    private fun alphaFactor(index: Int): Float {
         val base = 0.25f + 0.50f * depth[index]
         return when (kind) {
             AmbientParticles.Kind.FIREFLIES ->
@@ -233,11 +239,8 @@ internal class AmbientOverlay(
 
     private fun drawParticles(c: Canvas) {
         val dark = colors.dark
-        for (i in 0 until field.count) {
-            val px = field.x[i]
-            val py = field.y[i]
-            val r = field.size[i]
-            val a = (field.alphaFactor(i) * if (dark) 175 else 150).toInt().coerceIn(0, 255)
+        field.forEachParticle { i, px, py, r, angle, alpha ->
+            val a = (alpha * if (dark) 175 else 150).toInt().coerceIn(0, 255)
             when (kind) {
                 AmbientParticles.Kind.PETALS -> {
                     val base =
@@ -246,7 +249,7 @@ internal class AmbientOverlay(
                     paint.color = (a shl 24) or base
                     c.save()
                     c.translate(px, py)
-                    c.rotate(field.angle[i])
+                    c.rotate(angle)
                     c.drawOval(-r, -r * 0.56f, r, r * 0.56f, paint)
                     c.restore()
                 }
@@ -274,7 +277,7 @@ internal class AmbientOverlay(
                     shapePath.close()
                     c.save()
                     c.translate(px, py)
-                    c.rotate(field.angle[i])
+                    c.rotate(angle)
                     c.drawPath(shapePath, paint)
                     c.restore()
                 }
@@ -287,7 +290,7 @@ internal class AmbientOverlay(
                     val base =
                         if (i % 2 == 0) (colors.accent and 0x00ffffff)
                         else (colors.starGold and 0x00ffffff)
-                    draw.sparkle(c, px, py, r, (a shl 24) or base, field.angle[i])
+                    draw.sparkle(c, px, py, r, (a shl 24) or base, angle)
                 }
             }
         }

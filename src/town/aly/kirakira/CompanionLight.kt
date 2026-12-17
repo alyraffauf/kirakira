@@ -79,7 +79,7 @@ class CompanionLight(private val activity: GameCompanion) {
         }
 
     fun start() {
-        levels.idle(!activity.reading())
+        if (activity.reading()) levels.wake() else levels.dim()
         levels.link(linked(activity.home), primary())
         resolver.registerContentObserver(
             Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
@@ -99,14 +99,14 @@ class CompanionLight(private val activity: GameCompanion) {
 
     private fun dim() {
         if (!activity.reading()) {
-            levels.idle(true)
+            levels.dim()
             apply()
         }
     }
 
     fun touch(finished: Boolean) {
         handler.removeCallbacks(idle)
-        levels.idle(false)
+        levels.wake()
         apply()
         if (finished) {
             handler.postDelayed(idle, 12_000.toLong())

@@ -562,7 +562,7 @@ object UpdateCheck {
     }
 
     /** Linear-time Markdown link and emphasis stripper; visits every character at most once. */
-    private fun stripInlineMarkdown(text: String): String {
+    internal fun stripInlineMarkdown(text: CharSequence): String {
         val n = text.length
         val unlinked = StringBuilder(n)
         var i = 0

@@ -147,12 +147,14 @@ object VisualEffectsTest {
             field.step(100f)
             for (frame in 0 until 500) {
                 field.step(0.033f)
-                for (i in 0 until field.count) {
-                    check(field.x[i].isFinite() && field.y[i].isFinite())
-                    check(field.x[i] in -40f..1960f && field.y[i] in -40f..1120f)
-                    val a = field.alphaFactor(i)
-                    check(a in 0f..1f)
+                var seen = 0
+                field.forEachParticle { i, x, y, size, angle, alpha ->
+                    check(i == seen++)
+                    check(x in -40f..1960f && y in -40f..1120f)
+                    check(size > 0f && size.isFinite() && angle.isFinite())
+                    check(alpha in 0f..1f)
                 }
+                check(seen == AmbientParticles.DEFAULT_COUNT)
             }
         }
     }

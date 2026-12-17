@@ -23,8 +23,12 @@ class ScreenLevels(
         }
     }
 
-    fun idle(value: Boolean) {
-        idle = value
+    fun wake() {
+        idle = false
+    }
+
+    fun dim() {
+        idle = true
     }
 
     fun bottom(black: Boolean): Float {
