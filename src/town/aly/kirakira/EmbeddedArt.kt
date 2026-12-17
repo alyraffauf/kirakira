@@ -125,7 +125,13 @@ internal class EmbeddedArt(
                 misses[key] = true
                 return null
             }
-            writeAtomic(cached, pngBytes)
+            try {
+                writeAtomic(cached, pngBytes)
+            } catch (_: IOException) {
+                // A concurrent extractor may have filled this cache entry since our first lookup.
+                if (!cached.isFile || cached.length() == 0L) return null
+                cached.setLastModified(System.currentTimeMillis())
+            }
             pruneCache(keep = cached)
             cached
         } catch (_: IOException) {

@@ -6,12 +6,15 @@ import java.io.IOException
 object AtomicWriteTest {
     @JvmStatic
     fun main(args: Array<String>) {
-        val target = File(args[0], "atomic/cover.png")
+        val prefix = "0123456789abcdef-"
+        val target = File(args[0], "atomic/${prefix}123.json")
         writeAtomic(target, byteArrayOf(1))
         val failure = runCatching {
             writeAtomic(target) { out ->
                 out.write(2)
                 check(target.readBytes().single() == 1.toByte())
+                val staged = target.parentFile!!.listFiles()!!.single { it != target }
+                check(staged.name.startsWith(prefix)) { "Account cleanup would miss an interrupted write" }
                 throw IOException("Interrupted encode")
             }
         }

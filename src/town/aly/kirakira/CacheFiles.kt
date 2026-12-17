@@ -23,7 +23,8 @@ internal fun writeAtomic(target: File, encode: (FileOutputStream) -> Unit) {
     if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
         throw IOException("Could not create directory $parent")
     }
-    val tmp = File.createTempFile("write-", ".tmp", parent)
+    // Keep the account prefix for badge cleanup, leaving room for a unique suffix on long ROM names.
+    val tmp = File.createTempFile("${target.name.take(32)}.tmp-", ".tmp", parent)
     try {
         FileOutputStream(tmp).use(encode)
         try {
