@@ -2,18 +2,8 @@ package town.aly.kirakira
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import java.io.IOException
-import java.nio.charset.StandardCharsets
-import java.security.GeneralSecurityException
-import java.security.KeyStore
-import java.security.ProviderException
 import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Android Keystore-encrypted credential store for on-device artwork & metadata scrapers.
@@ -41,8 +31,8 @@ internal constructor(
         context: Context
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-        Keys::keystoreEncrypt,
-        Keys::keystoreDecrypt,
+        cipher::encrypt,
+        cipher::decrypt,
     )
 
     fun hasSteamGridDb(): Boolean =
@@ -70,7 +60,7 @@ internal constructor(
             if (ivEncoded.isEmpty() || keyEncoded.isEmpty()) {
                 throw KeystoreException(IllegalStateException("Missing encrypted SteamGridDB key"))
             }
-            decryptField(ivEncoded, keyEncoded)
+            cipher.decode(ivEncoded, keyEncoded, decryptor)
         }
 
     fun clearSteamGridDb() {
@@ -133,7 +123,7 @@ internal constructor(
             if (passIv.isEmpty() || passEnc.isEmpty()) {
                 throw KeystoreException(IllegalStateException("Missing encrypted ScreenScraper password"))
             }
-            val pass = decryptField(passIv, passEnc)
+            val pass = cipher.decode(passIv, passEnc, decryptor)
             val devId = prefs.getString(KEY_SS_DEVID, "").orEmpty()
             if (devId.isEmpty()) return null
             val devIv = prefs.getString(KEY_SS_DEVPASS_IV, "").orEmpty()
@@ -143,7 +133,7 @@ internal constructor(
                     IllegalStateException("Missing encrypted ScreenScraper dev password")
                 )
             }
-            val devPass = decryptField(devIv, devEnc)
+            val devPass = cipher.decode(devIv, devEnc, decryptor)
             ScreenScraperCredentials(user, pass, devId, devPass)
         }
 
@@ -166,28 +156,6 @@ internal constructor(
     }
 
     fun hasAnyProvider(): Boolean = hasSteamGridDb() || hasScreenScraper()
-
-    private fun decryptField(ivEncoded: String, dataEncoded: String): String {
-        val iv =
-            try {
-                Base64.getDecoder().decode(ivEncoded)
-            } catch (e: IllegalArgumentException) {
-                throw KeystoreException(e)
-            }
-        val encoded =
-            try {
-                Base64.getDecoder().decode(dataEncoded)
-            } catch (e: IllegalArgumentException) {
-                throw KeystoreException(e)
-            }
-        return try {
-            decryptor(iv, encoded)
-        } catch (e: KeystoreException) {
-            throw e
-        } catch (e: Exception) {
-            throw KeystoreException(e)
-        }
-    }
 
     internal data class LoadedCredentials(
         val sgdbKey: String?,
@@ -231,65 +199,6 @@ internal constructor(
         internal const val KEY_SS_DEVPASS_IV = "ss_devpass_iv"
         internal const val KEY_SS_DEVPASS = "ss_devpass"
 
-        private fun keystoreKey(create: Boolean): SecretKey {
-            val store = KeyStore.getInstance("AndroidKeyStore")
-            store.load(null)
-            if (store.containsAlias(ALIAS)) {
-                (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-            }
-            if (!create) {
-                throw KeystoreException(IllegalStateException("Scraper keystore key missing"))
-            }
-            val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
-            generator.init(
-                KeyGenParameterSpec.Builder(
-                        ALIAS,
-                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                    )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .build()
-            )
-            return generator.generateKey()
-        }
-
-        private fun keystoreEncrypt(value: String): Pair<ByteArray, ByteArray> {
-            try {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.ENCRYPT_MODE, keystoreKey(create = true))
-                val encoded = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
-                return cipher.iv to encoded
-            } catch (e: KeystoreException) {
-                throw e
-            } catch (e: GeneralSecurityException) {
-                throw KeystoreException(e)
-            } catch (e: ProviderException) {
-                throw KeystoreException(e)
-            } catch (e: IOException) {
-                throw KeystoreException(e)
-            }
-        }
-
-        private fun keystoreDecrypt(iv: ByteArray, encoded: ByteArray): String {
-            try {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(
-                    Cipher.DECRYPT_MODE,
-                    keystoreKey(create = false),
-                    GCMParameterSpec(128, iv),
-                )
-                return String(cipher.doFinal(encoded), StandardCharsets.UTF_8)
-            } catch (e: KeystoreException) {
-                throw e
-            } catch (e: GeneralSecurityException) {
-                throw KeystoreException(e)
-            } catch (e: IllegalArgumentException) {
-                throw KeystoreException(e)
-            } catch (e: ProviderException) {
-                throw KeystoreException(e)
-            } catch (e: IOException) {
-                throw KeystoreException(e)
-            }
-        }
+        private val cipher = CredentialCipher(ALIAS, ::KeystoreException)
     }
 }
