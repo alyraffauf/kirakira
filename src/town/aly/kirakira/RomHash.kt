@@ -86,7 +86,7 @@ object RomHash {
         }
 
     internal fun consoleId(system: Platform): Int =
-        system.consoleId.takeIf { it != 0 } ?: consoleId(system.folder)
+        system.achievementId(::consoleId)
 
     internal fun read(system: Platform, input: InputStream, size: Long, digest: MessageDigest) {
         val canonical = canonicalSystem(system.folder)

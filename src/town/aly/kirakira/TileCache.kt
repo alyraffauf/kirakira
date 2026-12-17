@@ -45,7 +45,7 @@ internal class TileCache<Icon : Any>(
             val step = if (stride < 0) -1 else 1
             for (i in 1..size) {
                 if (requested.size >= budget) break
-                requested.add(browser.items[Math.floorMod(browser.cursor + step * i, count)])
+                requested.add(browser.itemAt(Math.floorMod(browser.cursor + step * i, count)))
             }
         }
         schedule()

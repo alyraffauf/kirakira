@@ -148,8 +148,8 @@ class Artwork(
                 decodeEntryHero(item, posterW, posterH, false)
                     ?: heroFile
                         ?.takeIf { it != item.hero && it != item.originalHero }
-                        ?.let { decodeCover(it, posterW, posterH, false) }
-            val mark = if (hideLogo) null else decode(item.logo, if (wide) 760 else 645, false)
+                        ?.let { ImageFiles.decodeCover(it, posterW, posterH, false) }
+            val mark = if (hideLogo) null else ImageFiles.decode(item.logo, if (wide) 760 else 645, false)
             if (source == null) {
                 bounds = null
                 poster = null
@@ -269,7 +269,7 @@ class Artwork(
             private fun ambientWash(file: File?, palette: Palette): Bitmap? {
                 val w = 120
                 val h = 68
-                val src = decodeCover(file, w, h, false) ?: return null
+                val src = ImageFiles.decodeCover(file, w, h, false) ?: return null
                 val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 try {
                     val c = Canvas(out)
@@ -410,10 +410,10 @@ class Artwork(
                     val targetW = Math.ceil(width.toDouble()).toInt()
                     val targetH = Math.ceil(height.toDouble()).toInt()
                     val b =
-                        decodeCover(file, targetW, targetH, false)
+                        ImageFiles.decodeCover(file, targetW, targetH, false)
                             ?: fallbackFile
                                 ?.takeIf { it != file }
-                                ?.let { decodeCover(it, targetW, targetH, false) }
+                                ?.let { ImageFiles.decodeCover(it, targetW, targetH, false) }
                     if (b == null) continue
                     rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
                     val corner = height * .135f
@@ -653,19 +653,35 @@ class Artwork(
     private val scratchPool = ArrayDeque<Bitmap>(2)
     private val trimScratch = Runnable { clearScratchPool() }
     private val studio = Studio(this.context)
+    private val tilePainter = SystemTile(studio)
     private var wanted: Entry? = null
     private var predicted: Entry? = null
     private var neighbor: Entry? = null
     @Volatile private var closed = false
-    @Volatile var wallpaperHardwareDrawn = false
+    @Volatile private var wallpaperHardwareDrawn = false
     var wallpaper: Bitmap? = null
     var field: Bitmap? = null
     var fieldSlot: CustomArt.WallpaperSlot? = null
     var glass: Bitmap? = null
     var litGlass: Bitmap? = null
     var halo: Bitmap? = null
-    var current: Scene? = null
-        private set
+    private var current: Scene? = null
+
+    fun retainScene(): Scene? = current?.takeIf { it.retain() }
+
+    fun hasBackdrop(item: Entry?) = current?.let { it.item === item && it.backdrop != null } == true
+
+    fun launchPoster(item: Entry): Bitmap? {
+        val scene = current ?: return null
+        if (scene.item !== item || scene.backdrop == null) return null
+        scene.hardwareDrawn = true
+        return scene.backdrop
+    }
+
+    fun wallpaperForDraw(hardware: Boolean): Bitmap? {
+        if (hardware && wallpaper != null) wallpaperHardwareDrawn = true
+        return wallpaper
+    }
 
     private fun acquireScratch(w: Int, h: Int): Bitmap {
         synchronized(scratchPool) {
@@ -878,13 +894,13 @@ class Artwork(
         tiles.execute {
             var cover: Bitmap? =
                 if (item.folder()) {
-                    decodeCover(item.cover, 178, 167, false)
+                    ImageFiles.decodeCover(item.cover, 178, 167, false)
                         ?: item.originalCover
                             ?.takeIf { it != item.cover }
-                            ?.let { decodeCover(it, 178, 167, false) }
+                            ?.let { ImageFiles.decodeCover(it, 178, 167, false) }
                 } else {
                     decodeEntryCover(item, 244, false)
-                        ?: embedded.resolveCover(item)?.let { decode(it, 244, false) }
+                        ?: embedded.resolveCover(item)?.let { ImageFiles.decode(it, 244, false) }
                 }
             if (item.app != null && cover == null) {
                 try {
@@ -899,7 +915,7 @@ class Artwork(
             }
             val icon =
                 try {
-                    if (item.folder()) studio.systemTile.system(item, cover, palette, if (wideGrid) 304 else 264)
+                    if (item.folder()) tilePainter.system(item, cover, palette, if (wideGrid) 304 else 264)
                     else studio.tile(item, cover, palette)
                 } finally {
                     cover?.recycle()
@@ -1074,10 +1090,10 @@ class Artwork(
             }
 
         fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
-            decode(item.cover, max, lowRam)
+            ImageFiles.decode(item.cover, max, lowRam)
                 ?: item.originalCover
                     ?.takeIf { it != item.cover }
-                    ?.let { decode(it, max, lowRam) }
+                    ?.let { ImageFiles.decode(it, max, lowRam) }
 
         fun decodeEntryHero(
             item: Entry,
@@ -1085,58 +1101,9 @@ class Artwork(
             targetH: Int,
             lowRam: Boolean = false,
         ): Bitmap? =
-            decodeCover(item.hero, targetW, targetH, lowRam)
+            ImageFiles.decodeCover(item.hero, targetW, targetH, lowRam)
                 ?: item.originalHero
                     ?.takeIf { it != item.hero }
-                    ?.let { decodeCover(it, targetW, targetH, lowRam) }
-
-        fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? =
-            decode(file, lowRam) { width, height -> max.toFloat() / maxOf(width, height) }
-
-        fun decodeCover(file: File?, targetW: Int, targetH: Int, lowRam: Boolean = false): Bitmap? =
-            decode(file, lowRam) { width, height ->
-                maxOf(targetW.toFloat() / width, targetH.toFloat() / height)
-            }
-
-        private const val MAX_DECODE_PIXELS = 4_194_304L
-
-        internal fun boundedDecodeSize(width: Int, height: Int, scale: Float): Pair<Int, Int> {
-            val s = minOf(1f, scale)
-            var tw = maxOf(1, Math.round(width * s))
-            var th = maxOf(1, Math.round(height * s))
-            val pixels = tw.toLong() * th.toLong()
-            if (pixels > MAX_DECODE_PIXELS) {
-                val cap = kotlin.math.sqrt(MAX_DECODE_PIXELS.toDouble() / pixels.toDouble())
-                // Round down to stay inside the budget. If one side clamps to a single
-                // pixel, the other side cannot exceed the entire budget on its own.
-                tw = (tw * cap).toInt().coerceIn(1, MAX_DECODE_PIXELS.toInt())
-                th = (th * cap).toInt().coerceIn(1, MAX_DECODE_PIXELS.toInt())
-            }
-            return tw to th
-        }
-
-        private inline fun decode(
-            file: File?,
-            lowRam: Boolean,
-            crossinline scaleFor: (Int, Int) -> Float,
-        ): Bitmap? {
-            if (file == null) return null
-            return try {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                    val width = info.size.width
-                    val height = info.size.height
-                    val (tw, th) = boundedDecodeSize(width, height, scaleFor(width, height))
-                    if (tw != width || th != height) {
-                        decoder.setTargetSize(tw, th)
-                    }
-                    if (lowRam) decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
-                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
-                }
-            } catch (_: IOException) {
-                null
-            } catch (_: RuntimeException) {
-                null
-            }
-        }
+                    ?.let { ImageFiles.decodeCover(it, targetW, targetH, lowRam) }
     }
 }

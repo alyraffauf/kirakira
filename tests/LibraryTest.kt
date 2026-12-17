@@ -369,7 +369,7 @@ object LibraryTest {
                     "(?:Choice|PageItem|section|palette)\\s*\\(\\s*(?:if\\s*\\([^)]*\\)\\s*\"([a-z0-9-]+)\"\\s*else\\s*\"([a-z0-9-]+)\"|\"([a-z0-9-]+)\")"
                 ),
                 Pattern.compile(
-                    "(?:glyphs\\.(?:draw|drawable|icon)|Glyphs\\.glyph)\\s*\\(\\s*(?:[^,\"]+,\\s*)?(?:if\\s*\\([^)]*\\)\\s*\"([a-z0-9-]+)\"\\s*else\\s*\"([a-z0-9-]+)\"|\"([a-z0-9-]+)\")"
+                    "(?:\\.(?:glyph|drawable)|glyphs\\.(?:draw|drawable|icon)|Glyphs\\.glyph)\\s*\\(\\s*(?:[^,\"]+,\\s*)?(?:if\\s*\\([^)]*\\)\\s*\"([a-z0-9-]+)\"\\s*else\\s*\"([a-z0-9-]+)\"|\"([a-z0-9-]+)\")"
                 ),
                 Pattern.compile("Glyphs\\.bitmap\\s*\\(\\s*[^,]+,\\s*\"glyphs/([a-z0-9-]+)\""),
                 Pattern.compile("\\bicon\\s*\\(\\s*c\\s*,\\s*\"([a-z0-9-]+)\""),
@@ -474,7 +474,7 @@ object LibraryTest {
         )
         // Rounding both dimensions up can overshoot the cap. A one-pixel side cannot shrink.
         for ((width, height) in listOf(3840 to 2160, 2160 to 3840, 1 to 8_388_608, 16_384 to 920)) {
-            val (dw, dh) = Artwork.boundedDecodeSize(width, height, 1f)
+            val (dw, dh) = ImageFiles.boundedDecodeSize(width, height, 1f)
             check(dw > 0 && dh > 0 && dw.toLong() * dh <= 4_194_304L, "$width x $height decoded at $dw x $dh")
         }
         hashTests()

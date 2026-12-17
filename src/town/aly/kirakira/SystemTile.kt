@@ -72,8 +72,8 @@ internal class SystemTile(private val studio: Studio) {
                     c.clipPath(path)
                     studio.bitmap(c, cover, -84f, -84f, 84f, 84f, true)
                 }
-                system?.portrait != null -> studio.glyphs.system(c, system)
-                else -> studio.glyphs.draw(c, "folder-open-fill", 0f, 0f, 166f, 0xff3ea4ff.toInt())
+                system?.portrait != null -> studio.portrait(c, system)
+                else -> studio.glyph(c, "folder-open-fill", 0f, 0f, 166f, 0xff3ea4ff.toInt())
             }
         }
     }

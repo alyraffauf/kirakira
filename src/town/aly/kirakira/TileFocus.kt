@@ -6,7 +6,12 @@ import kotlin.math.abs
 
 /** One focus transition for Home, Menu and Settings. Callers supply just the tile contents. */
 internal class TileFocus(private val draw: Studio, private val colors: Palette) {
-    val motion = TileMotion()
+    private val motion = TileMotion()
+    private val tiles = SystemTile(draw)
+
+    fun finishDepartures() = motion.finishDepartures()
+    fun departing(index: Int) = motion.departing(index)
+    inline fun forEachDeparture(visit: (TileMotion.Departure) -> Unit) = motion.forEachDeparture(visit)
 
     var fromX = 0f
         private set
@@ -52,7 +57,7 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
         else DURATION
 
     fun finishedHop(elapsed: Long) =
-        elapsed >= TileMotion.HOP && (motion.departures.isNotEmpty() || fromX != toX || fromY != toY)
+        elapsed >= TileMotion.HOP && (motion.hasDepartures() || fromX != toX || fromY != toY)
 
     inline fun settle(
         c: Canvas,
@@ -87,7 +92,7 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
         c.save()
         c.translate(0f, -tile * TileLayout.LIFT * motion.lift(spring))
         // The glow has an opaque core. Keep it under the glass while the tick travels.
-        draw.systemTile.glow(c, toX, toY, tile * scale, halo)
+        tiles.glow(c, toX, toY, tile * scale, halo)
         paint(scale)
         val shine = Motion.progress(elapsed - 65, 357)
         if (shine > 0 && shine < 1) {
@@ -110,7 +115,7 @@ internal class TileFocus(private val draw: Studio, private val colors: Palette) 
                 y,
             )
         }
-        draw.systemTile.tick(c, x, y, tile, colors, stretch, moving)
+        tiles.tick(c, x, y, tile, colors, stretch, moving)
         c.restore()
     }
 

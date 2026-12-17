@@ -3,6 +3,7 @@ package town.aly.kirakira
 import android.content.*
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import java.io.*
@@ -18,13 +19,22 @@ import java.util.concurrent.*
 import javax.net.ssl.HttpsURLConnection
 import org.json.*
 
-class Achievements(private val home: Home) {
-    val account = Account(home)
-    private val ids = home.getSharedPreferences("sets", Context.MODE_PRIVATE)
-    private val hashes = home.getSharedPreferences("hashes", Context.MODE_PRIVATE)
-    private val earned = home.getSharedPreferences("earned", Context.MODE_PRIVATE)
+class Achievements(
+    private val context: Context,
+    private val browser: Browser,
+    private val main: Handler,
+    private val updateProgress: () -> Unit,
+    private val message: (String) -> Unit,
+) {
+    private val account = Account(context)
+
+    fun username() = account.username()
+
+    private val ids = context.getSharedPreferences("sets", Context.MODE_PRIVATE)
+    private val hashes = context.getSharedPreferences("hashes", Context.MODE_PRIVATE)
+    private val earned = context.getSharedPreferences("earned", Context.MODE_PRIVATE)
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()
-    private val userAgent: String by lazy { buildUserAgent(home) }
+    private val userAgent: String by lazy { buildUserAgent(context) }
     @Volatile private var generation = 0
     @Volatile private var rateLimitedUntilMs = 0L
     private var busy = false
@@ -84,20 +94,20 @@ class Achievements(private val home: Home) {
 
     // Account changes and progress writes share the main thread with disconnect().
     private fun publish(ticket: Int, action: () -> Unit) {
-        home.main.post { if (ticket == generation) action() }
+        main.post { if (ticket == generation) action() }
     }
 
     private fun postMain(action: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action()
         } else {
-            home.main.post(action)
+            main.post(action)
         }
     }
 
     fun connect(user: String, key: String) {
         if (user.isEmpty() || key.isEmpty()) {
-            home.message("Could not save account. Check both fields.")
+            message("Could not save account. Check both fields.")
             return
         }
         val ticket = ++generation
@@ -105,7 +115,7 @@ class Achievements(private val home: Home) {
         pendingRefresh = false
         pendingManual = false
         status = "Checking RetroAchievements…"
-        home.updateProgress()
+        updateProgress()
         try {
             worker.execute {
                 try {
@@ -126,7 +136,7 @@ class Achievements(private val home: Home) {
                         pendingRefresh = false
                         pendingManual = false
                         status = accountStatus()
-                        home.updateProgress()
+                        updateProgress()
                         refresh(true)
                     }
                 } catch (failure: Exception) {
@@ -136,8 +146,8 @@ class Achievements(private val home: Home) {
                         pendingRefresh = false
                         pendingManual = false
                         status = accountStatus()
-                        home.updateProgress()
-                        home.message(feedback)
+                        updateProgress()
+                        message(feedback)
                     }
                 }
             }
@@ -157,17 +167,17 @@ class Achievements(private val home: Home) {
         earned.edit().clear().apply()
         clearBadgeCache(previous)
         status = accountStatus()
-        home.updateProgress()
+        updateProgress()
     }
 
     fun refresh(manual: Boolean) {
-        if (account.username().isEmpty() || !home.browser.loaded()) return
+        if (account.username().isEmpty() || !browser.loaded()) return
         if (busy) {
             pendingRefresh = true
             if (manual) pendingManual = true
             return
         }
-        val library = home.browser.library
+        val library = browser.library
         val fingerprint = library.fingerprint.ifEmpty { fingerprint(emptyList()) }
         val now = System.currentTimeMillis()
         val plan =
@@ -198,7 +208,7 @@ class Achievements(private val home: Home) {
                         if (consoleId == 0) continue
                         matched +=
                             match(ticket, platform, consoleId, library.games, forceRehash = manual)
-                        publish(ticket, home::updateProgress)
+                        publish(ticket, updateProgress)
                     }
                     if (ticket != generation) return@execute
                     val result = "RetroAchievements  ·  $matched matched  ·  $played played"
@@ -249,8 +259,8 @@ class Achievements(private val home: Home) {
         busy = false
         status = result
         Log.i("KiraKira", result)
-        home.updateProgress()
-        if (manual) home.message(result)
+        updateProgress()
+        if (manual) message(result)
         if (pendingRefresh) {
             val runManual = pendingManual
             pendingRefresh = false
@@ -332,19 +342,19 @@ class Achievements(private val home: Home) {
     }
 
     private fun catalog(console: Int): JSONArray {
-        val cache = File(home.filesDir, "catalog-" + console + ".json")
+        val cache = File(context.filesDir, "catalog-" + console + ".json")
         return loadCatalog(cache, System.currentTimeMillis()) {
             request("GetGameList", "i=" + console + "&f=1&h=1")
         }
     }
 
     private fun badgeCacheFile(username: String, gameId: Int): File =
-        File(File(home.filesDir, "badges"), "${accountHash(username)}-$gameId.json")
+        File(File(context.filesDir, "badges"), "${accountHash(username)}-$gameId.json")
 
     private fun clearBadgeCache(username: String) {
         if (username.isEmpty()) return
         val prefix = "${accountHash(username)}-"
-        val dir = File(home.filesDir, "badges")
+        val dir = File(context.filesDir, "badges")
         try {
             worker.execute {
                 val files = dir.listFiles() ?: return@execute
@@ -377,7 +387,7 @@ class Achievements(private val home: Home) {
         val ticket = generation
         val task = Runnable {
             if (ticket != generation) {
-                home.main.post { done(false, "") }
+                main.post { done(false, "") }
                 return@Runnable
             }
             val cacheFile = badgeCacheFile(user, id)
@@ -388,7 +398,7 @@ class Achievements(private val home: Home) {
                 try {
                     writeAtomic(cacheFile, raw.toByteArray(StandardCharsets.UTF_8))
                 } catch (_: IOException) {}
-                home.main.post {
+                main.post {
                     if (ticket != generation) {
                         done(false, "")
                         return@post
@@ -407,24 +417,24 @@ class Achievements(private val home: Home) {
                     edit.apply()
                     ids.edit().putInt("total/$id", parsed.total).apply()
                     done(true, parsed.text)
-                    home.updateProgress()
+                    updateProgress()
                 }
             } catch (failure: Exception) {
                 if (ticket != generation) {
-                    home.main.post { done(false, "") }
+                    main.post { done(false, "") }
                     return@Runnable
                 }
                 val cached =
                     if (isCacheableFailure(failure)) readCachedBadges(cacheFile) else null
                 if (cached != null) {
                     val offlineText = formatOfflineBadges(cached.text)
-                    home.main.post {
+                    main.post {
                         if (ticket != generation) done(false, "")
                         else done(true, offlineText)
                     }
                 } else {
                     val message = error(failure)
-                    home.main.post {
+                    main.post {
                         if (ticket != generation) done(false, "")
                         else done(false, message)
                     }
@@ -434,7 +444,7 @@ class Achievements(private val home: Home) {
         try {
             worker.execute(task)
         } catch (_: RejectedExecutionException) {
-            home.main.post { done(false, "") }
+            main.post { done(false, "") }
         }
     }
 

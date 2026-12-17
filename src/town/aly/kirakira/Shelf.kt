@@ -56,6 +56,17 @@ class Shelf {
     val banners = hashMapOf<String, String>()
     val names = linkedMapOf<String, String>()
 
+    fun setArtwork(folder: String, key: String?, banner: Boolean = false) {
+        when {
+            key == null -> {
+                covers.remove(folder)
+                banners.remove(folder)
+            }
+            banner -> banners[folder] = key
+            else -> covers[folder] = key
+        }
+    }
+
     fun order(folder: String): MutableList<String> {
         return rows.getOrPut(folder) { ArrayList() }
     }

@@ -87,7 +87,7 @@ internal class SettingsList(
     private fun px(value: Int) = (value * panel.scale).roundToInt()
 
     private fun label(size: Int, tint: Int) = TextView(context).apply {
-        typeface = painter.draw.bold
+        typeface = painter.bold
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size * panel.scale)
         setTextColor(tint)
         maxLines = 2
@@ -96,11 +96,11 @@ internal class SettingsList(
     }
 
     private fun row(position: Int, item: PageItem): View {
-        val icon = painter.draw.glyphs.drawable(context, item.icon, painter.tone(item.icon), px(60))
+        val icon = painter.drawable(context, item.icon, painter.tone(item.icon), px(60))
         if (item.toggle != null) {
             return Switch(context).apply {
                 text = item.label
-                typeface = painter.draw.bold
+                typeface = painter.bold
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, 43 * panel.scale)
                 setTextColor(colors.ink)
                 setCompoundDrawables(icon, null, null, null)
@@ -180,7 +180,7 @@ internal class SettingsList(
                     end.text = value
                     end.maxWidth = px(460)
                     end.setPadding(px(18), 0, 0, 0)
-                    val arrow = painter.draw.glyphs.drawable(context, "caret-right-bold", colors.muted, px(32))
+                    val arrow = painter.drawable(context, "caret-right-bold", colors.muted, px(32))
                     end.setCompoundDrawables(null, null, arrow, null)
                     end.compoundDrawablePadding = px(24)
                     row.addView(end)
@@ -201,7 +201,7 @@ internal class SettingsList(
                     contentDescription = "$label $name"
                     isFocusable = false
                     buttonDrawable = null
-                    typeface = painter.draw.bold
+                    typeface = painter.bold
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * panel.scale)
                     setTextColor(if (index == active) colors.canvas else colors.ink)

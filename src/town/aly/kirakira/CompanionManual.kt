@@ -266,7 +266,7 @@ class ManualSession(
     private fun openImage(viewportWidthPx: Int, gen: Int) {
         val bitmap =
             try {
-                Artwork.decode(file, maxOf(viewportWidthPx, 1280))
+                ImageFiles.decode(file, maxOf(viewportWidthPx, 1280))
             } catch (_: OutOfMemoryError) {
                 postTerminalError(gen, "This manual image is too large to display.")
                 return

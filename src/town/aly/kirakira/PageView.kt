@@ -17,7 +17,8 @@ internal class PageView(
 ) : View(context) {
     private val pages = home.pages
     private val colors = home.palette
-    val paint = PagePainter(context, colors)
+    val studio = Studio(context)
+    val paint = PagePainter(studio, colors)
     private val dock = Bloom(colors, PanelLayout.BAR_HEIGHT)
     private val focus =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -39,7 +40,7 @@ internal class PageView(
     private val access = CanvasAccess(this, panel.width, panel.height, ::describe, offsetX)
     private val targets = mutableListOf<Target>()
     private var pressed: Target? = null
-    private val selection = TileFocus(paint.draw, colors)
+    private val selection = TileFocus(studio, colors)
     private var selectedIndex = -1
     private var selectedCount = 0
 
@@ -117,9 +118,9 @@ internal class PageView(
     }
 
     private fun backWidth() =
-        maxOf(206f, paint.draw.measure(pages.parent, 37f, paint.draw.bold) + 109)
+        maxOf(206f, studio.measure(pages.parent, 37f, studio.bold) + 109)
 
-    private fun actionWidth() = 432f + paint.draw.measure(pages.action, 40f, paint.draw.bold)
+    private fun actionWidth() = 432f + studio.measure(pages.action, 40f, studio.bold)
 
     private fun tileX(i: Int, count: Int) = 640f + pages.layout.x(i, count)
 
@@ -273,7 +274,7 @@ internal class PageView(
     override fun onDraw(canvas: Canvas) {
         val page = pages.page ?: return
         canvas.drawColor(colors.canvas)
-        paint.draw.stretchBitmap(canvas, home.art.field, 0f, 0f, width.toFloat(), height.toFloat())
+        studio.stretchBitmap(canvas, home.art.field, 0f, 0f, width.toFloat(), height.toFloat())
         canvas.scale(width / panel.width, height / panel.height)
         canvas.translate(offsetX, offsetY)
         header(canvas, page)
@@ -303,8 +304,8 @@ internal class PageView(
             }
             icon(c, "caret-left-bold", left + 47, headerY, 37f, highlight)
             label(c, pages.parent, left + 82, headerY, 37f, ink, LEFT)
-            draw.box(c, edge - 1, headerY - 29, edge + 1, headerY + 29, 1f, colors.hairline)
-            label(c, page.title, 640f, headerY, 51f, ink, CENTER, draw.heavy)
+            studio.box(c, edge - 1, headerY - 29, edge + 1, headerY + 29, 1f, colors.hairline)
+            label(c, page.title, 640f, headerY, 51f, ink, CENTER, studio.heavy)
         }
 
     private fun section(c: Canvas, i: Int, count: Int, scale: Float) {
@@ -326,7 +327,7 @@ internal class PageView(
             val base = pages.layout.tile
             for (i in 0 until count) {
                 if (i == pages.index) continue
-                val departure = selection.motion.departing(i)
+                val departure = selection.departing(i)
                 if (departure != null) {
                     selection.settle(c, base, elapsed, departure) { section(c, i, count, it) }
                 } else section(c, i, count, 1f)
@@ -352,15 +353,15 @@ internal class PageView(
 
     private fun cap(c: Canvas, x: Float, y: Float, letter: String, title: String) =
         with(paint) {
-            c.drawCircle(x, y + 3, 32f, draw.fill(withAlpha(ink, 26)))
-            c.drawCircle(x, y, 31f, draw.fill(colors.color(0xff53667e.toInt(), 0xff697594.toInt())))
+            c.drawCircle(x, y + 3, 32f, studio.fill(withAlpha(ink, 26)))
+            c.drawCircle(x, y, 31f, studio.fill(colors.color(0xff53667e.toInt(), 0xff697594.toInt())))
             c.drawCircle(
                 x,
                 y - 1,
                 29f,
-                draw.fill(colors.color(0xff5a6f89.toInt(), 0xff3b4763.toInt())),
+                studio.fill(colors.color(0xff5a6f89.toInt(), 0xff3b4763.toInt())),
             )
-            label(c, letter, x, y, 35f, Color.WHITE, CENTER, draw.heavy)
+            label(c, letter, x, y, 35f, Color.WHITE, CENTER, studio.heavy)
             label(c, title, x + 52, y, 40f, ink, LEFT)
         }
 
@@ -394,7 +395,7 @@ internal class PageView(
             }
             cap(c, start + 75, footerY, cancelLabel, "Back")
             cap(c, start + 336, footerY, confirmLabel, action)
-            draw.box(c, start + 253, footerY - 26, start + 256, footerY + 26, 2f, colors.hairline)
+            studio.box(c, start + 253, footerY - 26, start + 256, footerY + 26, 2f, colors.hairline)
         }
 
     private fun guide(c: Canvas) =
@@ -409,17 +410,17 @@ internal class PageView(
                 )
             }
             if (home.hasSecondDisplay()) {
-                label(c, "Select", left + 4, 653f, 42f, ink, LEFT, draw.heavy)
+                label(c, "Select", left + 4, 653f, 42f, ink, LEFT, studio.heavy)
                 label(c, "Swap screens", left + 164, 653f, 42f, muted, LEFT)
-                label(c, "Start", 680f, 653f, 42f, ink, LEFT, draw.heavy)
+                label(c, "Start", 680f, 653f, 42f, ink, LEFT, studio.heavy)
                 label(c, "Menu", 816f, 653f, 42f, muted, LEFT)
             } else {
-                label(c, "Start", left + 4, 653f, 42f, ink, LEFT, draw.heavy)
+                label(c, "Start", left + 4, 653f, 42f, ink, LEFT, studio.heavy)
                 label(c, "Menu", left + 140, 653f, 42f, muted, LEFT)
             }
             val hint =
                 if (single) gestures
                 else "Up for tools   ·   Down for the dock   ·   Drag to rearrange"
-            draw.fit(c, hint, 640f, 774f, 36f, right - left, muted, CENTER)
+            studio.fit(c, hint, 640f, 774f, 36f, right - left, muted, CENTER)
         }
 }

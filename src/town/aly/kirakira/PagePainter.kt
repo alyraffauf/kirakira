@@ -6,8 +6,13 @@ import android.graphics.Paint.Align
 import town.aly.kirakira.Palette.Companion.withAlpha
 
 /** Shared porcelain tiles, illustrations and focus marks for the two halves of Settings. */
-internal class PagePainter(context: Context, colors: Palette) {
-    val draw = Studio(context)
+internal class PagePainter(private val draw: Studio, colors: Palette) {
+    private val tilePainter = SystemTile(draw)
+    val bold get() = draw.bold
+
+    fun drawable(context: Context, name: String, color: Int, size: Int) =
+        draw.drawable(context, name, color, size)
+
     var colors: Palette = colors
         private set
 
@@ -41,7 +46,7 @@ internal class PagePainter(context: Context, colors: Palette) {
     ) = draw.label(c, text, x, y + size * .346f, size, tint, font, align)
 
     fun icon(c: Canvas, name: String, x: Float, y: Float, size: Float, tint: Int) =
-        draw.glyphs.draw(c, name, x, y, size, tint)
+        draw.glyph(c, name, x, y, size, tint)
 
     fun tick(c: Canvas, x: Float, y: Float, width: Float) {
         draw.jellyPill(c, x - width / 2, y - 5, x + width / 2, y + 5, accent, colors.accentGlow)
@@ -65,11 +70,11 @@ internal class PagePainter(context: Context, colors: Palette) {
     ) {
         val face =
             faces.getOrPut(item.label) {
-                draw.systemTile.face(item.label, 264, colors, tone(item.icon)) {
+                tilePainter.face(item.label, 264, colors, tone(item.icon)) {
                     symbol(it, item.icon, 0f, 0f, 166f)
                 }
             }
-        draw.systemTile.draw(c, x, y, size, colors, if (active) art.litGlass else art.glass, face)
+        tilePainter.draw(c, x, y, size, colors, if (active) art.litGlass else art.glass, face)
     }
 
     fun tile(
@@ -83,9 +88,9 @@ internal class PagePainter(context: Context, colors: Palette) {
         halo: Bitmap?,
         face: Bitmap? = null,
     ) {
-        if (active) draw.systemTile.glow(c, x, y, size, halo)
-        draw.systemTile.draw(c, x, y, size, colors, if (active) lit else glass, face)
-        if (active) draw.systemTile.tick(c, x, y, size / (1 + TileLayout.ZOOM), colors)
+        if (active) tilePainter.glow(c, x, y, size, halo)
+        tilePainter.draw(c, x, y, size, colors, if (active) lit else glass, face)
+        if (active) tilePainter.tick(c, x, y, size / (1 + TileLayout.ZOOM), colors)
     }
 
     fun tone(glyph: String): Int =

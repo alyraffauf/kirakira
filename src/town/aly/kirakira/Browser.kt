@@ -29,12 +29,56 @@ class Browser {
         internal fun sortKey(entry: Entry): String = entry.field("sortname").ifEmpty { entry.title }
     }
 
-    val positions = hashMapOf<String, Int>()
+    private val positions = hashMapOf<String, Int>()
     val index = linkedMapOf<String, Entry>()
     val items = mutableListOf<Entry>()
     val tray = mutableListOf<Entry>()
     var quick = -1
     private val gamesBySystem = IdentityHashMap<Platform, MutableList<Entry>>()
+
+    fun find(key: String): Entry? = index[key]
+
+    fun positionFor(key: String) = positions.getOrDefault(key, 0)
+
+    fun empty() = items.isEmpty()
+
+    fun itemAt(index: Int) = items[index]
+
+    fun hasShortcuts() = tray.isNotEmpty()
+
+    fun shortcutAt(index: Int) = tray[index]
+
+    fun focusTray(index: Int) {
+        quick = index.takeIf { it in tray.indices } ?: -1
+    }
+
+    fun shiftTray(delta: Int) {
+        if (!inTray()) return
+        val next = Math.floorMod(quick + delta, tray.size)
+        Collections.swap(tray, quick, next)
+        quick = next
+        shelf.reorder(Shelf.TRAY, tray)
+    }
+
+    fun restore(prefs: android.content.SharedPreferences, search: String = query) {
+        query = search
+        sortOrder = SortOrder.entries.firstOrNull {
+            it.name == prefs.getString("sortOrder", SortOrder.TITLE.name)
+        } ?: SortOrder.TITLE
+        shelf = ShelfStore.read(prefs)
+    }
+
+    fun sortBy(order: SortOrder) {
+        sortOrder = order
+        if (!loaded()) return
+        val key = selected()?.key.orEmpty()
+        open(tab)
+        focus(key)
+    }
+
+    fun customOrSearch() = shelf.custom(tab) || tab == SEARCH
+
+    fun hasSavedTray() = shelf.rows.containsKey(Shelf.TRAY)
 
     fun inTray(): Boolean = quick >= 0 && quick < tray.size
 

@@ -70,7 +70,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (!isAttachedToWindow() || activity.sleeping() || activity.promptOpen()) return@Runnable
         val pinHoldable =
             pressedPin?.indexIn(home.browser.tray)?.let {
-                it >= 0 && !home.browser.tray[it].folder()
+                it >= 0 && !home.browser.shortcutAt(it).folder()
             } == true
         if (!pinHoldable && drawer?.hasHoldablePress() != true) return@Runnable
         holdCued = true
@@ -113,8 +113,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         item = activity.item
         colors = Palette(home.darkTheme)
         draw = Studio(activity)
-        tray = QuickTray(home, draw, 1280f, panel.height, colors)
-        drawerHeight = if (home.browser.tray.isEmpty()) panel.height else panel.height - 149f
+        tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, 1280f, panel.height, colors)
+        drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
         drawerY = Slide(drawerHeight)
         updateShade()
         access = CanvasAccess(this, panel.width, panel.height, ::describe, panel.inset)
@@ -202,13 +202,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val wasClosed = drawer == null || drawerY.position >= drawerHeight
         panel = next
         extra = next.extraHeight
-        tray = QuickTray(home, draw, 1280f, panel.height, colors)
-        drawerHeight = if (home.browser.tray.isEmpty()) panel.height else panel.height - 149f
-        if (wasClosed) {
-            drawerY.position = drawerHeight
-        } else {
-            drawerY.position = drawerY.position.coerceIn(0f, drawerHeight)
-        }
+        tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, 1280f, panel.height, colors)
+        drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
+        drawerY.resize(drawerHeight, atEnd = wasClosed)
         drawer?.resize(extra)
         updateShade()
         access.resize(panel.width, panel.height, panel.inset)
@@ -327,7 +323,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             val x = tray.x(i)
             shortcut(
                 out,
-                home.browser.tray[i],
+                home.browser.shortcutAt(i),
                 true,
                 x - tray.step / 2,
                 tray.y - 69,
@@ -405,7 +401,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (infoOpen) {
             drawHinge(c)
             val hasManual = CompanionManual.hasManual(item)
-            draw.glyphs.draw(c, "question", 94f, 64f, 56f, 0xff7ac1ff.toInt())
+            draw.glyph(c, "question", 94f, 64f, 56f, 0xff7ac1ff.toInt())
             draw.fit(
                 c,
                 item.title,
@@ -436,12 +432,12 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                     infoTab == CompanionManual.Tab.MANUAL,
                 )
             }
-            draw.glyphs.draw(c, "x-bold", 1180f, 64f, 54f, colors.muted)
+            draw.glyph(c, "x-bold", 1180f, 64f, 54f, colors.muted)
         } else if (badgesOpen) {
             drawHinge(c)
-            draw.glyphs.draw(c, "trophy-fill", 94f, 64f, 56f, 0xffffb634.toInt())
+            draw.glyph(c, "trophy-fill", 94f, 64f, 56f, 0xffffb634.toInt())
             draw.fit(c, item.title, 153f, 79f, 44f, 926f, colors.ink, LEFT)
-            draw.glyphs.draw(c, "x-bold", 1180f, 64f, 54f, colors.muted)
+            draw.glyph(c, "x-bold", 1180f, 64f, 54f, colors.muted)
         } else {
             if (drawer == null || drawerY.position > 0) {
                 if (item.rom != null && banner != null) {
@@ -466,7 +462,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 drawer?.render(c)
                 c.restore()
             }
-            if (home.browser.tray.isNotEmpty()) {
+            if (home.browser.hasShortcuts()) {
                 tray.render(c, 1f, -1, glass)
             }
         }
@@ -506,19 +502,19 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun header(c: Canvas) {
         drawHinge(c)
-        draw.glyphs.draw(c, "house-simple", 100f, 64f, 64f, 0xff9ab6d7.toInt())
+        draw.glyph(c, "house-simple", 100f, 64f, 64f, 0xff9ab6d7.toInt())
         c.drawRect(210f, 32f, 212f, 96f, draw.fill(colors.hairline))
         c.drawRect(1068f, 32f, 1070f, 96f, draw.fill(colors.hairline))
-        draw.glyphs.draw(c, "moon-stars-duotone", 1180f, 64f, 66f, 0xffc5b3ff.toInt())
-        draw.glyphs.draw(c, "sun-duotone", 990f, 64f, 70f, 0xffffc567.toInt())
+        draw.glyph(c, "moon-stars-duotone", 1180f, 64f, 66f, 0xffc5b3ff.toInt())
+        draw.glyph(c, "sun-duotone", 990f, 64f, 70f, 0xffffc567.toInt())
         if (!slider) {
-            draw.glyphs.draw(c, "squares-four-fill", 309f, 64f, 63f, 0xffb28cff.toInt())
+            draw.glyph(c, "squares-four-fill", 309f, 64f, 63f, 0xffb28cff.toInt())
             draw.label(c, "Apps", 362f, 78f, 40f, colors.ink, draw.bold, LEFT)
             val status = statusText()
             if (status.isNotEmpty()) {
                 draw.fit(c, status, 624f, 75f, 32f, 270f, colors.muted, CENTER)
             }
-            draw.glyphs.draw(c, "question", 842f, 64f, 60f, 0xff7ac1ff.toInt())
+            draw.glyph(c, "question", 842f, 64f, 60f, 0xff7ac1ff.toInt())
             if (CompanionManual.hasManual(item)) {
                 c.drawCircle(869f, 40f, 9.5f, draw.fill(colors.canvas))
                 c.drawCircle(869f, 40f, 6.5f, draw.fill(colors.accent))
@@ -527,7 +523,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         }
         val levels = activity.light.levels
         val linked = levels.linked()
-        draw.glyphs.draw(
+        draw.glyph(
             c,
             if (linked) "link-bold" else "link-break-bold",
             292f,
@@ -597,7 +593,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (x == 0f) {
             x = (1280 - if (score == null) width else space + 550) / 2
         }
-        draw.glyphs.draw(
+        draw.glyph(
             c,
             "timer-duotone",
             x + 22,
@@ -610,7 +606,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (score == null) return
         val start = x + space
         val count = score.earned.toString() + " / " + score.total
-        draw.glyphs.draw(
+        draw.glyph(
             c,
             "trophy-fill",
             start + 20,
@@ -633,7 +629,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 colors.accentGlow,
             )
         }
-        draw.glyphs.draw(c, "caret-right-bold", r + 40, y, 30f, colors.muted)
+        draw.glyph(c, "caret-right-bold", r + 40, y, 30f, colors.muted)
     }
 
     private fun hit(x: Float, y: Float): Target {
@@ -693,8 +689,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun closeDrawer() {
         cancelHoldCue()
-        drawerY.grab()
-        drawerY.position = drawerHeight
+        drawerY.snapTo(drawerHeight)
         drawer = null
         activity.light.touch(true)
         home.art.loadCompanion(item, home.browser.tray)
@@ -815,7 +810,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 val pinHit = tray.hit(x, y)
                 pressedPin = PressedEntry.capture(home.browser.tray, pinHit)
                 startHoldCue(
-                    if (down === Target.PIN && pinHit >= 0) home.browser.tray[pinHit] else null
+                    if (down === Target.PIN && pinHit >= 0) home.browser.shortcutAt(pinHit) else null
                 )
                 if (down === Target.HOME && !activity.sleeping() && !badgesOpen && !infoOpen) {
                     postDelayed(holdHome, TouchDrag.holdTimeout)
@@ -848,7 +843,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                     slider = false
                     val pin = tray.hit(x, y)
                     if (pin >= 0 && pin == tapped?.indexIn(home.browser.tray)) {
-                        pick(home.browser.tray[pin])
+                        pick(home.browser.shortcutAt(pin))
                     }
                     access.changed()
                 } else {

@@ -6,13 +6,15 @@ import kotlin.math.abs
 
 /** A small persistent row. Focus never changes the grid's remembered position. */
 class QuickTray(
-    private val home: Home,
+    private val browser: Browser,
+    private val art: Artwork,
+    private val nowPlaying: NowPlayingStore,
     private val draw: Studio,
     width: Float,
     height: Float,
-    private val colors: Palette = home.palette,
+    private val colors: Palette,
 ) {
-    private val browser = home.browser
+    private val tilePainter = SystemTile(draw)
     val middle = width / 2
     val y = height - PanelLayout.BAR_INSET
     val step = if (width > 1400) 116f else 105f
@@ -59,7 +61,7 @@ class QuickTray(
         pressed: Int = -1,
         emptyFocused: Boolean = false,
     ) {
-        render(c, progress, browser.quick, home.art.glass, previous, pressed, emptyFocused)
+        render(c, progress, browser.quick, art.glass, previous, pressed, emptyFocused)
     }
 
     fun render(
@@ -97,7 +99,7 @@ class QuickTray(
                     3.5f,
                 )
             }
-            draw.glyphs.draw(
+            draw.glyph(
                 c,
                 "plus-bold",
                 middle,
@@ -136,7 +138,7 @@ class QuickTray(
         }
         c.restore()
         for (i in 0 until count) {
-            val entry = browser.tray[i]
+            val entry = browser.shortcutAt(i)
             val lift =
                 when {
                     i == focused -> t
@@ -146,13 +148,13 @@ class QuickTray(
             val x = x(i)
             val cy = y - 5f * lift
             val r = (37f + 2f * lift) * if (i == pressed) .91f else 1f
-            val icon = home.art.tile(entry)
+            val icon = art.tile(entry)
             if (entry.folder() || icon == null) {
-                draw.systemTile.draw(c, x, cy, r * 2, colors, base, icon)
+                tilePainter.draw(c, x, cy, r * 2, colors, base, icon)
             } else {
                 draw.bitmap(c, icon, x - r, cy - r, x + r, cy + r, false)
             }
-            if (!entry.folder() && home.nowPlaying.isSuspended(entry.key)) {
+            if (!entry.folder() && nowPlaying.isSuspended(entry.key)) {
                 draw.liveBadge(c, x - r + 11f, cy - r + 11f, 11.5f, colors)
             }
             if (entry.favorite) draw.heart(c, x + r - 11f, cy - r + 11f, 11.5f, colors)

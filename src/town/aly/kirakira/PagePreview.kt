@@ -16,9 +16,10 @@ internal class PagePreview(
 ) : View(context) {
     private val pages = home.pages
     private val wide = layout.wide
-    private val paint = PagePainter(context, home.palette)
+    private val studio = Studio(context)
+    private val paint = PagePainter(studio, home.palette)
     private val statusBars =
-        mutableMapOf(home.palette.theme to StatusBar(paint.draw, home.palette, wide))
+        mutableMapOf(home.palette.theme to StatusBar(studio, home.palette, wide))
     private var status = statusBars.getValue(home.palette.theme)
     private var samples: List<Bitmap> = emptyList()
 
@@ -85,7 +86,7 @@ internal class PagePreview(
         val colors = materials?.colors ?: home.palette
         if (paint.colors !== colors) {
             paint.retheme(colors)
-            status = statusBars.getOrPut(colors.theme) { StatusBar(paint.draw, colors, wide) }
+            status = statusBars.getOrPut(colors.theme) { StatusBar(studio, colors, wide) }
         }
         invalidate()
     }
@@ -157,11 +158,9 @@ internal class PagePreview(
         val art = home.art
         val currentPreview = preview
         currentPreview?.drawn = true
-        val paper = currentPreview?.paper ?: art.wallpaper
-        if (currentPreview == null && paper != null && c.isHardwareAccelerated)
-            art.wallpaperHardwareDrawn = true
+        val paper = currentPreview?.paper ?: art.wallpaperForDraw(c.isHardwareAccelerated)
         c.drawColor(paint.colors.canvas)
-        paint.draw.stretchBitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat())
+        studio.stretchBitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat())
         val section = pages.previewPage
         c.save()
         val scale = minOf(width / 1920f, height / 1080f)
@@ -190,8 +189,8 @@ internal class PagePreview(
                     detail -> if (paint.colors.dark) "Dark theme" else "Light theme"
                     else -> subtitle(section)
                 }
-            paint.label(c, title, 960f, 780f, 93f, font = paint.draw.heavy)
-            paint.draw.fit(c, text, 960f, 912f, 49f, 1680f, paint.muted, CENTER)
+            paint.label(c, title, 960f, 780f, 93f, font = studio.heavy)
+            studio.fit(c, text, 960f, 912f, 49f, 1680f, paint.muted, CENTER)
         }
         c.restore()
         c.scale(width / layout.width, height / layout.height)
@@ -243,10 +242,10 @@ internal class PagePreview(
                 card(c, i, x, y, if (i == 1) 376f else 293f, i == 1)
                 c.restore()
             }
-            draw.sparkle(c, 1243f, 201f, 38f, colors.starGold, 10f)
-            draw.sparkle(c, 673f, 244f, 21f, accent, -12f)
-            draw.sparkle(c, 1534f, 520f, 26f, colors.accentSoft, 16f)
-            draw.sparkle(c, 362f, 379f, 25f, colors.starGold, -5f)
+            studio.sparkle(c, 1243f, 201f, 38f, colors.starGold, 10f)
+            studio.sparkle(c, 673f, 244f, 21f, accent, -12f)
+            studio.sparkle(c, 1534f, 520f, 26f, colors.accentSoft, 16f)
+            studio.sparkle(c, 362f, 379f, 25f, colors.starGold, -5f)
         }
 
     private fun gridPreview(c: Canvas) =
@@ -257,8 +256,8 @@ internal class PagePreview(
             val frameH = if (gp.wide) 440f else 450f
             val left = 960f - frameW / 2f
             val top = 430f - frameH / 2f
-            draw.box(c, left, top, left + frameW, top + frameH, 44f, colors.canvas)
-            draw.edge(
+            studio.box(c, left, top, left + frameW, top + frameH, 44f, colors.canvas)
+            studio.edge(
                 c,
                 left,
                 top,
@@ -274,7 +273,7 @@ internal class PagePreview(
             val barHalf = gp.toolbarHalf * s
             val barH = PanelLayout.BAR_HEIGHT * s * 0.72f
             val barY = oy + PanelLayout.BAR_INSET * s
-            draw.box(
+            studio.box(
                 c,
                 960f - barHalf,
                 barY - barH / 2f,
@@ -285,7 +284,7 @@ internal class PagePreview(
             )
             val trayHalf = barHalf * 0.56f
             val trayY = oy + (gp.height - PanelLayout.BAR_INSET) * s
-            draw.box(
+            studio.box(
                 c,
                 960f - trayHalf,
                 trayY - barH / 2f,
@@ -303,7 +302,7 @@ internal class PagePreview(
                 val ty = oy + games.y(i, count, gp) * s
                 val active = i == highlightIndex
                 val r = if (active) halfTile * 1.1f else halfTile
-                draw.box(
+                studio.box(
                     c,
                     tx - r,
                     ty - r,
@@ -312,7 +311,7 @@ internal class PagePreview(
                     corner,
                     if (active) colors.selection else colors.tile,
                 )
-                draw.edge(
+                studio.edge(
                     c,
                     tx - r,
                     ty - r,
@@ -323,9 +322,9 @@ internal class PagePreview(
                     if (active) 3f else 1.5f,
                 )
             }
-            draw.sparkle(c, left + frameW + 38f, top + 46f, 32f, colors.starGold, 10f)
-            draw.sparkle(c, left - 42f, top + frameH - 64f, 24f, accent, -14f)
-            draw.sparkle(c, left + frameW + 24f, top + frameH - 96f, 20f, colors.accentSoft, 18f)
+            studio.sparkle(c, left + frameW + 38f, top + 46f, 32f, colors.starGold, 10f)
+            studio.sparkle(c, left - 42f, top + frameH - 64f, 24f, accent, -14f)
+            studio.sparkle(c, left + frameW + 24f, top + frameH - 96f, 20f, colors.accentSoft, 18f)
         }
 
     private fun illustration(c: Canvas, section: Page) =
@@ -340,44 +339,44 @@ internal class PagePreview(
                 }
             this@PagePreview.tile(c, 960f, 426f, 376f, true)
             symbol(c, glyph, 960f, 426f, 227f)
-            draw.sparkle(c, 1232f, 274f, 34f, colors.starGold, 9f)
-            draw.sparkle(c, 676f, 470f, 26f, accent, 10f)
+            studio.sparkle(c, 1232f, 274f, 34f, colors.starGold, 9f)
+            studio.sparkle(c, 676f, 470f, 26f, accent, 10f)
         }
 
     private fun companion(c: Canvas) =
         with(paint) {
-            draw.box(c, 623f, 178f, 1297f, 683f, 50f, 0xff191c25.toInt())
-            draw.edge(c, 623f, 178f, 1297f, 683f, 50f, 0x608e9bb4, 5f)
+            studio.box(c, 623f, 178f, 1297f, 683f, 50f, 0xff191c25.toInt())
+            studio.edge(c, 623f, 178f, 1297f, 683f, 50f, 0x608e9bb4, 5f)
             if (!pages.companionEnabled) {
                 icon(c, "monitor-play-duotone", 960f, 430f, 148f, 0xff697594.toInt())
                 return@with
             }
-            draw.box(c, 710f, 210f, 1210f, 270f, 30f, 0x40ffffff)
+            studio.box(c, 710f, 210f, 1210f, 270f, 30f, 0x40ffffff)
             icon(c, "house-simple", 765f, 240f, 34f, 0xff9ab6d7.toInt())
             icon(c, "squares-four-fill", 855f, 240f, 34f, 0xffb28cff.toInt())
             label(c, "Apps", 885f, 240f, 25f, Color.WHITE, LEFT)
             icon(c, "sun-duotone", 1075f, 240f, 38f, 0xffffc567.toInt())
             icon(c, "moon-stars-duotone", 1152f, 240f, 38f, 0xffc5b3ff.toInt())
-            draw.box(c, 900f, 312f, 1020f, 433f, 29f, 0x26ffffff)
+            studio.box(c, 900f, 312f, 1020f, 433f, 29f, 0x26ffffff)
             bitmap(c, samples.firstOrNull(), 960f, 372f, 106f)
             label(c, "Game Boy Advance", 960f, 483f, 32f, Color.WHITE)
             icon(c, "timer-duotone", 917f, 533f, 28f, 0xffddabff.toInt())
             label(c, "18:24", 973f, 533f, 26f, Color.WHITE)
-            draw.box(c, 846f, 584f, 1074f, 638f, 28f, 0x33ffffff)
+            studio.box(c, 846f, 584f, 1074f, 638f, 28f, 0x33ffffff)
             for ((i, glyph) in
                 listOf("sparkle-duotone", "monitor-play-duotone", "folder-open-fill", "trophy-fill")
                     .withIndex()) {
                 icon(c, glyph, 960f + (i - 1.5f) * 53, 611f, 34f, tone(glyph))
             }
             if (pages.dim) {
-                draw.box(c, 623f, 178f, 1297f, 683f, 50f, 0x5a000000)
+                studio.box(c, 623f, 178f, 1297f, 683f, 50f, 0x5a000000)
                 icon(c, "moon-stars-duotone", 1268f, 216f, 157f, colors.toolbar[5])
             }
         }
 
     private fun guide(c: Canvas) =
         with(paint) {
-            label(c, "Touch controls", 960f, 221f, 84f, font = draw.heavy)
+            label(c, "Touch controls", 960f, 221f, 84f, font = studio.heavy)
             for (i in 0..2) {
                 val x = 960f + (i - 1) * 564
                 card(c, i, x, 500f, 280f, i == 1)
@@ -385,12 +384,12 @@ internal class PagePreview(
                     icon(c, "caret-left-bold", x - 207, 500f, 67f, highlight)
                     icon(c, "caret-right-bold", x + 207, 500f, 67f, highlight)
                 } else {
-                    c.drawCircle(x + 111, 591f, 55f, draw.fill(withAlpha(accent, 68)))
-                    c.drawCircle(x + 111, 591f, 31f, draw.fill(accent))
-                    c.drawCircle(x + 111, 591f, 35f, draw.stroke(Color.WHITE, 5f))
-                    if (i == 1) c.drawCircle(x + 111, 591f, 64f, draw.stroke(accent, 5f))
+                    c.drawCircle(x + 111, 591f, 55f, studio.fill(withAlpha(accent, 68)))
+                    c.drawCircle(x + 111, 591f, 31f, studio.fill(accent))
+                    c.drawCircle(x + 111, 591f, 35f, studio.stroke(Color.WHITE, 5f))
+                    if (i == 1) c.drawCircle(x + 111, 591f, 64f, studio.stroke(accent, 5f))
                 }
-                label(c, listOf("Tap", "Hold", "Swipe")[i], x, 784f, 63f, font = draw.heavy)
+                label(c, listOf("Tap", "Hold", "Swipe")[i], x, 784f, 63f, font = studio.heavy)
                 label(
                     c,
                     listOf("Tap again to open", "Show options", "Turn the page")[i],

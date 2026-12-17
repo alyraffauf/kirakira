@@ -1,6 +1,8 @@
 package town.aly.kirakira
 
+import android.app.Activity
 import android.graphics.BitmapFactory
+import android.os.Handler
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -27,9 +29,14 @@ import org.json.JSONObject
  * Supports SteamGridDB (API v2) and ScreenScraper (API v2), writing solely into
  * KiraKira's app-private directories while keeping ES-DE and ROM folders read-only.
  */
-class Scraper(private val home: Home) {
-    val account = ScraperAccount(home)
-    val store = ScraperStore(home.filesDir)
+class Scraper(
+    private val activity: Activity,
+    private val main: Handler,
+    private val message: (String) -> Unit,
+    private val statusChanged: () -> Unit,
+) {
+    private val account = ScraperAccount(activity)
+    private val store = ScraperStore(activity.filesDir)
 
     private val worker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(
@@ -40,7 +47,7 @@ class Scraper(private val home: Home) {
             "KiraKira-Scraper",
         )
     }
-    private val userAgent: String by lazy { Achievements.buildUserAgent(home) }
+    private val userAgent: String by lazy { Achievements.buildUserAgent(activity) }
     private val sgdbLimiter = RateLimiter(SGDB_MIN_SPACING_MS)
     private val ssLimiter = RateLimiter(SS_MIN_SPACING_MS)
     private val generation = AtomicInteger(0)
@@ -151,35 +158,6 @@ class Scraper(private val home: Home) {
                 cancelled = newer.cancelled,
             )
         }
-    }
-
-    private data class LoadedCredentials(
-        val sgdbKey: String?,
-        val ssCreds: ScraperAccount.ScreenScraperCredentials?,
-        val warning: String?,
-    )
-
-    private fun loadCredentials(): LoadedCredentials {
-        var sgdbKey: String? = null
-        var ssCreds: ScraperAccount.ScreenScraperCredentials? = null
-        val warnings = ArrayList<String>(2)
-        try {
-            sgdbKey = account.steamGridDbKey()
-        } catch (_: ScraperAccount.KeystoreException) {
-            warnings.add("SteamGridDB sign-in expired. Please reconnect.")
-        }
-        try {
-            ssCreds = account.screenScraper()
-        } catch (_: ScraperAccount.KeystoreException) {
-            warnings.add("ScreenScraper sign-in expired. Please reconnect.")
-        }
-        val warning =
-            when (warnings.size) {
-                2 -> "Scraper credentials expired. Please reconnect."
-                1 -> warnings[0]
-                else -> null
-            }
-        return LoadedCredentials(sgdbKey = sgdbKey, ssCreds = ssCreds, warning = warning)
     }
 
     internal enum class HttpStatus {
@@ -301,6 +279,12 @@ class Scraper(private val home: Home) {
                 )
         }
 
+    fun hasSteamGridDb() = account.hasSteamGridDb()
+    fun hasScreenScraper() = account.hasScreenScraper()
+    fun screenScraperUsername() = account.screenScraperUsername()
+    fun screenScraperDevId() = account.screenScraperDevId()
+    fun canReplace(file: File?) = file == null || store.isScrapedFile(file)
+
     fun hasAnyProvider(): Boolean = account.hasAnyProvider()
 
     fun hasScrapedMedia(entry: Entry): Boolean =
@@ -325,7 +309,7 @@ class Scraper(private val home: Home) {
     fun connectSteamGridDb(apiKey: String) {
         val trimmed = apiKey.trim()
         if (trimmed.isEmpty()) {
-            home.message("Enter a SteamGridDB API key.")
+            message("Enter a SteamGridDB API key.")
             return
         }
         val ticket = generation.incrementAndGet()
@@ -333,7 +317,7 @@ class Scraper(private val home: Home) {
         registerOperation(handle)
         connecting = true
         statusText = "Checking SteamGridDB…"
-        home.pages.statusChanged(Page.SCRAPER)
+        statusChanged()
         try {
             worker.execute {
                 val shouldRun = {
@@ -344,24 +328,24 @@ class Scraper(private val home: Home) {
                 try {
                     verifySteamGridDb(trimmed, transportFor(handle, shouldRun))
                     val editor = account.prepareSaveSteamGridDb(trimmed)
-                    home.main.post {
-                        if (ticket != generation.get() || home.isDestroyed()) return@post
+                    main.post {
+                        if (ticket != generation.get() || activity.isDestroyed) return@post
                         account.applySave(editor)
                         sgdbLimiter.reset()
                         connecting = false
                         statusText = ""
                         lastBatchSummary = ""
-                        home.pages.statusChanged(Page.SCRAPER)
-                        home.message("SteamGridDB connected.")
+                        statusChanged()
+                        message("SteamGridDB connected.")
                     }
                 } catch (failure: Exception) {
                     val msg = connectError("SteamGridDB", failure)
-                    home.main.post {
-                        if (ticket != generation.get() || home.isDestroyed()) return@post
+                    main.post {
+                        if (ticket != generation.get() || activity.isDestroyed) return@post
                         connecting = false
                         statusText = ""
-                        home.pages.statusChanged(Page.SCRAPER)
-                        home.message(msg)
+                        statusChanged()
+                        message(msg)
                     }
                 } finally {
                     unregisterOperation(handle)
@@ -383,8 +367,8 @@ class Scraper(private val home: Home) {
         lastBatchSummary = ""
         account.clearSteamGridDb()
         sgdbLimiter.reset()
-        home.pages.statusChanged(Page.SCRAPER)
-        home.message("SteamGridDB disconnected.")
+        statusChanged()
+        message("SteamGridDB disconnected.")
     }
 
     fun connectScreenScraper(
@@ -398,7 +382,7 @@ class Scraper(private val home: Home) {
         val dev = devId.trim()
         val devPass = devPassword.trim()
         if (user.isEmpty() || pass.isEmpty() || dev.isEmpty() || devPass.isEmpty()) {
-            home.message("Enter ScreenScraper username, password, developer ID and developer password.")
+            message("Enter ScreenScraper username, password, developer ID and developer password.")
             return
         }
         val ticket = generation.incrementAndGet()
@@ -406,7 +390,7 @@ class Scraper(private val home: Home) {
         registerOperation(handle)
         connecting = true
         statusText = "Checking ScreenScraper…"
-        home.pages.statusChanged(Page.SCRAPER)
+        statusChanged()
         val creds = ScraperAccount.ScreenScraperCredentials(user, pass, dev, devPass)
         try {
             worker.execute {
@@ -418,24 +402,24 @@ class Scraper(private val home: Home) {
                 try {
                     verifyScreenScraper(creds, transportFor(handle, shouldRun))
                     val editor = account.prepareSaveScreenScraper(user, pass, dev, devPass)
-                    home.main.post {
-                        if (ticket != generation.get() || home.isDestroyed()) return@post
+                    main.post {
+                        if (ticket != generation.get() || activity.isDestroyed) return@post
                         account.applySave(editor)
                         ssLimiter.reset()
                         connecting = false
                         statusText = ""
                         lastBatchSummary = ""
-                        home.pages.statusChanged(Page.SCRAPER)
-                        home.message("ScreenScraper connected.")
+                        statusChanged()
+                        message("ScreenScraper connected.")
                     }
                 } catch (failure: Exception) {
                     val msg = connectError("ScreenScraper", failure)
-                    home.main.post {
-                        if (ticket != generation.get() || home.isDestroyed()) return@post
+                    main.post {
+                        if (ticket != generation.get() || activity.isDestroyed) return@post
                         connecting = false
                         statusText = ""
-                        home.pages.statusChanged(Page.SCRAPER)
-                        home.message(msg)
+                        statusChanged()
+                        message(msg)
                     }
                 } finally {
                     unregisterOperation(handle)
@@ -457,15 +441,15 @@ class Scraper(private val home: Home) {
         lastBatchSummary = ""
         account.clearScreenScraper()
         ssLimiter.reset()
-        home.pages.statusChanged(Page.SCRAPER)
-        home.message("ScreenScraper disconnected.")
+        statusChanged()
+        message("ScreenScraper disconnected.")
     }
 
     fun cancelBatch() {
         val batch = activeBatch ?: return
         batch.cancel()
         statusText = "Cancelling…"
-        home.pages.statusChanged(Page.SCRAPER)
+        statusChanged()
     }
 
     /**
@@ -474,26 +458,26 @@ class Scraper(private val home: Home) {
      */
     fun scrapeSingle(entry: Entry, onUpdated: (Entry, GameScrapeResult) -> Unit) {
         if (entry.rom == null || entry.system == null) {
-            home.message("Select a ROM game to scrape artwork.")
+            message("Select a ROM game to scrape artwork.")
             return
         }
         if (!hasAnyProvider()) {
-            home.message("Connect SteamGridDB or ScreenScraper in Settings → Library → Scraper.")
+            message("Connect SteamGridDB or ScreenScraper in Settings → Library → Scraper.")
             return
         }
         val ticket = generation.get()
         val handle = OperationHandle(ticket)
         registerOperation(handle)
-        home.message("Scraping ${entry.title}…")
+        message("Scraping ${entry.title}…")
         try {
             worker.execute {
                 try {
-                    val creds = loadCredentials()
+                    val creds = account.loadCredentials()
                     if (creds.sgdbKey == null && creds.ssCreds == null) {
                         val msg = creds.warning ?: "Connect SteamGridDB or ScreenScraper first."
-                        home.main.post {
-                            if (ticket == generation.get() && !home.isDestroyed()) {
-                                home.message(msg)
+                        main.post {
+                            if (ticket == generation.get() && !activity.isDestroyed) {
+                                message(msg)
                             }
                         }
                         return@execute
@@ -526,8 +510,8 @@ class Scraper(private val home: Home) {
                         } else {
                             rawResult
                         }
-                    home.main.post {
-                        if (home.isDestroyed()) return@post
+                    main.post {
+                        if (activity.isDestroyed) return@post
                         if (result.anyUpdated || (!result.cancelled && ticket == generation.get())) {
                             onUpdated(entry, result)
                         }
@@ -549,7 +533,7 @@ class Scraper(private val home: Home) {
     ) {
         if (batchRunning) return
         if (!hasAnyProvider()) {
-            home.message("Connect SteamGridDB or ScreenScraper first.")
+            message("Connect SteamGridDB or ScreenScraper first.")
             return
         }
         val targets =
@@ -561,8 +545,8 @@ class Scraper(private val home: Home) {
         if (targets.isEmpty()) {
             val msg = "All games already have artwork."
             lastBatchSummary = msg
-            home.pages.statusChanged(Page.SCRAPER)
-            home.message(msg)
+            statusChanged()
+            message(msg)
             return
         }
         val ticket = generation.get()
@@ -570,22 +554,22 @@ class Scraper(private val home: Home) {
         activeBatch = batch
         registerOperation(batch)
         statusText = "Scraping 0 / ${targets.size}…"
-        home.pages.statusChanged(Page.SCRAPER)
+        statusChanged()
         try {
             worker.execute {
                 try {
-                    val creds = loadCredentials()
+                    val creds = account.loadCredentials()
                     var sgdbKey = creds.sgdbKey
                     var ssCreds = creds.ssCreds
                     if (sgdbKey == null && ssCreds == null) {
                         val msg = creds.warning ?: "Scraper credentials expired. Please reconnect."
-                        home.main.post {
+                        main.post {
                             if (activeBatch !== batch) return@post
                             activeBatch = null
                             statusText = ""
                             lastBatchSummary = msg
-                            if (!home.isDestroyed()) {
-                                home.pages.statusChanged(Page.SCRAPER)
+                            if (!activity.isDestroyed) {
+                                statusChanged()
                                 onFinished(msg)
                             }
                         }
@@ -620,8 +604,8 @@ class Scraper(private val home: Home) {
                             )
                         if (result.anyUpdated) {
                             updated++
-                            home.main.post {
-                                if (!home.isDestroyed()) onGameUpdated(entry, result)
+                            main.post {
+                                if (!activity.isDestroyed) onGameUpdated(entry, result)
                             }
                         } else if (!result.cancelled && result.error != null) {
                             failed++
@@ -646,10 +630,10 @@ class Scraper(private val home: Home) {
                         }
                         val progressMsg =
                             "Scraping $processed / ${targets.size}  ·  $updated updated"
-                        home.main.post {
-                            if (activeBatch !== batch || home.isDestroyed()) return@post
+                        main.post {
+                            if (activeBatch !== batch || activity.isDestroyed) return@post
                             statusText = progressMsg
-                            home.pages.statusChanged(Page.SCRAPER)
+                            statusChanged()
                         }
                     }
                     val cancelled = batch.cancelled.get()
@@ -663,13 +647,13 @@ class Scraper(private val home: Home) {
                             else -> "Scraped $updated of ${targets.size} games"
                         }
                     Log.i("KiraKira", "Scraper batch finished: $summary")
-                    home.main.post {
+                    main.post {
                         if (activeBatch !== batch) return@post
                         activeBatch = null
                         statusText = ""
                         lastBatchSummary = summary
-                        if (!home.isDestroyed()) {
-                            home.pages.statusChanged(Page.SCRAPER)
+                        if (!activity.isDestroyed) {
+                            statusChanged()
                             onFinished(summary)
                         }
                     }
@@ -894,7 +878,7 @@ class Scraper(private val home: Home) {
             val isSteamShortcut =
                 ext == "steam" ||
                     ext == "steamappid" ||
-                    entry.system?.folder?.equals("steam", ignoreCase = true) == true
+                    entry.isSteamGame()
             if (!isSteamShortcut) return null
             if (rom.isFile && rom.length() in 1L..4096L) {
                 try {
@@ -1738,7 +1722,7 @@ class Scraper(private val home: Home) {
 
             // 2. ScreenScraper (retro ROM artwork gaps + metadata)
             val missingMetadata =
-                ScraperStore.SCRAPED_META_FIELDS.any { entry.field(it).isBlank() }
+                Entry.SCRAPED_META_FIELDS.any { entry.field(it).isBlank() }
             val shouldQueryScreenScraper =
                 needCover || needHero || needLogo || (missingMetadata && (!isPcGame || allowRescrapeScrapedSlots))
             if (!cancelled && screenScraper != null && shouldQueryScreenScraper && shouldContinue()) {

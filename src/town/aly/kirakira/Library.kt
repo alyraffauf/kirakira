@@ -17,6 +17,9 @@ import org.xmlpull.v1.*
 class Library {
     val games = mutableListOf<Entry>()
     val apps = mutableListOf<Entry>()
+
+    fun appForPackage(name: String) = apps.firstOrNull { it.app?.packageName == name }
+
     val systems = mutableListOf<Entry>()
     val warnings = mutableListOf<String>()
     val supportedGamePackages: Set<String>
@@ -179,7 +182,7 @@ class Library {
                 ?.filter { it.isDirectory && SystemCatalog.validId(it.name) }
                 ?.sortedBy { it.name }
                 .orEmpty()
-        val configured = catalog.systems.values.groupBy { it.topDirectory.lowercase() }
+        val configured = catalog.byDirectory()
         fun scanDirectory(directory: File): SystemScan {
             val out = SystemScan()
             // Match case aliases only if the volume agrees, and keep the on-disk spelling for SAF.
@@ -191,11 +194,11 @@ class Library {
                 val folder = File(directory, system.directory.substringAfter('/', ""))
                 readGames(root, folder, system, prefs, parsers, out)
             }
-            if (definitions.isEmpty() && !catalog.systems.containsKey(directory.name)) {
+            if (definitions.isEmpty() && !catalog.defines(directory.name)) {
                 val list = gameList(directory.name, root, directory)
                 if (
                     list != null &&
-                        catalog.systems.keys.none { other ->
+                        !catalog.hasSystem { other ->
                             gameList(other, root)?.let { sameFile(list, it) } == true
                         }
                 ) {
@@ -376,7 +379,7 @@ class Library {
         val byId = hashMapOf<Any, File>()
         val idByFile = hashMapOf<File, Any>()
         val base = directory.toPath()
-        val listedOnly = system.commands.isEmpty()
+        val listedOnly = !system.hasPlayers()
 
         fun register(file: File, fromMetadata: Boolean) {
             val key = foldKey(base, file)

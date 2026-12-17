@@ -37,7 +37,7 @@ object Players {
             } catch (_: ClassCastException) {
                 null
             } ?: return null
-        return saved.takeIf { it.isNotBlank() && system.commands.containsKey(it) }
+        return saved.takeIf { it.isNotBlank() && system.hasPlayer(it) }
     }
 
     fun gameOverride(game: Entry, prefs: SharedPreferences): String? {
@@ -209,7 +209,7 @@ object Players {
     fun packagesForSystem(system: Platform): Set<String> {
         val packages = LinkedHashSet<String>()
         fun addCatalogPackages(key: String) {
-            for (entry in system.catalog.packages[key].orEmpty()) {
+            for (entry in system.launchers(key)) {
                 val pkg = entry.substringBefore('/').trim()
                 if (NowPlaying.isValidPackageName(pkg)) packages.add(pkg)
             }
@@ -218,40 +218,13 @@ object Players {
             if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") continue
             val key = launcherKey(command.launcher)
             addCatalogPackages(key)
-            val sibling =
-                when (key) {
-                    "AZAHAR" -> "AZAHAR-RF"
-                    "AZAHAR-RF" -> "AZAHAR"
-                    else -> null
-                } ?: continue
-            val siblingToken = "%EMULATOR_$sibling%"
-            if (system.commands.values.any { it.launcher == siblingToken }) continue
-            addCatalogPackages(sibling)
         }
         return packages
     }
 
     private fun resolve(pm: PackageManager, system: Platform, command: Platform.Command): ComponentName? {
         val key = launcherKey(command.launcher)
-        val direct =
-            system.catalog.packages[key]
-                .orEmpty()
-                .asSequence()
-                .mapNotNull(ComponentName::unflattenFromString)
-                .firstOrNull { available(pm, it) }
-        if (direct != null) return direct
-        // Preserve automatic Azahar <-> Azahar RF fallback for custom single-Azahar XML configs
-        // while keeping explicit dual-command standalone entries distinct.
-        val sibling =
-            when (key) {
-                "AZAHAR" -> "AZAHAR-RF"
-                "AZAHAR-RF" -> "AZAHAR"
-                else -> null
-            } ?: return null
-        val siblingToken = "%EMULATOR_$sibling%"
-        if (system.commands.values.any { it.launcher == siblingToken }) return null
-        return system.catalog.packages[sibling]
-            .orEmpty()
+        return system.launchers(key)
             .asSequence()
             .mapNotNull(ComponentName::unflattenFromString)
             .firstOrNull { available(pm, it) }
@@ -288,8 +261,9 @@ object Players {
         game: Entry,
         prefs: SharedPreferences = context.getSharedPreferences("kirakira", Context.MODE_PRIVATE),
     ): Intent {
-        game.app?.let {
-            return Intent.makeMainActivity(it.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val app = game.app
+        if (app != null) {
+            return Intent.makeMainActivity(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val file = game.rom ?: throw IOException("Select a game or app")
         val system = requireNotNull(game.system)

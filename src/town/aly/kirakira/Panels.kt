@@ -291,7 +291,7 @@ class Panels(private val home: Home) {
                                     setColor(bubbleTint)
                                 }
                             val glyph =
-                                type.glyphs.drawable(home, option.icon, tint, px(44, scale))
+                                type.drawable(home, option.icon, tint, px(44, scale))
                             val inset = px(12, scale)
                             val box = px(68, scale)
                             val icon =
@@ -404,7 +404,7 @@ class Panels(private val home: Home) {
                 } else if (!home.browser.shelf.add(Shelf.TRAY, item.key)) {
                     val slots = mutableListOf<Choice>()
                     for (key in order) {
-                        val shortcut = home.browser.index[key]
+                        val shortcut = home.browser.find(key)
                         slots.add(
                             Choice(
                                 "swap",
@@ -479,7 +479,7 @@ class Panels(private val home: Home) {
             actions.add(Choice("arrows-out-cardinal", "Move", home::arrange))
         }
         if (item.folder()) {
-            item.system?.takeIf { it.commands.isNotEmpty() }?.let { system ->
+            item.playableSystem()?.let { system ->
                 val playerLabel = Players.systemPlayerName(home, system, home.prefs)
                 actions.add(
                     Choice(
@@ -526,7 +526,7 @@ class Panels(private val home: Home) {
                 )
             }
             actions.add(Choice("folder-open", "Add to folder", { chooseFolder(item) }))
-            if (item.rom != null && item.system != null && item.system.commands.isNotEmpty()) {
+            if (item.rom != null && item.playableSystem() != null) {
                 val playerLabel = Players.playerName(home, item, home.prefs)
                 actions.add(
                     Choice(
@@ -699,7 +699,7 @@ class Panels(private val home: Home) {
                     "squares-four",
                     "Use as folder tile",
                     {
-                        b.shelf.covers.put(b.tab, game.key)
+                        b.shelf.setArtwork(b.tab, game.key)
                         home.updateShelf(b.tab, game.key)
                         home.back()
                     },
@@ -708,7 +708,7 @@ class Panels(private val home: Home) {
                     "game-controller",
                     "Use as folder banner",
                     {
-                        b.shelf.banners.put(b.tab, game.key)
+                        b.shelf.setArtwork(b.tab, game.key, banner = true)
                         home.updateShelf(b.tab, game.key)
                         home.back()
                     },
@@ -717,8 +717,7 @@ class Panels(private val home: Home) {
                     "arrows-clockwise",
                     "Restore original artwork",
                     {
-                        b.shelf.covers.remove(b.tab)
-                        b.shelf.banners.remove(b.tab)
+                        b.shelf.setArtwork(b.tab, null)
                         home.updateShelf(b.tab, game.key)
                         home.back()
                     },
@@ -1007,7 +1006,7 @@ class Panels(private val home: Home) {
                 card.addView(image, coverSize, coverSize)
                 home.loader.execute {
                     if (dismissed.get()) return@execute
-                    val cover = Artwork.decode(home.art.coverFile(item), 640) ?: return@execute
+                    val cover = ImageFiles.decode(home.art.coverFile(item), 640) ?: return@execute
                     if (dismissed.get()) {
                         cover.recycle()
                         return@execute
@@ -1212,7 +1211,7 @@ class Panels(private val home: Home) {
                     if (progress.isNotEmpty()) {
                         add(Choice("trophy", "Achievements  $progress", { badges(item, progress) }))
                     }
-                    if (system.commands.isNotEmpty()) {
+                    if (system.hasPlayers()) {
                         add(Choice("game-controller", "Change emulator", {
                             chooseGameEmulator(item) { details(item) }
                         }))
@@ -1247,7 +1246,7 @@ class Panels(private val home: Home) {
             home.loader.execute {
                 for (i in thumbViews.indices) {
                     if (dismissed.get()) break
-                    val bmp = Artwork.decode(shots[i], thumbMax, lowRam = true) ?: continue
+                    val bmp = ImageFiles.decode(shots[i], thumbMax, lowRam = true) ?: continue
                     if (dismissed.get()) {
                         bmp.recycle()
                         break
@@ -1283,7 +1282,7 @@ class Panels(private val home: Home) {
                     true
                 }
                 code == KeyEvent.KEYCODE_BUTTON_Y -> {
-                    if (system.commands.isNotEmpty()) {
+                    if (system.hasPlayers()) {
                         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                             chooseGameEmulator(item) { details(item) }
                         }
@@ -1417,7 +1416,7 @@ class Panels(private val home: Home) {
                 val closeBtn =
                     circleIconButton(
                         ctx,
-                        type.glyphs.drawable(home, "x-bold", viewerInk, closeGlyph),
+                        type.drawable(home, "x-bold", viewerInk, closeGlyph),
                         closeSize,
                         closeGlyph,
                         0x28ffffff,
@@ -1511,7 +1510,7 @@ class Panels(private val home: Home) {
                     val prevBtn =
                         circleIconButton(
                             ctx,
-                            type.glyphs.drawable(home, "caret-left-bold", viewerInk, navGlyph),
+                            type.drawable(home, "caret-left-bold", viewerInk, navGlyph),
                             navSize,
                             navGlyph,
                             0x66121620,
@@ -1529,7 +1528,7 @@ class Panels(private val home: Home) {
                     val nextBtn =
                         circleIconButton(
                             ctx,
-                            type.glyphs.drawable(home, "caret-right-bold", viewerInk, navGlyph),
+                            type.drawable(home, "caret-right-bold", viewerInk, navGlyph),
                             navSize,
                             navGlyph,
                             0x66121620,
@@ -1620,7 +1619,7 @@ class Panels(private val home: Home) {
             statusView.visibility = View.VISIBLE
             home.loader.execute {
                 if (closed.get() || generation.get() != reqGen) return@execute
-                val bmp = Artwork.decode(file, maxDecode, lowRam = false)
+                val bmp = ImageFiles.decode(file, maxDecode, lowRam = false)
                 if (closed.get() || generation.get() != reqGen) {
                     bmp?.recycle()
                     return@execute
@@ -1733,7 +1732,7 @@ class Panels(private val home: Home) {
                 heading.isAccessibilityHeading = true
                 heading.setPadding(px(36, scale), px(24, scale), px(36, scale), px(18, scale))
                 heading.setCompoundDrawablesRelative(
-                    type.glyphs.drawable(home, "timer-duotone", colors.accentInk, px(48, scale)),
+                    type.drawable(home, "timer-duotone", colors.accentInk, px(48, scale)),
                     null,
                     null,
                     null,
@@ -2193,7 +2192,7 @@ class Panels(private val home: Home) {
                 key.setInputType(
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 )
-                user.setText(home.achievements.account.username())
+                user.setText(home.achievements.username())
                 fields.addView(user)
                 fields.addView(key)
                 b.setTitle("RetroAchievements")
@@ -2313,8 +2312,8 @@ class Panels(private val home: Home) {
                 devPass.setInputType(
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 )
-                user.setText(home.scraper.account.screenScraperUsername())
-                devId.setText(home.scraper.account.screenScraperDevId())
+                user.setText(home.scraper.screenScraperUsername())
+                devId.setText(home.scraper.screenScraperDevId())
                 fields.addView(user)
                 fields.addView(pass)
                 fields.addView(devId)
@@ -2488,6 +2487,15 @@ class Panels(private val home: Home) {
         }
     }
 
+    private fun loadBackdrop(key: String, ready: (Bitmap) -> Unit) {
+        if (!home.browser.loaded()) return
+        val entry = home.browser.find(key) ?: return
+        home.loader.execute {
+            val image = ImageFiles.decode(home.art.heroFile(entry), 800) ?: return@execute
+            home.main.post { ready(image) }
+        }
+    }
+
     fun nowPlaying(initialSelection: Int = 0) {
         val sessions = home.nowPlaying.sessions()
         if (sessions.isEmpty()) {
@@ -2502,7 +2510,7 @@ class Panels(private val home: Home) {
         lateinit var listView: ListView
 
         lateinit var hint: TextView
-        val preview = home.sessionPreviewHost?.let { SessionPreview(home, it, colors, type) }
+        val preview = home.sessionPreviewHost?.let { SessionPreview(::loadBackdrop, it, colors, type) }
         val icons = mutableMapOf<String, Bitmap>()
         fun updateSelection() {
             val current = sessions[selected]
@@ -2599,7 +2607,7 @@ class Panels(private val home: Home) {
                                 val glyphView =
                                     ImageView(ctx).apply {
                                         setImageDrawable(
-                                            type.glyphs.drawable(
+                                            type.drawable(
                                                 home,
                                                 "game-controller",
                                                 iconColor("game-controller"),
@@ -2637,7 +2645,7 @@ class Panels(private val home: Home) {
                             val closeBtn =
                                 ImageView(ctx).apply {
                                     setImageDrawable(
-                                        type.glyphs.drawable(
+                                        type.drawable(
                                             home,
                                             "x-bold",
                                             iconColor("x-bold"),
@@ -2699,14 +2707,14 @@ class Panels(private val home: Home) {
         val scale = panelScale(dialog.context)
         boundWindow(dialog, px(1220, scale))
         for (session in sessions) {
-            val entry = if (home.browser.loaded()) home.browser.index[session.entryKey] else null
+            val entry = if (home.browser.loaded()) home.browser.find(session.entryKey) else null
             val tile = entry?.let(home.art::tile)
             if (tile != null) {
                 icons[session.entryKey] = tile
                 continue
             }
             home.loader.execute {
-                val image = entry?.let { Artwork.decode(home.art.coverFile(it), 384) }
+                val image = entry?.let { ImageFiles.decode(home.art.coverFile(it), 384) }
                     ?: Artwork.appIcon(home, session.packageName)
                     ?: return@execute
                 home.main.post {
@@ -2756,7 +2764,7 @@ class Panels(private val home: Home) {
 
     private fun nowPlayingItemOptions(session: SuspendedGame, parent: AlertDialog, close: () -> Unit) {
         val enhanced = ShizukuBridge.isReadyCached()
-        val liveEntry = if (home.browser.loaded()) home.browser.index[session.entryKey] else null
+        val liveEntry = if (home.browser.loaded()) home.browser.find(session.entryKey) else null
         val options = buildList {
             add(Choice("game-controller", if (session.isRom) "Resume" else "Return to app", {
                 parent.dismiss()

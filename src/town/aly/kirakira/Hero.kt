@@ -82,7 +82,7 @@ class Hero internal constructor(
     // Keep the artwork and labels in one snapshot, never a new title over the previous game.
     private inner class Snapshot {
         val item: Entry? = home.browser.highlighted()
-        val scene: Artwork.Scene? = home.art.current?.takeIf { it.retain() }
+        val scene: Artwork.Scene? = home.art.retainScene()
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
         val subtitle: String = home.subtitle
         val suspended: Boolean = item != null && !item.folder() && home.nowPlaying.isSuspended(item.key)
@@ -97,7 +97,7 @@ class Hero internal constructor(
             collection =
                 if (
                     item != null &&
-                        (home.browser.shelf.custom(home.browser.tab) || home.browser.tab == Browser.SEARCH)
+                        home.browser.customOrSearch()
                 ) home.browser.title()
                 else "",
             nowPlaying = if (wide) NowPlaying.formatStatusPill(home.nowPlaying.sessions()) else "",
@@ -400,7 +400,7 @@ class Hero internal constructor(
                     null,
                 )
             } else {
-                draw.glyphs.draw(c, "folder-open-fill", w / 2, h * .40f, 288f, 0xff4398f4.toInt())
+                draw.glyph(c, "folder-open-fill", w / 2, h * .40f, 288f, 0xff4398f4.toInt())
             }
             val size = if (wide) 84f else 70f
             val baseline = (if (wide) 804f else 724f) + panel.extraHeight * .65f
@@ -408,7 +408,7 @@ class Hero internal constructor(
             val extent = minOf(w - 230, draw.measure(name, size, draw.bold))
             val start = (w - extent - size * 1.25f) / 2
             if (scene != null && scene.backdrop != null) {
-                draw.glyphs.draw(
+                draw.glyph(
                     c,
                     "folder-open",
                     start + size * .5f,
@@ -428,7 +428,7 @@ class Hero internal constructor(
                 val pillMid = subBaseline - subSize * .35f
                 val pillH = if (wide) 29f else 26f
                 val pillColors =
-                    item.system?.let { draw.systemPillColors(it.folder, colors.dark) }
+                    item.system?.folder?.let { draw.systemPillColors(it, colors.dark) }
                 val fillTint =
                     pillColors?.get(0) ?: colors.color(0x88ffffff.toInt(), 0x42242e44)
                 val rimTint =
@@ -581,7 +581,7 @@ class Hero internal constructor(
             return if (
                 wide &&
                     item != null &&
-                    (b.shelf.custom(b.tab) || b.tab == Browser.SEARCH)
+                    b.customOrSearch()
             ) b.title()
             else ""
         }
@@ -685,7 +685,7 @@ class Hero internal constructor(
             val artwork = out.add("art/" + item.key, action + label, 0f, top, w, h, home::details)
             val hasHero =
                 item.hero != null ||
-                    home.art.current?.takeIf { it.item === item }?.backdrop != null
+                    home.art.hasBackdrop(item)
             if (hasHero && item.logo != null) {
                 artwork.hold(if (item.hideLogo) "Show logo" else "Hide logo", home::toggleLogo)
             }
@@ -722,7 +722,7 @@ class Hero internal constructor(
             longPressed = true
             val hasHero =
                 item.hero != null ||
-                    home.art.current?.takeIf { it.item === item }?.backdrop != null
+                    home.art.hasBackdrop(item)
             if (hasHero && item.logo != null) {
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 home.toggleLogo()
@@ -741,8 +741,7 @@ class Hero internal constructor(
             longPressed = false
             pager = null
             entries = null
-            pull.grab()
-            pull.position = 0f
+            pull.snapTo(0f)
             if (active) {
                 home.art.finishHeroPreview()
                 active = false
@@ -769,11 +768,10 @@ class Hero internal constructor(
             c.scale(width / w, height / h)
             val top = panel.statusHeight
             c.clipRect(0f, top, w, h)
-            val paper = home.art.wallpaper
+            val paper = home.art.wallpaperForDraw(hardware = true)
             if (paper == null) {
                 c.drawColor(colors.canvas)
             } else {
-                home.art.wallpaperHardwareDrawn = true
                 painter.bitmap(c, paper, 0f, 0f, w, h, true)
             }
             if (pull.position != 0f) {
@@ -810,7 +808,7 @@ class Hero internal constructor(
             } else {
                 val subtitle =
                     if (item.folder())
-                        item.count.toString() + (if (item.count == 1) " title" else " titles")
+                        item.countLabel()
                     else ""
                 val isSuspended = !item.folder() && home.nowPlaying.isSuspended(item.key)
                 content(

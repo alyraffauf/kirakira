@@ -35,7 +35,7 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         networkIcon(c, network)
         draw.label(c, network.label, margin + 86, y + 14, 40f, ink, draw.bold, LEFT)
         if (extra > 0 && leftEnd - nameEnd > 135) {
-            draw.glyphs.draw(c, "trophy-fill", nameEnd + 61, y, 50f, colors.starGold)
+            draw.glyph(c, "trophy-fill", nameEnd + 61, y, 50f, colors.starGold)
             draw.fit(c, trophies, nameEnd + 98, y + 14, 40f, leftEnd - nameEnd - 126, ink, LEFT)
         }
         if (collection.isNotEmpty()) {
@@ -112,18 +112,18 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         val signal = network.signal
         if (signal == null) {
             val offline = network.access == NetworkStatus.Access.OFFLINE
-            draw.glyphs.draw(c, if (offline) "link-break-bold" else "link-bold", x, y, 52f, tint)
+            draw.glyph(c, if (offline) "link-break-bold" else "link-bold", x, y, 52f, tint)
             return
         }
         if (signal != NetworkStatus.Signal.STRONG) {
-            draw.glyphs.draw(c, "wifi-high-bold", x, y, 52f, Palette.withAlpha(colors.ink, 55))
+            draw.glyph(c, "wifi-high-bold", x, y, 52f, Palette.withAlpha(colors.ink, 55))
             // At 52 units the glyph's arcs are spaced 10 units apart around its bottom dot.
             signalClip.rewind()
             signalClip.addCircle(x, y + 15.5f, 5f + signal.bars * 10f, Path.Direction.CW)
             c.save()
             c.clipPath(signalClip)
         }
-        draw.glyphs.draw(c, "wifi-high-bold", x, y, 52f, tint)
+        draw.glyph(c, "wifi-high-bold", x, y, 52f, tint)
         if (signal != NetworkStatus.Signal.STRONG) c.restore()
     }
 

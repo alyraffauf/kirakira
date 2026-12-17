@@ -339,7 +339,7 @@ object CustomArt {
                         throw IOException("Image has empty dimensions")
                     }
                     val target = fitWithinBounds(width, height, maxW, maxH)
-                    val (tw, th) = Artwork.boundedDecodeSize(target.width, target.height, 1f)
+                    val (tw, th) = ImageFiles.boundedDecodeSize(target.width, target.height, 1f)
                     if (tw != width || th != height) {
                         decoder.setTargetSize(tw, th)
                     }
@@ -419,7 +419,7 @@ object CustomArt {
             )
         val src =
             try {
-                Artwork.decodeCover(file, dims.width, dims.height, lowRam)
+                ImageFiles.decodeCover(file, dims.width, dims.height, lowRam)
             } catch (_: OutOfMemoryError) {
                 null
             } ?: return null

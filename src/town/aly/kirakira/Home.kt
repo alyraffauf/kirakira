@@ -219,7 +219,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val games = browser.contents(entry.key)
         val gridPanel = if (::grid.isInitialized) grid.panel else panelFor(this, hasSecondDisplay())
         val size = TileLayout.forPanel(gridPanel, density, overview = false).capacity()
-        val position = browser.positions.getOrDefault(entry.key, 0)
+        val position = browser.positionFor(entry.key)
         val start = position / size * size
         art.warmFolder(games, start, size)
     }
@@ -252,11 +252,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         density = TileLayout.Density.read(prefs)
         singleScreen = prefs.getBoolean("singleScreen", false)
         swapAB = prefs.getBoolean("swapAB", false)
-        browser.sortOrder =
-            Browser.SortOrder.entries.firstOrNull {
-                it.name == prefs.getString("sortOrder", Browser.SortOrder.TITLE.name)
-            } ?: Browser.SortOrder.TITLE
-        browser.shelf = ShelfStore.read(prefs)
+        browser.restore(prefs, state?.getString(STATE_QUERY).orEmpty())
         if (ShelfStore.lastCorruptBackup) {
             main.post {
                 if (!isDestroyed()) {
@@ -283,7 +279,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
             restoredTab = state.getString(STATE_TAB)
             restoredFocus = state.getString(STATE_FOCUS)
             pendingArtKey = state.getString(STATE_PENDING_ART_KEY)
-            browser.query = state.getString(STATE_QUERY, "").orEmpty()
             pages.restoreState(state)
             val pendingKey = state.getString(STATE_SESSION_KEY).orEmpty()
             val pendingUptime = state.getLong(STATE_SESSION_UPTIME, 0L)
@@ -300,8 +295,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
         }
         prepareUi()
-        achievements = Achievements(this)
-        scraper = Scraper(this)
+        achievements = Achievements(this, browser, main, ::updateProgress, ::message)
+        scraper = Scraper(this, main, ::message) { pages.statusChanged(Page.SCRAPER) }
         immersive(window)
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, ::back)
     }
@@ -348,14 +343,9 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     fun setSortOrder(next: Browser.SortOrder) {
         if (browser.sortOrder == next) return
-        browser.sortOrder = next
+        browser.sortBy(next)
         prefs.edit().putString("sortOrder", next.name).apply()
-        if (browser.loaded()) {
-            val selectedKey = browser.selected()?.key.orEmpty()
-            browser.open(browser.tab)
-            browser.focus(selectedKey)
-            changed()
-        }
+        if (browser.loaded()) changed()
         pages.refresh()
     }
 
@@ -610,7 +600,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         if (reading) {
             pendingEdits.add(key)
         }
-        val item = browser.index[key] ?: return
+        val item = browser.find(key) ?: return
         CustomArt.apply(item, prefs, CustomArt.dir(this))
         art.forget(item)
         browser.refreshFoldersFor(item, force = true)
@@ -873,10 +863,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     density = TileLayout.Density.read(prefs)
                     singleScreen = prefs.getBoolean("singleScreen", false)
                     swapAB = prefs.getBoolean("swapAB", false)
-                    browser.sortOrder =
-                        Browser.SortOrder.entries.firstOrNull {
-                            it.name == prefs.getString("sortOrder", Browser.SortOrder.TITLE.name)
-                        } ?: Browser.SortOrder.TITLE
+                    browser.restore(prefs)
                     appearance =
                         Palette.Mode.entries.firstOrNull {
                             it.name == prefs.getString("appearance", "SYSTEM")
@@ -891,7 +878,6 @@ class Home : Activity(), DisplayManager.DisplayListener {
                             prefs.getString("darkTheme", null),
                             Palette.Theme.KIRAKIRA_DARK,
                         )
-                    browser.shelf = ShelfStore.read(prefs)
                     prepareUi()
                     if (visible) attach()
                     scan()
@@ -1040,7 +1026,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 nowWallMs = System.currentTimeMillis(),
                 requirePaused = requirePaused,
             ) { key ->
-                if (browser.loaded()) browser.index[key] else null
+                if (browser.loaded()) browser.find(key) else null
             }
         if (recorded != null) {
             onSessionRecorded(recorded)
@@ -1077,7 +1063,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val session = sessionTracker.active
         val returningKey = session?.key
         if (session?.paused == true && browser.loaded()) {
-            val entry = browser.index[session.key]
+            val entry = browser.find(session.key)
             val banner = companion?.takeIf { it.item.key == session.key }?.transitionBanner()
             if (entry != null) gameTransition.returnHome(grid, hero, entry, banner ?: art.tile(entry))
         }
@@ -1154,7 +1140,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     restoredTab = null
                     restoredFocus = null
                 }
-                val firstTray = !browser.shelf.rows.containsKey(Shelf.TRAY)
+                val firstTray = !browser.hasSavedTray()
                 // Replay edits made while the worker was scanning before building folder art once.
                 if (pendingEdits.isNotEmpty() || pendingScraped.isNotEmpty()) {
                     val customDir = CustomArt.dir(this)
@@ -1508,7 +1494,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             art.select(item, next, preview.panel)
         }
         if (item != null && item.folder()) {
-            subtitle = item.count.toString() + if (item.count == 1) " title" else " titles"
+            subtitle = item.countLabel()
         }
         art.loadPage(browser, stride)
         main.removeCallbacks(warmFolder)
@@ -1524,23 +1510,19 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun focusTray(index: Int) {
         tool = -1
         emptyTrayFocused = false
-        browser.quick = index
+        browser.focusTray(index)
         changed()
     }
 
     fun saveTray() {
         browser.refreshTray()
-        if (browser.tray.isNotEmpty()) emptyTrayFocused = false
+        if (browser.hasShortcuts()) emptyTrayFocused = false
         ShelfStore.save(prefs, browser.shelf)
         changed()
     }
 
     fun shiftTray(delta: Int) {
-        val previous = browser.quick
-        val next = Math.floorMod(previous + delta, browser.tray.size)
-        Collections.swap(browser.tray, previous, next)
-        browser.quick = next
-        browser.shelf.reorder(Shelf.TRAY, browser.tray)
+        browser.shiftTray(delta)
         saveTray()
     }
 
@@ -1719,7 +1701,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             return
         }
         if (delta > 1 && browser.bottomRow() && !browser.moving()) {
-            if (browser.tray.isNotEmpty()) {
+            if (browser.hasShortcuts()) {
                 focusTray(grid.nearestShortcut())
                 return
             } else if (browser.selected() != null) {
@@ -1782,7 +1764,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val item = browser.highlighted()
         val hasHero =
             item != null &&
-                (item.hero != null || art.current?.takeIf { it.item === item }?.backdrop != null)
+                (item.hero != null || art.hasBackdrop(item))
         if (item == null || !hasHero || item.logo == null) return
         item.hideLogo = !item.hideLogo
         prefs.edit().putBoolean("hideLogo/" + item.key, item.hideLogo).apply()
@@ -1795,7 +1777,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun star(target: Entry) {
-        val item = browser.index[target.key]
+        val item = browser.find(target.key)
         if (item == null || item.folder()) return
         Library.setFavorite(item, prefs, !item.favorite)
         browser.refreshFoldersFor(item)
@@ -1830,7 +1812,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             drop(true)
             return
         }
-        if (browser.items.isEmpty() && !browser.inTray()) {
+        if (browser.empty() && !browser.inTray()) {
             pages.menu()
             return
         }
@@ -1851,7 +1833,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun launchFresh(item: Entry) {
         if (item.folder() || launching) return
         launching = true
-        gameTransition.launch(this, grid, hero, item)
+        gameTransition.launch(art, grid, hero, item)
         val autoClose = item.rom != null && NowPlaying.autoClosePrevious(prefs)
         val closeCompanions = NowPlaying.closeCompanionOnQuit(prefs)
         // Serialize launches with kills/probes on processWorker so an in-flight kill never races a new launch.
@@ -1917,7 +1899,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun resumeSuspended(session: SuspendedGame) {
         if (launching) return
         launching = true
-        gameTransition.launch(this, grid, hero, browser.index[session.entryKey])
+        gameTransition.launch(art, grid, hero, browser.find(session.entryKey))
         try {
             processWorker.execute {
                 val alive =
@@ -1936,7 +1918,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                             launching = false
                             if (isDestroyed() || !visible) return@post
                             val liveEntry =
-                                if (browser.loaded()) browser.index[session.entryKey] else null
+                                if (browser.loaded()) browser.find(session.entryKey) else null
                             if (confirmedDead || resumeIntent == null) {
                                 gameTransition.cancel()
                                 nowPlaying.removeIfGeneration(session.entryKey, session.generation)
@@ -2334,7 +2316,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         val out = ArrayList<ResolvedExternalTask>()
         for ((pkg, tasks) in tasksByPackage) {
             val candidates = candidatesByPackage[pkg].orEmpty()
-            val appEntry = library.apps.firstOrNull { it.app?.packageName == pkg }
+            val appEntry = library.appForPackage(pkg)
             if (candidates.isEmpty() && pkg !in library.supportedGamePackages) continue
             val best = SystemTracking.findBestMatch(tasks, candidates)
             val task = best?.first ?: tasks.first()
@@ -2531,7 +2513,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             nowPlaying.recordLaunch(
                 entryKey = item.key,
                 title = item.title,
-                systemLabel = item.system?.label.orEmpty(),
+                systemLabel = item.systemLabel(),
                 packageName = player,
                 componentName = component.flattenToString(),
                 playerName = playerLabel,
@@ -2613,7 +2595,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun scrapeGame(target: Entry) {
-        val item = browser.index[target.key] ?: target
+        val item = browser.find(target.key) ?: target
         scraper.scrapeSingle(item) { entry, result ->
             applyScrapeResult(entry, result, showFeedback = true)
         }
@@ -2648,14 +2630,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
         var artChanged = false
         if (
             result.coverUpdated &&
-                (target.originalCover == null || scraper.store.isScrapedFile(target.originalCover))
+                scraper.canReplace(target.originalCover)
         ) {
             target.originalCover = result.cover
             artChanged = true
         }
         if (
             result.heroUpdated &&
-                (target.originalHero == null || scraper.store.isScrapedFile(target.originalHero))
+                scraper.canReplace(target.originalHero)
         ) {
             target.originalHero = result.hero
             artChanged = true
@@ -2665,7 +2647,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         if (
             result.logoUpdated &&
-                (target.logo == null || scraper.store.isScrapedFile(target.logo))
+                scraper.canReplace(target.logo)
         ) {
             target.logo = result.logo
         }
@@ -2678,7 +2660,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         showFeedback: Boolean,
     ) {
         val customDir = CustomArt.dir(this)
-        val live = browser.index[entry.key] ?: entry
+        val live = browser.find(entry.key) ?: entry
         applyScrapeToEntry(live, result, customDir)
         if (reading && result.anyUpdated) {
             val prev = pendingScraped[entry.key]

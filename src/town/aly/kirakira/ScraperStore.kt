@@ -108,7 +108,7 @@ class ScraperStore(baseDir: File) {
                 }
             for (game in root.keys()) {
                 val obj = root.optJSONObject(game) ?: continue
-                val fields = SCRAPED_META_FIELDS.mapNotNull { field ->
+                val fields = Entry.SCRAPED_META_FIELDS.mapNotNull { field ->
                     val value = (obj.opt(field) as? String)?.trim().orEmpty()
                     if (value.isEmpty()) null else field to value
                 }
@@ -141,7 +141,7 @@ class ScraperStore(baseDir: File) {
         fields: Map<String, String>,
     ): Map<String, String> {
         val file = metadataFile(systemFolder, relativePath)
-        val filtered = filterScrapedFields(fields)
+        val filtered = Entry.filterScrapedFields(fields)
         if (filtered.isEmpty()) return emptyMap()
         synchronized(metaLock) {
             val record =
@@ -165,20 +165,9 @@ class ScraperStore(baseDir: File) {
         const val MEDIA_DIR = "scraped_media"
         const val META_DIR = "scraped_meta"
         private const val MAX_LEGACY_BYTES = 32 * 1024 * 1024
-        private const val MAX_RECORD_BYTES = Scraper.MAX_API_BYTES
+        private const val MAX_RECORD_BYTES = 4 * 1024 * 1024
 
         private val SUPPORTED_EXTENSIONS = listOf("png", "jpg", "jpeg", "webp")
-
-        val SCRAPED_META_FIELDS =
-            setOf(
-                "desc",
-                "genre",
-                "developer",
-                "publisher",
-                "releasedate",
-                "rating",
-                "players",
-            )
 
         fun normalizeExtension(ext: String): String? =
             when (ext.trim().lowercase(Locale.ROOT).removePrefix(".")) {
@@ -188,18 +177,6 @@ class ScraperStore(baseDir: File) {
                 "webp" -> "webp"
                 else -> null
             }
-
-        fun filterScrapedFields(fields: Map<String, String>): Map<String, String> {
-            if (fields.isEmpty()) return emptyMap()
-            val out = LinkedHashMap<String, String>(fields.size)
-            for ((k, v) in fields) {
-                if (k in SCRAPED_META_FIELDS) {
-                    val trimmed = v.trim()
-                    if (trimmed.isNotEmpty()) out[k] = trimmed
-                }
-            }
-            return out
-        }
 
         fun relativePathFor(entry: Entry): String {
             val system = entry.system

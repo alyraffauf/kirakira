@@ -86,7 +86,7 @@ object FolderArt {
         }
 
         val avoid = if (entries.size == 1) null else folder.cover
-        val part = folder.system?.defaultBanner.orEmpty()
+        val part = folder.bannerHint()
         if (part.isNotEmpty()) {
             for (e in entries) {
                 val art = boxArt(e) ?: continue

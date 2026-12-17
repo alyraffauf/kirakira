@@ -41,8 +41,8 @@ internal constructor(
         context: Context
     ) : this(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
-        Companion::keystoreEncrypt,
-        Companion::keystoreDecrypt,
+        Keys::keystoreEncrypt,
+        Keys::keystoreDecrypt,
     )
 
     fun hasSteamGridDb(): Boolean =
@@ -189,7 +189,36 @@ internal constructor(
         }
     }
 
-    companion object {
+    internal data class LoadedCredentials(
+        val sgdbKey: String?,
+        val ssCreds: ScreenScraperCredentials?,
+        val warning: String?,
+    )
+
+    internal fun loadCredentials(): LoadedCredentials {
+        var sgdbKey: String? = null
+        var ssCreds: ScreenScraperCredentials? = null
+        val warnings = ArrayList<String>(2)
+        try {
+            sgdbKey = steamGridDbKey()
+        } catch (_: KeystoreException) {
+            warnings.add("SteamGridDB sign-in expired. Please reconnect.")
+        }
+        try {
+            ssCreds = screenScraper()
+        } catch (_: KeystoreException) {
+            warnings.add("ScreenScraper sign-in expired. Please reconnect.")
+        }
+        val warning =
+            when (warnings.size) {
+                2 -> "Scraper credentials expired. Please reconnect."
+                1 -> warnings[0]
+                else -> null
+            }
+        return LoadedCredentials(sgdbKey = sgdbKey, ssCreds = ssCreds, warning = warning)
+    }
+
+    companion object Keys {
         private const val PREFS_NAME = "scraper_account"
         private const val ALIAS = "kirakira.scraper.v1"
 

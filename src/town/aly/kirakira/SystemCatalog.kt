@@ -20,6 +20,14 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
     internal val profiles = mutableMapOf<String, JSONObject>()
     val warnings = mutableListOf<String>()
 
+    internal fun launchers(key: String): List<String> = packages[key].orEmpty()
+
+    internal fun byDirectory() = systems.values.groupBy { it.topDirectory.lowercase() }
+
+    internal fun defines(name: String) = systems.containsKey(name)
+
+    internal fun hasSystem(matches: (String) -> Boolean) = systems.keys.any(matches)
+
     internal fun profile(folder: String): JSONObject? =
         profiles[folder] ?: PROFILE_ALIASES[folder]?.let(profiles::get)
 

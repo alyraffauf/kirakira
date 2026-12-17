@@ -12,7 +12,7 @@ object TileMotionTest {
         }
         val spring = TileMotion.spring(elapsed)
         result[selected] = Pose(lift(spring), zoom(elapsed, spring))
-        for (tile in departures) {
+        forEachDeparture { tile ->
             check(result[tile.index] == null) { "Two copies of tile ${tile.index}" }
             val decay = tile.remaining(elapsed)
             result[tile.index] = Pose(tile.lift * decay, tile.zoom * decay)
@@ -48,6 +48,9 @@ object TileMotionTest {
             check(motion.row(3, TileMotion.HOP.toLong()).take(3).all { it == Pose(0f, 0f) }) {
                 "Returning a tile to the cached page would change its geometry"
             }
+            check(motion.finishDepartures())
+            check(!motion.finishDepartures() && !motion.hasDepartures())
+            motion.move(0, 0, jump = false)
             motion.move(1, 8, jump = true)
             check(motion.row(1, 0).all { abs(it.lift) < .00001f && abs(it.zoom) < .00001f }) {
                 "A different page inherited the old row's motion"

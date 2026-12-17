@@ -303,6 +303,8 @@ object ActivityLog {
  * Coordinates a single active play session across Home and Companion without double-counting.
  */
 class SessionTracker {
+    fun flushedMs(trackerId: Long): Long = active?.takeIf { it.id == trackerId }?.flushedMs ?: 0L
+
     data class Active(
         val id: Long,
         val key: String,

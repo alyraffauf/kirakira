@@ -38,6 +38,16 @@ class Entry {
     var playtime = 0L
     var playCount = 0
 
+    fun playableSystem(): Platform? = system?.takeIf { it.hasPlayers() }
+
+    fun systemLabel() = system?.label ?: ""
+
+    fun bannerHint() = system?.defaultBanner ?: ""
+
+    fun isSteamGame() = system?.folder.equals("steam", ignoreCase = true)
+
+    fun countLabel() = "$count " + if (count == 1) "title" else "titles"
+
     fun folder(): Boolean = app == null && rom == null
 
     fun captureOriginalArtwork() {
@@ -80,7 +90,7 @@ class Entry {
 
     internal fun withScrapedMetadata(extra: Map<String, String>): Map<String, String> {
         val updates =
-            ScraperStore.filterScrapedFields(extra).filterKeys { curatedMetadata[it].isNullOrBlank() }
+            filterScrapedFields(extra).filterKeys { curatedMetadata[it].isNullOrBlank() }
         return if (updates.isEmpty()) metadata else metadata + updates
     }
 
@@ -98,6 +108,29 @@ class Entry {
     }
 
     companion object {
+        internal val SCRAPED_META_FIELDS =
+            setOf(
+                "desc",
+                "genre",
+                "developer",
+                "publisher",
+                "releasedate",
+                "rating",
+                "players",
+            )
+
+        internal fun filterScrapedFields(fields: Map<String, String>): Map<String, String> {
+            if (fields.isEmpty()) return emptyMap()
+            val out = LinkedHashMap<String, String>(fields.size)
+            for ((k, v) in fields) {
+                if (k in SCRAPED_META_FIELDS) {
+                    val trimmed = v.trim()
+                    if (trimmed.isNotEmpty()) out[k] = trimmed
+                }
+            }
+            return out
+        }
+
         const val APP_PREFIX = "app:"
 
         fun app(packageName: String, className: String, title: String): Entry =

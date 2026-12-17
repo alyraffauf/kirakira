@@ -52,6 +52,25 @@ internal constructor(
     val label = portrait?.second ?: folder.uppercase()
     var preferred: String? = null
 
+    fun hasPlayers() = commands.isNotEmpty()
+
+    fun hasPlayer(label: String) = commands.containsKey(label)
+
+    fun achievementId(fallback: (String) -> Int) = if (consoleId != 0) consoleId else fallback(folder)
+
+    /** A standalone Azahar install can serve the other variant unless both are configured. */
+    internal fun launchers(key: String): List<String> {
+        val direct = catalog.launchers(key)
+        val sibling =
+            when (key) {
+                "AZAHAR" -> "AZAHAR-RF"
+                "AZAHAR-RF" -> "AZAHAR"
+                else -> return direct
+            }
+        if (commands.values.any { it.launcher == "%EMULATOR_$sibling%" }) return direct
+        return direct + catalog.launchers(sibling)
+    }
+
     internal fun supportsExtension(ext: String): Boolean =
         ext.lowercase().removePrefix(".") in extensions
 

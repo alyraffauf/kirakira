@@ -74,8 +74,7 @@ class Grid internal constructor(
     private val tightenFocus = Runnable {
         if (focusTight && width > 0 && height > 0) {
             // Return settled tiles to the cached page in the same frame we shrink the child.
-            if (selection.motion.departures.isNotEmpty()) {
-                selection.motion.departures.clear()
+            if (selection.finishDepartures()) {
                 invalidate()
                 focus.invalidate()
             }
@@ -87,7 +86,7 @@ class Grid internal constructor(
         colors = home.palette
         this.browser = home.browser
         draw = Studio(context)
-        tray = QuickTray(home, draw, logicalWidth, logicalHeight)
+        tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, logicalWidth, logicalHeight, colors)
         selection = TileFocus(draw, colors)
         setWillNotDraw(false)
         focus =
@@ -134,7 +133,7 @@ class Grid internal constructor(
     }
 
     fun nearestShortcut(): Int =
-        tray.closest(if (browser.items.isEmpty()) logicalWidth / 2 else x(browser.cursor))
+        tray.closest(if (browser.empty()) logicalWidth / 2 else x(browser.cursor))
 
     fun navColumns(): Int = browser.columns
 
@@ -340,7 +339,7 @@ class Grid internal constructor(
         val end = pageEnd(start, browser.capacity(), browser.items.size)
         val focused = home.tool < 0 && !browser.inTray() && !home.emptyTrayFocused
         for (i in start until end) {
-            if (focused && (i == browser.cursor || selection.motion.departing(i) != null)) continue
+            if (focused && (i == browser.cursor || selection.departing(i) != null)) continue
             if (dx != 0f && abs(x(i) + dx - logicalWidth / 2) > logicalWidth / 2 + tile * .7f)
                 continue
             if (arriving) {
@@ -366,10 +365,9 @@ class Grid internal constructor(
         var rightX = if (tight) selection.toX else maxOf(selection.fromX, selection.toX)
         var topY = if (tight) selection.toY else minOf(selection.fromY, selection.toY)
         var bottomY = if (tight) selection.toY else maxOf(selection.fromY, selection.toY)
-        val departures = selection.motion.departures
-        for (n in departures.indices) {
-            val depart = departures[n].index
-            if (depart !in browser.items.indices) continue
+        selection.forEachDeparture { tileMotion ->
+            val depart = tileMotion.index
+            if (depart !in browser.items.indices) return@forEachDeparture
             val dx = x(depart)
             val dy = y(depart)
             leftX = minOf(leftX, dx)
@@ -409,15 +407,14 @@ class Grid internal constructor(
             return
         val elapsed = selection.elapsed(drawingTime, dragging)
         val press = if (heldIndex == browser.cursor && !dragging) .935f else 1f
-        val departures = selection.motion.departures
-        for (n in departures.indices) {
-            val depart = departures[n].index
-            if (depart !in browser.items.indices) continue
+        selection.forEachDeparture { tileMotion ->
+            val depart = tileMotion.index
+            if (depart !in browser.items.indices) return@forEachDeparture
             if (arriving) {
                 c.save()
                 enter(c, x(depart), y(depart))
             }
-            selection.settle(c, tile, elapsed, departures[n]) { game(c, depart, it) }
+            selection.settle(c, tile, elapsed, tileMotion) { game(c, depart, it) }
             if (arriving) c.restore()
         }
         c.save()
@@ -435,7 +432,7 @@ class Grid internal constructor(
 
     private fun toolX(i: Int) = logicalWidth / 2 + (i - 3) * toolStep
 
-    fun nearestTool(): Int = if (browser.items.isEmpty()) 0 else toolAt(x(browser.cursor))
+    fun nearestTool(): Int = if (browser.empty()) 0 else toolAt(x(browser.cursor))
 
     private fun toolAt(x: Float): Int {
         for (i in 0 until 6) {
@@ -523,13 +520,13 @@ class Grid internal constructor(
             val baseSize = (if (i == 3) 82 else if (i == 0 || i == 6) 65 else 68).toFloat()
             val iconSize = if (focusedTool) baseSize * (1f + .11f * toolBounce) else baseSize
             val iconY = if (focusedTool) 64f - 3.5f * toolBounce else 64f
-            draw.glyphs.draw(c, name, x, iconY, iconSize, colors.toolbar[i])
+            draw.glyph(c, name, x, iconY, iconSize, colors.toolbar[i])
         }
         c.restore()
     }
 
     private fun game(c: Canvas, index: Int, zoom: Float) {
-        val item = browser.items[index]
+        val item = browser.itemAt(index)
         val x = x(index)
         val y = y(index)
         val r = tile * .5f * zoom
@@ -569,14 +566,7 @@ class Grid internal constructor(
                 cachedTitleFitted = if (width > max) size * maxOf(.70f, max / width) else size
                 cachedTitleText =
                     if (width > max) {
-                        draw.text.textSize = cachedTitleFitted
-                        android.text.TextUtils.ellipsize(
-                                item.title,
-                                draw.text,
-                                max,
-                                android.text.TextUtils.TruncateAt.END,
-                            )
-                            .toString()
+                        draw.ellipsize(item.title, cachedTitleFitted, max)
                     } else item.title
                 cachedTitleX = logicalWidth / 2f
             } else {
@@ -591,14 +581,7 @@ class Grid internal constructor(
                     if (rawWidth > available) size * maxOf(.70f, available / rawWidth) else size
                 cachedTitleText =
                     if (rawWidth > available) {
-                        draw.text.textSize = cachedTitleFitted
-                        android.text.TextUtils.ellipsize(
-                                item.title,
-                                draw.text,
-                                available,
-                                android.text.TextUtils.TruncateAt.END,
-                            )
-                            .toString()
+                        draw.ellipsize(item.title, cachedTitleFitted, available)
                     } else item.title
             }
         }
@@ -789,7 +772,7 @@ class Grid internal constructor(
             val local = i - start
             val row = local / browser.columns
             val col = local % browser.columns
-            val e = browser.items[i]
+            val e = browser.itemAt(i)
             val cx = x(i)
             val cy = y(i)
             if (moving) {
@@ -868,7 +851,7 @@ class Grid internal constructor(
                 logicalHeight,
                 { home.toolbar(-1) },
             )
-        } else if (browser.tray.isEmpty() && browser.selected() != null) {
+        } else if (!browser.hasShortcuts() && browser.selected() != null) {
             out.add(
                     "add",
                     "Shortcut options",
@@ -881,7 +864,7 @@ class Grid internal constructor(
                 .selected(home.emptyTrayFocused)
         } else {
             for (i in 0 until browser.tray.size) {
-                entry(out, browser.tray[i], true, i, tray.x(i), tray.y, tray.step / 2)
+                entry(out, browser.shortcutAt(i), true, i, tray.x(i), tray.y, tray.step / 2)
             }
         }
     }
@@ -984,9 +967,7 @@ class Grid internal constructor(
 
     private fun key(c: Canvas, x: Float, y: Float, key: String, title: String) {
         val color = colors.ink
-        draw.text.typeface = draw.regular
-        draw.text.setTextSize(30f)
-        val l = x - (draw.text.measureText(title) + 55) / 2
+        val l = x - (draw.measure(title, 30f, draw.regular) + 55) / 2
         c.drawCircle(
             l + 20,
             y,
@@ -1112,8 +1093,7 @@ class Grid internal constructor(
         touch.stop()
         clearPress()
         finishPreview()
-        pull.grab()
-        pull.position = 0f
+        pull.snapTo(0f)
         translateFocus(0f, 0f)
         if (dragging) {
             dragging = false
@@ -1134,7 +1114,7 @@ class Grid internal constructor(
         }
         if (index < 0) return
         home.tool = -1
-        browser.quick = -1
+        browser.focusTray(-1)
         browser.go(index)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (browser.sortable() && browser.items.size > 1) {
@@ -1276,7 +1256,7 @@ class Grid internal constructor(
                 } else {
                     home.drop(true)
                 }
-            } else if (browser.tray.isEmpty()) {
+            } else if (!browser.hasShortcuts()) {
                 if (abs(x - logicalWidth / 2) < 68 && browser.selected() != null) {
                     home.panels.organize()
                 }

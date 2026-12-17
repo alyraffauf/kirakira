@@ -8,7 +8,20 @@ internal class TileMotion {
         fun remaining(elapsed: Long) = 1f - Motion.smooth(Motion.progress(age + elapsed, 145))
     }
 
-    val departures = ArrayList<Departure>()
+    private val departures = ArrayList<Departure>()
+
+    fun hasDepartures() = departures.isNotEmpty()
+
+    fun finishDepartures(): Boolean {
+        if (departures.isEmpty()) return false
+        departures.clear()
+        return true
+    }
+
+    inline fun forEachDeparture(visit: (Departure) -> Unit) {
+        for (i in departures.indices) visit(departures[i])
+    }
+
     private var index = -1
     private var initialLift = 0f
     private var initialZoom = 0f

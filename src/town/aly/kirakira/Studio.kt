@@ -8,7 +8,7 @@ import kotlin.math.abs
 
 /** Drawing primitives in display pixels, shared by both panels. */
 class Studio(context: Context) {
-    val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     val pen = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val regular: Typeface
     val bold: Typeface
@@ -17,8 +17,23 @@ class Studio(context: Context) {
     private val rect = RectF()
     private var hingeShader: Shader? = null
     private var hingeTheme: Palette.Theme? = null
-    val glyphs = Glyphs(context)
-    internal val systemTile = SystemTile(this)
+    private val glyphs = Glyphs(context)
+    private val systemTile = SystemTile(this)
+
+    fun glyph(c: Canvas, name: String, x: Float, y: Float, size: Float, color: Int) =
+        glyphs.draw(c, name, x, y, size, color)
+
+    fun drawable(context: Context, name: String, color: Int, size: Int) =
+        glyphs.drawable(context, name, color, size)
+
+    fun portrait(c: Canvas, system: Platform) = glyphs.system(c, system)
+
+    fun ellipsize(value: String, size: Float, width: Float): String {
+        text.typeface = bold
+        text.letterSpacing = -.012f
+        text.textSize = size
+        return TextUtils.ellipsize(value, text, width, TextUtils.TruncateAt.END).toString()
+    }
 
     init {
         val faces = typefaces(context.applicationContext)

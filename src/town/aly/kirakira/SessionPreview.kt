@@ -15,7 +15,7 @@ import android.widget.TextView
 
 /** Temporary artwork on the opposite display. Never move the library cursor. */
 internal class SessionPreview(
-    private val home: Home,
+    private val loadBackdrop: (String, (Bitmap) -> Unit) -> Unit,
     private val host: FrameLayout,
     colors: Palette,
     type: Studio,
@@ -65,13 +65,9 @@ internal class SessionPreview(
         if (selected != session.entryKey) {
             selected = session.entryKey
             backdrop.setImageDrawable(null)
-            val entry = if (home.browser.loaded()) home.browser.index[session.entryKey] else null
-            if (session.isRom && entry != null) {
-                home.loader.execute {
-                    val image = Artwork.decode(home.art.heroFile(entry), 800) ?: return@execute
-                    home.main.post {
-                        if (selected == session.entryKey) backdrop.setImageBitmap(image)
-                    }
+            if (session.isRom) {
+                loadBackdrop(session.entryKey) { image ->
+                    if (selected == session.entryKey) backdrop.setImageBitmap(image)
                 }
             }
         }

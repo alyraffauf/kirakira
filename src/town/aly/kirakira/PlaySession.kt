@@ -51,7 +51,8 @@ object PlaySession {
             Mode.COMPANION,
             Mode.AUTO -> edit.remove("dual/" + item.key)
         }
-        item.app?.legacyKey?.let { edit.remove("dual/$it") }
+        val legacy = item.app?.legacyKey
+        if (legacy != null) edit.remove("dual/$legacy")
         edit.apply()
     }
 

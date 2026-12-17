@@ -126,10 +126,10 @@ class Companion : Activity() {
                 val glass = if (needsGlass) material.glass(false) else null
                 val banner =
                     Artwork.decodeEntryHero(item, 1280, 774, true)
-                        ?: Artwork.decodeCover(home.art.heroFile(item), 1280, 774, true)
+                        ?: ImageFiles.decodeCover(home.art.heroFile(item), 1280, 774, true)
                 val cover =
                     Artwork.decodeEntryCover(item, 280, true)
-                        ?: Artwork.decode(home.art.coverFile(item), 280, true)
+                        ?: ImageFiles.decode(home.art.coverFile(item), 280, true)
                 if (banner != null) {
                     banner.prepareToDraw()
                 }
@@ -197,7 +197,7 @@ class Companion : Activity() {
                 nowWallMs = System.currentTimeMillis(),
                 requirePaused = false,
             ) { key ->
-                if (home.browser.loaded()) home.browser.index[key] else null
+                if (home.browser.loaded()) home.browser.find(key) else null
             }
         if (recorded != null) {
             home.onSessionRecorded(recorded)
@@ -497,7 +497,7 @@ class Companion : Activity() {
         val type = view.draw
         val side = ((view.panel.inset + 68) * scale).roundToInt()
         val sessionElapsed = maxOf(0L, SystemClock.uptimeMillis() - started)
-        val flushed = home.sessionTracker.active?.takeIf { it.id == trackerId }?.flushedMs ?: 0L
+        val flushed = home.sessionTracker.flushedMs(trackerId)
         val pendingDelta = maxOf(0L, sessionElapsed - flushed)
         val totalPlaytimeMs = PlaySession.playtime(item, home.prefs) + pendingDelta
         val emulatorName = if (item.rom != null) Players.playerName(home, item) else ""
@@ -711,7 +711,7 @@ class Companion : Activity() {
             controlButton(
                 "Prev",
                 "Previous page",
-                type.glyphs.drawable(this, "caret-left-bold", colors.ink, px(34)),
+                type.drawable(this, "caret-left-bold", colors.ink, px(34)),
                 true,
             ) {
                 stepManualPage(-1)
@@ -732,7 +732,7 @@ class Companion : Activity() {
             controlButton(
                 "2×",
                 "Zoom in",
-                type.glyphs.drawable(this, "magnifying-glass", colors.ink, px(34)),
+                type.drawable(this, "magnifying-glass", colors.ink, px(34)),
                 true,
             ) {
                 manualPageView?.toggleZoom()
@@ -741,7 +741,7 @@ class Companion : Activity() {
             controlButton(
                 "Next",
                 "Next page",
-                type.glyphs.drawable(this, "caret-right-bold", colors.ink, px(34)),
+                type.drawable(this, "caret-right-bold", colors.ink, px(34)),
                 false,
             ) {
                 stepManualPage(1)
@@ -985,7 +985,7 @@ class Companion : Activity() {
                         SuspendedGame(
                             entryKey = item.key,
                             title = item.title,
-                            systemLabel = item.system?.label.orEmpty(),
+                            systemLabel = item.systemLabel(),
                             packageName = pkg,
                             componentName = "",
                             playerName = item.title,
@@ -1028,7 +1028,7 @@ class Companion : Activity() {
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 isAccessibilityHeading = true
                 setCompoundDrawablesRelative(
-                    type.glyphs.drawable(
+                    type.drawable(
                         this@Companion,
                         if (entry.favorite) "heart-fill" else "heart",
                         0xffff7694.toInt(),

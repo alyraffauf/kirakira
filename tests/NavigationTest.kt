@@ -96,6 +96,9 @@ object NavigationTest {
         check(slide.position == 0f)
         slide.settle(811f, 410L)
         check(!slide.animate(411L, false) && slide.position == 811f)
+        slide.settle(0f, 500L)
+        slide.snapTo(400f)
+        check(!slide.animate(600L, true) && slide.position == 400f)
         println("System order, same-row navigation, page drags and drawer movement passed")
     }
 

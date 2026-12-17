@@ -58,7 +58,7 @@ internal class LauncherPages(private val home: Home) {
         get() = home.prefs.getBoolean(CompanionLight.DIM, true)
 
     val account
-        get() = home.achievements.account.username()
+        get() = home.achievements.username()
 
     val selectedTheme: Palette.Theme
         get() =
@@ -338,7 +338,7 @@ internal class LauncherPages(private val home: Home) {
                             home.scrapeMissingArtwork()
                         }
                     },
-                    if (home.scraper.account.hasSteamGridDb()) {
+                    if (home.scraper.hasSteamGridDb()) {
                         PageItem(
                             "check-fat-duotone",
                             "SteamGridDB  ·  Connected",
@@ -351,10 +351,10 @@ internal class LauncherPages(private val home: Home) {
                             select = home.panels::steamGridDbSignin,
                         )
                     },
-                    if (home.scraper.account.hasScreenScraper()) {
+                    if (home.scraper.hasScreenScraper()) {
                         PageItem(
                             "check-fat-duotone",
-                            "ScreenScraper  ·  ${home.scraper.account.screenScraperUsername()}",
+                            "ScreenScraper  ·  ${home.scraper.screenScraperUsername()}",
                             select = home.panels::screenScraperManage,
                         )
                     } else {

@@ -32,7 +32,7 @@ class AppDrawer(
         val appIndex = current.indexIn(apps)
         if (appIndex >= 0) return !apps[appIndex].folder()
         val trayIndex = current.indexIn(activity.home.browser.tray)
-        return trayIndex >= 0 && !activity.home.browser.tray[trayIndex].folder()
+        return trayIndex >= 0 && !activity.home.browser.shortcutAt(trayIndex).folder()
     }
 
     fun refreshApps() {
@@ -90,8 +90,8 @@ class AppDrawer(
 
     fun render(c: Canvas) {
         view.drawHinge(c)
-        draw.glyphs.draw(c, "arrow-left-bold", 100f, 64f, 62f, 0xff9ab6d7.toInt())
-        draw.glyphs.draw(c, "squares-four-fill", 572f, 64f, 58f, 0xffb28cff.toInt())
+        draw.glyph(c, "arrow-left-bold", 100f, 64f, 62f, 0xff9ab6d7.toInt())
+        draw.glyph(c, "squares-four-fill", 572f, 64f, 58f, 0xffb28cff.toInt())
         draw.label(c, "Apps", 617f, 79f, 43f, colors.ink, draw.bold, Paint.Align.LEFT)
         if (apps.isEmpty()) {
             draw.center(c, "No apps available", 640f, 444f + extra / 2, 44f, colors.muted)
@@ -148,8 +148,8 @@ class AppDrawer(
     }
 
     private fun footer(c: Canvas, neighbor: Int, fraction: Float) {
-        draw.glyphs.draw(c, "caret-left-bold", 100f, 748f, 46f, colors.muted)
-        draw.glyphs.draw(c, "caret-right-bold", 1180f, 748f, 46f, colors.muted)
+        draw.glyph(c, "caret-left-bold", 100f, 748f, 46f, colors.muted)
+        draw.glyph(c, "caret-right-bold", 1180f, 748f, 46f, colors.muted)
         val current = pages.page()
         if (pages.pages > 20) {
             val nearest = if (fraction > .5f) neighbor else current
@@ -202,7 +202,7 @@ class AppDrawer(
             val heldEntry =
                 when {
                     appHit >= 0 -> apps[appHit]
-                    trayHit >= 0 -> activity.home.browser.tray[trayHit]
+                    trayHit >= 0 -> activity.home.browser.shortcutAt(trayHit)
                     else -> null
                 }
             view.startHoldCue(heldEntry)
@@ -243,7 +243,7 @@ class AppDrawer(
         } else if (app >= 0 && app == pressed?.indexIn(apps)) {
             view.pick(apps[app])
         } else if (pin >= 0 && pin == pressed?.indexIn(activity.home.browser.tray)) {
-            view.pick(activity.home.browser.tray[pin])
+            view.pick(activity.home.browser.shortcutAt(pin))
         } else if (y > 685 + extra && y < 810 + extra && (x < 210 || x > 1070)) {
             pages.settle(if (x < 640) -1 else 1, now)
         }

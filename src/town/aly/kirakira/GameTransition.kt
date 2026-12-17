@@ -26,16 +26,14 @@ internal class GameTransition {
 
     fun posterFor(item: Entry): Bitmap? = if (key == item.key) poster else null
 
-    fun launch(home: Home, grid: Grid, hero: Hero?, item: Entry?) {
+    fun launch(art: Artwork, grid: Grid, hero: Hero?, item: Entry?) {
         cancel()
         if (item?.rom == null || !ValueAnimator.areAnimatorsEnabled()) return
         val origin = grid.launchOrigin(item) ?: return
-        val scene = home.art.current?.takeIf { it.item === item && it.backdrop != null }
-        val image = scene?.backdrop ?: home.art.tile(item) ?: return
-        // HWUI may retain a recorded bitmap beyond the last frame and Home.onStop().
-        scene?.hardwareDrawn = true
+        val backdrop = art.launchPoster(item)
+        val image = backdrop ?: art.tile(item) ?: return
         key = item.key
-        poster = scene?.backdrop
+        poster = backdrop
         play(grid, hero, image, origin, returning = false)
     }
 

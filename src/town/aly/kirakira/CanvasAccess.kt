@@ -32,11 +32,17 @@ class CanvasAccess(
     private var dirty = true
     private var measuredWidth = 0
     private var measuredHeight = 0
-    private var scroll: ((Int) -> Boolean)? = null
-    private var canScrollForward = true
-    private var canScrollBackward = true
-    private var collectionRows = 0
-    private var collectionCols = 0
+    private class Paging(val back: Boolean, val forward: Boolean, val change: (Int) -> Boolean) {
+        fun move(direction: Int): Boolean =
+            when (direction) {
+                -1 -> back && change(-1)
+                1 -> forward && change(1)
+                else -> false
+            }
+    }
+
+    private var paging: Paging? = null
+    private var collection: CollectionInfo? = null
     private val selectionGate = SelectionGate()
 
     enum class Role {
@@ -178,8 +184,7 @@ class CanvasAccess(
     }
 
     fun collection(rows: Int, cols: Int) {
-        collectionRows = rows
-        collectionCols = cols
+        collection = if (rows > 0 && cols > 0) CollectionInfo(rows, cols, false) else null
     }
 
     fun pages(changePage: (Int) -> Unit) {
@@ -190,9 +195,7 @@ class CanvasAccess(
     }
 
     fun pages(canBackward: Boolean, canForward: Boolean, changePage: (Int) -> Boolean) {
-        canScrollBackward = canBackward
-        canScrollForward = canForward
-        scroll = changePage
+        paging = Paging(canBackward, canForward, changePage)
     }
 
     fun resize(width: Float, height: Float, inset: Float = 0f) {
@@ -238,11 +241,8 @@ class CanvasAccess(
         val previousFocus = controls[focused]
         val previousHover = controls[hovered]
         controls.clear()
-        scroll = null
-        canScrollForward = true
-        canScrollBackward = true
-        collectionRows = 0
-        collectionCols = 0
+        paging = null
+        collection = null
         populate(this)
         // IDs survive a reorder but are never reused for a different game under a stale action.
         ids.values.retainAll(controls.keys)
@@ -269,15 +269,14 @@ class CanvasAccess(
             for (child in controls.keys) {
                 root.addChild(host, child)
             }
-            if (collectionRows > 0 && collectionCols > 0) {
-                root.setCollectionInfo(CollectionInfo(collectionRows, collectionCols, false))
-            }
-            if (scroll != null && (canScrollForward || canScrollBackward)) {
+            collection?.let(root::setCollectionInfo)
+            val pages = paging
+            if (pages != null && (pages.forward || pages.back)) {
                 root.setScrollable(true)
-                if (canScrollForward) {
+                if (pages.forward) {
                     root.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
                 }
-                if (canScrollBackward) {
+                if (pages.back) {
                     root.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD)
                 }
             }
@@ -374,11 +373,7 @@ class CanvasAccess(
             if (action == ACTION_SCROLL_FORWARD) 1
             else if (action == ACTION_SCROLL_BACKWARD) -1 else 0
         if (id == HOST_VIEW_ID) {
-            if (direction == 0 || scroll == null) return false
-            if ((direction > 0 && !canScrollForward) || (direction < 0 && !canScrollBackward)) {
-                return false
-            }
-            if (scroll?.invoke(direction) != true) return false
+            if (paging?.move(direction) != true) return false
             event(HOST_VIEW_ID, TYPE_VIEW_SCROLLED)
             return true
         }
