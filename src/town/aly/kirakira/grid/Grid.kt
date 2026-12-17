@@ -17,6 +17,7 @@ class Grid internal constructor(
     private val wide = panel.wide
     private val tray: QuickTray
     private val toolbar = Bloom(home.palette, PanelLayout.BAR_HEIGHT)
+    private val toolFocus: BarFocus
     private val toolStep = panel.toolStep
     private val toolbarHalf = panel.toolbarHalf
     private val access: CanvasAccess
@@ -62,7 +63,7 @@ class Grid internal constructor(
     private var prevQuick = -1
     private var oldQuick = -1
     private var trayStarted = 0L
-    private var toolFromX = -1f
+    private var prevTool = -1
     private var toolStarted = 0L
     private var cachedTitleItem: Entry? = null
     private var cachedTitleSize = 0f
@@ -87,6 +88,7 @@ class Grid internal constructor(
         this.browser = home.browser
         draw = Studio(context)
         tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, logicalWidth, logicalHeight, colors)
+        toolFocus = BarFocus(draw, colors, logicalWidth / 2, PanelLayout.BAR_INSET, toolStep)
         selection = TileFocus(draw, colors)
         setWillNotDraw(false)
         focus =
@@ -199,30 +201,18 @@ class Grid internal constructor(
         invalidate()
     }
 
-    private fun toolProgress(now: Long): Float =
-        if (android.animation.ValueAnimator.areAnimatorsEnabled())
-            Motion.progress(now - toolStarted, TOOL_DURATION_MS)
-        else 1f
-
-    private fun toolPosition(index: Int, spring: Float): Float {
-        val target = toolX(index)
-        return if (toolFromX >= 0f) toolFromX + (target - toolFromX) * spring else target
+    private fun barProgress(started: Long): Float {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return 1f
+        val progress = Motion.progress(drawingTime - started, 170)
+        if (progress < 1f) postInvalidateOnAnimation()
+        return progress
     }
 
     fun toolbarMoved(from: Int, to: Int) {
-        if (!committing && from != to) cancelGesture()
-        if (to < 0) {
-            toolFromX = -1f
-            return
-        }
-        val now = SystemClock.uptimeMillis()
-        if (from >= 0 && from != to) {
-            toolFromX = toolPosition(from, Motion.spring(toolProgress(now), TOOL_BOUNCE))
-            toolStarted = now
-        } else {
-            toolFromX = toolX(to)
-            toolStarted = now - TOOL_DURATION_MS
-        }
+        if (from == to) return
+        if (!committing) cancelGesture()
+        prevTool = from
+        toolStarted = SystemClock.uptimeMillis()
     }
 
     override fun onDraw(c: Canvas) {
@@ -430,7 +420,7 @@ class Grid internal constructor(
         if (elapsed < TileFocus.DURATION || arriving) focus.postInvalidateOnAnimation()
     }
 
-    private fun toolX(i: Int) = logicalWidth / 2 + (i - 3) * toolStep
+    private fun toolX(i: Int) = toolFocus.x(i, SYMBOLS.size)
 
     fun nearestTool(): Int = if (browser.empty()) 0 else toolAt(x(browser.cursor))
 
@@ -447,13 +437,12 @@ class Grid internal constructor(
             draw.center(c, "Move", logicalWidth / 2, PanelLayout.BAR_INSET + 16, 48f, colors.ink)
             return
         }
-        c.save()
-        c.translate(0f, 12f)
-        for (i in 0 until 7) {
+        val y = PanelLayout.BAR_INSET
+        for (i in SYMBOLS.indices) {
             val x = toolX(i)
             if (i == 0 || i == 6) {
                 val edge = if (i == 0) (x + toolX(1)) * .5f else (x + toolX(5)) * .5f
-                c.drawRect(edge - 1, 35f, edge + 1, 93f, draw.fill(colors.hairline))
+                c.drawRect(edge - 1, y - 29f, edge + 1, y + 29f, draw.fill(colors.hairline))
             }
             val current =
                 when (i) {
@@ -464,47 +453,21 @@ class Grid internal constructor(
                     5 -> browser.tab == Browser.APPS
                     else -> false
                 }
-            if (current) {
+            if (current && home.tool < 0) {
                 val tint = colors.toolbar[i]
                 draw.jellyPill(
                     c,
                     x - 21f,
-                    105f,
+                    y + 41f,
                     x + 21f,
-                    113f,
+                    y + 49f,
                     tint,
                     (tint and 0x00ffffff) or (if (colors.dark) 0x3c000000 else 0x2a000000),
                 )
             }
         }
-        var toolBounce = 0f
-        if (home.tool >= 0) {
-            val t = toolProgress(drawingTime)
-            toolBounce = Motion.spring(t, TOOL_BOUNCE)
-            val gx = toolPosition(home.tool, toolBounce)
-            if (t < 1f) {
-                postInvalidateOnAnimation()
-            }
-            draw.box(c, gx - 48, 16f, gx + 48, 112f, 28f, colors.tile)
-            draw.box(c, gx - 46, 18f, gx + 46, 110f, 28f, colors.selection)
-            draw.edge(
-                c,
-                gx - 47,
-                17f,
-                gx + 47,
-                111f,
-                28f,
-                if (colors.dark) Palette.withAlpha(colors.accent, 0x62)
-                else 0xe4ffffff.toInt(),
-                2.2f,
-            )
-            if (t > 0f && t < 1f) {
-                val s = Motion.peak(t)
-                draw.sparkle(c, gx + 46f, 20f, 11f * s, colors.starGold, 15f * t)
-            }
-        }
-        for (i in 0 until 7) {
-            val x = toolX(i)
+        val progress = if (home.tool >= 0) barProgress(toolStarted) else 1f
+        toolFocus.render(c, toolbarHalf, SYMBOLS.size, home.tool, prevTool, progress) { i, x, cy, scale ->
             var name = SYMBOLS[i]
             if (i == 0 && !browser.overview()) {
                 name = "arrow-left-bold"
@@ -516,13 +479,9 @@ class Grid internal constructor(
                     TileLayout.Density.COMPACT -> name = "grid-four-fill"
                 }
             }
-            val focusedTool = i == home.tool
-            val baseSize = (if (i == 3) 82 else if (i == 0 || i == 6) 65 else 68).toFloat()
-            val iconSize = if (focusedTool) baseSize * (1f + .11f * toolBounce) else baseSize
-            val iconY = if (focusedTool) 64f - 3.5f * toolBounce else 64f
-            draw.glyph(c, name, x, iconY, iconSize, colors.toolbar[i])
+            val baseSize = if (i == 3) 82f else if (i == 0 || i == 6) 65f else 68f
+            draw.glyph(c, name, x, cy, baseSize * scale, colors.toolbar[i])
         }
-        c.restore()
     }
 
     private fun game(c: Canvas, index: Int, zoom: Float) {
@@ -946,14 +905,7 @@ class Grid internal constructor(
             return
         }
         if (browser.inTray()) {
-            val fraction =
-                if (android.animation.ValueAnimator.areAnimatorsEnabled())
-                    Motion.progress(drawingTime - trayStarted, 170)
-                else 1f
-            tray.render(c, fraction, prevQuick, heldShortcut, home.emptyTrayFocused)
-            if (fraction < 1) {
-                postInvalidateOnAnimation()
-            }
+            tray.render(c, barProgress(trayStarted), prevQuick, heldShortcut, home.emptyTrayFocused)
             return
         }
         val cy = logicalHeight - 72
@@ -1285,8 +1237,6 @@ class Grid internal constructor(
     }
 
     companion object {
-        private const val TOOL_DURATION_MS = 185
-        private const val TOOL_BOUNCE = 1.25f
         internal const val EDGE_TURN_MS = 450L
 
         internal fun edgeZone(width: Float): Float = minOf(width * 0.09f, 150f)

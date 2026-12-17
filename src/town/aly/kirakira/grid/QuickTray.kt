@@ -1,7 +1,6 @@
 package town.aly.kirakira
 
 import android.graphics.*
-import android.graphics.Shader.TileMode.CLAMP
 import kotlin.math.abs
 
 /** A small persistent row. Focus never changes the grid's remembered position. */
@@ -20,26 +19,9 @@ class QuickTray(
     val step = if (width > 1400) 116f else 105f
     private val glass = Bloom(colors, PanelLayout.BAR_HEIGHT)
     private val empty = Bloom(colors, 84f)
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pillClip = Path()
+    private val focus = BarFocus(draw, colors, middle, y, step)
 
-    init {
-        glow.shader =
-            RadialGradient(
-                0f,
-                0f,
-                76f,
-                intArrayOf(
-                    Palette.withAlpha(colors.accent, if (colors.dark) 148 else 102),
-                    Palette.withAlpha(colors.accent, if (colors.dark) 76 else 52),
-                    Palette.withAlpha(colors.accent, 0),
-                ),
-                floatArrayOf(0f, .52f, 1f),
-                CLAMP,
-            )
-    }
-
-    fun x(i: Int): Float = middle + (i - (browser.tray.size - 1) * .5f) * step
+    fun x(i: Int): Float = focus.x(i, browser.tray.size)
 
     fun closest(px: Float): Int {
         val count = browser.tray.size
@@ -77,28 +59,7 @@ class QuickTray(
         if (count == 0) {
             if (browser.selected() == null) return
             empty.draw(c, middle, y, 84f)
-            if (emptyFocused) {
-                val r = 42f
-                pillClip.rewind()
-                pillClip.addCircle(middle, y, r, Path.Direction.CW)
-                c.save()
-                c.clipPath(pillClip)
-                glow.alpha = 255
-                c.translate(middle, y + 22f)
-                c.drawCircle(0f, 0f, 76f, glow)
-                c.restore()
-                draw.box(c, middle - r, y - r, middle + r, y + r, r, colors.selection)
-                draw.edge(
-                    c,
-                    middle - r,
-                    y - r,
-                    middle + r,
-                    y + r,
-                    r,
-                    Palette.withAlpha(colors.accent, if (colors.dark) 0xd8 else 0xc0),
-                    3.5f,
-                )
-            }
+            if (emptyFocused) focus.empty(c)
             draw.glyph(
                 c,
                 "plus-bold",
@@ -111,43 +72,9 @@ class QuickTray(
         }
         val radius = step * (count - 1) / 2 + 68
         glass.draw(c, middle, y, radius * 2)
-        pillClip.rewind()
-        pillClip.addRoundRect(
-            middle - radius,
-            y - 56,
-            middle + radius,
-            y + 56,
-            56f,
-            56f,
-            Path.Direction.CW,
-        )
-        c.save()
-        c.clipPath(pillClip)
-
-        val t = Motion.spring(progress, 0f)
-        val active = focused in 0 until count
-        val moving = active && previous in 0 until count && previous != focused && t < 1f
-        if (active) {
-            // Glide between neighbors. Wrapping must never highlight the slots in between.
-            if (moving && abs(focused - previous) == 1) {
-                highlight(c, x(previous) + (focused - previous) * step * t, 1f)
-            } else {
-                if (moving) highlight(c, x(previous), 1f - t)
-                highlight(c, x(focused), t)
-            }
-        }
-        c.restore()
-        for (i in 0 until count) {
+        focus.render(c, radius, count, focused, previous, progress) { i, x, cy, scale ->
             val entry = browser.shortcutAt(i)
-            val lift =
-                when {
-                    i == focused -> t
-                    moving && i == previous -> 1f - t
-                    else -> 0f
-                }
-            val x = x(i)
-            val cy = y - 5f * lift
-            val r = (37f + 2f * lift) * if (i == pressed) .91f else 1f
+            val r = 37f * scale * if (i == pressed) .91f else 1f
             val icon = art.tile(entry)
             if (entry.folder() || icon == null) {
                 tilePainter.draw(c, x, cy, r * 2, colors, base, icon)
@@ -159,18 +86,5 @@ class QuickTray(
             }
             if (entry.favorite) draw.heart(c, x + r - 11f, cy - r + 11f, 11.5f, colors)
         }
-    }
-
-    private fun highlight(c: Canvas, x: Float, amount: Float) {
-        if (amount <= 0f) return
-        val alpha = (amount * 255).toInt()
-        val ink = Palette.withAlpha(colors.accentInk, alpha)
-        glow.alpha = alpha
-        c.save()
-        c.translate(x, y + 30f)
-        c.scale(1f, 1.28f)
-        c.drawCircle(0f, 0f, 76f, glow)
-        c.restore()
-        draw.box(c, x - 13f, y + 39f, x + 13f, y + 44f, 2.5f, ink)
     }
 }
