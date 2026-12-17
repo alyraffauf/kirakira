@@ -308,6 +308,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (swapAB == enabled) return
         swapAB = enabled
         prefs.edit().putBoolean("swapAB", enabled).apply()
+        hero?.bind()
         pages.refresh()
     }
 

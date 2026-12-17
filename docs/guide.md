@@ -64,10 +64,10 @@ DS, 3DS and known dual-screen apps keep both screens. For another app, select it
 
 Pressing Home while playing suspends the game in **Now playing** instead of losing track of your session. Suspended games show a green live dot on their grid and tray tiles, a live pill in the upper status bar, and a **Now playing** entry at the top of **Start → Menu**.
 
-- Press **A** on a suspended tile (or pick it in **Now playing**) to resume the existing task without reloading the ROM.
+- Highlight a suspended tile. The upper screen shows **Resume** for a game or **Return to app** for an app. Press **A** to continue the existing task, or **B** if you enabled **Settings → System → Swap A / B buttons**.
 - Press **X** on a game tile to see Details. **Play** or **Resume** starts focused. Use **Options** for achievements, emulator selection or closing a suspended game.
 - Press **Y** on a suspended tile to **Resume**, **Launch again**, or **Close game**.
-- In **Now playing**, press **A** to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch. The opposite screen previews the selected session. **B** returns from Options to the same row. **Close all** requires confirmation.
+- In **Now playing**, press the confirm button to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch. The opposite screen previews the selected session. The back button returns from Options to the same row. **Close all** requires confirmation.
 
 In Details, press **Left** or **Right** to move between buttons. Press **Up** or **Down** to read the description. Closing the gallery returns focus to the button you used to open it.
 
