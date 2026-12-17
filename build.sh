@@ -22,7 +22,7 @@ if [[ ${1:-} == --strict ]]; then linkOptions+=(--debug-mode); fi
   -o "$work/base.apk" "$work/resources.zip"
 # shellcheck source=kotlin.sh
 . ./kotlin.sh
-compile_kotlin "$work/classes" "$platform:$stdlib" src/town/aly/kirakira/*.kt
+compile_kotlin "$work/classes" "$platform:$stdlib" src
 jar cf "$work/kirakira.jar" -C "$work/classes" .
 "$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/kirakira.jar" "$stdlib"
 (

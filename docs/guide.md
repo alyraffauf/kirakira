@@ -135,7 +135,7 @@ These are examples from the Duo Lite library. Players depend on the local config
 | snes | RetroArch AArch64 with Snes9x | Chrono Trigger |
 | nes | RetroArch AArch64 with Nestopia | No titles on the test device |
 
-[Players.kt](../src/town/aly/kirakira/Players.kt) translates supported Android commands into explicit app launches. KiraKira honors per-game emulator choices and system preferences. Some emulators need access to their system folder. A player that requests a ROM provider receives temporary read access to the selected game. RetroArch uses its installed cores and configuration. KiraKira does not run shell commands from ES-DE files.
+[Players.kt](../src/town/aly/kirakira/players/Players.kt) translates supported Android commands into explicit app launches. KiraKira honors per-game emulator choices and system preferences. Some emulators need access to their system folder. A player that requests a ROM provider receives temporary read access to the selected game. RetroArch uses its installed cores and configuration. KiraKira does not run shell commands from ES-DE files.
 
 ### PC games
 

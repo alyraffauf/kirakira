@@ -16,12 +16,14 @@
       };
     in
     {
-      devShells.default = pkgs.mkShellNoCC {
+      devShells.default = pkgs.mkShell {
         packages = with pkgs; [
           android.androidsdk
           jdk21
           actionlint
           bash
+          cargo
+          rustc
           curl
           perl
           python3

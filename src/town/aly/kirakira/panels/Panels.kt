@@ -1,0 +1,1502 @@
+package town.aly.kirakira
+
+import android.animation.ValueAnimator
+import android.app.*
+import android.content.*
+import android.graphics.*
+import android.net.Uri
+import android.provider.Settings
+import android.text.InputType
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.*
+import android.widget.*
+import java.io.File
+import java.util.*
+import town.aly.kirakira.PanelStyle.decorate
+import town.aly.kirakira.PanelStyle.style
+import town.aly.kirakira.PanelStyle.surface
+
+class Panels(private val home: Home) : PanelWindow(home) {
+    override val buttons get() = home.buttons
+
+    override fun play(item: Entry, session: SuspendedGame?) {
+        when {
+            session != null -> home.games.resumeSuspended(session)
+            item === home.browser.highlighted() -> home.launch()
+            else -> home.message("Library refreshed. Choose the game again.")
+        }
+    }
+
+    // WindowManager.LayoutParams.TYPE_PRESENTATION is hidden; dialogs shown with the
+    // Presentation's window context must use its matching window type.
+    private val WINDOW_TYPE_PRESENTATION = 2037
+    private val stack = ArrayDeque<AlertDialog>()
+    private var switcher: AlertDialog? = null
+    private var refreshSwitcher: (() -> Unit)? = null
+
+    fun sessionsChanged() {
+        refreshSwitcher?.invoke()
+    }
+
+    fun open(): Boolean = stack.any { it.isShowing }
+
+    fun dismiss() {
+        val active = stack.toList()
+        stack.clear()
+        for (dialog in active.asReversed()) {
+            dialog.dismiss()
+        }
+    }
+
+    fun forward(event: KeyEvent): Boolean = stack.lastOrNull()?.dispatchKeyEvent(event) == true
+
+    private fun dialogTheme(): Int =
+        if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
+        else android.R.style.Theme_Material_Light_Dialog_Alert
+
+    private fun builder(ctx: Context): AlertDialog.Builder = AlertDialog.Builder(ctx, dialogTheme())
+
+    override fun showDialog(
+        onSecond: Boolean?,
+        stackOnTop: Boolean,
+        onDismiss: (() -> Unit)?,
+        build: (AlertDialog.Builder) -> Unit,
+    ): AlertDialog {
+        home.bumpUiInteraction()
+        home.pad.stop()
+        if (home.tool >= 0) {
+            home.toolbar(-1)
+        }
+        if (!stackOnTop) {
+            dismiss()
+        }
+        val secondary = onSecond ?: (home.hasSecondDisplay() && !home.isSwapped)
+        val ctx = if (secondary) home.secondContext() ?: home else home
+        val b = builder(ctx)
+        build(b)
+        val dialog = b.create()
+        if (ctx !== home) {
+            dialog.window?.setType(WINDOW_TYPE_PRESENTATION)
+        }
+        stack.addLast(dialog)
+        dialog.setOnDismissListener {
+            val removed = stack.remove(dialog)
+            onDismiss?.invoke()
+            if (removed) {
+                home.pad.stop()
+                home.controlsChanged()
+                if (stack.isEmpty()) {
+                    home.main.post(home::refreshAppearance)
+                }
+            }
+        }
+        try {
+            dialog.show()
+        } catch (e: WindowManager.BadTokenException) {
+            stack.remove(dialog)
+            if (ctx === home) throw e
+            return showDialog(
+                onSecond = false,
+                stackOnTop = stackOnTop,
+                onDismiss = onDismiss,
+                build = build,
+            )
+        } catch (e: IllegalArgumentException) {
+            stack.remove(dialog)
+            if (ctx === home) throw e
+            return showDialog(
+                onSecond = false,
+                stackOnTop = stackOnTop,
+                onDismiss = onDismiss,
+                build = build,
+            )
+        }
+        // Intercept joystick and hat-axis motion at the window level before ListView consumes it.
+        dialog.window?.let { window ->
+            val base = window.callback
+            if (base != null) {
+                window.callback =
+                    object : Window.Callback by base {
+                        override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+                            if (
+                                event.isFromSource(InputDevice.SOURCE_JOYSTICK) ||
+                                    event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+                            ) {
+                                home.pad.motion(event)
+                                return true
+                            }
+                            return base.dispatchGenericMotionEvent(event)
+                        }
+                    }
+            }
+        }
+        home.controlsChanged()
+        decorate(dialog, colors, type, uiScale(dialog.context))
+        dialog.setOnKeyListener { _, code, event -> handle(dialog, code, event) }
+        return dialog
+    }
+
+    override fun handle(dialog: AlertDialog, code: Int, event: KeyEvent): Boolean {
+        if (
+            home.isConfirm(code) &&
+                code != KeyEvent.KEYCODE_DPAD_CENTER &&
+                code != KeyEvent.KEYCODE_ENTER
+        ) {
+            val mapped =
+                KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER).also {
+                    it.source = InputDevice.SOURCE_DPAD
+                }
+            return dialog.dispatchKeyEvent(mapped)
+        }
+        if (
+            home.isCancel(code) &&
+                code != KeyEvent.KEYCODE_BACK &&
+                code != KeyEvent.KEYCODE_ESCAPE
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                dialog.dismiss()
+            }
+            return true
+        }
+        return false
+    }
+
+    fun permission() {
+        showDialog { b ->
+            b.setTitle("Open your library")
+                .setMessage(
+                    "Allow file access to read your games and ES-DE artwork. KiraKira" +
+                        " keeps your favorites and play history separately."
+                )
+                .setPositiveButton("File access") { _, _ ->
+                    try {
+                        home.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + home.packageName),
+                            )
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        fallbackSettings("This device doesn’t provide that settings screen.")
+                    } catch (_: SecurityException) {
+                        fallbackSettings("Android blocked access to this setting.")
+                    }
+                }
+                .setNegativeButton("Later", null)
+        }
+    }
+
+    private fun fallbackSettings(errorMessage: String) {
+        try {
+            home.startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            home.message(errorMessage)
+        } catch (_: SecurityException) {
+            home.message(errorMessage)
+        }
+    }
+
+    // A rescan can replace the selection, close a system folder or clear tray focus.
+    private fun shelfChoices(
+        title: String,
+        options: List<Choice>,
+        initialSelection: Int = 0,
+        stackOnTop: Boolean = false,
+    ) {
+        val opened = home.browser.library
+        val guarded =
+            options.map { option ->
+                option.copy(
+                    action = {
+                        if (home.browser.library === opened) {
+                            option.action()
+                        } else {
+                            home.message("Library refreshed. Choose the item again.")
+                        }
+                    }
+                )
+            }
+        choices(title, guarded, initialSelection, stackOnTop)
+    }
+
+    private fun trayChoice(item: Entry): Choice {
+        val order = home.browser.pinnedKeys()
+        val pinned = order.contains(item.key)
+        return Choice(
+            if (pinned) "push-pin-slash" else "push-pin",
+            if (pinned) "Unpin from tray" else "Pin to tray",
+            {
+                if (pinned) {
+                    home.browser.unpin(item.key)
+                } else if (!home.browser.pin(item.key)) {
+                    val slots = mutableListOf<Choice>()
+                    for (key in order) {
+                        val shortcut = home.browser.find(key)
+                        slots.add(
+                            Choice(
+                                "swap",
+                                shortcut?.title ?: "Unavailable shortcut",
+                                {
+                                    home.browser.replacePin(key, item.key)
+                                    home.saveTray()
+                                },
+                            )
+                        )
+                    }
+                    shelfChoices("Replace a tray shortcut", slots)
+                    return@Choice
+                }
+                home.saveTray()
+            },
+        )
+    }
+
+    fun organize() {
+        val b = home.browser
+        if (b.moving() || home.tool >= 0) return
+        val item = b.highlighted()
+        if (item == null) {
+            home.pages.menu()
+            return
+        }
+        val shelf = b.shelf
+        val actions = mutableListOf<Choice>()
+        val suspended = if (!item.folder()) home.nowPlaying.findByKey(item.key) else null
+        if (suspended != null) {
+            val resume = if (suspended.isRom) "Resume" else "Return to app"
+            actions.add(Choice("game-controller", resume, { home.games.resumeSuspended(suspended) }, active = true))
+            if (suspended.isRom) {
+                actions.add(Choice("arrows-clockwise", "Launch again", { home.games.launchFresh(item) }))
+            }
+            actions.add(
+                Choice(
+                    "x-bold",
+                    closeLabel(suspended),
+                    { home.quickKill(suspended) },
+                )
+            )
+        }
+        if (!item.folder()) {
+            actions.add(
+                Choice(
+                    if (item.favorite) "heart-fill" else "heart",
+                    if (item.favorite) "Remove from favorites" else "Add to favorites",
+                    { home.star(item) },
+                )
+            )
+        }
+        if (b.inTray()) {
+            actions.add(trayChoice(item))
+            if (b.tray.size > 1) {
+                actions.add(Choice("arrow-left-bold", "Move left", { home.shiftTray(-1) }))
+                actions.add(Choice("arrow-right-bold", "Move right", { home.shiftTray(1) }))
+            }
+            shelfChoices(item.title, actions)
+            return
+        }
+        if (b.sortable() && b.items.size > 1) {
+            actions.add(Choice("arrows-out-cardinal", "Move", home::arrange))
+        }
+        if (item.folder()) {
+            item.playableSystem()?.let { system ->
+                val playerLabel = Players.systemPlayerName(home, system, home.prefs)
+                actions.add(
+                    Choice(
+                        "game-controller",
+                        "Emulator: $playerLabel",
+                        { chooseSystemEmulator(system) },
+                    )
+                )
+            }
+            actions.add(trayChoice(item))
+            actions.add(Choice("pencil-simple", "Rename folder", { nameFolder(item, null) }))
+            actions.add(Choice("folder-simple-plus", "New folder", { nameFolder(null, null) }))
+            if (shelf.custom(item.key)) {
+                actions.add(Choice("trash", "Delete folder", { confirmDelete(item) }))
+            }
+        } else {
+            val pinned = shelf.order(Shelf.HOME).contains(item.key)
+            actions.add(
+                Choice(
+                    if (pinned) "push-pin-slash" else "push-pin",
+                    if (pinned) "Unpin from Home" else "Pin to Home",
+                    {
+                        if (pinned) {
+                            shelf.order(Shelf.HOME).remove(item.key)
+                        } else {
+                            shelf.add(Shelf.HOME, item.key)
+                        }
+                        home.updateShelf(b.tab, item.key)
+                        home.message(if (pinned) "Unpinned" else "Pinned to Home")
+                    },
+                )
+            )
+            actions.add(trayChoice(item))
+            if (b.isFolder() && shelf.order(b.tab).contains(item.key)) {
+                actions.add(
+                    Choice(
+                        "minus-circle",
+                        "Remove from this folder",
+                        {
+                            shelf.order(b.tab).remove(item.key)
+                            home.updateShelf(b.tab, "")
+                        },
+                    )
+                )
+            }
+            actions.add(Choice("folder-open", "Add to folder", { chooseFolder(item) }))
+            if (item.rom != null && item.playableSystem() != null) {
+                val playerLabel = Players.playerName(home, item, home.prefs)
+                actions.add(
+                    Choice(
+                        "game-controller",
+                        "Emulator: $playerLabel",
+                        { chooseGameEmulator(item) },
+                    )
+                )
+            }
+            if (home.hasSecondDisplay()) {
+                val currentMode = PlaySession.mode(item, home.prefs)
+                val modeLabel =
+                    when (currentMode) {
+                        PlaySession.Mode.AUTO -> "Auto"
+                        PlaySession.Mode.COMPANION -> "Companion"
+                        PlaySession.Mode.BOTH -> "Both screens"
+                    }
+                actions.add(
+                    Choice(
+                        "monitor-play-duotone",
+                        "Second screen: $modeLabel",
+                        { chooseDisplayMode(item) },
+                    )
+                )
+            }
+            if (item.rom != null) {
+                val hasScraped = home.scraper.hasScrapedMedia(item)
+                actions.add(
+                    Choice(
+                        "sparkle-duotone",
+                        if (hasScraped) "Rescrape artwork" else "Scrape artwork",
+                        { home.scrapeGame(item) },
+                    )
+                )
+            }
+            if (item.rom != null && b.isFolder() && (item.hero != null || item.cover != null)) {
+                actions.add(Choice("squares-four", "Folder artwork", { artwork(item) }))
+            }
+            actions.add(Choice("sparkle-duotone", "Custom artwork", { customArtwork(item) }))
+        }
+        shelfChoices(item.title, actions)
+    }
+
+    fun wallpaperOptions(slot: CustomArt.WallpaperSlot, title: String) {
+        choices(
+            title,
+            listOf(
+                Choice("folder-open", "Choose image", action = { home.pickWallpaper(slot) }),
+                Choice("trash", "Clear wallpaper", action = { home.clearWallpaper(slot) }),
+            ),
+        )
+    }
+
+    private fun customArtwork(item: Entry) {
+        val options =
+            mutableListOf(
+                Choice("squares-four", "Set custom cover", action = {
+                    home.pickCustomArtwork(item, CustomArt.Kind.COVER)
+                }),
+                Choice("monitor-play-duotone", "Set custom hero", action = {
+                    home.pickCustomArtwork(item, CustomArt.Kind.HERO)
+                }),
+            )
+        if (home.hasCustomArtwork(item)) {
+            options.add(
+                Choice("arrows-clockwise", "Restore original artwork", action = {
+                    home.restoreCustomArtwork(item)
+                })
+            )
+        }
+        shelfChoices("Custom artwork", options)
+    }
+
+    private fun chooseSystemEmulator(system: Platform) {
+        val pm = home.packageManager
+        val entries =
+            Players.systemOptions(system, home.prefs) { Players.isCommandAvailable(pm, system, it) }
+        val options =
+            entries.map { option ->
+                val icon =
+                    when {
+                        option.active -> "check-fat-duotone"
+                        option.commandLabel == null -> "sliders-horizontal"
+                        else -> "game-controller"
+                    }
+                Choice(
+                    icon = icon,
+                    name = option.label,
+                    action = {
+                        Players.setSystemOverride(system, home.prefs, option.commandLabel)
+                        val summary =
+                            if (option.commandLabel != null && !option.installed) {
+                                option.label
+                            } else {
+                                Players.systemPlayerName(home, system, home.prefs)
+                            }
+                        home.message("Emulator: $summary")
+                    },
+                    active = option.active,
+                    muted = option.commandLabel != null && !option.installed,
+                )
+            }
+        val initial = options.indexOfFirst { it.active }.coerceAtLeast(0)
+        shelfChoices("${system.title} emulator", options, initial)
+    }
+
+    override fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)?) {
+        val system = item.system ?: return
+        val pm = home.packageManager
+        val entries =
+            Players.gameOptions(item, home.prefs) { Players.isCommandAvailable(pm, system, it) }
+        val options =
+            entries.map { option ->
+                val icon =
+                    when {
+                        option.active -> "check-fat-duotone"
+                        option.commandLabel == null -> "sliders-horizontal"
+                        else -> "game-controller"
+                    }
+                Choice(
+                    icon = icon,
+                    name = option.label,
+                    action = {
+                        Players.setGameOverride(item, home.prefs, option.commandLabel)
+                        val summary =
+                            if (option.commandLabel != null && !option.installed) {
+                                option.label
+                            } else {
+                                Players.playerName(home, item, home.prefs)
+                            }
+                        onUpdated?.invoke()
+                        home.message("Emulator: $summary")
+                    },
+                    active = option.active,
+                    muted = option.commandLabel != null && !option.installed,
+                )
+            }
+        val initial = options.indexOfFirst { it.active }.coerceAtLeast(0)
+        shelfChoices("Emulator", options, initial, stackOnTop = onUpdated != null)
+    }
+
+    private fun chooseDisplayMode(item: Entry) {
+        val current = PlaySession.mode(item, home.prefs)
+        val options =
+            listOf(
+                PlaySession.Mode.AUTO to "Auto",
+                PlaySession.Mode.COMPANION to "Companion",
+                PlaySession.Mode.BOTH to "Both screens",
+            ).map { (mode, label) ->
+                Choice(
+                    icon = if (mode == current) "check-fat-duotone" else "monitor-play-duotone",
+                    name = label,
+                    action = {
+                        PlaySession.setMode(item, home.prefs, mode)
+                        home.message("Second screen: $label")
+                    },
+                    active = mode == current,
+                )
+            }
+        val initial = options.indexOfFirst { it.active }.coerceAtLeast(0)
+        shelfChoices("Second screen", options, initial)
+    }
+
+    private fun artwork(game: Entry) {
+        val b = home.browser
+        shelfChoices(
+            "Folder artwork",
+            mutableListOf(
+                Choice(
+                    "squares-four",
+                    "Use as folder tile",
+                    {
+                        b.chooseFolderArt(game.key)
+                        home.updateShelf(b.tab, game.key)
+                        home.back()
+                    },
+                ),
+                Choice(
+                    "game-controller",
+                    "Use as folder banner",
+                    {
+                        b.chooseFolderArt(game.key, banner = true)
+                        home.updateShelf(b.tab, game.key)
+                        home.back()
+                    },
+                ),
+                Choice(
+                    "arrows-clockwise",
+                    "Restore original artwork",
+                    {
+                        b.chooseFolderArt(null)
+                        home.updateShelf(b.tab, game.key)
+                        home.back()
+                    },
+                ),
+            ),
+        )
+    }
+
+    private fun chooseFolder(item: Entry) {
+        val b = home.browser
+        val options = mutableListOf<Choice>()
+        options.add(Choice("folder-simple-plus", "New folder", { nameFolder(null, item) }))
+        for (f in b.folders()) {
+            if (
+                item.rom != null && item.system === f.system ||
+                    b.contains(f.key, item)
+            )
+                continue
+            options.add(
+                Choice(
+                    "folder-open",
+                    f.title,
+                    {
+                        b.addToFolder(f.key, item)
+                        home.updateShelf(b.tab, item.key)
+                        home.message("Added to " + f.title)
+                    },
+                )
+            )
+        }
+        shelfChoices("Add to folder", options)
+    }
+
+    fun nameFolder(folder: Entry?, first: Entry?) {
+        if (home.browser.moving()) return
+        lateinit var field: EditText
+        val dialog =
+            showDialog { b ->
+                field = input("Folder name", b.context)
+                field.setFilters(arrayOf(android.text.InputFilter.LengthFilter(30)))
+                if (folder != null) {
+                    field.setText(folder.title)
+                }
+                field.selectAll()
+                b.setTitle(if (folder == null) "New folder" else "Rename folder")
+                    .setView(field)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(if (folder == null) "Create" else "Save", null)
+            }
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            val value = field.text.toString().trim()
+            if (!dialog.isShowing) return@setOnClickListener
+            if (value.isEmpty()) {
+                field.setError("Enter a name")
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            val shelf = home.browser.shelf
+            val id = if (folder == null) shelf.create(value) else folder.key
+            shelf.names.put(id, value)
+            if (first != null) {
+                shelf.add(id, first.key)
+                home.updateShelf(home.browser.tab, first.key)
+                home.message("Added to $value")
+            } else {
+                home.updateShelf(Shelf.HOME, id)
+            }
+        }
+        field.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        field.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    private fun confirmDelete(folder: Entry) {
+        val dialog =
+            showDialog { b ->
+                b.setTitle("Delete " + folder.title + "?")
+                    .setMessage(
+                        "Only the folder and its shortcuts will be removed. Games," +
+                            " apps and saves stay where they are."
+                    )
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete folder") { _, _ ->
+                        home.browser.deleteFolder(folder)
+                        home.updateShelf(Shelf.HOME, "")
+                    }
+            }
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+    }
+
+    private fun input(hint: String, ctx: Context): EditText {
+        val scale = uiScale(ctx)
+        val field = EditText(ctx)
+        field.setHint(hint)
+        field.setHintTextColor(colors.muted)
+        field.setSingleLine()
+        field.setPadding(px(54, scale), px(26, scale), px(54, scale), px(26, scale))
+        field.setTextColor(colors.ink)
+        field.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34f, scale))
+        field.typeface = type.bold
+        return field
+    }
+
+    fun search() {
+        lateinit var query: EditText
+        val dialog =
+            showDialog { b ->
+                query = input("Game title", b.context)
+                query.setText(home.browser.query)
+                query.selectAll()
+                b.setTitle("Search all systems")
+                    .setView(query)
+                    .setPositiveButton("Search") { _, _ ->
+                        home.browser.search(query.text.toString())
+                        home.changed()
+                    }
+                    .setNegativeButton("Cancel", null)
+            }
+        query.setOnEditorActionListener { _, _, _ ->
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            true
+        }
+        query.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun screenshotFolder() {
+        val currentPath = home.screenshotFolder()
+        val defaultDir = home.defaultScreenshotFolder()
+        val title =
+            if (currentPath.isEmpty()) "Screenshots folder"
+            else "Screenshots: " + Screenshots.shortFolderLabel(currentPath)
+        val options = mutableListOf<Choice>()
+        options.add(Choice("folder-open", "Choose folder…", home::pickScreenshotFolder))
+        options.add(Choice("pencil-simple", "Enter folder path…", ::enterScreenshotFolder))
+        if (!currentPath.equals(defaultDir.absolutePath, ignoreCase = true)) {
+            options.add(
+                Choice("squares-four", "Use Pictures/Screenshots", action = {
+                    home.setScreenshotFolder(defaultDir.absolutePath)
+                })
+            )
+        }
+        if (currentPath.isNotEmpty()) {
+            options.add(
+                Choice("trash", "Clear screenshots folder", action = {
+                    home.setScreenshotFolder(null)
+                })
+            )
+        }
+        choices(title, options)
+    }
+
+    private fun enterScreenshotFolder() {
+        lateinit var field: EditText
+        val dialog =
+            showDialog { b ->
+                field = input("/storage/emulated/0/Pictures/Screenshots", b.context)
+                val initial =
+                    home.screenshotFolder().ifEmpty { home.defaultScreenshotFolder().absolutePath }
+                field.setText(initial)
+                field.selectAll()
+                b.setTitle("Screenshots folder path")
+                    .setView(field)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save", null)
+            }
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val value = field.text.toString().trim()
+            if (value.isNotEmpty() && !File(value).isDirectory) {
+                field.error = "Folder does not exist"
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.setScreenshotFolder(value.ifEmpty { null })
+        }
+        field.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        field.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun updateAvailable(current: UpdateCheck.SemVer, release: UpdateCheck.Release) {
+        lateinit var scroll: ScrollView
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val scale = uiScale(ctx)
+                val root = column(ctx)
+                root.setPadding(px(42, scale), px(34, scale), px(42, scale), px(16, scale))
+
+                val heading = text("Update available", px(48, scale), colors.ink, type.heavy, ctx)
+                heading.isAccessibilityHeading = true
+                root.addView(heading)
+
+                val versions =
+                    text(
+                        "KiraKira $current  →  ${release.version}",
+                        px(34, scale),
+                        colors.accentInk,
+                        type.bold,
+                        ctx,
+                    )
+                versions.contentDescription =
+                    "Current version $current, new version ${release.version}"
+                versions.setPadding(0, px(8, scale), 0, px(18, scale))
+                root.addView(versions)
+
+                val notesColumn = column(ctx)
+                notesColumn.setPadding(0, 0, px(12, scale), px(8, scale))
+                if (release.apkUrl == null) {
+                    val fallback =
+                        text(
+                            "Direct APK download wasn’t found on this release. Open the release page to download.",
+                            px(30, scale),
+                            colors.muted,
+                            type.bold,
+                            ctx,
+                        )
+                    fallback.setPadding(0, 0, 0, px(18, scale))
+                    notesColumn.addView(fallback)
+                }
+                val notes =
+                    text(
+                        release.formattedNotes,
+                        px(32, scale),
+                        colors.ink,
+                        type.regular,
+                        ctx,
+                    )
+                notes.isScreenReaderFocusable = true
+                notesColumn.addView(notes)
+
+                scroll = ScrollView(ctx)
+                scroll.addView(notesColumn)
+                scroll.setDefaultFocusHighlightEnabled(false)
+                scroll.isFocusable = false
+                scroll.isVerticalScrollBarEnabled = true
+                root.addView(
+                    scroll,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+
+                b.setView(root).setNegativeButton("Later", null)
+                if (release.apkUrl != null) {
+                    b.setPositiveButton("Download APK") { _, _ ->
+                        openReleaseUrl(release.apkUrl, release.tagName, allowDownloadHost = true)
+                    }
+                        .setNeutralButton("Release page") { _, _ ->
+                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                        }
+                } else {
+                    b.setPositiveButton("Release page") { _, _ ->
+                        openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                    }
+                }
+            }
+        val scale = uiScale(dialog.context)
+        boundWindow(dialog, px(1400, scale))
+        val actions =
+            listOfNotNull(
+                dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
+                dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE),
+            ).filter { it.visibility == View.VISIBLE }
+        val initial =
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.takeIf {
+                it.visibility == View.VISIBLE
+            } ?: actions.firstOrNull()
+        initial?.post { if (dialog.isShowing) initial.requestFocusFromTouch() }
+        val scrollStep = px(180, scale)
+        dialog.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && actions.isNotEmpty()) {
+                        val index = actions.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
+                        val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                        actions[(index + step).coerceIn(actions.indices)].requestFocusFromTouch()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
+                        if (ValueAnimator.areAnimatorsEnabled()) {
+                            scroll.smoothScrollBy(0, dy)
+                        } else {
+                            scroll.scrollBy(0, dy)
+                        }
+                    }
+                    true
+                }
+                else -> handle(dialog, code, event)
+            }
+        }
+    }
+
+    private fun openReleaseUrl(url: String, expectedTag: String, allowDownloadHost: Boolean) {
+        val trusted =
+            if (allowDownloadHost) UpdateCheck.isTrustedDownloadUrl(url, expectedTag)
+            else UpdateCheck.isTrustedReleaseUrl(url, expectedTag)
+        if (!trusted) {
+            home.message("Blocked untrusted release link.")
+            return
+        }
+        try {
+            home.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            home.message("No browser is available to open this link.")
+        } catch (_: SecurityException) {
+            home.message("Android blocked opening this link.")
+        }
+    }
+
+    fun disconnect() {
+        showDialog { b ->
+            b.setTitle("Disconnect RetroAchievements?")
+                .setMessage("Remove the account from KiraKira on this device.")
+                .setPositiveButton("Disconnect") { _, _ -> home.achievements.disconnect() }
+                .setNegativeButton("Cancel", null)
+        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+    }
+
+    fun signin() {
+        lateinit var user: EditText
+        lateinit var key: EditText
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val fields = LinearLayout(ctx)
+                fields.orientation = LinearLayout.VERTICAL
+                user = input("Username", ctx)
+                key = input("Web API key", ctx)
+                key.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                user.setText(home.achievements.username())
+                fields.addView(user)
+                fields.addView(key)
+                b.setTitle("RetroAchievements")
+                    .setView(fields)
+                    .setPositiveButton("Connect", null)
+                    .setNegativeButton("Cancel", null)
+            }
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val username = user.text.toString().trim()
+            val apiKey = key.text.toString().trim()
+            user.error = null
+            key.error = null
+            if (username.isEmpty()) {
+                user.error = "Enter a username"
+                user.requestFocus()
+                return@setOnClickListener
+            }
+            if (apiKey.isEmpty()) {
+                key.error = "Enter a Web API key"
+                key.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.achievements.connect(username, apiKey)
+        }
+        key.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        val firstEmpty = if (user.text.isNullOrBlank()) user else key
+        firstEmpty.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun steamGridDbSignin() {
+        lateinit var key: EditText
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val fields = LinearLayout(ctx)
+                fields.orientation = LinearLayout.VERTICAL
+                key = input("SteamGridDB API key", ctx)
+                key.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                fields.addView(key)
+                b.setTitle("SteamGridDB")
+                    .setView(fields)
+                    .setPositiveButton("Connect", null)
+                    .setNegativeButton("Cancel", null)
+            }
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val apiKey = key.text.toString().trim()
+            key.error = null
+            if (apiKey.isEmpty()) {
+                key.error = "Enter an API key"
+                key.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.scraper.connectSteamGridDb(apiKey)
+        }
+        key.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        key.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun steamGridDbManage() {
+        choices(
+            "SteamGridDB",
+            listOf(
+                Choice("pencil-simple", "Change API key", ::steamGridDbSignin),
+                Choice(
+                    "link-break-bold",
+                    "Disconnect SteamGridDB",
+                    action = {
+                        showDialog { b ->
+                            b.setTitle("Disconnect SteamGridDB?")
+                                .setMessage("Remove the SteamGridDB API key from this device.")
+                                .setPositiveButton("Disconnect") { _, _ ->
+                                    home.scraper.disconnectSteamGridDb()
+                                }
+                                .setNegativeButton("Cancel", null)
+                        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                    },
+                ),
+            ),
+        )
+    }
+
+    fun screenScraperSignin() {
+        lateinit var user: EditText
+        lateinit var pass: EditText
+        lateinit var devId: EditText
+        lateinit var devPass: EditText
+        val dialog =
+            showDialog { b ->
+                val ctx = b.context
+                val fields = LinearLayout(ctx)
+                fields.orientation = LinearLayout.VERTICAL
+                user = input("Username", ctx)
+                pass = input("Password", ctx)
+                pass.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                devId = input("Developer ID", ctx)
+                devPass = input("Developer password", ctx)
+                devPass.setInputType(
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                )
+                user.setText(home.scraper.screenScraperUsername())
+                devId.setText(home.scraper.screenScraperDevId())
+                fields.addView(user)
+                fields.addView(pass)
+                fields.addView(devId)
+                fields.addView(devPass)
+                val scroll = ScrollView(ctx)
+                scroll.addView(fields)
+                b.setTitle("ScreenScraper")
+                    .setView(scroll)
+                    .setPositiveButton("Connect", null)
+                    .setNegativeButton("Cancel", null)
+            }
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        ok.setOnClickListener {
+            if (!dialog.isShowing) return@setOnClickListener
+            val username = user.text.toString().trim()
+            val password = pass.text.toString().trim()
+            val dev = devId.text.toString().trim()
+            val devPassword = devPass.text.toString().trim()
+            user.error = null
+            pass.error = null
+            devId.error = null
+            devPass.error = null
+            if (username.isEmpty()) {
+                user.error = "Enter a username"
+                user.requestFocus()
+                return@setOnClickListener
+            }
+            if (password.isEmpty()) {
+                pass.error = "Enter a password"
+                pass.requestFocus()
+                return@setOnClickListener
+            }
+            if (dev.isEmpty()) {
+                devId.error = "Enter a developer ID"
+                devId.requestFocus()
+                return@setOnClickListener
+            }
+            if (devPassword.isEmpty()) {
+                devPass.error = "Enter a developer password"
+                devPass.requestFocus()
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            home.scraper.connectScreenScraper(username, password, dev, devPassword)
+        }
+        devPass.setOnEditorActionListener { _, _, _ ->
+            ok.performClick()
+            true
+        }
+        val firstEmpty = if (user.text.isNullOrBlank()) user else pass
+        firstEmpty.requestFocus()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    }
+
+    fun screenScraperManage() {
+        choices(
+            "ScreenScraper",
+            listOf(
+                Choice("pencil-simple", "Change account", ::screenScraperSignin),
+                Choice(
+                    "link-break-bold",
+                    "Disconnect ScreenScraper",
+                    action = {
+                        showDialog { b ->
+                            b.setTitle("Disconnect ScreenScraper?")
+                                .setMessage("Remove the ScreenScraper account from this device.")
+                                .setPositiveButton("Disconnect") { _, _ ->
+                                    home.scraper.disconnectScreenScraper()
+                                }
+                                .setNegativeButton("Cancel", null)
+                        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                    },
+                ),
+            ),
+        )
+    }
+
+    private fun loadBackdrop(key: String, ready: (Bitmap) -> Unit) {
+        if (!home.browser.loaded()) return
+        val entry = home.browser.find(key) ?: return
+        home.loader.execute {
+            val image = ImageFiles.decode(home.art.heroFile(entry), 800) ?: return@execute
+            home.main.post { ready(image) }
+        }
+    }
+
+    fun nowPlaying(initialSelection: Int = 0) {
+        val sessions = home.nowPlaying.sessions()
+        if (sessions.isEmpty()) {
+            home.message("No suspended games right now.")
+            return
+        }
+        val enhanced = ShizukuBridge.isReadyCached()
+        val nowWall = System.currentTimeMillis()
+        var selected = initialSelection.coerceIn(sessions.indices)
+        lateinit var dialog: AlertDialog
+        lateinit var adapter: ArrayAdapter<SuspendedGame>
+        lateinit var listView: ListView
+
+        lateinit var hint: TextView
+        val preview = home.sessionPreviewHost?.let { SessionPreview(::loadBackdrop, it, colors, type) }
+        val icons = mutableMapOf<String, Bitmap>()
+        fun updateSelection() {
+            val current = sessions[selected]
+            val action = if (current.isRom) "Resume" else "Return to app"
+            val close = if (enhanced) "Close" else "Manage"
+            hint.text = "${home.buttons.confirm}  $action     X  $close     ${home.buttons.cancel}  Back"
+            preview?.show(current, icons[current.entryKey])
+        }
+
+        fun close(index: Int) {
+            dialog.dismiss()
+            home.quickKill(sessions[index]) {
+                if (!home.nowPlaying.isEmpty()) nowPlaying(index)
+            }
+        }
+
+        fun options(index: Int) {
+            selected = index
+            if (listView.selectedItemPosition != index) listView.setSelection(index)
+            updateSelection()
+            nowPlayingItemOptions(sessions[index], dialog) { close(index) }
+        }
+
+        dialog =
+            showDialog(onDismiss = {
+                preview?.remove()
+                if (switcher === dialog) {
+                    switcher = null
+                    refreshSwitcher = null
+                }
+            }) { b ->
+                val ctx = b.context
+                val scale = panelScale(ctx)
+                val root = column(ctx)
+                val header =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(36, scale), px(24, scale), px(30, scale), px(12, scale))
+                    }
+                val heading =
+                    text(
+                        if (sessions.size == 1) "Now playing" else "Now playing  ·  ${sessions.size}",
+                        panelText(ctx, 54, scale),
+                        colors.ink,
+                        type.heavy,
+                        ctx,
+                    )
+                heading.isAccessibilityHeading = true
+                header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+                val optionsButton = Button(ctx).apply {
+                    text = "Y   Options"
+                    contentDescription = "Session options"
+                    isFocusable = false
+                    style(this, colors.buttonSecondary, colors, type, scale)
+                    minHeight = touchSize(ctx)
+                    setOnClickListener { options(selected) }
+                }
+                header.addView(optionsButton)
+                root.addView(header)
+
+                val list = ListView(ctx)
+                listView = list
+                adapter =
+                    object :
+                        ArrayAdapter<SuspendedGame>(
+                            ctx,
+                            android.R.layout.simple_list_item_1,
+                            sessions,
+                        ) {
+                        override fun getView(i: Int, convertView: View?, parent: ViewGroup): View {
+                            val session = sessions[i]
+                            val row =
+                                LinearLayout(ctx).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    setPadding(px(28, scale), px(18, scale), px(22, scale), px(18, scale))
+                                }
+                            val artBitmap = icons[session.entryKey]
+                            val iconBox = px(122, scale)
+                            if (artBitmap != null) {
+                                val thumb =
+                                    ImageView(ctx).apply {
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        setImageBitmap(artBitmap)
+                                        background = surface(colors.tile, px(18, scale))
+                                        clipToOutline = true
+                                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                    }
+                                val lp = LinearLayout.LayoutParams(iconBox, iconBox)
+                                lp.marginEnd = px(22, scale)
+                                row.addView(thumb, lp)
+                            } else {
+                                val glyphView =
+                                    ImageView(ctx).apply {
+                                        setImageDrawable(
+                                            type.drawable(
+                                                home,
+                                                "game-controller",
+                                                iconColor("game-controller"),
+                                                px(44, scale),
+                                            )
+                                        )
+                                        scaleType = ImageView.ScaleType.FIT_CENTER
+                                        val pad = px(16, scale)
+                                        setPadding(pad, pad, pad, pad)
+                                        background = surface(colors.buttonSecondary, px(18, scale))
+                                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                    }
+                                val lp = LinearLayout.LayoutParams(iconBox, iconBox)
+                                lp.marginEnd = px(22, scale)
+                                row.addView(glyphView, lp)
+                            }
+                            val copy = column(ctx)
+                            val titleView =
+                                text(session.title, panelText(ctx, 43, scale), colors.ink, type.bold, ctx).apply {
+                                    maxLines = 2
+                                    ellipsize = TextUtils.TruncateAt.END
+                                }
+                            copy.addView(titleView)
+                            val sub = NowPlaying.formatSessionSubtitle(session, nowWall)
+                            if (sub.isNotEmpty()) {
+                                copy.addView(
+                                    text(sub, panelText(ctx, 33, scale), colors.muted, type.regular, ctx).apply {
+                                        maxLines = 2
+                                        ellipsize = TextUtils.TruncateAt.END
+                                        setPadding(0, px(4, scale), 0, 0)
+                                    }
+                                )
+                            }
+                            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+                            val closeBtn =
+                                ImageView(ctx).apply {
+                                    setImageDrawable(
+                                        type.drawable(
+                                            home,
+                                            "x-bold",
+                                            iconColor("x-bold"),
+                                            px(48, scale),
+                                        )
+                                    )
+                                    scaleType = ImageView.ScaleType.FIT_CENTER
+                                    val pad = px(28, scale)
+                                    setPadding(pad, pad, pad, pad)
+                                    background = surface(colors.buttonSecondary, 999)
+                                    isFocusable = false
+                                    isFocusableInTouchMode = false
+                                    contentDescription =
+                                        if (enhanced) "Close ${session.title}"
+                                        else "Close or dismiss ${session.title}"
+                                    setOnClickListener { close(i) }
+                                }
+                            val closeSize = maxOf(touchSize(ctx), px(106, scale))
+                            val closeLp = LinearLayout.LayoutParams(closeSize, closeSize)
+                            closeLp.marginStart = px(14, scale)
+                            row.addView(closeBtn, closeLp)
+                            row.contentDescription =
+                                if (sub.isNotEmpty()) "${session.title}, $sub" else session.title
+                            return row
+                        }
+                    }
+                list.adapter = adapter
+                list.selector = surface(colors.selection, px(30, scale))
+                list.divider = null
+                list.setPadding(px(10, scale), px(4, scale), px(10, scale), px(8, scale))
+                list.setOnItemClickListener { _, _, position, _ ->
+                    if (position in sessions.indices) {
+                        dialog.dismiss()
+                        home.games.resumeSuspended(sessions[position])
+                    }
+                }
+                list.setOnItemLongClickListener { _, _, position, _ ->
+                    if (position in sessions.indices) {
+                        options(position)
+                    }
+                    true
+                }
+                root.addView(
+                    list,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+
+                hint = text("", panelText(ctx, 34, scale), colors.muted, type.bold, ctx).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(px(12, scale), px(26, scale), px(12, scale), px(22, scale))
+                }
+                root.addView(hint)
+                b.setView(root)
+            }
+        val scale = panelScale(dialog.context)
+        boundWindow(dialog, px(1220, scale))
+        for (session in sessions) {
+            val entry = if (home.browser.loaded()) home.browser.find(session.entryKey) else null
+            val tile = entry?.let(home.art::tile)
+            if (tile != null) {
+                icons[session.entryKey] = tile
+                continue
+            }
+            home.loader.execute {
+                val image = entry?.let { ImageFiles.decode(home.art.coverFile(it), 384) }
+                    ?: Artwork.appIcon(home, session.packageName)
+                    ?: return@execute
+                home.main.post {
+                    if (dialog.isShowing) {
+                        icons[session.entryKey] = image
+                        adapter.notifyDataSetChanged()
+                        updateSelection()
+                    }
+                }
+            }
+        }
+        switcher = dialog
+        refreshSwitcher = {
+            val current = home.nowPlaying.sessions()
+            if (dialog.isShowing && current != sessions) {
+                val next = current.indexOfFirst { it.entryKey == sessions[selected].entryKey }
+                dismiss()
+                if (current.isNotEmpty()) nowPlaying(if (next >= 0) next else selected)
+            }
+        }
+        updateSelection()
+        listView.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>, row: View?, position: Int, id: Long) {
+                if (position in sessions.indices && position != selected) {
+                    selected = position
+                    updateSelection()
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>) = Unit
+        }
+        listView.requestFocusFromTouch()
+        listView.setSelection(selected)
+        dialog.setOnKeyListener { _, code, event ->
+            when (code) {
+                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y -> {
+                    val position = listView.selectedItemPosition
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && position in sessions.indices) {
+                        if (code == KeyEvent.KEYCODE_BUTTON_X) close(position) else options(position)
+                    }
+                    true
+                }
+                else -> handle(dialog, code, event)
+            }
+        }
+    }
+
+    private fun nowPlayingItemOptions(session: SuspendedGame, parent: AlertDialog, close: () -> Unit) {
+        val enhanced = ShizukuBridge.isReadyCached()
+        val liveEntry = if (home.browser.loaded()) home.browser.find(session.entryKey) else null
+        val options = buildList {
+            add(Choice("game-controller", if (session.isRom) "Resume" else "Return to app", {
+                parent.dismiss()
+                home.games.resumeSuspended(session)
+            }))
+            if (liveEntry != null && session.isRom) {
+                add(Choice("arrows-clockwise", "Launch again", {
+                    parent.dismiss()
+                    home.games.launchFresh(liveEntry)
+                }))
+            }
+            if (enhanced) {
+                add(Choice("x-bold", closeLabel(session), close))
+            } else {
+                add(Choice("sliders-horizontal", "App info (Force stop)", {
+                    parent.dismiss()
+                    home.openAppSettingsForPackage(session.packageName)
+                }))
+                add(Choice("minus-circle", "Dismiss from Now playing", {
+                    parent.dismiss()
+                    home.games.dismissSuspended(session.entryKey)
+                }))
+            }
+            add(Choice("sparkle-duotone", "Enhanced access", {
+                parent.dismiss()
+                home.pages.enhancedAccess()
+            }))
+            val snapshot = home.nowPlaying.sessions()
+            if (snapshot.size > 1) {
+                val action = if (enhanced) "Close all" else "Clear all"
+                add(Choice("trash", action, {
+                    val warning = if (enhanced) "Unsaved progress may be lost." else "Apps will keep running."
+                    val companions = if (enhanced && NowPlaying.closeCompanionOnQuit(home.prefs)) {
+                        snapshot.flatMap { it.companionPackages }.distinct().size
+                    } else 0
+                    val extra = if (companions > 0) " Includes companion apps ($companions)." else ""
+                    choices(
+                        "$action ${snapshot.size} sessions?",
+                        listOf(
+                            Choice("arrow-left-bold", "Cancel", {}),
+                            Choice("trash", action, {
+                                parent.dismiss()
+                                home.games.quickKillAll(snapshot, enhanced)
+                            }),
+                        ),
+                        stackOnTop = true,
+                        description = warning + extra,
+                    )
+                }))
+            }
+        }
+        choices(session.title, options, stackOnTop = true)
+    }
+
+    fun closeGameFallback(session: SuspendedGame) {
+        val options =
+            listOf(
+                Choice("sliders-horizontal", "App info (Force stop)", {
+                    home.openAppSettingsForPackage(session.packageName)
+                }),
+                Choice("minus-circle", "Dismiss from Now Playing", {
+                    home.games.dismissSuspended(session.entryKey)
+                }),
+                Choice("sparkle-duotone", "Set up Enhanced access", {
+                    home.pages.enhancedAccess()
+                }),
+            )
+        choices("Close ${session.title}", options)
+    }
+
+    fun aboutAccess() {
+        showDialog { b ->
+            b.setTitle("Enhanced access")
+                .setMessage(
+                    "Resume works without setup. Enhanced access also lets you close games and " +
+                        "find emulators opened outside KiraKira.\n\n" +
+                        "Compatible AYN and Retroid handhelds connect automatically. On other devices, " +
+                        "install and start Shizuku, then grant KiraKira permission."
+                )
+                .setPositiveButton("Done", null)
+        }
+    }
+
+    fun librarySetup(detected: List<LibraryRoots.DetectedRoot> = emptyList()) {
+        val primary = LibraryRoots.readPrimary(home.prefs)
+        val extras = LibraryRoots.readExtra(home.prefs)
+        val options = mutableListOf<Choice>()
+        val primaryLabel =
+            if (primary != null) "Primary ROM folder: ${Screenshots.shortFolderLabel(primary)}"
+            else "Primary ROM folder: Auto-detect"
+        options.add(
+            Choice("folder-open-fill", primaryLabel, { home.pickPrimaryRomFolder() }, active = true)
+        )
+        if (primary != null) {
+            options.add(
+                Choice("arrows-clockwise", "Reset primary to Auto-detect", {
+                    home.setPrimaryRomFolder(null)
+                    home.openLibrarySetup()
+                })
+            )
+        }
+        options.add(
+            Choice("folder-simple-plus", "Add extra ROM folder (SD / internal)", {
+                home.pickExtraRomFolder()
+            })
+        )
+        for (extra in extras) {
+            options.add(
+                Choice("minus-circle", "Remove extra: ${Screenshots.shortFolderLabel(extra)}", {
+                    home.removeExtraRomFolder(extra)
+                    home.openLibrarySetup()
+                })
+            )
+        }
+        for (candidate in detected) {
+            val path = candidate.dir.absolutePath
+            val alreadyPrimary = primary != null && File(primary).absolutePath == path
+            val alreadyExtra = extras.any { File(it).absolutePath == path }
+            if (alreadyPrimary || alreadyExtra) continue
+            options.add(
+                Choice("folder-open", "Use detected: ${candidate.label}", {
+                    if (primary == null) home.setPrimaryRomFolder(path)
+                    else home.addExtraRomFolder(path)
+                })
+            )
+        }
+        options.add(
+            Choice("arrows-clockwise", "Rescan library now", {
+                if (android.os.Environment.isExternalStorageManager()) home.scan()
+                else home.requestFileAccess()
+            })
+        )
+        choices("ROM folders & setup", options)
+    }
+}
