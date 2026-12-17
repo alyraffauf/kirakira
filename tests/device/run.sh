@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case "${1:-home}" in
-  home|details|options|sessions|companion|empty-tray|--build-only) ;;
-  *) echo "Usage: $0 [home|details|options|sessions|companion|empty-tray|--build-only]" >&2; exit 2 ;;
+  home|settings|details|options|sessions|companion|empty-tray|--build-only) ;;
+  *) echo "Usage: $0 [home|settings|details|options|sessions|companion|empty-tray|--build-only]" >&2; exit 2 ;;
 esac
 sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi

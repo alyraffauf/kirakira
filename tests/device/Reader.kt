@@ -38,6 +38,7 @@ class Reader : Instrumentation() {
                 "details" -> checkDetails()
                 "options" -> checkOptions()
                 "sessions" -> checkSessions()
+                "settings" -> checkSettingsActions()
                 "empty-tray" -> checkEmptyTray()
                 else -> checkHome()
             }
@@ -148,6 +149,36 @@ class Reader : Instrumentation() {
         find("Back to Settings").act()
         find("Back to Home").act()
         find("Settings")
+    }
+
+    private fun checkSettingsActions() {
+        fun hint(action: String) = await(action) { it.label == "A, $action" || it.label == "B, $action" }
+
+        find("Settings").act()
+        find("System").act()
+        hint("Swap screens")
+        repeat(6) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        hint("Check for updates")
+        find("Back to Settings").act()
+
+        fun wallpapers(): AccessibilityNodeInfo {
+            find("Appearance").act()
+            await("theme picker") { it.label.endsWith(", Open Light theme") || it.label.endsWith(", Open Dark theme") }
+            repeat(7) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            find("Lower screen wallpaper, Custom")
+            find("Upper screen wallpaper, Custom")
+            return hint("Reset wallpapers")
+        }
+
+        wallpapers().act()
+        find("Reset wallpapers?")
+        await("Cancel focused") { it.label == "Cancel" && it.isFocused }.act()
+        hint("Reset wallpapers")
+        // Reopen the page so both rows read the saved wallpapers again.
+        find("Back to Settings").act()
+        wallpapers()
+        find("Back to Settings").act()
+        find("Back to Home").act()
     }
 
     private fun checkMenu() {

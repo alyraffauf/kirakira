@@ -10,6 +10,8 @@ internal class PageItem(
     val theme: Palette.Theme? = null,
     val destination: Page? = null,
     val detail: String? = null,
+    val action: String = if (toggle != null) "Toggle" else "Open",
+    val navigates: Boolean = destination != null,
     val select: () -> Unit,
 )
 

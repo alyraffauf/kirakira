@@ -35,6 +35,10 @@ Tap the gear on Home or press **Start → Settings**. Move between the six secti
 
 In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color. Toggle **Seasonal effects** for subtle theme-matched Canvas particles (petals, fireflies, leaves, snow, or starlight), or enable **Video snaps** (disabled by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
+A chevron marks a row that opens another screen. The button hint at the bottom shows what pressing **A** will do, such as **Swap** or **Check**.
+
+Under **Appearance**, select a wallpaper to change or clear it. **Reset wallpapers** asks before it restores both screens to their defaults. Choose **Cancel** or press **B** to keep your wallpapers.
+
 ## In-game companion
 
 Launch a single-screen game or app from KiraKira to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
