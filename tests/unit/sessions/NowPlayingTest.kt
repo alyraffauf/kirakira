@@ -461,6 +461,12 @@ object NowPlayingTest {
                 startedWallMs = 100_000L,
                 suspendedWallMs = 100_000L,
             )
+        for ((buttons, confirm) in listOf(ControllerButtons.STANDARD to "A", ControllerButtons.SWAPPED to "B")) {
+            val game = ResumeHint(session, buttons)
+            val app = ResumeHint(session.copy(isRom = false), buttons)
+            check(game.button == confirm && game.action == "Resume")
+            check(app.button == confirm && app.action == "Return to app")
+        }
         val sub = NowPlaying.formatSessionSubtitle(session, 280_000L)
         check(sub == "GBA  ·  RetroArch  ·  +1 app  ·  3m ago") { "Unexpected subtitle: $sub" }
         check(NowPlaying.formatStatusPill(emptyList()) == "")
