@@ -1,4 +1,7 @@
-# KiraKira
+<h1 align="center">
+  <img src="docs/kirakira.png" width="112" height="112" alt="A winking pink handheld with cat ears and a pixel heart"><br>
+  KiraKira
+</h1>
 
 A fast, lightweight Kotlin launcher for dual-screen Android handhelds like the **Retroid Pocket Duo Lite** and **AYN Thor**.
 
