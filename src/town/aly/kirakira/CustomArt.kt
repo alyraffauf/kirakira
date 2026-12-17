@@ -6,11 +6,8 @@ import android.content.SharedPreferences
 import android.graphics.*
 import android.net.Uri
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import kotlin.math.roundToInt
@@ -370,11 +367,6 @@ object CustomArt {
         format: Bitmap.CompressFormat,
         quality: Int,
     ) {
-        val parent = target.parentFile ?: throw IOException("Missing destination directory")
-        if (!parent.isDirectory && !parent.mkdirs()) {
-            throw IOException("Could not create ${parent.path}")
-        }
-        val tmp = File(parent, target.name + ".tmp")
         var flattened: Bitmap? = null
         try {
             val toWrite =
@@ -388,33 +380,16 @@ object CustomArt {
                 } else {
                     bitmap
                 }
-            FileOutputStream(tmp).use { out ->
+            writeAtomic(target) { out ->
                 if (!toWrite.compress(format, quality, out)) {
                     throw IOException("Failed to encode image")
                 }
+                if (out.channel.size() == 0L) throw IOException("Encoded image is empty")
                 out.fd.sync()
             }
-            if (!tmp.isFile || tmp.length() <= 0L) {
-                throw IOException("Encoded image is empty")
-            }
-            try {
-                Files.move(
-                    tmp.toPath(),
-                    target.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE,
-                )
-            } catch (_: IOException) {
-                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-        } catch (e: IOException) {
-            tmp.delete()
-            throw e
         } catch (e: RuntimeException) {
-            tmp.delete()
             throw IOException("Failed to save custom image", e)
         } catch (e: OutOfMemoryError) {
-            tmp.delete()
             throw IOException("Not enough memory to save custom image", e)
         } finally {
             flattened?.recycle()

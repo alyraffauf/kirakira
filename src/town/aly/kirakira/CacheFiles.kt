@@ -1,6 +1,7 @@
 package town.aly.kirakira
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -13,14 +14,18 @@ internal fun File.readCacheText(maxBytes: Int): String {
     return bytes.decodeToString(throwOnInvalidSequence = true)
 }
 
-internal fun writeAtomic(target: File, content: ByteArray) {
+internal fun writeAtomic(target: File, content: ByteArray) =
+    writeAtomic(target) { it.write(content) }
+
+// Stage each write beside its destination so a failed encoder leaves the old file intact.
+internal fun writeAtomic(target: File, encode: (FileOutputStream) -> Unit) {
     val parent = target.parentFile ?: throw IOException("No parent directory for $target")
     if (!parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
         throw IOException("Could not create directory $parent")
     }
-    val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+    val tmp = File.createTempFile("write-", ".tmp", parent)
     try {
-        Files.write(tmp.toPath(), content)
+        FileOutputStream(tmp).use(encode)
         try {
             Files.move(
                 tmp.toPath(),
