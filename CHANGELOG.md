@@ -1,5 +1,9 @@
 # KiraKira releases
 
+## 0.11.1
+
+- Look for the pink handheld with cat ears in your app drawer. The new icon uses your system colors when you turn on Android's themed icons.
+
 ## 0.11.0
 
 - **Preview Settings on the other screen.** On dual-screen handhelds, highlight a wallpaper or theme to see how it looks before you apply it. Browse Library and Achievements to see scan results and recent unlocks.
