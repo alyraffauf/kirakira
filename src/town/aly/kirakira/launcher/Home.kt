@@ -98,7 +98,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     internal fun entryEdited(item: Entry) {
-        if (reading) pendingEdits.add(item.key)
+        if (reading || refreshingApps && item.app != null) pendingEdits.add(item.key)
     }
 
     override fun quickKill(session: SuspendedGame, onComplete: (() -> Unit)?) =
@@ -134,7 +134,6 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     private var attachedSecondaryId = Display.INVALID_DISPLAY
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
-    private var receiversRegistered = false
     private var cachedAppVersion: String? = null
     val appVersion: String?
         get() =
@@ -173,24 +172,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
     }
 
-    private val pendingScan = Runnable {
-        if (visible && !isDestroyed()) scan()
-    }
-
-    private val packageReceiver =
-        object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                games.refreshShizukuStatus()
-                scheduleScan()
-            }
-        }
-
-    private val mediaReceiver =
-        object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                scheduleScan()
-            }
-        }
+    private var refreshingApps = false
+    private val libraryChanges = LibraryChanges()
+    private val libraryObserver = LibraryObserver(main, libraryChanges, ::refreshLibraryChanges)
 
     private val shizukuListener: () -> Unit = {
         if (!isDestroyed()) {
@@ -267,6 +251,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
         nowPlaying = NowPlayingStore(prefs, NowPlaying.readBootCount(this))
+        libraryObserver.register(this)
         ShizukuBridge.addListener(shizukuListener)
         games.refreshShizukuStatus()
         restoreSettings(state?.getString(STATE_QUERY).orEmpty())
@@ -582,7 +567,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     private fun applyCustomArtworkChange(key: String) {
-        if (reading) {
+        if (reading || refreshingApps) {
             pendingEdits.add(key)
         }
         val item = browser.find(key) ?: return
@@ -917,50 +902,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         resizeIfNeeded()
     }
 
-    private fun scheduleScan() {
-        main.removeCallbacks(pendingScan)
-        main.postDelayed(pendingScan, 300L)
-    }
-
-    private fun registerReceivers() {
-        if (receiversRegistered) return
-        val pkgFilter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_PACKAGE_ADDED)
-                addAction(Intent.ACTION_PACKAGE_REMOVED)
-                addAction(Intent.ACTION_PACKAGE_REPLACED)
-                addDataScheme("package")
-            }
-        val mediaFilter =
-            IntentFilter().apply {
-                addAction(Intent.ACTION_MEDIA_MOUNTED)
-                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
-                addAction(Intent.ACTION_MEDIA_EJECT)
-                addDataScheme("file")
-            }
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(packageReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
-            registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION") registerReceiver(packageReceiver, pkgFilter)
-            @Suppress("DEPRECATION") registerReceiver(mediaReceiver, mediaFilter)
-        }
-        receiversRegistered = true
-    }
-
-    private fun unregisterReceivers() {
-        if (!receiversRegistered) return
-        receiversRegistered = false
-        try {
-            unregisterReceiver(packageReceiver)
-        } catch (_: IllegalArgumentException) {}
-        try {
-            unregisterReceiver(mediaReceiver)
-        } catch (_: IllegalArgumentException) {}
-    }
-
     internal override fun onSessionRecorded(session: ActivityLog.Session) {
-        if (reading) {
+        if (reading || refreshingApps) {
             pendingEdits.add(session.key)
         }
         if (browser.loaded() && browser.sortOrder == Browser.SortOrder.PLAYTIME) {
@@ -991,17 +934,18 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         refreshAppearance()
         visible = true
         displays.registerDisplayListener(this, main)
-        registerReceivers()
         connectivity.registerDefaultNetworkCallback(networkCallback, main)
         attach()
         tick.run()
         if (
             !browser.loaded() ||
+                libraryChanges.needsScan ||
                 fileAccess != Environment.isExternalStorageManager() ||
                 SystemClock.elapsedRealtime() - scannedAt > 300000
         ) {
             scan()
         } else {
+            refreshLibraryChanges()
             achievements.refresh(false)
         }
         games.refreshShizukuStatus()
@@ -1054,11 +998,55 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (!Environment.isExternalStorageManager()) panels.permission()
     }
 
+    private fun refreshLibraryChanges() {
+        if (!visible || isDestroyed() || reading || refreshingApps || browser.moving()) return
+        if (libraryChanges.needsScan) {
+            scan()
+            return
+        }
+        if (!browser.loaded()) return
+        val packages = libraryChanges.drain()
+        if (packages.isEmpty()) return
+        games.refreshShizukuStatus()
+        refreshingApps = true
+        val library = browser.library
+        loader.execute {
+            val apps =
+                try {
+                    packages.flatMap { library.readApps(this, prefs, it) }
+                } catch (_: Exception) {
+                    null
+                }
+            main.post {
+                refreshingApps = false
+                if (isDestroyed() || browser.library !== library) return@post
+                if (apps == null || browser.moving() || reading) {
+                    // A new storage or ES-DE event still takes priority if the query failed.
+                    libraryChanges.packagesChanged(packages)
+                    if (libraryChanges.needsScan) refreshLibraryChanges()
+                    return@post
+                }
+                for (app in apps) {
+                    if (app.key in pendingEdits) {
+                        Library.readPreferences(app, prefs, customArtDir = CustomArt.dir(this))
+                    }
+                }
+                pendingEdits.clear()
+                if (browser.replaceApps(packages, apps)) ShelfStore.save(prefs, browser.shelf)
+                changed()
+                companion?.refreshLibrary()
+                games.probeSystemGames()
+                refreshLibraryChanges()
+            }
+        }
+    }
+
     fun scan() {
         if (reading) {
             rescanPending = true
             return
         }
+        val coveredPackages = libraryChanges.drain()
         reading = true
         pages.statusChanged(Page.LIBRARY)
         rescanPending = false
@@ -1076,6 +1064,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 pages.statusChanged(Page.LIBRARY)
                 if (library == null) {
                     message("Could not scan library.")
+                    libraryChanges.packagesChanged(coveredPackages)
                     if (rescanPending) scan()
                     return@post
                 }
@@ -1137,7 +1126,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 }
                 achievements.refresh(false)
                 games.probeSystemGames()
-                if (rescanPending) scan()
+                if (rescanPending) scan() else refreshLibraryChanges()
             }
         }
     }
@@ -1313,10 +1302,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         main.removeCallbacks(tick)
         main.removeCallbacks(warmFolder)
         main.removeCallbacks(displaySync)
-        main.removeCallbacks(pendingScan)
         displays.unregisterDisplayListener(this)
         connectivity.unregisterNetworkCallback(networkCallback)
-        unregisterReceivers()
         second?.dismiss()
         second = null
         attachedSecondaryId = Display.INVALID_DISPLAY
@@ -1339,9 +1326,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     override fun onDestroy() {
+        libraryObserver.unregister(this)
         ShizukuBridge.removeListener(shizukuListener)
         if (::panels.isInitialized) panels.dismiss()
-        unregisterReceivers()
         if (!isChangingConfigurations()) {
             GameCompanion.close(this)
         } else {
@@ -1584,6 +1571,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             ShelfStore.save(prefs, browser.shelf)
         }
         changed()
+        refreshLibraryChanges()
     }
 
     fun pick(index: Int) {

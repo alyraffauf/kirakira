@@ -16,7 +16,9 @@ import org.xmlpull.v1.*
 
 class Library {
     val games = mutableListOf<Entry>()
-    val apps = mutableListOf<Entry>()
+    // The session worker may still be iterating the previous list during a package update.
+    @Volatile var apps = mutableListOf<Entry>()
+        internal set
 
     fun appForPackage(name: String) = apps.firstOrNull { it.app?.packageName == name }
 
@@ -900,10 +902,10 @@ class Library {
         if (!sawRoot) throw IOException("Missing gameList")
     }
 
-    private fun readApps(context: Context, prefs: SharedPreferences): List<Entry> {
+    internal fun readApps(context: Context, prefs: SharedPreferences, packageName: String? = null): List<Entry> {
         val discovered = ArrayList<Entry>()
         val packages = context.packageManager
-        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
         for (info in
             packages.queryIntentActivities(query, PackageManager.ResolveInfoFlags.of(0L))) {
             val activity = info.activityInfo

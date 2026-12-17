@@ -176,6 +176,8 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
     }
 
     companion object {
+        internal const val ES_DE_PACKAGE = "org.es_de.frontend"
+
         // Only verified hardware-equivalent regional/branding aliases inherit offline profiles
         // (RetroAchievements console ID, dual-screen flag, default banner).
         internal val PROFILE_ALIASES =
@@ -211,7 +213,7 @@ class SystemCatalog(standalone: String, artwork: String, aliases: String) {
             try {
                 val app =
                     context.packageManager.getApplicationInfo(
-                        "org.es_de.frontend",
+                        ES_DE_PACKAGE,
                         PackageManager.ApplicationInfoFlags.of(0),
                     )
                 ZipFile(app.publicSourceDir).use { apk ->

@@ -215,6 +215,44 @@ class Browser {
         return migrated
     }
 
+    /** Replace all launcher activities of each changed package, including removed components. */
+    internal fun replaceApps(packages: Set<String>, replacements: List<Entry>): Boolean {
+        val shortcut = tray.getOrNull(quick)?.key
+        val affected = hashSetOf<String>()
+        val apps = ArrayList<Entry>()
+        for (entry in library.apps) {
+            if (entry.app?.packageName in packages) {
+                affected.add(entry.key)
+                index.remove(entry.key)
+            } else {
+                apps.add(entry)
+            }
+        }
+        if (affected.isEmpty() && replacements.isEmpty()) return false
+        val migrated = shelf.migrateAppKeys(replacements, index.keys)
+        for (app in replacements) {
+            affected.add(app.key)
+            index[app.key] = app
+            apps.add(app)
+        }
+        apps.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        library.apps = apps
+        var refreshTab = tab == APPS || tab == FAVORITES || tab == SEARCH || overview()
+        for ((key, pins) in shelf.rows) {
+            if (key == Shelf.HOME || key == Shelf.TRAY || pins.none { it in affected }) continue
+            val old = index[key] ?: continue
+            if (!old.folder()) continue
+            val fresh = Entry(key, old.title, old.system)
+            updateFolder(fresh, contents(key))
+            index[key] = fresh
+            if (key == tab) refreshTab = true
+        }
+        refreshTray()
+        if (refreshTab) refreshCollection(tab)
+        if (shortcut != null) quick = tray.indexOfFirst { it.key == shortcut }
+        return migrated
+    }
+
     private fun updateFolder(folder: Entry, contents: List<Entry>) {
         FolderArt.select(
             folder,
