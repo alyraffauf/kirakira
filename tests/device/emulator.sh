@@ -2,14 +2,15 @@
 # Run a command against a fresh two-screen KiraKira install, then discard the AVD.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-if [[ ! -x ${ANDROID_HOME:-}/emulator/emulator ]]; then
+if [[ -z ${KIRAKIRA_AVD_IMAGE:-} || ! -x ${ANDROID_HOME:-}/emulator/emulator ]]; then
   echo 'Run nix develop .#emulator -c ./tests/device/emulator.sh [command ...]' >&2
   exit 2
 fi
-export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
-images=("$ANDROID_HOME"/system-images/android-35/default/*)
-abi=${images[0]##*/}
+if [[ $(uname -s) == Linux && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
+  echo 'Android Emulator needs read and write access to /dev/kvm. Check KVM and your group permissions.' >&2
+  exit 1
+fi
 ./build.sh
 
 KIRAKIRA_OUT=$(mktemp -d "$PWD/build/emulator.XXXXXXXX")
@@ -29,7 +30,7 @@ trap '
 trap 'exit 130' INT TERM HUP
 
 avd="$ANDROID_AVD_HOME/$name.avd"
-avdmanager create avd -n "$name" -p "$avd" -k "system-images;android-35;default;$abi" <<<no
+avdmanager create avd -n "$name" -p "$avd" -k "$KIRAKIRA_AVD_IMAGE" <<<no
 # Configure the emulator's virtual presentation display alongside the built-in panel.
 perl -pi -e '
   s/^hw\.lcd\.width=.*/hw.lcd.width=1280/;

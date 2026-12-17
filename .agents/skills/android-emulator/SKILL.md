@@ -5,9 +5,11 @@ description: Build and exercise KiraKira changes live on a disposable dual-scree
 
 # Test KiraKira live
 
-Run from the checkout root. Use Apple Silicon macOS with Hypervisor.framework
-or x86-64 Linux with access to /dev/kvm. Nix with flakes supplies the SDK,
-ADB, emulator and native API 35 image. Allow several GB for the first run.
+Run from the checkout root on Apple Silicon macOS with Hypervisor.framework
+or x86-64 Linux with read and write access to `/dev/kvm`. Nix with flakes
+supplies the SDK, ADB, emulator and native API 35 image. Allow several GB
+for the first run. Over SSH, run the build and ADB commands on the same
+host. The headless emulator needs no display server or port forwarding.
 
 ## Pick a run
 

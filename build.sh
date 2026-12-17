@@ -5,12 +5,8 @@ if (( $# > 1 )) || [[ $# == 1 && ${1:-} != --unsigned && ${1:-} != --strict ]]; 
   echo "Usage: ./build.sh [--unsigned | --strict]" >&2
   exit 2
 fi
-sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+. ./android.sh
 tools="$sdk/build-tools/35.0.0"
-platform="$sdk/platforms/android-35/android.jar"
-if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
-command -v java >/dev/null 2>&1 || { echo "Missing JDK 21: install Java or set JAVA_HOME" >&2; exit 1; }
-test -f "$platform" || { echo "Set ANDROID_HOME to the Android 35 SDK" >&2; exit 1; }
 mkdir -p build
 work=$(mktemp -d build/work.XXXXXX)
 trap 'rm -rf "$work"' EXIT
