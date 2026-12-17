@@ -172,6 +172,7 @@ Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SER
 - Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**. Use Large on the 1280×960 display to check the Menu dock.
 - On a test profile with an empty shortcut tray and at least one app, run `./tests/device/run.sh empty-tray` to check accessibility focus after leaving the tray.
 - Highlight a game and run `./tests/device/run.sh details` to check initial Play or Resume focus, gallery navigation and return to the same tile. Repeat with a suspended game.
+- Highlight a game whose Y menu has a partially visible row. Run `./tests/device/run.sh options` to check D-pad and held-stick scrolling.
 - With a session in Now playing, run `./tests/device/run.sh sessions` from the grid to check the switcher and its Options menu without closing any games.
 - Launch a single-screen app such as Clock and run `./tests/device/run.sh companion` with the lower screen awake.
 
