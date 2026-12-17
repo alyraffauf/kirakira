@@ -31,9 +31,9 @@ object AmbientParticles {
 
     fun isEnabled(prefs: SharedPreferences): Boolean =
         try {
-            prefs.getBoolean(PREF_ENABLED, true)
+            prefs.getBoolean(PREF_ENABLED, false)
         } catch (_: ClassCastException) {
-            true
+            false
         }
 
     fun setEnabled(prefs: SharedPreferences, enabled: Boolean) {
@@ -194,6 +194,7 @@ internal class AmbientOverlay(
     private var lastFrameNs = 0L
 
     init {
+        visibility = GONE
         isFocusable = false
         isFocusableInTouchMode = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO

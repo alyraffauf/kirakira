@@ -127,6 +127,11 @@ object VisualEffectsTest {
 
     private fun verifyAmbientParticles() {
         val prefs = Preferences.create()
+        check(!AmbientParticles.isEnabled(prefs))
+        check(!prefs.contains(AmbientParticles.PREF_ENABLED))
+        prefs.edit().putString(AmbientParticles.PREF_ENABLED, "invalid").apply()
+        check(!AmbientParticles.isEnabled(prefs))
+        AmbientParticles.setEnabled(prefs, true)
         check(AmbientParticles.isEnabled(prefs))
         AmbientParticles.setEnabled(prefs, false)
         check(!AmbientParticles.isEnabled(prefs))
