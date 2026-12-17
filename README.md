@@ -175,6 +175,7 @@ Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SER
 - Highlight a game whose Y menu has a partially visible row. Run `./tests/device/run.sh options` to check D-pad and held-stick scrolling.
 - With a session in Now playing, run `./tests/device/run.sh sessions` from the grid to check the switcher and its Options menu without closing any games.
 - Launch a single-screen app such as Clock and run `./tests/device/run.sh companion` with the lower screen awake.
+- Launch a game with artwork and press Home. Check that the companion replaces the expanded artwork, then the same tile regains focus on return. Resume with **A** and repeat with the displays swapped. With Android animations disabled, check that both screens switch directly.
 
 Run `./tests/device/run.sh --build-only` after `./build.sh` to compile and verify the test APK without a device. The client checks Android accessibility actions and bounds. Spoken labels, focus order across displays and controller focus in the game still need a person to check them.
 
