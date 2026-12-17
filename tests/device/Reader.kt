@@ -100,7 +100,7 @@ class Reader : Instrumentation() {
 
     private fun checkHome() {
         val grid = find("Settings").window.displayId
-        val art = find("Home").window.displayId
+        val art = await("Home network status") { it.label.startsWith("Home, ") }.window.displayId
         check(grid != art) { "Expected separate grid and artwork displays" }
         find("Apps").act()
         find("Library")
@@ -133,10 +133,18 @@ class Reader : Instrumentation() {
             it.window?.displayId == art && it.label.startsWith("Appearance, ")
         }
         appearance.act()
+        await("native settings list") { it.className == "android.widget.ListView" }
+        await("selected mode") { it.className == "android.widget.RadioButton" && it.isChecked }
         val light = await("light theme") { it.label.startsWith("Light theme, ") }
         check(light.window.displayId == grid)
         light.act()
         find("Back to Appearance").act()
+        find("Back to Settings").act()
+        find("Companion").act()
+        val toggle = find("Dim when idle")
+        check(toggle.className == "android.widget.Switch" && toggle.isCheckable)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        await("controller on dim switch") { it.label == toggle.label && it.isSelected }
         find("Back to Settings").act()
         find("Back to Home").act()
         find("Settings")
