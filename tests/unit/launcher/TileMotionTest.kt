@@ -22,8 +22,19 @@ object TileMotionTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        // Reverse at every millisecond of the hop, overshoot and shine, including the first frame.
-        for (delay in 0L..422L) {
+        // The underline arrives before the selected tile finishes its zoom.
+        val focus = TileMotion()
+        focus.move(0, 0, jump = true)
+        focus.move(1, 500, jump = false)
+        val hop = focus.row(1, TileMotion.HOP.toLong())[1]
+        check(hop.lift == 1f && hop.zoom > TileLayout.ZOOM)
+        val settled = focus.row(1, TileMotion.DURATION.toLong())
+        check(settled[1] == Pose(1f, TileLayout.ZOOM))
+        check(focus.row(1, TileMotion.DURATION - 1L) != settled) { "Redrawing after focus settled" }
+        check(focus.row(1, 500) == settled)
+
+        // Reverse at every millisecond of the hop and zoom, including the first frame.
+        for (delay in 0L..TileMotion.DURATION.toLong()) {
             val motion = TileMotion()
             var selected = 0
             motion.move(selected, 0, jump = true)

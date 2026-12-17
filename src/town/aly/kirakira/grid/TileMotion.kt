@@ -64,12 +64,13 @@ internal class TileMotion {
     fun lift(spring: Float) = initialLift + (1f - initialLift) * spring
 
     fun zoom(elapsed: Long, spring: Float): Float {
-        val pop = .062f * Motion.peak(Motion.progress(elapsed, 310))
+        val pop = .062f * Motion.peak(Motion.progress(elapsed, DURATION))
         return initialZoom + (TileLayout.ZOOM - initialZoom) * spring + pop * (1f - initialLift)
     }
 
     companion object {
         const val HOP = 198
+        const val DURATION = 310
 
         fun spring(elapsed: Long) = Motion.spring(Motion.progress(elapsed, HOP), 1.08f)
     }

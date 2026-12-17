@@ -417,7 +417,7 @@ class Grid internal constructor(
             focusTight = true
             post(tightenFocus)
         }
-        if (elapsed < TileFocus.DURATION || arriving) focus.postInvalidateOnAnimation()
+        if (elapsed < TileMotion.DURATION || arriving) focus.postInvalidateOnAnimation()
     }
 
     private fun toolX(i: Int) = toolFocus.x(i, SYMBOLS.size)
