@@ -299,7 +299,7 @@ class Scraper(
             sgdb && ss -> "SteamGridDB & ScreenScraper connected"
             sgdb -> "SteamGridDB connected"
             ss -> "ScreenScraper (${account.screenScraperUsername()}) connected"
-            else -> "Connect SteamGridDB or ScreenScraper to fetch missing art"
+            else -> "Connect SteamGridDB or ScreenScraper to download artwork"
         }
     }
 
@@ -455,17 +455,17 @@ class Scraper(
      */
     fun scrapeSingle(entry: Entry, onUpdated: (Entry, GameScrapeResult) -> Unit) {
         if (entry.rom == null || entry.system == null) {
-            message("Select a ROM game to scrape artwork.")
+            message("Select a game to download artwork.")
             return
         }
         if (!hasAnyProvider()) {
-            message("Connect SteamGridDB or ScreenScraper in Settings → Library → Scraper.")
+            message("Connect SteamGridDB or ScreenScraper in Settings → Library → Download artwork.")
             return
         }
         val ticket = generation.get()
         val handle = OperationHandle(ticket)
         registerOperation(handle)
-        message("Scraping ${entry.title}…")
+        message("Downloading artwork for ${entry.title}…")
         try {
             worker.execute {
                 try {
@@ -540,7 +540,7 @@ class Scraper(
                     (it.cover == null || it.hero == null || it.logo == null)
             }
         if (targets.isEmpty()) {
-            val msg = "All games already have artwork."
+            val msg = if (games.isEmpty()) "Add games to your library first." else "All games already have artwork."
             lastBatchSummary = msg
             statusChanged()
             message(msg)
@@ -550,7 +550,7 @@ class Scraper(
         val batch = OperationHandle(ticket)
         activeBatch = batch
         registerOperation(batch)
-        statusText = "Scraping 0 / ${targets.size}…"
+        statusText = "Checking 0 / ${targets.size}…"
         statusChanged()
         try {
             worker.execute {
@@ -559,7 +559,7 @@ class Scraper(
                     var sgdbKey = creds.sgdbKey
                     var ssCreds = creds.ssCreds
                     if (sgdbKey == null && ssCreds == null) {
-                        val msg = creds.warning ?: "Scraper credentials expired. Please reconnect."
+                        val msg = creds.warning ?: "Reconnect your artwork accounts."
                         main.post {
                             if (activeBatch !== batch) return@post
                             activeBatch = null
@@ -626,7 +626,7 @@ class Scraper(
                             break
                         }
                         val progressMsg =
-                            "Scraping $processed / ${targets.size}  ·  $updated updated"
+                            "Checking $processed / ${targets.size}  ·  $updated updated"
                         main.post {
                             if (activeBatch !== batch || activity.isDestroyed) return@post
                             statusText = progressMsg
@@ -639,9 +639,9 @@ class Scraper(
                             stopReason != null -> "$stopReason ($updated updated)"
                             cancelled -> "Cancelled  ·  $updated of $processed updated"
                             providerWarning != null ->
-                                "Scraped $updated of ${targets.size}  ·  $providerWarning"
-                            failed > 0 -> "Scraped $updated of ${targets.size}  ·  $failed skipped"
-                            else -> "Scraped $updated of ${targets.size} games"
+                                "Updated $updated of ${targets.size}  ·  $providerWarning"
+                            failed > 0 -> "Updated $updated of ${targets.size}  ·  $failed skipped"
+                            else -> "Updated $updated of ${targets.size} games"
                         }
                     Log.i("KiraKira", "Scraper batch finished: $summary")
                     main.post {
@@ -1529,7 +1529,7 @@ class Scraper(
                                     metadataUpdated = true
                                 }
                             } catch (_: Exception) {
-                                if (lastError == null) lastError = "Could not save scraped metadata."
+                                if (lastError == null) lastError = "Could not save game details."
                             }
                         }
                         if (needCover && shouldContinue()) {

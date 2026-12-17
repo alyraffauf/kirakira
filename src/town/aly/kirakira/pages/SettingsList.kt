@@ -175,14 +175,18 @@ internal class SettingsList(
                 } else {
                     val value = item.detail ?: item.value ?: theme?.shortName
                     row.contentDescription = listOfNotNull(item.label, item.detail ?: item.value ?: theme?.label).joinToString(", ")
-                    val end = label(38, colors.muted)
-                    end.text = value
-                    end.maxWidth = px(460)
-                    end.setPadding(px(18), 0, 0, 0)
-                    val arrow = painter.drawable(context, "caret-right-bold", colors.muted, px(32))
-                    end.setCompoundDrawables(null, null, arrow, null)
-                    end.compoundDrawablePadding = px(24)
-                    row.addView(end)
+                    if (value != null || item.navigates) {
+                        val end = label(38, colors.muted)
+                        end.text = value
+                        end.maxWidth = px(460)
+                        end.setPadding(px(18), 0, 0, 0)
+                        if (item.navigates) {
+                            val arrow = painter.drawable(context, "caret-right-bold", colors.muted, px(32))
+                            end.setCompoundDrawables(null, null, arrow, null)
+                            end.compoundDrawablePadding = px(24)
+                        }
+                        row.addView(end)
+                    }
                 }
             }
         }

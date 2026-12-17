@@ -1,9 +1,10 @@
 package town.aly.kirakira
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.graphics.Paint.Align.*
-import android.view.View
+import android.widget.FrameLayout
 import town.aly.kirakira.Palette.Companion.withAlpha
 
 /**
@@ -15,7 +16,31 @@ internal class PagePreview(
     private val layout: PanelLayout,
     private val renderer: java.util.concurrent.Executor,
     private val main: android.os.Handler,
-) : View(context) {
+) : FrameLayout(context) {
+    private val ambient = AmbientOverlay(context, pages.palette, layout.width, layout.height)
+    private var info: PreviewInfo? = null
+    private var visual: PreviewVisual? = null
+    private var title = ""
+    private var caption = ""
+
+    init {
+        setWillNotDraw(false)
+        addView(ambient)
+        ambient.visibility = GONE
+    }
+
+    fun syncEffects() {
+        ambient.setActive(
+            visual == PreviewVisual.SEASON && pages.items.getOrNull(pages.index)?.toggle == true &&
+                isShown && !pages.blocked()
+        )
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible) syncEffects() else ambient.setActive(false)
+    }
+
     private val wide = layout.wide
     private val studio = Studio(context)
     private val paint = PagePainter(studio, pages.palette)
@@ -95,7 +120,12 @@ internal class PagePreview(
     fun update() {
         val page = pages.previewPage
         val theme = pages.selectedTheme
-        contentDescription = "${page.title}, ${subtitle(page)}"
+        val item = pages.items.getOrNull(pages.index)
+        visual = item?.visual
+        info = pages.previewInfo()
+        if (info == null) updateCaption(page, item)
+        syncEffects()
+        contentDescription = info?.describe() ?: "$title, $caption"
         isScreenReaderFocusable = true
         if (requested == theme) {
             invalidate()
@@ -120,7 +150,7 @@ internal class PagePreview(
     }
 
     private fun showingGridPreview(page: Page): Boolean =
-        page == Page.APPEARANCE && pages.index == PageModel.GRID_SIZE_INDEX
+        page == Page.APPEARANCE && pages.page == page && pages.index == PageModel.GRID_SIZE_INDEX
 
     private fun gridSummary(): String {
         val gp = pages.gridPanel
@@ -130,72 +160,107 @@ internal class PagePreview(
         return if (gp.docked) "$base  ·  Docked" else base
     }
 
-    private fun subtitle(page: Page): String =
-        when (page) {
-            Page.APPEARANCE ->
-                if (showingGridPreview(page)) "${pages.density.label} grid, ${gridSummary()}"
-                else pages.selectedTheme.shortName
-            Page.LIGHT,
-            Page.DARK -> pages.selectedTheme.shortName
-            Page.COMPANION ->
-                when {
-                    !pages.companionEnabled -> "Companion is off"
-                    pages.dim -> "Dims after 12 seconds"
-                    else -> "Stays bright while idle"
+    private fun updateCaption(page: Page, item: PageItem?) {
+        val theme = pages.selectedTheme
+        val enabled = item?.toggle == true
+        when {
+            page == Page.CONTROLS -> {
+                title = "Touch controls"
+                caption = "Tap again to open, hold for options, swipe to turn the page"
+            }
+            showingGridPreview(page) -> {
+                title = "${pages.density.label} grid"
+                caption = gridSummary()
+            }
+            visual == PreviewVisual.SEASON -> {
+                val effect = AmbientParticles.kindFor(theme).name.lowercase().replaceFirstChar { it.uppercase() }
+                title = "$effect  ·  " + if (enabled) "On" else "Off"
+                caption = if (enabled && !ValueAnimator.areAnimatorsEnabled()) "Android animations are off"
+                    else theme.shortName
+            }
+            visual == PreviewVisual.VIDEO -> {
+                title = if (enabled) "Video snaps on" else "Video snaps off"
+                caption = if (enabled) "Pause on a game to play its muted video"
+                    else "Show game artwork instead of video"
+            }
+            visual == PreviewVisual.RESET -> {
+                title = "Restore both backgrounds"
+                caption = "Remove custom wallpapers and use the current theme"
+            }
+            visual != null -> {
+                title = if (visual == PreviewVisual.LOWER) "Lower screen" else "Upper screen"
+                caption = "${item?.detail} wallpaper"
+            }
+            else -> {
+                title = theme.shortName
+                caption = when {
+                    pages.page == Page.APPEARANCE && item?.theme == null ->
+                        "Mode  ·  " + pages.appearance.name.lowercase().replaceFirstChar { it.uppercase() }
+                    theme.dark -> "Dark theme"
+                    else -> "Light theme"
                 }
-            Page.LIBRARY -> if (pages.reading) "Scanning library…" else "Scan games and artwork"
-            Page.SCRAPER -> pages.scraperStatus()
-            Page.ACHIEVEMENTS -> pages.account.ifEmpty { "Connect to RetroAchievements" }
-            Page.CONTROLS -> "Controller and touch shortcuts"
-            Page.ACCESS ->
-                if (ShizukuBridge.isReadyCached()) "Find games opened elsewhere and close them from Now playing"
-                else "Connect to track and close games opened outside KiraKira"
-            Page.SYSTEM -> pages.updateStatus.ifEmpty { "KiraKira ${pages.appVersion ?: "version unknown"}" }
-            else -> "Displays, Home app and Android settings"
+            }
         }
+    }
 
     override fun onDraw(c: Canvas) {
         val page = pages.page ?: return
         val art = pages.art
         val currentPreview = preview
         currentPreview?.drawn = true
-        val paper = currentPreview?.paper ?: art.wallpaperForDraw(c.isHardwareAccelerated)
+        val slot = when (visual) {
+            PreviewVisual.LOWER -> CustomArt.WallpaperSlot.LOWER
+            PreviewVisual.UPPER -> CustomArt.WallpaperSlot.UPPER
+            else -> null
+        }
         c.drawColor(paint.colors.canvas)
-        studio.stretchBitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat())
-        val section = pages.previewPage
+        if (slot != null) {
+            val paper = if (slot == art.fieldSlot) art.field else art.wallpaperForDraw(c.isHardwareAccelerated)
+            studio.bitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat(), false)
+        } else {
+            val paper = currentPreview?.paper ?: art.wallpaperForDraw(c.isHardwareAccelerated)
+            studio.stretchBitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat())
+        }
+        if (info != null) c.drawColor(withAlpha(paint.colors.canvas, 145))
         c.save()
         val scale = minOf(width / 1920f, height / 1080f)
         c.translate((width - 1920 * scale) / 2, (height - 1080 * scale) / 2)
         c.scale(scale, scale)
-        if (page == Page.CONTROLS) guide(c)
-        else {
-            val gridPreview = showingGridPreview(page)
-            val appearance = section == Page.APPEARANCE || page.isPalette
-            when {
-                gridPreview -> gridPreview(c)
-                appearance -> cards(c)
-                section == Page.COMPANION -> companion(c)
-                else -> illustration(c, section)
+        val snapshot = info
+        when {
+            snapshot != null -> summary(c, snapshot)
+            page == Page.CONTROLS -> guide(c)
+            visual != null -> {
+                studio.box(c, 380f, 775f, 1540f, 995f, 72f, withAlpha(paint.colors.canvas, 235))
+                studio.fit(c, title, 960f, 875f, 68f, 1060f, paint.ink, CENTER)
+                studio.fit(c, caption, 960f, 946f, 44f, 1050f, paint.muted, CENTER)
             }
-            val detail = appearance && page != Page.SETTINGS && !gridPreview
-            val title =
-                when {
-                    gridPreview -> "${pages.density.label} grid"
-                    detail -> paint.colors.theme.shortName
-                    else -> section.title
-                }
-            val text =
-                when {
-                    gridPreview -> gridSummary()
-                    detail -> if (paint.colors.dark) "Dark theme" else "Light theme"
-                    else -> subtitle(section)
-                }
-            paint.label(c, title, 960f, 780f, 93f, font = studio.heavy)
-            studio.fit(c, text, 960f, 912f, 49f, 1680f, paint.muted, CENTER)
+            else -> {
+                if (showingGridPreview(page)) gridPreview(c) else cards(c)
+                paint.label(c, title, 960f, 780f, 93f, font = studio.heavy)
+                studio.fit(c, caption, 960f, 912f, 49f, 1680f, paint.muted, CENTER)
+            }
         }
         c.restore()
+        c.save()
         c.scale(width / layout.width, height / layout.height)
         pages.drawStatus(status, c, layout.width)
+        c.restore()
+    }
+
+    private fun summary(c: Canvas, snapshot: PreviewInfo) = with(paint) {
+        val top = 562f - snapshot.rows.size * 59f
+        val bottom = top + snapshot.rows.size * 118f
+        studio.fit(c, snapshot.headline, 960f, top - 68f, 92f, 1500f, ink, CENTER)
+        studio.box(c, 198f, top, 1722f, bottom, 60f, withAlpha(colors.canvas, 235))
+        studio.edge(c, 198f, top, 1722f, bottom, 60f, withAlpha(accent, 96), 3f)
+        for ((index, row) in snapshot.rows.withIndex()) {
+            val y = top + index * 118f
+            if (index > 0) studio.box(c, 268f, y, 1652f, y + 2f, 1f, withAlpha(muted, 54))
+            studio.fit(c, row.first, 266f, y + 75f, 45f, 475f, highlight, LEFT)
+            studio.fit(c, row.second, 1654f, y + 75f, 49f, 875f, ink, RIGHT)
+        }
+        studio.fit(c, snapshot.hint, 960f, bottom + 108f, 48f, 1600f, ink, CENTER)
     }
 
     private fun tile(c: Canvas, x: Float, y: Float, size: Float, active: Boolean) {
@@ -234,10 +299,6 @@ internal class PagePreview(
                 card(c, i, x, y, if (i == 1) 376f else 293f, i == 1)
                 c.restore()
             }
-            studio.sparkle(c, 1243f, 201f, 38f, colors.starGold, 10f)
-            studio.sparkle(c, 673f, 244f, 21f, accent, -12f)
-            studio.sparkle(c, 1534f, 520f, 26f, colors.accentSoft, 16f)
-            studio.sparkle(c, 362f, 379f, 25f, colors.starGold, -5f)
         }
 
     private fun gridPreview(c: Canvas) =
@@ -313,56 +374,6 @@ internal class PagePreview(
                     if (active) accent else withAlpha(muted, 72),
                     if (active) 3f else 1.5f,
                 )
-            }
-            studio.sparkle(c, left + frameW + 38f, top + 46f, 32f, colors.starGold, 10f)
-            studio.sparkle(c, left - 42f, top + frameH - 64f, 24f, accent, -14f)
-            studio.sparkle(c, left + frameW + 24f, top + frameH - 96f, 20f, colors.accentSoft, 18f)
-        }
-
-    private fun illustration(c: Canvas, section: Page) =
-        with(paint) {
-            val glyph =
-                when (section) {
-                    Page.LIBRARY -> "folder-open-fill"
-                    Page.ACCESS, Page.SCRAPER -> "sparkle-duotone"
-                    Page.ACHIEVEMENTS -> "trophy-fill"
-                    Page.CONTROLS -> "game-controller-fill"
-                    else -> "gear-six-fill"
-                }
-            this@PagePreview.tile(c, 960f, 426f, 376f, true)
-            symbol(c, glyph, 960f, 426f, 227f)
-            studio.sparkle(c, 1232f, 274f, 34f, colors.starGold, 9f)
-            studio.sparkle(c, 676f, 470f, 26f, accent, 10f)
-        }
-
-    private fun companion(c: Canvas) =
-        with(paint) {
-            studio.box(c, 623f, 178f, 1297f, 683f, 50f, 0xff191c25.toInt())
-            studio.edge(c, 623f, 178f, 1297f, 683f, 50f, 0x608e9bb4, 5f)
-            if (!pages.companionEnabled) {
-                icon(c, "monitor-play-duotone", 960f, 430f, 148f, 0xff697594.toInt())
-                return@with
-            }
-            studio.box(c, 710f, 210f, 1210f, 270f, 30f, 0x40ffffff)
-            icon(c, "house-simple", 765f, 240f, 34f, 0xff9ab6d7.toInt())
-            icon(c, "squares-four-fill", 855f, 240f, 34f, 0xffb28cff.toInt())
-            label(c, "Apps", 885f, 240f, 25f, Color.WHITE, LEFT)
-            icon(c, "sun-duotone", 1075f, 240f, 38f, 0xffffc567.toInt())
-            icon(c, "moon-stars-duotone", 1152f, 240f, 38f, 0xffc5b3ff.toInt())
-            studio.box(c, 900f, 312f, 1020f, 433f, 29f, 0x26ffffff)
-            bitmap(c, samples.firstOrNull(), 960f, 372f, 106f)
-            label(c, "Game Boy Advance", 960f, 483f, 32f, Color.WHITE)
-            icon(c, "timer-duotone", 917f, 533f, 28f, 0xffddabff.toInt())
-            label(c, "18:24", 973f, 533f, 26f, Color.WHITE)
-            studio.box(c, 846f, 584f, 1074f, 638f, 28f, 0x33ffffff)
-            for ((i, glyph) in
-                listOf("sparkle-duotone", "monitor-play-duotone", "folder-open-fill", "trophy-fill")
-                    .withIndex()) {
-                icon(c, glyph, 960f + (i - 1.5f) * 53, 611f, 34f, tone(glyph))
-            }
-            if (pages.dim) {
-                studio.box(c, 623f, 178f, 1297f, 683f, 50f, 0x5a000000)
-                icon(c, "moon-stars-duotone", 1268f, 216f, 157f, colors.toolbar[5])
             }
         }
 

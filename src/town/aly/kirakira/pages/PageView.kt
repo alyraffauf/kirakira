@@ -242,10 +242,16 @@ internal class PageView(
                     action = pages::back,
                 )
             val name = pages.items.getOrNull(pages.index)?.label.orEmpty()
+            val action = pages.action
+            val description = when {
+                name.isEmpty() -> action
+                name == action || name.startsWith("$action ") -> name
+                else -> "$action $name"
+            }
             targets +=
                 Target(
                     "action",
-                    "$confirmLabel, ${pages.action} $name",
+                    "$confirmLabel, $description",
                     RectF(divider, footerY - 74, 1292 - start, footerY + 74),
                 ) {
                     pages.activate(pages.index)

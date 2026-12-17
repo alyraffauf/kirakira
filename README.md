@@ -41,7 +41,7 @@ While you play on the upper screen, the [companion](docs/guide.md#in-game-compan
   <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country continues on the Thor’s upper screen with the companion’s app drawer open below."></a>
 </p>
 
-Press **Home** to suspend a game. Select its tile with the green dot and press **A** to resume, or tap the game’s name at the top of the screen to open [Now playing](docs/guide.md#now-playing-and-quick-kill).
+Press **Home** to suspend a game. Select its tile with the green dot and press **A** to resume (**B** if swapped), or tap the game’s name at the top of the screen to open [Now playing](docs/guide.md#now-playing-and-quick-kill).
 
 <p align="center">
   <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="The Thor’s SNES folder with a green dot on Donkey Kong Country and a prompt to press A to resume."></a>
@@ -50,7 +50,9 @@ Press **Home** to suspend a game. Select its tile with the green dot and press *
 
 ## Settings
 
-Tap the gear on Home or press **Start → Settings**. Move between tiles to preview each section on the upper display. In **Appearance**, open **Light theme** or **Dark theme** and highlight a palette to try it. Press **A** to apply it or **B** to go back.
+Tap the gear on Home or press **Start → Settings**. On dual-screen devices, move between tiles and rows to preview the selection on the other screen. **Library** shows scanned games, systems and folders. **Achievements** shows saved progress and the latest unlock dates by game after you sync. **System** shows the device model, display assignments and software versions.
+
+In **Appearance**, highlight a wallpaper to see it or toggle **Seasonal effects** to preview the current theme’s animation. To try a different palette, open **Light theme** or **Dark theme** and highlight a palette. Press **A** to apply it or **B** to go back.
 
 <p align="center">
   <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the Thor’s lower screen with an Appearance preview above."></a>
@@ -141,7 +143,7 @@ The first build creates a local signing key at `~/.android/kirakira-dev.keystore
 ### First launch
 
 1. Place ROMs in ES-DE folders such as `ROMs/roms/gba/` (removable storage is checked before internal storage) and install your [emulators](docs/guide.md#library-and-launching).
-2. Grant **All files access** when prompted. After adding games or scraping ES-DE media, run **Start → Settings → Library → Rescan library**.
+2. Grant **All files access** when prompted. After adding games or downloading artwork in ES-DE, run **Start → Settings → Library → Rescan library**.
 3. To set KiraKira as your launcher, open **Start → Settings → System → Choose Home app → KiraKira**.
 4. Optionally [sign in to RetroAchievements](docs/guide.md#retroachievements) on the device.
 
@@ -179,6 +181,8 @@ Use `./art/render.sh` with resvg 0.50 or 0.51 to refresh [system portraits](art/
 Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily. The Home and companion checks need at least two pages of apps.
 
 - Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**. Use Large on the 1280×960 display to check the Menu dock.
+- On a dual-screen device, run `./tests/device/run.sh swap` from Home to verify that the Settings controls move to the other display. Run it again to swap back.
+- On a test profile, set a disposable wallpaper for each screen. From Home, run `./tests/device/run.sh settings` to check the controller hints and verify that canceling a reset keeps the custom wallpapers.
 - On a test profile with an empty shortcut tray and at least one app, run `./tests/device/run.sh empty-tray` to check accessibility focus after leaving the tray.
 - Highlight a game and run `./tests/device/run.sh details` to check initial Play or Resume focus, gallery navigation and return to the same tile. Repeat with a suspended game.
 - Highlight a game whose Y menu has a partially visible row. Run `./tests/device/run.sh options` to check D-pad and held-stick scrolling.

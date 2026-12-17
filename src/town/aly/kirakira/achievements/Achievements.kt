@@ -51,6 +51,13 @@ class Achievements(
 
     fun total(): Int = if (account.username().isEmpty()) 0 else earned.getInt("total", 0)
 
+    internal fun savedTotal(): Int? =
+        if (earned.contains("total") && username().isNotEmpty()) total() else null
+
+    internal fun recentUnlocks(): List<String> =
+        if (username().isEmpty()) emptyList()
+        else listOfNotNull(earned.getString("recent/0", null), earned.getString("recent/1", null))
+
     data class Score(
         val earned: Int,
         val total: Int,
@@ -64,6 +71,7 @@ class Achievements(
         val awarded: Int,
         val hardcore: Int = 0,
         val award: String = "",
+        val lastUnlock: String? = null,
     )
 
     internal data class SyncPlan(val syncProgress: Boolean, val matchLibrary: Boolean)
@@ -284,6 +292,10 @@ class Achievements(
             updates.putInt("game/$gameId", detail.awarded)
             if (detail.hardcore > 0) updates.putInt("hc/$gameId", detail.hardcore)
             if (detail.award.isNotEmpty()) updates.putString("award/$gameId", detail.award)
+        }
+        // Completion pages arrive newest first. Keep only the two latest games in this account's cache.
+        seen.values.asSequence().mapNotNull { it.lastUnlock }.take(2).forEachIndexed { i, unlock ->
+            updates.putString("recent/$i", unlock)
         }
         updates.putInt("total", totalAwarded)
         updates.putInt("played", seen.size)
@@ -607,11 +619,28 @@ class Achievements(
             return "KiraKira/$version (Android handheld frontend)"
         }
 
+        // Validate the whole response before it can replace a working offline catalog.
+        private fun parseCatalog(raw: String): JSONArray {
+            val catalog = JSONArray(raw)
+            var hasHashes = false
+            for (i in 0 until catalog.length()) {
+                val game = catalog.getJSONObject(i)
+                if (game.optInt("ID") <= 0) throw JSONException("Invalid game ID")
+                if (game.isNull("Hashes")) continue
+                val hashes = game.getJSONArray("Hashes")
+                for (j in 0 until hashes.length()) {
+                    if ((hashes.opt(j) as? String).isNullOrBlank()) throw JSONException("Invalid hash")
+                    hasHashes = true
+                }
+            }
+            if (!hasHashes) throw IOException("No hashes in catalog")
+            return catalog
+        }
+
         private fun readCachedCatalog(cache: File): JSONArray? {
             if (!cache.isFile) return null
             return try {
-                val parsed = JSONArray(cache.readCacheText(MAX_RESPONSE_BYTES))
-                if (parsed.length() > 0) parsed else null
+                parseCatalog(cache.readCacheText(MAX_RESPONSE_BYTES))
             } catch (_: JSONException) {
                 null
             } catch (_: IOException) {
@@ -626,8 +655,7 @@ class Achievements(
             }
             try {
                 val response = fetch()
-                val catalog = JSONArray(response)
-                if (catalog.length() == 0) throw IOException("Empty catalog")
+                val catalog = parseCatalog(response)
                 try {
                     writeAtomic(cache, response.toByteArray(StandardCharsets.UTF_8))
                 } catch (_: IOException) {}
@@ -682,7 +710,7 @@ class Achievements(
             for (game in games) {
                 val rom = game.rom ?: continue
                 activeKeys.add(game.key)
-                activeStamps.add(game.key + "/" + rom.length() + "/" + rom.lastModified())
+                activeStamps.add(hashStamp(game.system, game.key, rom))
             }
             var hashEdits: SharedPreferences.Editor? = null
             for (key in hashes.all.keys) {
@@ -755,6 +783,15 @@ class Achievements(
             return out.toString()
         }
 
+        private fun hashStamp(system: Platform?, key: String, rom: File): String {
+            val stamp = "$key/${rom.length()}/${rom.lastModified()}"
+            // Only these platforms need rehashing after correcting header handling.
+            return when (system?.let { RomHash.canonicalSystem(it.folder) }) {
+                "atarilynx", "pcengine" -> "$stamp/v2"
+                else -> stamp
+            }
+        }
+
         internal fun resolveRomHash(
             system: Platform,
             key: String,
@@ -762,7 +799,7 @@ class Achievements(
             hashes: SharedPreferences,
             forceRehash: Boolean,
         ): String? {
-            val stamp = key + "/" + rom.length() + "/" + rom.lastModified()
+            val stamp = hashStamp(system, key, rom)
             var hash = if (forceRehash) null else hashes.getString(stamp, null)
             if (hash == null) {
                 hash =
@@ -847,6 +884,8 @@ class Achievements(
             }
         }
 
+        private val unlockDate = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
         internal fun collectCompletionDetails(
             games: JSONArray,
             seen: MutableMap<Int, GameProgress>,
@@ -862,7 +901,13 @@ class Achievements(
                     } else {
                         ""
                     }
-                seen[id] = GameProgress(maxOf(awarded, hardcore), hardcore, award)
+                val count = maxOf(awarded, hardcore)
+                val title = if (row.isNull("Title")) "" else row.optString("Title").trim()
+                val date = row.optString("MostRecentAwardedDate").substringBefore('T')
+                val unlock =
+                    if (count > 0 && title.isNotEmpty() && unlockDate.matches(date)) "$date  ·  $title"
+                    else null
+                seen[id] = GameProgress(count, hardcore, award, unlock)
             }
         }
 

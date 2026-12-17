@@ -931,7 +931,7 @@ class Companion : Activity() {
                     if (enhanced) {
                         "Suspend keeps your game in Now Playing, or quit closes the emulator and companion apps."
                     } else {
-                        "Suspend keeps your game in Now Playing. Enable Enhanced access in Settings → System for one-tap Quit."
+                        "Suspend keeps your game in Now Playing. Enable Game management in Settings → System for one-tap Quit."
                     }
                 typeface = type.regular
                 setTextColor(colors.muted)

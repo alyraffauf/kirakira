@@ -8,11 +8,11 @@ internal enum class Page(val title: String) {
     DARK("Dark theme"),
     COMPANION("Companion"),
     LIBRARY("Library"),
-    SCRAPER("Scraper"),
+    SCRAPER("Download artwork"),
     ACHIEVEMENTS("Achievements"),
     CONTROLS("Controls"),
     SYSTEM("System"),
-    ACCESS("Enhanced access");
+    ACCESS("Game management");
 
     val isPalette
         get() = this == LIGHT || this == DARK

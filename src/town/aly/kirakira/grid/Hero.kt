@@ -8,6 +8,11 @@ import android.os.SystemClock
 import android.view.*
 import android.widget.FrameLayout
 
+internal class ResumeHint(session: SuspendedGame, buttons: ControllerButtons) {
+    val button = buttons.confirm.name
+    val action = if (session.isRom) "Resume" else "Return to app"
+}
+
 /** Artwork stays still at rest. Publish a complete scene in a single frame. */
 class Hero internal constructor(
     context: Context,
@@ -79,13 +84,19 @@ class Hero internal constructor(
         val nowPlaying: String,
     )
 
+    private fun resumeHint(item: Entry?): ResumeHint? {
+        if (item == null || item.folder()) return null
+        val session = home.nowPlaying.findByKey(item.key) ?: return null
+        return ResumeHint(session, home.buttons)
+    }
+
     // Keep the artwork and labels in one snapshot, never a new title over the previous game.
     private inner class Snapshot {
         val item: Entry? = home.browser.highlighted()
         val scene: Artwork.Scene? = home.art.retainScene()
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
         val subtitle: String = home.subtitle
-        val suspended: Boolean = item != null && !item.folder() && home.nowPlaying.isSuspended(item.key)
+        val hint = resumeHint(item)
         val status = Status(
             paper = home.art.wallpaper,
             progress = home.progress,
@@ -369,7 +380,7 @@ class Hero internal constructor(
             data.tile,
             data.subtitle,
             data.empty,
-            data.suspended,
+            data.hint,
         )
     }
 
@@ -381,7 +392,7 @@ class Hero internal constructor(
         tile: Bitmap?,
         subtitle: String,
         empty: String,
-        suspended: Boolean = false,
+        hint: ResumeHint?,
     ) {
         if (item == null) {
             draw.fit(c, empty, w / 2, h * .52f, 68f, w - 160, colors.ink, CENTER)
@@ -464,12 +475,12 @@ class Hero internal constructor(
                 draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
             else -> scene.drawPoster(c, draw, colors, wide)
         }
-        if (suspended) {
-            val label = "Suspended  ·  Press A to resume"
+        if (hint != null) {
             val size = if (wide) 34f else 30f
-            val dotSpace = 30f
-            val textW = minOf(w - 180f, draw.measure(label, size, draw.bold))
-            val pillHalf = (textW + dotSpace) * .5f + 34f
+            val keyRadius = size * .62f
+            val keySpace = keyRadius * 2 + 14f
+            val textW = draw.measure(hint.action, size, draw.bold)
+            val pillHalf = (textW + keySpace) * .5f + 22f
             val pillMid = h - if (wide) 68f else 60f
             val pillH = if (wide) 29f else 26f
             draw.box(
@@ -491,23 +502,11 @@ class Hero internal constructor(
                 colors.color(0xaa00b36b.toInt(), 0x8836e89b.toInt()),
                 2.2f,
             )
-            val startX = w / 2 - (textW + dotSpace) / 2
-            c.drawCircle(
-                startX + 8f,
-                pillMid,
-                8.5f,
-                draw.fill(colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())),
-            )
-            draw.fit(
-                c,
-                label,
-                startX + dotSpace,
-                pillMid + size * .35f,
-                size,
-                textW,
-                colors.ink,
-                LEFT,
-            )
+            val startX = w / 2 - (textW + keySpace) / 2
+            val keyX = startX + keyRadius
+            c.drawCircle(keyX, pillMid, keyRadius, draw.fill(colors.ink))
+            draw.center(c, hint.button, keyX, pillMid + size * .28f, size * .8f, colors.canvas)
+            draw.label(c, hint.action, startX + keySpace, pillMid + size * .35f, size, colors.ink, draw.bold, LEFT)
         }
     }
 
@@ -528,6 +527,7 @@ class Hero internal constructor(
             trophies,
             if (wide) data.collection else "",
             if (wide) data.nowPlaying else "",
+            shortcuts = true,
         )
     }
 
@@ -599,7 +599,7 @@ class Hero internal constructor(
                     else -> ""
                 }
             val layout =
-                StatusBar.measureNowPlayingPill(
+                StatusBar.measure(
                     draw = painter,
                     width = w,
                     wide = wide,
@@ -607,9 +607,8 @@ class Hero internal constructor(
                     date = home.date,
                     clock = home.clock,
                     trophies = trophies,
-                    collection = collection,
-                    nowPlaying = pill,
-                ) ?: return null
+                    shortcuts = true,
+                ).nowPlaying(painter.measure(pill, 36f, painter.bold)) ?: return null
             return pill to layout
         }
 
@@ -679,6 +678,7 @@ class Hero internal constructor(
             if (home.progress.isNotEmpty()) {
                 label += ", " + home.progress.replace(" / ", " of ")
             }
+            resumeHint(item)?.let { label += ", ${it.button}, ${it.action}" }
             val action =
                 if (item.folder()) "Open "
                 else if (item.rom == null) "App info for " else "Game details for "
@@ -810,7 +810,6 @@ class Hero internal constructor(
                     if (item.folder())
                         item.countLabel()
                     else ""
-                val isSuspended = !item.folder() && home.nowPlaying.isSuspended(item.key)
                 content(
                     c,
                     painter,
@@ -819,7 +818,7 @@ class Hero internal constructor(
                     home.art.tile(item),
                     subtitle,
                     "",
-                    isSuspended,
+                    resumeHint(item),
                 )
             }
             c.restore()

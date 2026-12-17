@@ -434,6 +434,21 @@ object NowPlayingTest {
         check(!StatusBar.showsNowPlayingPill("Favorites", "Aria"))
         check(!StatusBar.showsNowPlayingPill("", ""))
 
+        // Long localized dates and trophy counts must leave a tappable, centered session.
+        for (dateWidth in listOf(220f, 510f)) {
+            val bar = StatusBar.layout(
+                width = 1920f, wide = true, shortcuts = true, networkWidth = 180f,
+                dateWidth = dateWidth, timeWidth = 200f, extra = 580f,
+            )
+            val pill = checkNotNull(bar.nowPlaying(800f))
+            check(pill.left > bar.leftEnd && pill.right < bar.right)
+            check(pill.left + pill.right == 1920f && pill.textWidth > 0f)
+            check(bar.clockScale in .7f..1f)
+        }
+        val narrow = StatusBar.layout(1280f, false, true, 180f, 260f, 200f, 320f)
+        check(narrow.leftEnd < 640f && narrow.right > 640f && narrow.clockScale in 0.7f..0.9f)
+        check(narrow.nowPlaying(120f) == null)
+
         val session =
             SuspendedGame(
                 entryKey = "gba/Aria.gba",
@@ -446,6 +461,12 @@ object NowPlayingTest {
                 startedWallMs = 100_000L,
                 suspendedWallMs = 100_000L,
             )
+        for ((buttons, confirm) in listOf(ControllerButtons.STANDARD to "A", ControllerButtons.SWAPPED to "B")) {
+            val game = ResumeHint(session, buttons)
+            val app = ResumeHint(session.copy(isRom = false), buttons)
+            check(game.button == confirm && game.action == "Resume")
+            check(app.button == confirm && app.action == "Return to app")
+        }
         val sub = NowPlaying.formatSessionSubtitle(session, 280_000L)
         check(sub == "GBA  ·  RetroArch  ·  +1 app  ·  3m ago") { "Unexpected subtitle: $sub" }
         check(NowPlaying.formatStatusPill(emptyList()) == "")
