@@ -343,6 +343,30 @@ object PlayersTest {
             Players.resolvePlayer(game3ds, prefs) { it.label == "Azahar (Standalone)" }?.label ==
                 "Azahar (Standalone)"
         )
+        val azaharOnly =
+            Platform(
+                "n3ds",
+                "3DS",
+                "n3ds",
+                ".cci",
+                linkedMapOf("Azahar (Standalone)" to "%EMULATOR_AZAHAR% %DATA%=%ROMSAF%"),
+                catalog,
+            )
+        val azaharOnlyPkgs = Players.packagesForSystem(azaharOnly)
+        val azaharRfOnly =
+            Platform(
+                "n3ds",
+                "3DS",
+                "n3ds",
+                ".cci",
+                linkedMapOf("Azahar RF" to "%EMULATOR_AZAHAR-RF% %DATA%=%ROMSAF%"),
+                catalog,
+            )
+        val azaharRfOnlyPkgs = Players.packagesForSystem(azaharRfOnly)
+        val azaharPackage = azaharPkgs.first().substringBefore('/')
+        val azaharRfPackage = azaharRfPkgs.first().substringBefore('/')
+        check(azaharPackage in azaharOnlyPkgs && azaharRfPackage in azaharOnlyPkgs)
+        check(azaharPackage in azaharRfOnlyPkgs && azaharRfPackage in azaharRfOnlyPkgs)
 
         // Mixed shortcut system: system override must respect shortcut compatibility and gameOptions filters incompatible commands.
         val pc =

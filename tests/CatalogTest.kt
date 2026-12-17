@@ -68,6 +68,8 @@ object CatalogTest {
         val library =
             Library(root.toFile(), internal.toFile(), Preferences.create(), ::KXmlParser, catalog)
         check(library.warnings.isEmpty())
+        check("com.retroarch.aarch64" in library.supportedGamePackages)
+        check("com.limelight.noir" in library.supportedGamePackages)
         check(library.systems.size == 1)
         check((library.systems[0].title == "Future Console"))
         check(library.games.size == 2)

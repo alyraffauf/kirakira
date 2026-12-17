@@ -9,6 +9,7 @@ import android.os.*
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.util.Log
 import android.view.*
 import android.view.KeyEvent.*
 import android.widget.Toast
@@ -169,6 +170,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
 
     private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val systemProbeGate = ProbeGate()
+    @Volatile private var systemProbeGeneration: Long = 0L
 
     private val shizukuListener: () -> Unit = {
         if (!isDestroyed()) {
@@ -176,6 +179,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 pages.statusChanged(Page.SYSTEM)
                 if (pages.showing) pages.refresh()
                 probeRunningGames()
+                probeSystemGames()
             }
         }
     }
@@ -1063,10 +1067,12 @@ class Home : Activity(), DisplayManager.DisplayListener {
         hero?.syncEffects()
         syncSingleAmbient()
         probeRunningGames()
+        probeSystemGames()
     }
 
     override fun onPause() {
         resumed = false
+        systemProbeGeneration++
         hero?.pauseEffects()
         singleAmbient?.setActive(false)
         sessionTracker.markHomePaused()
@@ -1168,6 +1174,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                     message(library.warnings[0])
                 }
                 achievements.refresh(false)
+                probeSystemGames()
                 if (rescanPending) scan()
             }
         }
@@ -1972,9 +1979,49 @@ class Home : Activity(), DisplayManager.DisplayListener {
             remember()
             hero?.pauseEffects()
             singleAmbient?.setActive(false)
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
-            startActivity(resumeIntent, options.toBundle())
             nowPlaying.markSuspended(session.entryKey, nowWall)
+            if (session.external && session.taskId > 0 && ShizukuBridge.isReadyCached()) {
+                val sourceDir = applicationInfo.sourceDir
+                try {
+                    processWorker.execute {
+                        val focused =
+                            ShizukuBridge.focusTask(session.taskId, sourceDir, session.packageName)
+                        if (!focused) {
+                            main.post {
+                                if (!isDestroyed()) startResumeIntent(session, liveEntry, resumeIntent)
+                            }
+                        }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    startResumeIntent(session, liveEntry, resumeIntent)
+                }
+                return
+            }
+            startResumeIntent(session, liveEntry, resumeIntent)
+        } catch (_: ActivityNotFoundException) {
+            handleFailedResume(session, liveEntry)
+        } catch (_: SecurityException) {
+            handleFailedResume(session, liveEntry)
+        }
+    }
+
+    private fun startResumeIntent(
+        session: SuspendedGame,
+        liveEntry: Entry?,
+        resumeIntent: Intent,
+    ) {
+        try {
+            val displayId =
+                if (session.external && session.displayId >= 0) {
+                    val manager = getSystemService(DisplayManager::class.java)
+                    if (manager?.getDisplay(session.displayId) != null) session.displayId
+                    else Display.DEFAULT_DISPLAY
+                } else {
+                    Display.DEFAULT_DISPLAY
+                }
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+            startActivity(resumeIntent, options.toBundle())
+            nowPlaying.markSuspended(session.entryKey, System.currentTimeMillis())
         } catch (_: ActivityNotFoundException) {
             handleFailedResume(session, liveEntry)
         } catch (_: SecurityException) {
@@ -1983,6 +2030,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun quickKill(session: SuspendedGame, onComplete: (() -> Unit)? = null) {
+        systemProbeGeneration++
         if (!ShizukuBridge.isReadyCached()) {
             panels.closeGameFallback(session)
             return
@@ -2039,6 +2087,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun quickKillAll() {
+        systemProbeGeneration++
         val snapshot = nowPlaying.sessions()
         if (snapshot.isEmpty()) return
         if (!ShizukuBridge.isReadyCached()) {
@@ -2091,7 +2140,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     fun dismissSuspended(entryKey: String) {
-        val removed = nowPlaying.remove(entryKey) ?: return
+        systemProbeGeneration++
+        val removed = nowPlaying.dismiss(entryKey, SystemClock.elapsedRealtime()) ?: return
         if (visible) {
             changed()
             if (pages.showing) pages.refresh()
@@ -2123,6 +2173,194 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
         } catch (_: RejectedExecutionException) {
             probeQueued.set(false)
+        }
+    }
+
+    private data class ResolvedExternalTask(
+        val task: SystemTracking.TaskSnapshot,
+        val entryKey: String,
+        val title: String,
+        val systemLabel: String,
+        val playerName: String,
+        val exact: Boolean,
+    )
+
+    fun probeSystemGames() {
+        if (!ShizukuBridge.isReadyCached() || !browser.loaded()) return
+        systemProbeGeneration++
+        if (!systemProbeGate.tryStart()) return
+        startSystemProbe()
+    }
+
+    private fun startSystemProbe() {
+        val generation = systemProbeGeneration
+        val library = browser.library
+        val sourceDir = applicationInfo.sourceDir
+        try {
+            processWorker.execute {
+                try {
+                    val snapshot = ShizukuBridge.queryTaskSnapshot(sourceDir)
+                    val resolved =
+                        if (snapshot == null) emptyList() else resolveExternalTasks(snapshot, library)
+                    if (resolved.isEmpty()) return@execute
+                    main.post {
+                        if (generation != systemProbeGeneration) return@post
+                        if (isDestroyed() || !visible || !resumed || launching) return@post
+                        if (!browser.loaded() || browser.library !== library) return@post
+                        adoptExternalTasks(resolved)
+                    }
+                } finally {
+                    val retry = systemProbeGate.finish()
+                    if (retry) {
+                        main.post {
+                            if (isDestroyed() || !ShizukuBridge.isReadyCached() || !browser.loaded()) {
+                                systemProbeGate.cancel()
+                                return@post
+                            }
+                            systemProbeGate.clearPending()
+                            systemProbeGeneration++
+                            startSystemProbe()
+                        }
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            systemProbeGate.cancel()
+        }
+    }
+
+    private fun resolveExternalTasks(
+        snapshot: SystemTracking.Snapshot,
+        library: Library,
+    ): List<ResolvedExternalTask> {
+        val eligible =
+            snapshot.tasks
+                .asSequence()
+                .filter { it.packageName != NowPlaying.SELF_PACKAGE }
+                .filter { SystemTracking.isRecentTask(it, snapshot.elapsedRealtimeMs) }
+                .sortedWith(
+                    compareByDescending<SystemTracking.TaskSnapshot> { it.focused }
+                        .thenByDescending { it.visible }
+                        .thenByDescending { it.lastActiveMs }
+                )
+                .toList()
+        if (eligible.isEmpty()) return emptyList()
+        val taskPackages = eligible.mapTo(HashSet()) { it.packageName }
+        val alive = ShizukuBridge.queryRunningPackages(taskPackages) ?: return emptyList()
+        val candidatesByPackage = buildExternalCandidates(library, taskPackages)
+        val tasksByPackage = LinkedHashMap<String, MutableList<SystemTracking.TaskSnapshot>>()
+        for (task in eligible) {
+            if (task.packageName !in alive) continue
+            tasksByPackage.getOrPut(task.packageName) { ArrayList() }.add(task)
+        }
+        val labels = HashMap<String, String>()
+        val out = ArrayList<ResolvedExternalTask>()
+        for ((pkg, tasks) in tasksByPackage) {
+            val candidates = candidatesByPackage[pkg].orEmpty()
+            val appEntry = library.apps.firstOrNull { it.app?.packageName == pkg }
+            if (candidates.isEmpty() && pkg !in library.supportedGamePackages) continue
+            val best = SystemTracking.findBestMatch(tasks, candidates)
+            val task = best?.first ?: tasks.first()
+            val matched = best?.second
+            val label = labels.getOrPut(pkg) { applicationLabel(pkg) }
+            if (matched != null) {
+                out.add(
+                    ResolvedExternalTask(
+                        task = task,
+                        entryKey = matched.entryKey,
+                        title = matched.title,
+                        systemLabel = matched.systemLabel,
+                        playerName = label,
+                        exact = true,
+                    )
+                )
+                continue
+            }
+            val systemLabels = candidates.map { it.systemLabel }.filter { it.isNotBlank() }.distinct()
+            val systemLabel = if (systemLabels.size == 1) systemLabels[0] else ""
+            val topClass = task.topComponent.substringAfter('/', "").ifBlank { "activity" }
+            out.add(
+                ResolvedExternalTask(
+                    task = task,
+                    entryKey = appEntry?.key ?: ("app:" + pkg + "/" + topClass),
+                    title = appEntry?.title?.ifBlank { null } ?: label.ifBlank { pkg },
+                    systemLabel = systemLabel,
+                    playerName = label.ifBlank { pkg },
+                    exact = false,
+                )
+            )
+        }
+        return out
+    }
+
+    private fun buildExternalCandidates(
+        library: Library,
+        packages: Set<String>,
+    ): Map<String, List<SystemTracking.GameCandidate>> {
+        if (packages.isEmpty()) return emptyMap()
+        val out = HashMap<String, MutableList<SystemTracking.GameCandidate>>()
+        val systemPackages = HashMap<String, Set<String>>()
+        for (game in library.games) {
+            val system = game.system ?: continue
+            val supported =
+                systemPackages.getOrPut(system.folder) { Players.packagesForSystem(system) }
+            if (supported.isEmpty()) continue
+            for (pkg in packages) {
+                if (pkg !in supported) continue
+                out.getOrPut(pkg) { ArrayList() }.add(
+                    SystemTracking.GameCandidate(
+                        entryKey = game.key,
+                        title = game.title,
+                        romName = game.rom?.name.orEmpty(),
+                        romPath = game.rom?.absolutePath.orEmpty(),
+                        systemLabel = system.label,
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private fun applicationLabel(packageName: String): String =
+        try {
+            val info = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(info).toString().trim().take(80)
+        } catch (_: Exception) {
+            ""
+        }
+
+    private fun adoptExternalTasks(resolved: List<ResolvedExternalTask>) {
+        val now = System.currentTimeMillis()
+        var changedAny = false
+        // Resolved tasks are ordered most-important first; record least-important first so the
+        // most recently focused game ends up at the top of Now playing.
+        for (item in resolved.asReversed()) {
+            val task = item.task
+            val pkg = task.packageName
+            val recorded =
+                nowPlaying.adoptExternal(
+                    NowPlaying.ExternalAdoption(
+                        entryKey = item.entryKey,
+                        title = item.title,
+                        systemLabel = item.systemLabel,
+                        packageName = pkg,
+                        componentName = task.topComponent.ifBlank { task.baseComponent },
+                        playerName = item.playerName,
+                        exact = item.exact,
+                        taskId = task.taskId,
+                        displayId = task.displayId,
+                        taskLastActiveMs = task.lastActiveMs,
+                        nowWallMs = now,
+                    )
+                )
+            if (recorded != null) {
+                changedAny = true
+                Log.i("KiraKira-Session", "Adopted external game: ${item.title} (${pkg})")
+            }
+        }
+        if (changedAny) {
+            changed()
+            if (pages.showing) pages.refresh()
         }
     }
 

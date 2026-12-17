@@ -194,14 +194,45 @@ object Players {
         return options
     }
 
-    private fun resolve(pm: PackageManager, system: Platform, command: Platform.Command): ComponentName? {
-        val key =
-            when (command.launcher) {
-                StreamingShortcuts.LAUNCHER_ARTEMIS -> "ARTEMIS"
-                StreamingShortcuts.LAUNCHER_MOONLIGHT -> "MOONLIGHT"
-                StreamingShortcuts.LAUNCHER_GAMEHUB -> "GAMEHUB"
-                else -> command.launcher.removePrefix("%EMULATOR_").removeSuffix("%")
+    internal fun launcherKey(launcher: String): String =
+        when (launcher) {
+            StreamingShortcuts.LAUNCHER_ARTEMIS -> "ARTEMIS"
+            StreamingShortcuts.LAUNCHER_MOONLIGHT -> "MOONLIGHT"
+            StreamingShortcuts.LAUNCHER_GAMEHUB -> "GAMEHUB"
+            else -> launcher.removePrefix("%EMULATOR_").removeSuffix("%")
+        }
+
+    /**
+     * Packages that can launch games for [system], across all of its configured emulator commands.
+     * Used to recognize games and emulators started outside KiraKira.
+     */
+    fun packagesForSystem(system: Platform): Set<String> {
+        val packages = LinkedHashSet<String>()
+        fun addCatalogPackages(key: String) {
+            for (entry in system.catalog.packages[key].orEmpty()) {
+                val pkg = entry.substringBefore('/').trim()
+                if (NowPlaying.isValidPackageName(pkg)) packages.add(pkg)
             }
+        }
+        for (command in system.commands.values) {
+            if (command.launcher == "%ANDROIDAPP%=%FILEINJECT%") continue
+            val key = launcherKey(command.launcher)
+            addCatalogPackages(key)
+            val sibling =
+                when (key) {
+                    "AZAHAR" -> "AZAHAR-RF"
+                    "AZAHAR-RF" -> "AZAHAR"
+                    else -> null
+                } ?: continue
+            val siblingToken = "%EMULATOR_$sibling%"
+            if (system.commands.values.any { it.launcher == siblingToken }) continue
+            addCatalogPackages(sibling)
+        }
+        return packages
+    }
+
+    private fun resolve(pm: PackageManager, system: Platform, command: Platform.Command): ComponentName? {
+        val key = launcherKey(command.launcher)
         val direct =
             system.catalog.packages[key]
                 .orEmpty()

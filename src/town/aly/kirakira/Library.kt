@@ -19,6 +19,9 @@ class Library {
     val apps = mutableListOf<Entry>()
     val systems = mutableListOf<Entry>()
     val warnings = mutableListOf<String>()
+    val supportedGamePackages: Set<String>
+        get() = supportedPackages
+    private val supportedPackages = LinkedHashSet<String>()
     var fingerprint: String = ""
         private set
     private val roots: List<File>
@@ -62,11 +65,13 @@ class Library {
         scrapedStore = ScraperStore(context.filesDir)
         customArtDir = CustomArt.dir(context)
         // PackageManager queries and SD card scanning are independent; overlap them on startup.
+        val catalog = SystemCatalog.load(context, roots)
         val discoveredApps = scanWithApps({ readApps(context, prefs) }) {
+            rememberSupportedPackages(catalog)
             if (romRoots.isEmpty()) {
                 warnings.add("No ROM folder found. Open Settings → Library → ROM folders & setup.")
             } else {
-                scanAll(romRoots, prefs, Xml::newPullParser, SystemCatalog.load(context, roots))
+                scanAll(romRoots, prefs, Xml::newPullParser, catalog)
             }
         }
         apps.addAll(discoveredApps)
@@ -84,6 +89,19 @@ class Library {
         val warnings: MutableList<String> = ArrayList(),
     )
 
+    private fun rememberSupportedPackages(catalog: SystemCatalog) {
+        supportedPackages.clear()
+        for (components in catalog.packages.values) {
+            for (entry in components) {
+                val pkg = entry.substringBefore('/').trim()
+                if (NowPlaying.isValidPackageName(pkg)) supportedPackages.add(pkg)
+            }
+        }
+        for (system in catalog.systems.values) {
+            supportedPackages.addAll(Players.packagesForSystem(system))
+        }
+    }
+
     private fun scanAll(
         romRoots: List<File>,
         prefs: SharedPreferences,
@@ -91,6 +109,7 @@ class Library {
         catalog: SystemCatalog,
     ) {
         warnings.addAll(catalog.warnings)
+        rememberSupportedPackages(catalog)
         if (romRoots.isEmpty()) return
         for (system in catalog.systems.values) {
             system.preferred = null
