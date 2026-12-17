@@ -19,7 +19,6 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.util.*
 import java.util.concurrent.*
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import town.aly.kirakira.Companion as GameCompanion
 
@@ -171,8 +170,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
 
     private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val systemProbeQueued = AtomicBoolean(false)
-    private val systemProbePending = AtomicBoolean(false)
+    private val systemProbeGate = ProbeGate()
     @Volatile private var systemProbeGeneration: Long = 0L
 
     private val shizukuListener: () -> Unit = {
@@ -2190,18 +2188,18 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun probeSystemGames() {
         if (!ShizukuBridge.isReadyCached() || !browser.loaded()) return
         systemProbeGeneration++
+        if (!systemProbeGate.tryStart()) return
+        startSystemProbe()
+    }
+
+    private fun startSystemProbe() {
         val generation = systemProbeGeneration
-        if (!systemProbeQueued.compareAndSet(false, true)) {
-            systemProbePending.set(true)
-            return
-        }
         val library = browser.library
         val sourceDir = applicationInfo.sourceDir
         try {
             processWorker.execute {
                 try {
-                    val snapshot =
-                        ShizukuBridge.queryTaskSnapshot(sourceDir)
+                    val snapshot = ShizukuBridge.queryTaskSnapshot(sourceDir)
                     val resolved =
                         if (snapshot == null) emptyList() else resolveExternalTasks(snapshot, library)
                     if (resolved.isEmpty()) return@execute
@@ -2212,15 +2210,22 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         adoptExternalTasks(resolved)
                     }
                 } finally {
-                    systemProbeQueued.set(false)
-                    if (systemProbePending.getAndSet(false)) {
-                        main.post { if (!isDestroyed()) probeSystemGames() }
+                    val retry = systemProbeGate.finish()
+                    if (retry) {
+                        main.post {
+                            if (isDestroyed() || !ShizukuBridge.isReadyCached() || !browser.loaded()) {
+                                systemProbeGate.cancel()
+                                return@post
+                            }
+                            systemProbeGate.clearPending()
+                            systemProbeGeneration++
+                            startSystemProbe()
+                        }
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
-            systemProbeQueued.set(false)
-            systemProbePending.set(false)
+            systemProbeGate.cancel()
         }
     }
 

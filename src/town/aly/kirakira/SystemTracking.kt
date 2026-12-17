@@ -13,6 +13,44 @@ import org.json.JSONObject
  * turns that into candidates and matches them against the KiraKira library without touching
  * Android framework classes so it can be exercised by host JVM tests.
  */
+/** Thread-safe retry gate for coalescing probe requests while a probe is running. */
+class ProbeGate {
+    private var running = false
+    private var pending = false
+
+    @Synchronized
+    fun tryStart(): Boolean {
+        if (running) {
+            pending = true
+            return false
+        }
+        running = true
+        pending = false
+        return true
+    }
+
+    @Synchronized
+    fun finish(): Boolean {
+        if (pending) {
+            pending = false
+            return true
+        }
+        running = false
+        return false
+    }
+
+    @Synchronized
+    fun clearPending() {
+        pending = false
+    }
+
+    @Synchronized
+    fun cancel() {
+        running = false
+        pending = false
+    }
+}
+
 object SystemTracking {
     const val MAX_SNAPSHOT_CHARS = 256 * 1024
     const val MAX_TASKS = 128

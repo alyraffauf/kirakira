@@ -9,6 +9,7 @@ object SystemTrackingTest {
         verifyPercentDecodingAndMatching()
         verifyRecency()
         verifyHelperBridge()
+        verifyProbeGate()
         verifyAdoptionPolicy()
         println(
             "System-wide task parsing, game matching, adoption policy, dismissal, and helper bridge passed"
@@ -333,6 +334,22 @@ object SystemTrackingTest {
                 focusFailure,
             )
         )
+    }
+
+    private fun verifyProbeGate() {
+        val gate = ProbeGate()
+        check(gate.tryStart())
+        check(!gate.tryStart())
+        check(!gate.tryStart())
+        check(gate.finish())
+        gate.clearPending()
+        check(!gate.tryStart())
+        check(gate.finish())
+        gate.clearPending()
+        check(!gate.finish())
+        check(gate.tryStart())
+        gate.cancel()
+        check(gate.tryStart())
     }
 
     private fun adoption(
