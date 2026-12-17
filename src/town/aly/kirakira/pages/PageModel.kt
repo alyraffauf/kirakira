@@ -10,6 +10,10 @@ internal class PageItem(
     val theme: Palette.Theme? = null,
     val destination: Page? = null,
     val detail: String? = null,
+    val action: String = if (toggle != null) "Toggle" else "Open",
+    val navigates: Boolean = destination != null,
+    val hint: String = "",
+    val visual: PreviewVisual? = null,
     val select: () -> Unit,
 )
 
@@ -29,6 +33,7 @@ internal interface PageModel {
     val achievementStatus: String
     val companionEnabled: Boolean
     val dim: Boolean
+    fun previewInfo(): PreviewInfo?
     fun scraperStatus(): String
     fun screenshotFolder(): String
     fun blocked(): Boolean
@@ -58,9 +63,7 @@ internal interface PageModel {
             }
 
     val previewPage: Page
-        get() =
-            if (page == Page.SETTINGS) items.getOrNull(index)?.destination ?: Page.SETTINGS
-            else checkNotNull(page)
+        get() = items.getOrNull(index)?.destination ?: checkNotNull(page)
 
     companion object {
         const val GRID_SIZE_INDEX = 3
