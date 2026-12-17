@@ -1,6 +1,10 @@
 package town.aly.kirakira
 
+import android.content.res.ColorStateList
 import android.graphics.*
+import android.widget.FrameLayout
+import android.widget.SeekBar
+import kotlin.math.roundToInt
 import android.graphics.Paint.Align.*
 import android.os.BatteryManager
 import android.os.SystemClock
@@ -29,6 +33,11 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     var infoOpen = false
     var infoTab = CompanionManual.Tab.INFO
     private var slider = false
+        set(value) {
+            field = value
+            syncBrightness()
+        }
+    internal val brightness = SeekBar(activity)
     private var trophyLeft: Float = Float.NaN
     private val drag = TouchDrag()
     private val drawerY: Slide
@@ -78,7 +87,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         SUN,
         MOON,
         TROPHY,
-        SLIDER,
         PIN,
         CLOSE,
         TAB_INFO,
@@ -95,7 +103,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val target: Target,
         val heading: Boolean = false,
         val selected: Boolean = false,
-        val isSlider: Boolean = false,
     )
 
     private var down: Target = Target.NONE
@@ -111,6 +118,59 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         drawerY = Slide(drawerHeight)
         updateShade()
         access = CanvasAccess(this, panel.width, panel.height, ::describe, panel.inset)
+    }
+
+    internal fun attachBrightness(root: FrameLayout) {
+        brightness.visibility = GONE
+        brightness.max = 100
+        brightness.min = ScreenLevels.MIN_PERCENT
+        brightness.thumbTintList = ColorStateList.valueOf(colors.ink)
+        brightness.progressTintList = ColorStateList.valueOf(colors.accent)
+        brightness.progressBackgroundTintList = ColorStateList.valueOf(colors.hairline)
+        brightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            private var dragging = false
+
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                dragging = true
+                removeCallbacks(hideSlider)
+            }
+
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                activity.light.slide(progress / 100f)
+                // Accessibility and keyboard adjustments have no touch-up event.
+                if (!dragging) {
+                    activity.light.finishSlide()
+                    activity.light.touch(true)
+                }
+            }
+
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                dragging = false
+                activity.light.finishSlide()
+                if (slider && !access.exploring()) postDelayed(hideSlider, 4000L)
+            }
+        })
+        root.addView(brightness, brightnessLayout())
+    }
+
+    private fun brightnessLayout(): FrameLayout.LayoutParams {
+        val scale = panel.scale
+        val pad = (44 * scale).roundToInt()
+        brightness.setPadding(pad, 0, pad, 0)
+        return FrameLayout.LayoutParams((434 * scale).roundToInt(), (128 * scale).roundToInt()).apply {
+            leftMargin = ((478 + panel.inset) * scale).roundToInt()
+        }
+    }
+
+    private fun syncBrightness() {
+        val show = slider && !activity.sleeping() && !activity.promptOpen()
+        brightness.visibility = if (show) VISIBLE else GONE
+        if (!show) return
+        val levels = activity.light.levels
+        brightness.contentDescription =
+            if (levels.linked()) "Brightness of both screens" else "Lower screen brightness"
+        brightness.progress = (levels.level() * 100).roundToInt()
     }
 
     private fun updateShade() {
@@ -152,6 +212,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         drawer?.resize(extra)
         updateShade()
         access.resize(panel.width, panel.height, panel.inset)
+        brightness.layoutParams = brightnessLayout()
         activity.onPanelResized()
         invalidate()
     }
@@ -212,6 +273,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         access.hover(event) || super.dispatchHoverEvent(event)
 
     fun controlsChanged() {
+        syncBrightness()
         access.changed()
         invalidate()
     }
@@ -276,7 +338,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     private fun emitHeaderControls(out: CanvasAccess, controls: List<HeaderControl>) {
-        val levels = activity.light.levels
         for (c in controls) {
             val click: (() -> Unit)? = if (c.target === Target.NONE) null else { { activate(c.target) } }
             val node =
@@ -296,19 +357,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (c.target === Target.HOME) {
                 node.hold("Quit or suspend game", activity::askQuitGame)
             }
-            if (c.isSlider) {
-                node.slider(
-                    ScreenLevels.MIN_PERCENT,
-                    Math.round(levels.level() * 100),
-                    { value ->
-                        activity.light.touch(false)
-                        activity.light.slide(value / 100f)
-                        activity.light.finishSlide()
-                        activity.light.touch(true)
-                        controlsChanged()
-                    },
-                )
-            }
+
         }
     }
 
@@ -487,11 +536,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (linked) colors.accent else colors.muted,
         )
         draw.label(c, if (linked) "Both" else "Lower", 342f, 77f, 36f, colors.ink, draw.bold, LEFT)
-        draw.box(c, 522f, 56f, 837f, 72f, 8f, colors.hairline)
-        val x = 522 + 315 * levels.level()
-        draw.jellyPill(c, 522f, 56f, maxOf(536f, x), 72f, colors.accent, colors.accentGlow)
-        c.drawCircle(x, 64f, 23f, draw.fill(colors.ink))
-        c.drawCircle(x, 64f, 23f, draw.stroke(Palette.withAlpha(colors.accent, 0x88), 3f))
+
     }
 
     private fun glass(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
@@ -726,7 +771,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 !activity.sleeping() &&
                 !badgesOpen &&
                 !infoOpen &&
-                (drawer != null || down !== Target.SLIDER && drag.startY > 135 && drag.dy < 0)
+                (drawer != null || drag.startY > 135 && drag.dy < 0)
         ) {
             cancelHoldCue()
             if (drawer == null) {
@@ -781,9 +826,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 removeCallbacks(holdHome)
                 homeLongPressed = false
                 cancelHoldCue()
-                if (down === Target.SLIDER) {
-                    activity.light.finishSlide()
-                }
                 down = Target.NONE
                 if (slider && !access.exploring()) {
                     postDelayed(hideSlider, 4000L)
@@ -791,10 +833,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 access.changed()
                 return true
             }
-        }
-        if (down === Target.SLIDER) {
-            activity.light.slide((x - 522) / 315)
-            invalidate()
         }
         if (action == MotionEvent.ACTION_UP) {
             removeCallbacks(holdHome)
@@ -805,10 +843,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 invalidate()
                 return true
             }
-            if (down === Target.SLIDER) {
-                activity.light.finishSlide()
-                access.changed()
-            } else if (!drag.horizontal && !drag.vertical && down === hit(x, y)) {
+            if (!drag.horizontal && !drag.vertical && down === hit(x, y)) {
                 if (down === Target.PIN) {
                     slider = false
                     val pin = tray.hit(x, y)
@@ -947,19 +982,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                         Target.LINK,
                     )
                 )
-                out.add(
-                    HeaderControl(
-                        "level",
-                        if (linkedBrightness) "Brightness of both screens"
-                        else "Lower screen brightness",
-                        478f,
-                        0f,
-                        912f,
-                        135f,
-                        Target.NONE,
-                        isSlider = true,
-                    )
-                )
             } else {
                 out.add(HeaderControl("apps", "Apps", 211f, 0f, 478f, 135f, Target.APPS))
                 out.add(HeaderControl("info", infoButtonLabel, 772f, 0f, 912f, 135f, Target.INFO))
@@ -1003,7 +1025,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 if (x >= 912f) return Target.SUN
                 if (!sliderOpen && x >= 772f) return Target.INFO
                 if (x < 478f) return if (sliderOpen) Target.LINK else Target.APPS
-                if (sliderOpen) return Target.SLIDER
             }
             return Target.NONE
         }

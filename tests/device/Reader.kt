@@ -343,7 +343,10 @@ class Reader : Instrumentation() {
         cancel.act()
         find("Close apps").act()
         find("Brightness").act()
-        val level = await("brightness range") { it.rangeInfo != null }
+        val level = await("native brightness slider") {
+            it.className == "android.widget.SeekBar" && it.rangeInfo != null
+        }
+        check(nodes.count { it.rangeInfo != null } == 1) { "Duplicate brightness slider" }
         check(AccessibilityAction.ACTION_SET_PROGRESS in level.actionList) {
             "Missing slider action"
         }
