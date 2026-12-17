@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.10.0
+
+- **Built-in enhanced access on AYN and Retroid.** On supported firmware, KiraKira connects automatically. Check **Settings → System → Enhanced access** to see the connection. You can close a game with **X** in **Now playing** without setting up Shizuku.
+- **Resume games opened elsewhere.** With enhanced access, return Home to find running emulators in **Now playing**. KiraKira shows the game when it can identify the ROM. Otherwise, choose **Return to app** to pick up where you left off.
+- **Smoother navigation.** Game launches and returns animate across both screens. Controller focus is more predictable in menus, Settings and Game Details. Long presses follow your Android touch delay, and you can swipe through the screenshot gallery.
+- **Live status and safer restores.** The Wi-Fi indicator updates as your connection changes. KiraKira now checks the entire backup before replacing your settings and layout.
+
 ## 0.9.1
 
 - **Smooth seasonal ambient effects:** Seasonal particles now sync to each display’s native VSync refresh rate (60Hz / 90Hz / 120Hz+) with sub-millisecond frame timing instead of capping at 30fps, while still pausing immediately in-game, during video snaps, in Settings/dialogs, or in the background.
