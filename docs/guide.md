@@ -87,6 +87,10 @@ The small badge beside a game title shows the platform of that game, including i
 
 Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
 
+Hold a tile for the touch and hold delay set in Android. In the screenshot viewer, swipe sideways to change images or tap the image to close it.
+
+<img src="screenshots/thor-gallery.webp" width="48%" alt="The screenshot viewer fills the lower display on the Thor.">
+
 ### Screen readers
 
 On the grid, move accessibility focus to a game, app or folder. Focus alone leaves the current selection in place. Choose **Preview** from the actions menu to change the artwork without launching anything. Activate the tile to open it. Long-press for options, including **Move** on sortable tiles. Choose a destination to place it, or **Cancel move** to keep its original position.
