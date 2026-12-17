@@ -15,6 +15,8 @@ import java.util.concurrent.*
 import org.xmlpull.v1.*
 
 class Library {
+    var scannedFolders: List<String> = emptyList()
+        private set
     val games = mutableListOf<Entry>()
     // The session worker may still be iterating the previous list during a package update.
     @Volatile var apps = mutableListOf<Entry>()
@@ -113,6 +115,7 @@ class Library {
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
     ) {
+        scannedFolders = romRoots.map { it.path }
         warnings.addAll(catalog.warnings)
         rememberSupportedPackages(catalog)
         if (romRoots.isEmpty()) return
