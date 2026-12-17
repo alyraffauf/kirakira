@@ -1076,8 +1076,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             main.post {
                 reading = false
                 if (isDestroyed()) return@post
-                pages.statusChanged(Page.LIBRARY)
                 if (library == null) {
+                    pages.statusChanged(Page.LIBRARY)
                     refreshEmptyLibrary()
                     message("Could not scan library.")
                     libraryChanges.packagesChanged(coveredPackages)
@@ -1117,6 +1117,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                     pendingScraped.clear()
                 }
                 val migrated = browser.rebuild(library)
+                pages.statusChanged(Page.LIBRARY)
                 if (firstTray || migrated) {
                     ShelfStore.save(prefs, browser.shelf)
                 }
@@ -1390,6 +1391,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     private fun setConnection(status: NetworkStatus) {
         if (networkStatus == status) return
         networkStatus = status
+        pages.connectionChanged()
         redrawStatus()
     }
 

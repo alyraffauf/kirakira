@@ -134,6 +134,8 @@ class Browser {
 
     fun loaded() = ::library.isInitialized
 
+    internal fun scanSummary() = if (loaded()) library.scanSummary() else null
+
     var shelf: Shelf = Shelf()
     var tab: String = Shelf.HOME
     var query = ""

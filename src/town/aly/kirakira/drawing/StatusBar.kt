@@ -21,43 +21,28 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         trophies: String = "",
         collection: String = "",
         nowPlaying: String = "",
+        shortcuts: Boolean = false,
     ) {
-        val end = width - margin
-        val dateWidth = draw.measure(date, 40f, draw.regular)
-        val timeWidth = draw.measure(clock, 41f, draw.bold)
-        val divider = end - 174f - timeWidth
-        val right = divider - dateWidth - 68f
-        val nameEnd = margin + 86 + draw.measure(network.label, 40f, draw.bold)
-        val extra = if (trophies.isEmpty()) 0f else 86 + draw.measure(trophies, 40f, draw.bold)
-        val leftEnd = minOf(nameEnd + 59 + extra, right - 24)
+        val layout = measure(draw, width, wide, network, date, clock, trophies, shortcuts)
+        val (start, end, divider, right, nameEnd, leftEnd) = layout
         val ink = colors.ink
         glass.draw(c, (margin + leftEnd) / 2, y, leftEnd - margin)
-        networkIcon(c, network)
-        draw.label(c, network.label, margin + 86, y + 14, 40f, ink, draw.bold, LEFT)
-        if (extra > 0 && leftEnd - nameEnd > 135) {
+        if (shortcuts) shortcut(c, "house-simple", margin + 43f)
+        networkIcon(c, network, start + 46f)
+        draw.label(c, network.label, start + 86, y + 14, 40f, ink, draw.bold, LEFT)
+        if (trophies.isNotEmpty() && leftEnd - nameEnd > 135) {
             draw.glyph(c, "trophy-fill", nameEnd + 61, y, 50f, colors.starGold)
             draw.fit(c, trophies, nameEnd + 98, y + 14, 40f, leftEnd - nameEnd - 126, ink, LEFT)
         }
         if (collection.isNotEmpty()) {
-            val space = 2 * minOf(width / 2 - leftEnd, right - width / 2) - 112f
+            val space = layout.centerSpace
             if (space > 50) {
                 val textWidth = minOf(space, 630f, draw.measure(collection, 38f, draw.bold))
                 glass.draw(c, width / 2, y, textWidth + 68)
                 draw.fit(c, collection, width / 2, y + 13, 38f, textWidth, ink, CENTER)
             }
         } else if (showsNowPlayingPill(collection, nowPlaying)) {
-            val pill =
-                measureNowPlayingPill(
-                    draw = draw,
-                    width = width,
-                    wide = wide,
-                    network = network,
-                    date = date,
-                    clock = clock,
-                    trophies = trophies,
-                    collection = collection,
-                    nowPlaying = nowPlaying,
-                )
+            val pill = layout.nowPlaying(draw.measure(nowPlaying, 36f, draw.bold))
             if (pill != null) {
                 glass.draw(c, width / 2, y, pill.pillWidth)
                 val startX = width / 2 - (pill.textWidth + pill.dotSpace) / 2
@@ -79,8 +64,12 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
                 )
             }
         }
-        glass.draw(c, (right + end) / 2, y, end - right)
-        draw.label(c, date, right + 34, y + 14, 40f, ink, draw.regular, LEFT)
+        glass.draw(c, (right + width - margin) / 2, y, width - margin - right)
+        if (shortcuts) shortcut(c, "gear-six-fill", width - margin - 43f)
+        // Fit the full date and clock together on a swapped 4:3 panel.
+        c.save()
+        c.scale(layout.clockScale, layout.clockScale, end, y)
+        draw.label(c, date, layout.dateStart + 34, y + 14, 40f, ink, draw.regular, LEFT)
         draw.box(c, divider - 1, y - 20, divider + 1, y + 20, 1f, Palette.withAlpha(ink, 55))
         draw.label(c, clock, end - 144, y + 14, 41f, ink, draw.bold, RIGHT)
 
@@ -99,10 +88,15 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         if (charge > 14) {
             draw.box(c, x + 11, y - 9, x + charge + 2, y - 4, 3f, 0x88ffffff.toInt())
         }
+        c.restore()
     }
 
-    private fun networkIcon(c: Canvas, network: NetworkStatus) {
-        val x = margin + 46
+    private fun shortcut(c: Canvas, glyph: String, x: Float) {
+        c.drawCircle(x, y, 29f, draw.fill(Palette.withAlpha(colors.accentInk, 32)))
+        draw.glyph(c, glyph, x, y, 46f, colors.accentInk)
+    }
+
+    private fun networkIcon(c: Canvas, network: NetworkStatus, x: Float) {
         val tint =
             when (network.access) {
                 NetworkStatus.Access.OFFLINE -> colors.muted
@@ -135,11 +129,36 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         val pillWidth: Float,
     )
 
+    // The renderer and Hero's touch/accessibility layer must reserve the same space.
+    internal data class Layout(
+        val start: Float,
+        val end: Float,
+        val divider: Float,
+        val right: Float,
+        val nameEnd: Float,
+        val leftEnd: Float,
+        val dateStart: Float,
+        val width: Float,
+    ) {
+        val clockScale = (end - right) / (end - dateStart)
+        val centerSpace = 2 * minOf(width / 2 - leftEnd, right - width / 2) - 112f
+
+        fun nowPlaying(labelWidth: Float): NowPlayingPillLayout? {
+            if (centerSpace <= 90f) return null
+            val dotSpace = 34f
+            val textWidth = minOf(centerSpace - dotSpace, 600f, labelWidth)
+            val pillWidth = textWidth + dotSpace + 64f
+            return NowPlayingPillLayout(
+                (width - pillWidth) / 2, (width + pillWidth) / 2, textWidth, dotSpace, pillWidth,
+            )
+        }
+    }
+
     companion object {
         internal fun showsNowPlayingPill(collection: String, nowPlaying: String): Boolean =
             collection.isEmpty() && nowPlaying.isNotEmpty()
 
-        internal fun measureNowPlayingPill(
+        internal fun measure(
             draw: Studio,
             width: Float,
             wide: Boolean,
@@ -147,28 +166,36 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
             date: String,
             clock: String,
             trophies: String,
-            collection: String,
-            nowPlaying: String,
-        ): NowPlayingPillLayout? {
-            if (!showsNowPlayingPill(collection, nowPlaying)) return null
+            shortcuts: Boolean,
+        ) = layout(
+            width, wide, shortcuts,
+            draw.measure(network.label, 40f, draw.bold),
+            draw.measure(date, 40f, draw.regular),
+            draw.measure(clock, 41f, draw.bold),
+            if (trophies.isEmpty()) 0f else 86 + draw.measure(trophies, 40f, draw.bold),
+        )
+
+        internal fun layout(
+            width: Float,
+            wide: Boolean,
+            shortcuts: Boolean,
+            networkWidth: Float,
+            dateWidth: Float,
+            timeWidth: Float,
+            extra: Float,
+        ): Layout {
             val margin = if (wide) 40f else 26f
-            val end = width - margin
-            val dateWidth = draw.measure(date, 40f, draw.regular)
-            val timeWidth = draw.measure(clock, 41f, draw.bold)
+            val start = margin + if (shortcuts) 66f else 0f
+            val end = width - start
             val divider = end - 174f - timeWidth
-            val right = divider - dateWidth - 68f
-            val nameEnd = margin + 86 + draw.measure(network.label, 40f, draw.bold)
-            val extra = if (trophies.isEmpty()) 0f else 86 + draw.measure(trophies, 40f, draw.bold)
-            val leftEnd = minOf(nameEnd + 59 + extra, right - 24)
-            val space = 2 * minOf(width / 2 - leftEnd, right - width / 2) - 112f
-            if (space <= 90f) return null
-            val dotSpace = 34f
-            val maxText = minOf(space - dotSpace, 600f)
-            val textWidth = minOf(maxText, draw.measure(nowPlaying, 36f, draw.bold))
-            val pillWidth = textWidth + dotSpace + 64f
-            val left = (width / 2f - pillWidth / 2f).coerceAtLeast(leftEnd)
-            val rightEdge = (width / 2f + pillWidth / 2f).coerceAtMost(right)
-            return NowPlayingPillLayout(left, rightEdge, textWidth, dotSpace, pillWidth)
+            val dateStart = divider - dateWidth - 68f
+            // Keep each shortcut on its own side and leave room for a live session on wide panels.
+            val gap = if (wide) 144f else 12f
+            val right = if (shortcuts) maxOf(dateStart, width / 2 + gap) else dateStart
+            val nameEnd = start + 86 + networkWidth
+            val limit = if (shortcuts) width / 2 - gap else right - 24
+            val leftEnd = minOf(nameEnd + 59 + extra, limit)
+            return Layout(start, end, divider, right, nameEnd, leftEnd, dateStart, width)
         }
 
         internal fun homeLabel(network: NetworkStatus, progress: String, totalAchievements: Int): String {

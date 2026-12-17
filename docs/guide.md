@@ -35,6 +35,10 @@ Tap the gear on Home or press **Start → Settings**. Move between the six secti
 
 In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color. Toggle **Seasonal effects** for subtle theme-matched Canvas particles (petals, fireflies, leaves, snow, or starlight), or enable **Video snaps** (disabled by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
+A chevron marks a row that opens another screen. The hint at the bottom shows the confirm button and its action, such as **Swap** or **Check**. By default, **A** confirms and **B** goes back. With **Swap A / B buttons** enabled, **B** confirms and **A** goes back.
+
+Under **Appearance**, select a wallpaper to change or clear it. **Reset wallpapers** asks before it restores both screens to their defaults. Choose **Cancel** or press the back button (**B** by default, **A** when swapped) to keep your wallpapers.
+
 ## In-game companion
 
 Launch a single-screen game or app from KiraKira to keep it on the upper screen and use the lower screen by touch. The companion always uses a dark palette, even with Light or System selected for Home. It shows the game's artwork or the app icon. The timer counts awake time since launch, including pauses. Returning to Home ends the session.
@@ -73,7 +77,7 @@ In Details, press **Left** or **Right** to move between buttons. Press **Up** or
 
 <img src="screenshots/thor-details-focus.webp" width="48%" alt="Screenshots selected in Details after closing the gallery on the Thor.">
 
-**Game management (AYN/Retroid built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin) and Retroid Pocket devices (such as the Pocket Duo Lite), KiraKira automatically uses the firmware's built-in privileged service when present — **Start → Settings → System → Game management** shows **Connected (AYN)** or **Connected (Retroid)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
+**Game management (AYN/Retroid built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin) and Retroid Pocket devices (such as the Pocket Duo Lite), KiraKira automatically uses the firmware's built-in privileged service when present — **Start → Settings → System → Game management** (the key icon) shows **Connected (AYN)** or **Connected (Retroid)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
 
 - **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
 - **Automatic liveness checks** when returning Home so games closed inside an emulator disappear from Now playing automatically.
@@ -94,9 +98,9 @@ In Details, press **Left** or **Right** to move between buttons. Press **Up** or
 
 At the right edge of a row, press **Right** to continue on the same row of the next page. On a system’s last page, **Right** enters the next system in Home order, skipping pins and personal folders. **Left** takes the reverse route. If a page has fewer rows, focus lands on the nearest available row. The shoulder buttons stay within the current collection.
 
-The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The toolbar opens Settings from Home and takes you back to the library from a folder. Its other buttons open Favorites, Recently played, All games, Search and Apps or change the grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
+The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The toolbar opens Settings from Home and takes you back to the library from a folder. The next buttons open Favorites, Recently played, All games and Search. The four squares open **Apps**. The diagonal arrows cycle through **Grid size** options. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
 
-Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
+Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the house beside the network signal for **Home** or the gear beside the battery for **Settings**. In Details, use left and right for actions, up and down to scroll, and B to close.
 
 Hold a tile for the touch and hold delay set in Android. In the screenshot viewer, swipe sideways to change images or tap the image to close it.
 
@@ -122,7 +126,7 @@ KiraKira reads system definitions and Android player rules from the installed ES
 
 KiraKira checks the ROM volume first, then internal storage. It reads ES-DE game lists from `ES-DE/gamelists/<system>/gamelist.xml` and artwork from `ES-DE/downloaded_media/<system>/`. It matches each metadata record by ROM path, including its extension. It matches artwork by filename without the extension. Cover art, fanart, marquees and screenshots take priority within each category. Local images from `Cocoon/downloaded_media/<system>/` fill gaps. The app includes no games or artwork.
 
-Open **Start → Settings → Library → Download artwork** to connect SteamGridDB or ScreenScraper. Select **Find missing artwork** to check all games. For one game, press **Y** and choose **Download artwork** or **Refresh artwork**. To use your own image, choose **Y → Custom artwork → Set game background**.
+Open **Start → Settings → Library → Download artwork** to connect SteamGridDB or ScreenScraper. Select **Find missing artwork** to check all games. For one game, press **Y** or hold its tile. Choose **Download artwork** or **Refresh artwork** (download arrow). To use your own image, open **Custom artwork** (picture frame) and choose **Set custom cover** or **Set game background**.
 
 ES-DE supplies metadata and initial favorites. KiraKira keeps its own favorites, history and per-game logo choices in Android private storage. It does not write to the game folders, ES-DE configuration, save directories or Syncthing. Launching a game can update history and saves in the emulator.
 

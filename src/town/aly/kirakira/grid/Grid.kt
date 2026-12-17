@@ -498,13 +498,6 @@ class Grid internal constructor(
             if (i == 0 && !browser.overview()) {
                 name = "arrow-left-bold"
             }
-            if (i == 6) {
-                when (home.density) {
-                    TileLayout.Density.LARGE -> name = "squares-four"
-                    TileLayout.Density.MEDIUM -> name = "dots-nine-bold"
-                    TileLayout.Density.COMPACT -> name = "grid-four-fill"
-                }
-            }
             val baseSize = if (i == 3) 82f else if (i == 0 || i == 6) 65f else 68f
             draw.glyph(c, name, x, cy, baseSize * scale, colors.toolbar[i])
         }
@@ -1299,7 +1292,7 @@ class Grid internal constructor(
                 "game-controller-fill",
                 "magnifying-glass-bold",
                 "squares-four-fill",
-                "dots-nine-bold",
+                "arrows-out-simple-bold",
             )
         private val TOOLS: Array<String> =
             arrayOf(

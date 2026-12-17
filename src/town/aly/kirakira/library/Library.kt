@@ -15,6 +15,12 @@ import java.util.concurrent.*
 import org.xmlpull.v1.*
 
 class Library {
+    private var scannedFolders: List<String> = emptyList()
+
+    internal data class ScanSummary(val games: Int, val systems: List<String>, val folders: List<String>)
+
+    internal fun scanSummary() = ScanSummary(games.size, systems.map { it.title }, scannedFolders)
+
     val games = mutableListOf<Entry>()
     // The session worker may still be iterating the previous list during a package update.
     @Volatile var apps = mutableListOf<Entry>()
@@ -117,6 +123,7 @@ class Library {
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
     ) {
+        scannedFolders = romRoots.map { it.path }
         warnings.addAll(catalog.warnings)
         rememberSupportedPackages(catalog)
         if (romRoots.isEmpty()) return
