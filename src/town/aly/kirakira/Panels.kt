@@ -1366,10 +1366,13 @@ class Panels(private val home: Home) {
                 },
             ) { b ->
                 val ctx = b.context
-                val scale = uiScale(ctx)
+                val scale = panelScale(ctx)
                 val root =
                     column(ctx).apply {
                         setPadding(px(28, scale), px(22, scale), px(28, scale), px(20, scale))
+                        // AlertDialog measures custom content at wrap_content. Give the swipe
+                        // surface the available height even for a small handheld screenshot.
+                        minimumHeight = (hostMetrics(ctx).second * .94f).toInt()
                         accessibilityPaneTitle = "Screenshot viewer, ${item.title}"
                     }
 
@@ -1459,30 +1462,47 @@ class Panels(private val home: Home) {
                     ),
                 )
 
-                var downX = 0f
-                var downY = 0f
-                val swipeThreshold = px(72, scale).toFloat()
-                val tapSlop = px(24, scale).toFloat()
-                stage.setOnTouchListener { _, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downX = event.x
-                            downY = event.y
-                            true
+                val gestures =
+                    GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+                        private var advanced = false
+                        private val slop = ViewConfiguration.get(ctx).scaledPagingTouchSlop
+
+                        override fun onDown(e: MotionEvent): Boolean {
+                            advanced = false
+                            return true
                         }
-                        MotionEvent.ACTION_UP -> {
-                            val dx = event.x - downX
-                            val dy = event.y - downY
-                            if (shots.size > 1 && abs(dx) >= swipeThreshold && abs(dx) > abs(dy) * 1.2f) {
-                                step(if (dx < 0f) 1 else -1)
-                            } else if (abs(dx) < tapSlop && abs(dy) < tapSlop) {
-                                dialog.dismiss()
-                            }
-                            true
+
+                        override fun onScroll(
+                            first: MotionEvent?,
+                            last: MotionEvent,
+                            distanceX: Float,
+                            distanceY: Float,
+                        ): Boolean {
+                            if (first == null || advanced || shots.size < 2) return false
+                            val dx = last.x - first.x
+                            if (abs(dx) <= maxOf(slop.toFloat(), abs(last.y - first.y))) return false
+                            advanced = true
+                            step(if (dx < 0f) 1 else -1)
+                            return true
                         }
-                        else -> true
-                    }
-                }
+
+                        override fun onSingleTapUp(e: MotionEvent): Boolean {
+                            dialog.dismiss()
+                            return true
+                        }
+
+                        override fun onFling(
+                            first: MotionEvent?,
+                            last: MotionEvent,
+                            velocityX: Float,
+                            velocityY: Float,
+                        ): Boolean {
+                            if (advanced || shots.size < 2 || abs(velocityX) <= abs(velocityY)) return false
+                            step(if (velocityX < 0f) 1 else -1)
+                            return true
+                        }
+                    })
+                stage.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
 
                 if (shots.size > 1) {
                     val navSize = px(82, scale)
@@ -1570,7 +1590,7 @@ class Panels(private val home: Home) {
                 b.setView(root)
             }
 
-        val scale = uiScale(dialog.context)
+        val scale = panelScale(dialog.context)
         val (metricsW, metricsH) = hostMetrics(dialog.context)
         dialog.window?.let { window ->
             window.setLayout((metricsW * 0.96f).toInt(), (metricsH * 0.94f).toInt())

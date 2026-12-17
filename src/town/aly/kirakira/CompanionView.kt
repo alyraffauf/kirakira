@@ -227,7 +227,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     internal fun startHoldCue(entry: Entry?) {
         cancelHoldCue()
         if (entry != null && !entry.folder()) {
-            postDelayed(holdCue, TouchDrag.HOLD_MS.toLong())
+            postDelayed(holdCue, TouchDrag.holdTimeout)
         }
     }
 
@@ -818,7 +818,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                     if (down === Target.PIN && pinHit >= 0) home.browser.tray[pinHit] else null
                 )
                 if (down === Target.HOME && !activity.sleeping() && !badgesOpen && !infoOpen) {
-                    postDelayed(holdHome, TouchDrag.HOLD_MS.toLong())
+                    postDelayed(holdHome, TouchDrag.holdTimeout)
                 }
             }
             MotionEvent.ACTION_CANCEL,
