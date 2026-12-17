@@ -127,14 +127,14 @@ object VisualEffectsTest {
 
     private fun verifyAmbientParticles() {
         val prefs = Preferences.create()
-        check(!AmbientParticles.isEnabled(prefs))
+        check(AmbientParticles.isEnabled(prefs)) { "Seasonal effects must be on by default" }
         check(!prefs.contains(AmbientParticles.PREF_ENABLED))
-        prefs.edit().putString(AmbientParticles.PREF_ENABLED, "invalid").apply()
+        AmbientParticles.setEnabled(prefs, false)
         check(!AmbientParticles.isEnabled(prefs))
         AmbientParticles.setEnabled(prefs, true)
         check(AmbientParticles.isEnabled(prefs))
-        AmbientParticles.setEnabled(prefs, false)
-        check(!AmbientParticles.isEnabled(prefs))
+        prefs.edit().putString(AmbientParticles.PREF_ENABLED, "invalid").apply()
+        check(AmbientParticles.isEnabled(prefs))
         check(!Home.isExcludedBackupPref(AmbientParticles.PREF_ENABLED))
 
         check(AmbientParticles.kindFor(Palette.Theme.MADOROMI_HARU_DAY) == AmbientParticles.Kind.PETALS)
