@@ -36,6 +36,7 @@ class Reader : Instrumentation() {
             when (screen) {
                 "companion" -> checkCompanion()
                 "details" -> checkDetails()
+                "sessions" -> checkSessions()
                 "empty-tray" -> checkEmptyTray()
                 else -> checkHome()
             }
@@ -210,7 +211,13 @@ class Reader : Instrumentation() {
         }
         val selected = game().label
         key(KeyEvent.KEYCODE_BUTTON_X)
-        find("Play")
+        val primary = await("focused game action") {
+            it.isFocused && it.label in listOf("Play", "Resume")
+        }.label
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        focused(primary)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        stick(1f)
         val screenshots =
             nodes.firstOrNull { it.isClickable && it.label.startsWith("Screenshots,") }
         if (screenshots != null) {
@@ -234,24 +241,41 @@ class Reader : Instrumentation() {
             focused(screenshots.label)
             stick(1f)
         }
-        val achievements = nodes.firstOrNull { it.label.startsWith("Achievements ") }
-        if (achievements != null) {
-            focused(achievements.label)
+        if (nodes.any { it.label == "Options" && it.isClickable }) {
+            focused("Options")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("game options") { it.isFocused && it.label != "Options" }
+            key(KeyEvent.KEYCODE_BACK)
+            focused("Options")
             stick(1f)
         }
         focused("Back")
-        stick(1f)
-        focused("Play")
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        focused("Play")
-        stick(-1f)
-        focused("Back")
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        focused("Play")
         key(KeyEvent.KEYCODE_DPAD_LEFT)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
         focused("Back")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         check(game().label == selected) { "Back changed the selected game" }
+    }
+
+    private fun checkSessions() {
+        key(KeyEvent.KEYCODE_BUTTON_START)
+        await("Now playing menu tile") { it.label.startsWith("Now playing") && it.isSelected }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        find("Session options")
+        val count = nodes.count { it.isClickable && it.label.startsWith("Close ") }
+        check(count > 0) { "Expected a close target for the active session" }
+        if (count > 1) key(KeyEvent.KEYCODE_DPAD_DOWN)
+        key(KeyEvent.KEYCODE_BUTTON_Y)
+        val first = await("Resume or return to app") { it.label in listOf("Resume", "Return to app") }.label
+        find("Enhanced access")
+        key(KeyEvent.KEYCODE_BACK)
+        find("Session options")
+        key(KeyEvent.KEYCODE_BUTTON_Y)
+        find(first)
+        key(KeyEvent.KEYCODE_BACK)
+        find("Session options")
+        key(KeyEvent.KEYCODE_BACK)
+        await("session switcher dismissed") { nodes.none { it.label == "Session options" } }
     }
 
     private fun checkCompanion() {

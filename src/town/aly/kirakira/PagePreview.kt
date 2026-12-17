@@ -145,11 +145,10 @@ internal class PagePreview(
             Page.SCRAPER -> home.scraper.summaryStatus()
             Page.ACHIEVEMENTS -> pages.account.ifEmpty { "Connect to RetroAchievements" }
             Page.CONTROLS -> "Controller and touch shortcuts"
-            Page.SYSTEM ->
-                home.updateStatus.ifEmpty {
-                    val access = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus())
-                    "KiraKira ${home.appVersion ?: "version unknown"}  ·  $access"
-                }
+            Page.ACCESS ->
+                if (ShizukuBridge.isReadyCached()) "Find games opened elsewhere and close them from Now playing"
+                else "Connect to track and close games opened outside KiraKira"
+            Page.SYSTEM -> home.updateStatus.ifEmpty { "KiraKira ${home.appVersion ?: "version unknown"}" }
             else -> "Displays, Home app and Android settings"
         }
 
@@ -334,7 +333,7 @@ internal class PagePreview(
             val glyph =
                 when (section) {
                     Page.LIBRARY -> "folder-open-fill"
-                    Page.SCRAPER -> "sparkle-duotone"
+                    Page.ACCESS, Page.SCRAPER -> "sparkle-duotone"
                     Page.ACHIEVEMENTS -> "trophy-fill"
                     Page.CONTROLS -> "game-controller-fill"
                     else -> "gear-six-fill"

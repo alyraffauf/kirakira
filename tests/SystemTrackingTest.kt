@@ -11,6 +11,7 @@ object SystemTrackingTest {
         verifyHelperBridge()
         verifyProbeGate()
         verifyAdoptionPolicy()
+        verifyMissingTasks()
         println(
             "System-wide task parsing, game matching, adoption policy, dismissal, and helper bridge passed"
         )
@@ -375,6 +376,26 @@ object SystemTrackingTest {
             taskLastActiveMs = taskLastActiveMs,
             nowWallMs = nowWallMs,
         )
+
+    private fun verifyMissingTasks() {
+        val store = NowPlayingStore(Preferences.create(), bootCount = 1)
+        val pkg = "org.ppsspp.ppsspp"
+        val launch = adoption("app:$pkg", "PPSSPP", pkg, false, 42, taskLastActiveMs = 400L)
+        val external = checkNotNull(store.adoptExternal(launch))
+        val local = external.copy(external = false)
+        val snapshot = checkNotNull(SystemTracking.parseSnapshot(
+            """{"complete":true,"tasks":[{"id":1,"pkg":"town.aly.kirakira"}]}"""
+        ))
+        val missing = snapshot.missingExternal(listOf(external, local))
+        check(missing == listOf(external))
+        check(snapshot.copy(complete = false).missingExternal(missing).isEmpty())
+        check(snapshot.copy(tasks = emptyList()).missingExternal(missing).isEmpty())
+        val replacement = snapshot.tasks.single().copy(packageName = pkg, taskId = 51)
+        check(snapshot.copy(tasks = snapshot.tasks + replacement).missingExternal(missing).isEmpty())
+        val current = checkNotNull(store.adoptExternal(launch.copy(taskId = 51, taskLastActiveMs = 500L)))
+        check(store.removeIfGeneration(external.entryKey, external.generation) == null)
+        check(store.top() == current)
+    }
 
     private fun verifyAdoptionPolicy() {
         val prefs = Preferences.create()

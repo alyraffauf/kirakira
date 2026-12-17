@@ -76,7 +76,18 @@ object SystemTracking {
     data class Snapshot(
         val tasks: List<TaskSnapshot>,
         val elapsedRealtimeMs: Long,
-    )
+        val complete: Boolean = false,
+    ) {
+        // The process may still be cached after the emulator's own Exit command.
+        // A new task for the same package takes precedence over the old task ID.
+        fun missingExternal(sessions: List<SuspendedGame>): List<SuspendedGame> {
+            if (!complete || tasks.none { it.packageName == NowPlaying.SELF_PACKAGE }) return emptyList()
+            return sessions.filter { session ->
+                session.external && session.taskId > 0 &&
+                    tasks.none { it.packageName == session.packageName || it.taskId == session.taskId }
+            }
+        }
+    }
 
     data class GameCandidate(
         val entryKey: String,
@@ -122,7 +133,8 @@ object SystemTracking {
                     )
                 )
             }
-            Snapshot(tasks, elapsed)
+            val complete = root.optBoolean("complete", false) && tasks.size == array.length()
+            Snapshot(tasks, elapsed, complete)
         } catch (_: Exception) {
             null
         }

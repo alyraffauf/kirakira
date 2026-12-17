@@ -15,6 +15,7 @@ import org.json.JSONObject
  * The helper intentionally holds no Android app context and never mutates tasks.
  */
 object TaskSnapshotHelper {
+    private const val TASK_LIMIT = 100
     const val CLASS_NAME = "town.aly.kirakira.TaskSnapshotHelper"
 
     @JvmStatic
@@ -76,17 +77,22 @@ object TaskSnapshotHelper {
         val service = taskManagerService()
         val tasks = taskList(service)
         val out = JSONArray()
-        var count = 0
+        var complete = tasks.size < TASK_LIMIT
         for (item in tasks) {
-            if (item == null) continue
-            if (count >= SystemTracking.MAX_TASKS) break
+            if (item == null) {
+                complete = false
+                continue
+            }
             val running = field(item, "isRunning") as? Boolean
             if (running == false) continue
             val top = componentName(field(item, "topActivity"))
             val base = componentName(field(item, "baseActivity"))
             val intent = field(item, "baseIntent") as? Intent
-            val pkg = packageOf(item) ?: continue
-            if (!NowPlaying.isValidPackageName(pkg)) continue
+            val pkg = packageOf(item)
+            if (pkg == null || !NowPlaying.isValidPackageName(pkg)) {
+                complete = false
+                continue
+            }
             val obj = JSONObject()
             obj.put("id", intField(item, "taskId", -1))
             obj.put("display", intField(item, "displayId", -1))
@@ -100,10 +106,10 @@ object TaskSnapshotHelper {
             obj.put("label", taskLabel(item).take(256))
             obj.put("lastActive", longField(item, "lastActiveTime", 0L))
             out.put(obj)
-            count++
         }
         return JSONObject()
             .put("elapsed", SystemClock.elapsedRealtime())
+            .put("complete", complete)
             .put("tasks", out)
             .toString()
     }
@@ -125,14 +131,14 @@ object TaskSnapshotHelper {
                     java.lang.Boolean.TYPE,
                     java.lang.Boolean.TYPE,
                     Integer.TYPE,
-                ).invoke(service, 100, false, false, -1)
+                ).invoke(service, TASK_LIMIT, false, false, -1)
             } catch (_: NoSuchMethodException) {
                 api.getMethod(
                     "getTasks",
                     Integer.TYPE,
                     java.lang.Boolean.TYPE,
                     java.lang.Boolean.TYPE,
-                ).invoke(service, 100, false, false)
+                ).invoke(service, TASK_LIMIT, false, false)
             }
         @Suppress("UNCHECKED_CAST")
         return result as? List<*> ?: emptyList<Any>()

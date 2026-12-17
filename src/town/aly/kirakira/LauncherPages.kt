@@ -131,6 +131,11 @@ internal class LauncherPages(private val home: Home) {
         }
     }
 
+    fun enhancedAccess() {
+        if (page != Page.ACCESS) enter(Page.ACCESS)
+        home.refreshShizukuStatus()
+    }
+
     fun settings() {
         if (!showing && !home.browser.moving()) enter(Page.SETTINGS)
     }
@@ -398,7 +403,7 @@ internal class LauncherPages(private val home: Home) {
                             "sparkle-duotone",
                             "Enhanced access",
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
-                            select = home.panels::enhancedAccess,
+                            select = ::enhancedAccess,
                         )
                     )
                     add(PageItem("folder-open", "Export backup", select = home::exportBackup))
@@ -420,6 +425,33 @@ internal class LauncherPages(private val home: Home) {
                             androidSettings(Settings.ACTION_SETTINGS)
                         }
                     )
+                }
+            Page.ACCESS ->
+                buildList {
+                    when (ShizukuBridge.cachedStatus()) {
+                        ShizukuBridge.Status.READY -> Unit
+                        ShizukuBridge.Status.PERMISSION_REQUIRED ->
+                            add(PageItem("link-bold", "Grant Shizuku access", select = home::requestShizukuPermission))
+                        ShizukuBridge.Status.NOT_RUNNING ->
+                            add(PageItem("arrows-clockwise", "Open Shizuku", select = home::openShizukuManager))
+                        ShizukuBridge.Status.NOT_INSTALLED ->
+                            add(PageItem("sparkle-duotone", "How to connect", select = home.panels::aboutAccess))
+                    }
+                    val closeApps = NowPlaying.closeCompanionOnQuit(home.prefs)
+                    val autoClose = NowPlaying.autoClosePrevious(home.prefs)
+                    add(PageItem("monitor-play-duotone", "Close companion apps on quit", closeApps) {
+                        NowPlaying.setCloseCompanionOnQuit(home.prefs, !closeApps)
+                        refresh()
+                    })
+                    add(PageItem("swap", "Auto-close previous game", autoClose) {
+                        NowPlaying.setAutoClosePrevious(home.prefs, !autoClose)
+                        refresh()
+                    })
+                    if (!home.nowPlaying.isEmpty()) {
+                        add(PageItem("game-controller", "Now playing", detail = home.nowPlaying.count().toString()) {
+                            leave(home.panels::nowPlaying)
+                        })
+                    }
                 }
             Page.CONTROLS -> emptyList()
         }

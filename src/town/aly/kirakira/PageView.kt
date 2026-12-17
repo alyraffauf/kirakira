@@ -198,7 +198,8 @@ internal class PageView(
                 maxOf(naturalTop, minTop) + i * 134f
             }
             page == Page.APPEARANCE -> 234f + i * 164f
-            page == Page.LIBRARY ||
+            page == Page.ACCESS ||
+                page == Page.LIBRARY ||
                 page == Page.SCRAPER ||
                 (page == Page.ACHIEVEMENTS && pages.account.isNotEmpty()) ->
                 347f + 166 * i
@@ -311,6 +312,7 @@ internal class PageView(
                         "Screenshots: " + Screenshots.shortFolderLabel(home.screenshotFolder())
                     else -> "Refresh games and ES-DE artwork"
                 }
+            Page.ACCESS -> ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus())
             Page.SCRAPER -> home.scraper.summaryStatus()
             Page.ACHIEVEMENTS -> {
                 val user = pages.account
