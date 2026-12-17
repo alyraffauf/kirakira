@@ -327,10 +327,11 @@ object NavigationTest {
         gate.clear()
         check(gate.shouldAnnounce(2, "Zelda")) { "Selection must announce again after clear" }
 
-        val homeOnline = StatusBar.homeLabel(online = true, progress = "", totalAchievements = 42)
-        check(homeOnline.contains("online") && homeOnline.contains("42 achievements"))
+        val wifi = NetworkStatus.connected(NetworkStatus.Transport.WIFI, true, false, 5180, -67)
+        val homeOnline = StatusBar.homeLabel(wifi, progress = "", totalAchievements = 42)
+        check(homeOnline == "Home, Wi-Fi, 5 GHz, fair signal, online, 42 achievements on account")
         val homeProgress =
-            StatusBar.homeLabel(online = false, progress = "3 / 10 earned", totalAchievements = 42)
+            StatusBar.homeLabel(NetworkStatus.Offline, progress = "3 / 10 earned", totalAchievements = 42)
         check(homeProgress.contains("offline") && homeProgress.contains("3 of 10 earned"))
         val settings = StatusBar.settingsLabel("Mon, Jan 1", "12:34", 88)
         check(settings.contains("Mon, Jan 1") && settings.contains("12:34") && settings.contains("88 percent"))
