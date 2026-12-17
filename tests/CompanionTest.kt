@@ -236,7 +236,7 @@ object CompanionTest {
         check(CompanionView.headerTarget(rightX, 64f, false, false) === CompanionView.Target.MOON)
         check(CompanionView.headerTarget(rightX, 64f, true, false) === CompanionView.Target.CLOSE)
         check(CompanionView.headerTarget(685f, 64f, false, false) === CompanionView.Target.NONE)
-        check(CompanionView.headerTarget(685f, 64f, false, true) === CompanionView.Target.SLIDER)
+        check(CompanionView.headerTarget(685f, 64f, false, true) === CompanionView.Target.NONE)
         check(CompanionView.headerTarget(leftX, 300f, false, false) === CompanionView.Target.NONE)
         check(CompanionView.headerTarget(rightX, 300f, false, false) === CompanionView.Target.NONE)
 
@@ -289,7 +289,7 @@ object CompanionTest {
         check(CompanionView.headerTarget(990f, 64f, false, false) === CompanionView.Target.SUN)
         check(CompanionView.headerTarget(771f, 64f, false, false) === CompanionView.Target.NONE)
         // When brightness slider is open, 842f is part of the slider instead of INFO.
-        check(CompanionView.headerTarget(842f, 64f, false, true) === CompanionView.Target.SLIDER)
+        check(CompanionView.headerTarget(842f, 64f, false, true) === CompanionView.Target.NONE)
         check(CompanionView.headerTarget(990f, 64f, false, true) === CompanionView.Target.SUN)
 
         // Info overlay hit testing without manual: only Close is active.
@@ -408,8 +408,7 @@ object CompanionTest {
                 panelHeight = 960f,
             )
         assertValidNodes(slider, 960f)
-        check(slider.map { it.key } == listOf("home", "link", "level", "sun", "moon"))
-        check(slider.first { it.key == "level" }.isSlider)
+        check(slider.map { it.key } == listOf("home", "link", "sun", "moon"))
 
         val infoOnly =
             CompanionView.headerControls(

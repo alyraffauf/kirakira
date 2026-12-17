@@ -9,7 +9,6 @@ import android.view.accessibility.AccessibilityEvent.*
 import android.view.accessibility.AccessibilityNodeInfo.*
 import android.widget.Button
 import android.widget.RadioButton
-import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import java.util.*
@@ -46,7 +45,6 @@ class CanvasAccess(
         SWITCH,
         RADIO,
         TEXT,
-        SEEKBAR,
     }
 
     internal class SelectionGate {
@@ -78,9 +76,6 @@ class CanvasAccess(
         var preview: (() -> Unit)? = null
         lateinit var extraLabel: String
         var extra: (() -> Unit)? = null
-        var adjust: ((Int) -> Unit)? = null
-        var minimum = 0
-        var progress = 0
         var heading = false
         var checkable = false
         var checked = false
@@ -139,14 +134,7 @@ class CanvasAccess(
             return this
         }
 
-        fun slider(minimum: Int, percent: Int, action: (Int) -> Unit) {
-            val clamped = percent.coerceIn(0, 100)
-            this.minimum = minOf(minimum.coerceIn(0, 100), clamped)
-            progress = clamped
-            adjust = action
-        }
-
-        fun role(): String = classNameForRole(role, adjust != null, click != null)
+        fun role(): String = classNameForRole(role, click != null)
     }
 
     fun add(
@@ -345,19 +333,6 @@ class CanvasAccess(
         if (c.extra != null) {
             info.addAction(AccessibilityAction(EXTRA, c.extraLabel))
         }
-        if (c.adjust != null) {
-            info.setRangeInfo(
-                RangeInfo(RangeInfo.RANGE_TYPE_INT, c.minimum.toFloat(), 100f, c.progress.toFloat())
-            )
-            info.setScrollable(true)
-            info.addAction(AccessibilityAction.ACTION_SET_PROGRESS)
-            if (c.progress < 100) {
-                info.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD)
-            }
-            if (c.progress > c.minimum) {
-                info.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD)
-            }
-        }
         return info
     }
 
@@ -430,23 +405,6 @@ class CanvasAccess(
             c.preview?.invoke()
         } else if (action == EXTRA && c.extra != null) {
             c.extra?.invoke()
-        } else if (c.adjust != null) {
-            var value: Float
-            if (direction != 0) {
-                value = (c.progress + 5 * direction).toFloat()
-            } else if (action == AccessibilityAction.ACTION_SET_PROGRESS.getId() && args != null) {
-                value = args.getFloat(ACTION_ARGUMENT_PROGRESS_VALUE, Float.NaN)
-            } else {
-                return false
-            }
-            if (!value.isFinite()) return false
-            val percent = minOf(100, maxOf(c.minimum, Math.round(value)))
-            if (percent == c.progress) return direction == 0
-            c.adjust?.invoke(percent)
-            update()
-            if (controls.containsKey(id)) {
-                event(id, TYPE_VIEW_SELECTED)
-            }
         } else {
             return false
         }
@@ -501,19 +459,13 @@ class CanvasAccess(
     }
 
     companion object {
-        internal fun classNameForRole(role: Role, hasAdjust: Boolean, hasClick: Boolean): String =
+        internal fun classNameForRole(role: Role, hasClick: Boolean): String =
             when (role) {
                 Role.BUTTON -> Button::class.java.name
                 Role.SWITCH -> Switch::class.java.name
                 Role.RADIO -> RadioButton::class.java.name
                 Role.TEXT -> TextView::class.java.name
-                Role.SEEKBAR -> SeekBar::class.java.name
-                Role.AUTO ->
-                    when {
-                        hasAdjust -> SeekBar::class.java.name
-                        hasClick -> Button::class.java.name
-                        else -> TextView::class.java.name
-                    }
+                Role.AUTO -> if (hasClick) Button::class.java.name else TextView::class.java.name
             }
 
         fun label(item: Entry): String {

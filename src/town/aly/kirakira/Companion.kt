@@ -70,6 +70,7 @@ class Companion : Activity() {
     private fun showArt() {
         view = CompanionView(this)
         root.addView(view)
+        view.attachBrightness(root)
         home.art.loadCompanion(item, home.browser.tray)
         if (home.palette.dark) {
             if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER) {
