@@ -108,7 +108,7 @@ class TouchDrag {
     }
 
     fun held(): Boolean =
-        ended && !cancelled && !horizontal && !vertical && time - started >= HOLD_MS
+        ended && !cancelled && !horizontal && !vertical && time - started >= holdTimeout
 
     fun stop() {
         tracker?.recycle()
@@ -116,6 +116,7 @@ class TouchDrag {
     }
 
     companion object {
-        const val HOLD_MS = 420
+        val holdTimeout: Long
+            get() = ViewConfiguration.getLongPressTimeout().toLong()
     }
 }
