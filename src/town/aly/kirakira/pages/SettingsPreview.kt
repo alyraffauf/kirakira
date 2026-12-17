@@ -1,9 +1,5 @@
 package town.aly.kirakira
 
-import android.os.Build
-import android.os.Environment
-import android.provider.Settings
-
 internal enum class PreviewVisual { SEASON, VIDEO, LOWER, UPPER, RESET }
 
 /** One snapshot drives the drawing and its spoken description. */
@@ -26,10 +22,10 @@ internal object SettingsPreview {
     }
 
     fun library(
-        library: Library?, reading: Boolean, access: Boolean, folder: String, screenshots: String,
+        library: Library.ScanSummary?, reading: Boolean, access: Boolean, folder: String, screenshots: String,
         sort: String, hint: String,
     ): PreviewInfo {
-        val games = library?.games?.size
+        val games = library?.games
         val systems = library?.systems.orEmpty()
         val headline = when {
             reading -> "Scanning library…"
@@ -39,11 +35,11 @@ internal object SettingsPreview {
             games == 1 -> "1 game"
             else -> "$games games"
         }
-        val folders = library?.scannedFolders.orEmpty()
+        val folders = library?.folders.orEmpty()
         return PreviewInfo(
             headline,
             listOf(
-                "Systems (${systems.size})" to systems.map { it.title }.summary("None scanned"),
+                "Systems (${systems.size})" to systems.summary("None scanned"),
                 "ROM folders" to folders.summary("Setup  ·  $folder"),
                 "Screenshots" to screenshots.ifEmpty { "No custom folder" },
                 "Game order" to sort,
@@ -98,75 +94,4 @@ internal object SettingsPreview {
                 else -> "Adjust the companion without changing the game screen"
             },
         )
-
-    fun forSelection(home: Home, pages: PageModel, hero: PanelLayout): PreviewInfo? {
-        val item = pages.items.getOrNull(pages.index)
-        val hint = item?.hint.orEmpty()
-        val section = pages.previewPage
-        val browser = home.browser
-        return when (section) {
-            Page.LIBRARY ->
-                library(
-                    if (browser.loaded()) browser.library else null, pages.reading,
-                    Environment.isExternalStorageManager(), LibraryRoots.summary(home.prefs),
-                    pages.screenshotFolder(), browser.sortOrder.label, hint,
-                )
-            Page.SCRAPER ->
-                PreviewInfo(
-                    "Game artwork",
-                    listOf(
-                        "SteamGridDB" to if (home.scraper.hasSteamGridDb()) "Connected" else "Not connected",
-                        "ScreenScraper" to if (home.scraper.hasScreenScraper()) "Connected" else "Not connected",
-                        "Network" to home.networkStatus.description,
-                    ),
-                    hint.ifEmpty { pages.scraperStatus() },
-                )
-            Page.ACHIEVEMENTS ->
-                achievements(
-                    pages.account, home.achievements.savedTotal(), home.achievements.recentUnlocks(),
-                    pages.achievementStatus, home.networkStatus, hint,
-                )
-            Page.COMPANION ->
-                companion(
-                    pages.companionEnabled, pages.dim, CompanionLight.linked(home),
-                    Settings.System.canWrite(home), hint,
-                )
-            Page.ACCESS -> {
-                val status = ShizukuBridge.cachedStatus()
-                val ready = status == ShizukuBridge.Status.READY
-                fun capability(enabled: Boolean) = when {
-                    !enabled -> "Off"
-                    !ready -> "On  ·  Needs access"
-                    else -> "On"
-                }
-                PreviewInfo(
-                    ShizukuBridge.statusLabel(status),
-                    listOf(
-                        "Games opened elsewhere" to if (ready) "Track and close" else "Needs access",
-                        "Close companion apps" to capability(NowPlaying.closeCompanionOnQuit(home.prefs)),
-                        "Auto-close games" to capability(NowPlaying.autoClosePrevious(home.prefs)),
-                        "Now playing" to home.nowPlaying.count().toString(),
-                    ),
-                    hint.ifEmpty { "Manage games from Now playing" },
-                )
-            }
-            Page.SYSTEM -> {
-                val grid = pages.gridPanel
-                PreviewInfo(
-                    Build.MODEL,
-                    listOf(
-                        "Software" to "Android ${Build.VERSION.RELEASE}  ·  KiraKira ${pages.appVersion ?: "version unknown"}",
-                        "Upper display" to display(if (home.isSwapped) grid else hero, home.isSwapped),
-                        "Lower display" to display(if (home.isSwapped) hero else grid, !home.isSwapped),
-                        "Controller" to "${pages.buttons.confirm} to select  ·  ${pages.buttons.cancel} to go back",
-                    ),
-                    hint.ifEmpty { pages.updateStatus.ifEmpty { "Check for a newer version of KiraKira" } },
-                )
-            }
-            else -> null
-        }
-    }
-
-    private fun display(panel: PanelLayout, grid: Boolean) =
-        "${panel.widthPx} × ${panel.heightPx}  ·  " + if (grid) "Grid" else "Artwork"
 }

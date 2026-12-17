@@ -7,7 +7,7 @@ object SettingsPreviewTest {
     fun main(args: Array<String>) {
         val library = Library()
         fun preview(scanning: Boolean, access: Boolean, hint: String = "") =
-            SettingsPreview.library(library, scanning, access, "Auto", "/shots", "Title", hint)
+            SettingsPreview.library(library.scanSummary(), scanning, access, "Auto", "/shots", "Title", hint)
         check("Allow file access" in preview(false, false).describe())
         check(preview(false, false, "Sort games").hint == "Sort games")
         check(preview(true, true).headline == "Scanning library…")

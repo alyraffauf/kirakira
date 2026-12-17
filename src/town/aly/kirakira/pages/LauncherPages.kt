@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
@@ -69,11 +70,82 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override val updateStatus get() = home.updateStatus
     override val appVersion get() = home.appVersion
     override val achievementStatus get() = home.achievements.status
-    override fun previewInfo() = SettingsPreview.forSelection(home, this, checkNotNull(heroPanel))
     override fun scraperStatus() = home.scraper.summaryStatus()
     override fun screenshotFolder() = home.screenshotFolder()
     override fun blocked() = home.panels.open()
     override fun hasSecondDisplay() = home.hasSecondDisplay()
+
+    override fun previewInfo(): PreviewInfo? {
+        val hero = heroPanel ?: return null
+        val item = items.getOrNull(index)
+        val hint = item?.hint.orEmpty()
+        val section = previewPage
+        val browser = home.browser
+        return when (section) {
+            Page.LIBRARY ->
+                SettingsPreview.library(
+                    browser.scanSummary(), reading,
+                    Environment.isExternalStorageManager(), LibraryRoots.summary(home.prefs),
+                    screenshotFolder(), browser.sortOrder.label, hint,
+                )
+            Page.SCRAPER ->
+                PreviewInfo(
+                    "Game artwork",
+                    listOf(
+                        "SteamGridDB" to if (home.scraper.hasSteamGridDb()) "Connected" else "Not connected",
+                        "ScreenScraper" to if (home.scraper.hasScreenScraper()) "Connected" else "Not connected",
+                        "Network" to home.networkStatus.description,
+                    ),
+                    hint.ifEmpty { scraperStatus() },
+                )
+            Page.ACHIEVEMENTS ->
+                SettingsPreview.achievements(
+                    account, home.achievements.savedTotal(), home.achievements.recentUnlocks(),
+                    achievementStatus, home.networkStatus, hint,
+                )
+            Page.COMPANION ->
+                SettingsPreview.companion(
+                    companionEnabled, dim, CompanionLight.linked(home),
+                    Settings.System.canWrite(home), hint,
+                )
+            Page.ACCESS -> {
+                val status = ShizukuBridge.cachedStatus()
+                val ready = status == ShizukuBridge.Status.READY
+                fun capability(enabled: Boolean) = when {
+                    !enabled -> "Off"
+                    !ready -> "On  ·  Needs access"
+                    else -> "On"
+                }
+                PreviewInfo(
+                    ShizukuBridge.statusLabel(status),
+                    listOf(
+                        "Games opened elsewhere" to if (ready) "Track and close" else "Needs access",
+                        "Close companion apps" to capability(NowPlaying.closeCompanionOnQuit(home.prefs)),
+                        "Auto-close games" to capability(NowPlaying.autoClosePrevious(home.prefs)),
+                        "Now playing" to home.nowPlaying.count().toString(),
+                    ),
+                    hint.ifEmpty { "Manage games from Now playing" },
+                )
+            }
+            Page.SYSTEM -> {
+                val grid = gridPanel
+                PreviewInfo(
+                    Build.MODEL,
+                    listOf(
+                        "Software" to "Android ${Build.VERSION.RELEASE}  ·  KiraKira ${appVersion ?: "version unknown"}",
+                        "Upper display" to display(if (home.isSwapped) grid else hero, home.isSwapped),
+                        "Lower display" to display(if (home.isSwapped) hero else grid, !home.isSwapped),
+                        "Controller" to "${buttons.confirm} to select  ·  ${buttons.cancel} to go back",
+                    ),
+                    hint.ifEmpty { updateStatus.ifEmpty { "Check for a newer version of KiraKira" } },
+                )
+            }
+            else -> null
+        }
+    }
+
+    private fun display(panel: PanelLayout, grid: Boolean) =
+        "${panel.widthPx} × ${panel.heightPx}  ·  " + if (grid) "Grid" else "Artwork"
 
     override fun drawStatus(status: StatusBar, c: android.graphics.Canvas, width: Float) {
         val count = home.achievements.total()
