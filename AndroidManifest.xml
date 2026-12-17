@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="town.aly.kirakira" android:versionCode="21" android:versionName="0.10.1">
+    package="town.aly.kirakira" android:versionCode="22" android:versionName="0.11.0">
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <uses-permission android:name="android.permission.INTERNET"/>
