@@ -361,7 +361,7 @@ object LibraryTest {
         // Menu and canvas glyphs are loaded by asset name. The Android linker cannot catch a missing one.
         val sourceDir = File("src/town/aly/kirakira")
         val sourceFiles =
-            sourceDir.listFiles { _, name -> name.endsWith(".kt") }?.sortedBy { it.name }.orEmpty()
+            sourceDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
         check(sourceFiles.isNotEmpty(), "No Kotlin source files found for glyph audit")
         val glyphPatterns =
             listOf(
