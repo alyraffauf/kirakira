@@ -23,7 +23,7 @@ class ShizukuProvider : ContentProvider() {
         val pkg = appContext?.packageName
         if (appContext != null) {
             try {
-                AynBridge.bind(appContext)
+                BuiltInBridge.bind(appContext)
             } catch (_: Throwable) {}
         }
         if (!pkg.isNullOrEmpty()) {

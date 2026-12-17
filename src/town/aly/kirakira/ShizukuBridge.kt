@@ -77,6 +77,8 @@ object ShizukuBridge {
         NONE,
         SHIZUKU,
         AYN,
+        RETROID,
+        BUILT_IN,
     }
 
     data class CommandResult(
@@ -117,7 +119,7 @@ object ShizukuBridge {
     @Volatile private var suiMode: Boolean = false
     @Volatile private var binderReady: Boolean = false
     @Volatile private var cachedInstalled: Boolean = false
-    @Volatile private var aynAvailable: Boolean = false
+    @Volatile private var builtInProviderValue: Provider = Provider.NONE
     @Volatile private var activeProviderValue: Provider = Provider.NONE
     @Volatile private var cachedStatusValue: Status = Status.NOT_INSTALLED
 
@@ -195,14 +197,26 @@ object ShizukuBridge {
                 else -> Status.NOT_INSTALLED
             }
         val shizukuReady = binder != null && permissionGranted
+        val builtIn = builtInProviderValue
         activeProviderValue =
             when {
                 shizukuReady -> Provider.SHIZUKU
-                aynAvailable -> Provider.AYN
+                builtIn != Provider.NONE -> builtIn
                 else -> Provider.NONE
             }
-        cachedStatusValue = if (aynAvailable) Status.READY else shizukuStatus
+        cachedStatusValue = if (builtIn != Provider.NONE) Status.READY else shizukuStatus
     }
+
+    internal fun providerForVendor(vendor: BuiltInBridge.Vendor): Provider =
+        when (vendor) {
+            BuiltInBridge.Vendor.AYN -> Provider.AYN
+            BuiltInBridge.Vendor.RETROID -> Provider.RETROID
+            BuiltInBridge.Vendor.GENERIC -> Provider.BUILT_IN
+        }
+
+    private fun resolveBuiltInProvider(): Provider =
+        if (BuiltInBridge.isAvailable()) providerForVendor(BuiltInBridge.currentVendor())
+        else Provider.NONE
 
     /** Current Android user ID for this launcher process (0 for primary user). */
     fun currentUserId(): Int =
@@ -270,18 +284,18 @@ object ShizukuBridge {
         try {
             executor.execute {
                 try {
-                    AynBridge.bind(appContext)
+                    BuiltInBridge.bind(appContext)
                 } catch (_: Throwable) {}
                 val before = cachedStatusValue
                 val beforeProvider = activeProviderValue
                 val installed = isShizukuInstalled(appContext)
                 val alive = pingBinder()
                 val granted = if (alive) hasPermission() else false
-                val ayn = AynBridge.isAvailable()
+                val builtIn = resolveBuiltInProvider()
                 val next =
                     synchronized(lock) {
                         cachedInstalled = installed
-                        aynAvailable = ayn
+                        builtInProviderValue = builtIn
                         if (!alive && binder != null) {
                             binder = null
                             binderReady = false
@@ -498,15 +512,15 @@ object ShizukuBridge {
 
     fun status(context: Context): Status {
         try {
-            AynBridge.bind(context)
+            BuiltInBridge.bind(context)
         } catch (_: Throwable) {}
         val installed = isShizukuInstalled(context)
         val alive = pingBinder()
         val granted = if (alive) hasPermission() else false
-        val ayn = AynBridge.isAvailable()
+        val builtIn = resolveBuiltInProvider()
         return synchronized(lock) {
             cachedInstalled = installed
-            aynAvailable = ayn
+            builtInProviderValue = builtIn
             if (alive) permissionGranted = granted
             updateCachedStatusLocked()
             cachedStatusValue
@@ -521,6 +535,8 @@ object ShizukuBridge {
             Status.READY ->
                 when (provider) {
                     Provider.AYN -> "Connected (AYN)"
+                    Provider.RETROID -> "Connected (Retroid)"
+                    Provider.BUILT_IN -> "Connected (built-in)"
                     Provider.SHIZUKU ->
                         if (root) "Connected (Root)" else "Connected (Shizuku)"
                     Provider.NONE -> "Connected"
@@ -555,13 +571,13 @@ object ShizukuBridge {
     val defaultBackend: Backend =
         object : Backend {
             override fun isReady(): Boolean =
-                shizukuReadyNow() || AynBridge.isAvailable()
+                shizukuReadyNow() || BuiltInBridge.isAvailable()
 
             override fun runCommand(cmd: Array<String>, timeoutMs: Long): CommandResult? {
                 if (shizukuReadyNow()) {
                     executeRemoteProcess(cmd, timeoutMs)?.let { return it }
                 }
-                if (AynBridge.isAvailable()) return AynBridge.runCommand(cmd, timeoutMs)
+                if (BuiltInBridge.isAvailable()) return BuiltInBridge.runCommand(cmd, timeoutMs)
                 return null
             }
         }
