@@ -619,11 +619,28 @@ class Achievements(
             return "KiraKira/$version (Android handheld frontend)"
         }
 
+        // Validate the whole response before it can replace a working offline catalog.
+        private fun parseCatalog(raw: String): JSONArray {
+            val catalog = JSONArray(raw)
+            var hasHashes = false
+            for (i in 0 until catalog.length()) {
+                val game = catalog.getJSONObject(i)
+                if (game.optInt("ID") <= 0) throw JSONException("Invalid game ID")
+                if (game.isNull("Hashes")) continue
+                val hashes = game.getJSONArray("Hashes")
+                for (j in 0 until hashes.length()) {
+                    if ((hashes.opt(j) as? String).isNullOrBlank()) throw JSONException("Invalid hash")
+                    hasHashes = true
+                }
+            }
+            if (!hasHashes) throw IOException("No hashes in catalog")
+            return catalog
+        }
+
         private fun readCachedCatalog(cache: File): JSONArray? {
             if (!cache.isFile) return null
             return try {
-                val parsed = JSONArray(cache.readCacheText(MAX_RESPONSE_BYTES))
-                if (parsed.length() > 0) parsed else null
+                parseCatalog(cache.readCacheText(MAX_RESPONSE_BYTES))
             } catch (_: JSONException) {
                 null
             } catch (_: IOException) {
@@ -638,8 +655,7 @@ class Achievements(
             }
             try {
                 val response = fetch()
-                val catalog = JSONArray(response)
-                if (catalog.length() == 0) throw IOException("Empty catalog")
+                val catalog = parseCatalog(response)
                 try {
                     writeAtomic(cache, response.toByteArray(StandardCharsets.UTF_8))
                 } catch (_: IOException) {}
@@ -694,7 +710,7 @@ class Achievements(
             for (game in games) {
                 val rom = game.rom ?: continue
                 activeKeys.add(game.key)
-                activeStamps.add(game.key + "/" + rom.length() + "/" + rom.lastModified())
+                activeStamps.add(hashStamp(game.system, game.key, rom))
             }
             var hashEdits: SharedPreferences.Editor? = null
             for (key in hashes.all.keys) {
@@ -767,6 +783,15 @@ class Achievements(
             return out.toString()
         }
 
+        private fun hashStamp(system: Platform?, key: String, rom: File): String {
+            val stamp = "$key/${rom.length()}/${rom.lastModified()}"
+            // Only these platforms need rehashing after correcting header handling.
+            return when (system?.let { RomHash.canonicalSystem(it.folder) }) {
+                "atarilynx", "pcengine" -> "$stamp/v2"
+                else -> stamp
+            }
+        }
+
         internal fun resolveRomHash(
             system: Platform,
             key: String,
@@ -774,7 +799,7 @@ class Achievements(
             hashes: SharedPreferences,
             forceRehash: Boolean,
         ): String? {
-            val stamp = key + "/" + rom.length() + "/" + rom.lastModified()
+            val stamp = hashStamp(system, key, rom)
             var hash = if (forceRehash) null else hashes.getString(stamp, null)
             if (hash == null) {
                 hash =
