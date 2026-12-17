@@ -1394,10 +1394,13 @@ class Panels(private val home: Home) {
                 },
             ) { b ->
                 val ctx = b.context
-                val scale = uiScale(ctx)
+                val scale = panelScale(ctx)
                 val root =
                     column(ctx).apply {
                         setPadding(px(28, scale), px(22, scale), px(28, scale), px(20, scale))
+                        // AlertDialog measures custom content at wrap_content. Give the swipe
+                        // surface the available height even for a small handheld screenshot.
+                        minimumHeight = (hostMetrics(ctx).second * .94f).toInt()
                         accessibilityPaneTitle = "Screenshot viewer, ${item.title}"
                     }
 
@@ -1615,7 +1618,7 @@ class Panels(private val home: Home) {
                 b.setView(root)
             }
 
-        val scale = uiScale(dialog.context)
+        val scale = panelScale(dialog.context)
         val (metricsW, metricsH) = hostMetrics(dialog.context)
         dialog.window?.let { window ->
             window.setLayout((metricsW * 0.96f).toInt(), (metricsH * 0.94f).toInt())
