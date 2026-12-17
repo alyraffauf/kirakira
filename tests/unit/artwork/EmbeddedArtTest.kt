@@ -32,7 +32,7 @@ object EmbeddedArtTest {
     private fun testNdsRawAndPixelDecoding(root: File) {
         val romDir = File(root, "nds-roms").apply { mkdirs() }
         val cacheDir = File(root, "nds-cache")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         // Build a 32x32 4-bit indexed pattern covering all 4x4 tiles, palette index 0 transparency
         // (with non-zero RGB bytes in slot 0 to prove slot 0 is forced transparent), and distinct
@@ -146,7 +146,7 @@ object EmbeddedArtTest {
     private fun testNdsZippedAndZipBombs(root: File) {
         val romDir = File(root, "nds-zips").apply { mkdirs() }
         val cacheDir = File(root, "nds-zip-cache")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         val paletteRgb555 = IntArray(16).apply { this[1] = rgb555(0, 31, 31) }
         val grid = IntArray(32 * 32).apply { this[0] = 1 }
@@ -211,7 +211,7 @@ object EmbeddedArtTest {
     private fun testPico8Cartridge(root: File) {
         val romDir = File(root, "pico8").apply { mkdirs() }
         val cacheDir = File(root, "pico8-cache")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         val validPng = makeSolidPng(16, 20, 0xFF3366CC.toInt())
         val cart = File(romDir, "Celeste.p8.png").apply { writeBytes(validPng) }
@@ -269,7 +269,7 @@ object EmbeddedArtTest {
     private fun testPbpExtractionAndBounds(root: File) {
         val romDir = File(root, "pbp").apply { mkdirs() }
         val cacheDir = File(root, "pbp-cache")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         val iconPng = makeSolidPng(14, 8, 0xFFEE4422.toInt())
         val pic1Png = makeSolidPng(48, 27, 0xFF2288EE.toInt())
@@ -344,7 +344,7 @@ object EmbeddedArtTest {
     private fun testIso9660ExtractionAndBounds(root: File) {
         val romDir = File(root, "iso").apply { mkdirs() }
         val cacheDir = File(root, "iso-cache")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         val iconPng = makeSolidPng(16, 9, 0xFF11AA55.toInt())
         val pic1Png = makeSolidPng(32, 18, 0xFF9933CC.toInt())
@@ -407,7 +407,7 @@ object EmbeddedArtTest {
     private fun testCacheInvalidationAndRomDirSafety(root: File) {
         val romDir = File(root, "cache-roms").apply { mkdirs() }
         val cacheDir = File(root, "cache-store")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         val redPng = makeSolidPng(12, 12, 0xFFFF0000.toInt())
         val greenPng = makeSolidPng(12, 12, 0xFF00FF00.toInt())
@@ -460,7 +460,7 @@ object EmbeddedArtTest {
         // Disk cache budget evicts oldest PNGs when ROM updates accumulate.
         val boundedDir = File(root, "bounded-cache")
         val smallBudget = (redPng.size + greenPng.size + 10).toLong()
-        val bounded = EmbeddedArt(boundedDir, maxCacheBytes = smallBudget)
+        val bounded = EmbeddedArt(boundedDir, maxCacheBytes = smallBudget, encodeIcon = HostImages::encodeIcon)
         val r1 = File(romDir, "Cap1.pbp").apply {
             writeBytes(buildPbp(icon0 = redPng, pic1 = ByteArray(0)))
             setLastModified(t0)
@@ -548,7 +548,7 @@ object EmbeddedArtTest {
         val pspDir = File(libRoot, "roms/psp").apply { mkdirs() }
         val ndsDir = File(libRoot, "roms/nds").apply { mkdirs() }
         val cacheDir = File(root, "precedence-cache")
-        val art = EmbeddedArt(cacheDir)
+        val art = EmbeddedArt(cacheDir, encodeIcon = HostImages::encodeIcon)
 
         val embeddedCover = makeSolidPng(14, 8, 0xFFCC2222.toInt())
         val embeddedHero = makeSolidPng(32, 18, 0xFF2244CC.toInt())
@@ -679,7 +679,7 @@ object EmbeddedArtTest {
     }
 
     private fun makeSolidPng(width: Int, height: Int, argb: Int): ByteArray =
-        EmbeddedArt.encodeScaledPng(IntArray(width * height) { argb }, width, height, 1)
+        HostImages.png(IntArray(width * height) { argb }, width, height)
 
     private fun buildPbp(icon0: ByteArray, pic1: ByteArray): ByteArray {
         val paramSfo = ByteArray(16)

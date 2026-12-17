@@ -1,8 +1,6 @@
 package town.aly.kirakira
 
 import android.app.Activity
-import android.graphics.BitmapFactory
-import android.os.Build
 import android.os.Handler
 import android.os.Process
 import android.util.Log
@@ -18,7 +16,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.CRC32
 import javax.net.ssl.HttpsURLConnection
 import org.json.JSONArray
 import org.json.JSONException
@@ -180,7 +177,7 @@ class Scraper(
 
     internal interface Transport {
         fun getText(url: String, headers: Map<String, String> = emptyMap(), provider: String): String
-        fun getBytes(url: String, maxBytes: Int = MAX_IMAGE_BYTES, provider: String = "CDN"): ByteArray
+        fun getBytes(url: String, maxBytes: Int = ImageFiles.MAX_IMAGE_BYTES, provider: String = "CDN"): ByteArray
     }
 
     internal class RateLimiter(
@@ -685,7 +682,6 @@ class Scraper(
         private const val IMAGE_CONNECT_TIMEOUT_MS = 10_000
         private const val IMAGE_READ_TIMEOUT_MS = 20_000
         internal const val MAX_API_BYTES = 4 * 1024 * 1024
-        internal const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
         private const val MAX_REDIRECTS = 3
         private const val SGDB_MIN_SPACING_MS = 350L
         private const val SS_MIN_SPACING_MS = 1_200L
@@ -924,230 +920,6 @@ class Scraper(
                 431 -> HttpStatus.LIMITED
                 else -> HttpStatus.UNAVAILABLE
             }
-
-        internal fun detectImageExtension(
-            bytes: ByteArray,
-            decode: (ByteArray) -> Boolean = ::verifyAndroidDecode,
-        ): String? {
-            val ext =
-                when {
-                    validatePng(bytes) -> "png"
-                    validateJpeg(bytes) -> "jpg"
-                    validateWebp(bytes) -> "webp"
-                    else -> return null
-                }
-            return try {
-                ext.takeIf { decode(bytes) }
-            } catch (_: RuntimeException) {
-                null
-            } catch (_: OutOfMemoryError) {
-                null
-            }
-        }
-
-        private fun verifyAndroidDecode(bytes: ByteArray): Boolean {
-            if (Build.VERSION.SDK_INT <= 0) return true
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
-            var sample = 1
-            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-            while (maxDim / sample > 256) {
-                sample *= 2
-            }
-            val opts =
-                BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                }
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return false
-            val ok = bmp.width > 0 && bmp.height > 0
-            bmp.recycle()
-            return ok
-        }
-
-        private fun readIntBE(b: ByteArray, off: Int): Int =
-            ((b[off].toInt() and 0xFF) shl 24) or
-                ((b[off + 1].toInt() and 0xFF) shl 16) or
-                ((b[off + 2].toInt() and 0xFF) shl 8) or
-                (b[off + 3].toInt() and 0xFF)
-
-        private fun readIntLE(b: ByteArray, off: Int): Int =
-            (b[off].toInt() and 0xFF) or
-                ((b[off + 1].toInt() and 0xFF) shl 8) or
-                ((b[off + 2].toInt() and 0xFF) shl 16) or
-                ((b[off + 3].toInt() and 0xFF) shl 24)
-
-        private fun readUShortBE(b: ByteArray, off: Int): Int =
-            ((b[off].toInt() and 0xFF) shl 8) or (b[off + 1].toInt() and 0xFF)
-
-        private fun validatePng(bytes: ByteArray): Boolean {
-            if (
-                bytes.size < 33 ||
-                    bytes[0] != 0x89.toByte() ||
-                    bytes[1] != 0x50.toByte() ||
-                    bytes[2] != 0x4E.toByte() ||
-                    bytes[3] != 0x47.toByte() ||
-                    bytes[4] != 0x0D.toByte() ||
-                    bytes[5] != 0x0A.toByte() ||
-                    bytes[6] != 0x1A.toByte() ||
-                    bytes[7] != 0x0A.toByte()
-            ) {
-                return false
-            }
-            var pos = 8
-            var hasIhdr = false
-            var hasIdat = false
-            val crc = CRC32()
-            while (pos + 12 <= bytes.size) {
-                val len = readIntBE(bytes, pos)
-                if (len < 0 || pos + 12L + len > bytes.size.toLong()) return false
-                val type = readIntBE(bytes, pos + 4)
-                crc.reset()
-                crc.update(bytes, pos + 4, 4 + len)
-                val expectedCrc = readIntBE(bytes, pos + 8 + len)
-                if (crc.value.toInt() != expectedCrc) return false
-                if (pos == 8) {
-                    if (type != 0x49484452 || len != 13) return false
-                    val w = readIntBE(bytes, pos + 8)
-                    val h = readIntBE(bytes, pos + 12)
-                    if (w !in 1..16384 || h !in 1..16384) return false
-                    hasIhdr = true
-                } else if (type == 0x49444154) {
-                    if (len > 0) hasIdat = true
-                } else if (type == 0x49454E44) {
-                    return len == 0 && hasIhdr && hasIdat
-                }
-                pos += 12 + len
-            }
-            return false
-        }
-
-        private fun validateJpeg(bytes: ByteArray): Boolean {
-            if (
-                bytes.size < 4 ||
-                    bytes[0] != 0xFF.toByte() ||
-                    bytes[1] != 0xD8.toByte()
-            ) {
-                return false
-            }
-            var pos = 2
-            var hasSof = false
-            while (pos < bytes.size) {
-                if (bytes[pos] != 0xFF.toByte()) return false
-                while (pos < bytes.size && bytes[pos] == 0xFF.toByte()) pos++
-                if (pos >= bytes.size) return false
-                val marker = bytes[pos++].toInt() and 0xFF
-                if (marker == 0xD9) return false
-                if (marker == 0x01 || marker in 0xD0..0xD7) continue
-                if (pos + 2 > bytes.size) return false
-                val segLen = readUShortBE(bytes, pos)
-                if (segLen < 2 || pos + segLen > bytes.size) return false
-                if (
-                    marker in 0xC0..0xC3 ||
-                        marker in 0xC5..0xC7 ||
-                        marker in 0xC9..0xCB ||
-                        marker in 0xCD..0xCF
-                ) {
-                    if (segLen < 8) return false
-                    val h = readUShortBE(bytes, pos + 3)
-                    val w = readUShortBE(bytes, pos + 5)
-                    if (w !in 1..16384 || h !in 1..16384) return false
-                    hasSof = true
-                }
-                pos += segLen
-                if (marker == 0xDA) {
-                    // Scan entropy-coded data until EOI (FF D9) or the next progressive marker.
-                    var foundNextMarker = false
-                    while (pos < bytes.size - 1) {
-                        if (bytes[pos] == 0xFF.toByte()) {
-                            var nextPos = pos + 1
-                            while (nextPos < bytes.size && bytes[nextPos] == 0xFF.toByte()) {
-                                nextPos++
-                            }
-                            if (nextPos >= bytes.size) return false
-                            val next = bytes[nextPos].toInt() and 0xFF
-                            if (next == 0x00 || next in 0xD0..0xD7) {
-                                pos = nextPos + 1
-                                continue
-                            }
-                            if (next == 0xD9) {
-                                return hasSof
-                            }
-                            pos = nextPos - 1
-                            foundNextMarker = true
-                            break
-                        }
-                        pos++
-                    }
-                    if (!foundNextMarker) return false
-                }
-            }
-            return false
-        }
-
-        private fun validateWebp(bytes: ByteArray): Boolean {
-            if (
-                bytes.size < 20 ||
-                    bytes[0] != 'R'.code.toByte() ||
-                    bytes[1] != 'I'.code.toByte() ||
-                    bytes[2] != 'F'.code.toByte() ||
-                    bytes[3] != 'F'.code.toByte() ||
-                    bytes[8] != 'W'.code.toByte() ||
-                    bytes[9] != 'E'.code.toByte() ||
-                    bytes[10] != 'B'.code.toByte() ||
-                    bytes[11] != 'P'.code.toByte()
-            ) {
-                return false
-            }
-            val riffSize = readIntLE(bytes, 4).toLong() and 0xFFFFFFFFL
-            val end = 8L + riffSize
-            if (riffSize < 12L || end > bytes.size.toLong()) return false
-            var pos = 12L
-            var hasImage = false
-            while (pos < end) {
-                if (pos + 8L > end) return false
-                val tag = readIntBE(bytes, pos.toInt())
-                val chunkSize = readIntLE(bytes, (pos + 4).toInt()).toLong() and 0xFFFFFFFFL
-                val dataStart = pos + 8L
-                if (dataStart + chunkSize > end) return false
-                when (tag) {
-                    0x56503820 -> { // "VP8 "
-                        if (chunkSize < 10L) return false
-                        val d = dataStart.toInt()
-                        if ((bytes[d].toInt() and 1) != 0) return false
-                        if (
-                            bytes[d + 3] != 0x9D.toByte() ||
-                                bytes[d + 4] != 0x01.toByte() ||
-                                bytes[d + 5] != 0x2A.toByte()
-                        ) {
-                            return false
-                        }
-                        val w = ((bytes[d + 6].toInt() and 0xFF) or ((bytes[d + 7].toInt() and 0xFF) shl 8)) and 0x3FFF
-                        val h = ((bytes[d + 8].toInt() and 0xFF) or ((bytes[d + 9].toInt() and 0xFF) shl 8)) and 0x3FFF
-                        if (w !in 1..16384 || h !in 1..16384) return false
-                        hasImage = true
-                    }
-                    0x5650384C -> { // "VP8L"
-                        if (chunkSize < 5L) return false
-                        val d = dataStart.toInt()
-                        if (bytes[d] != 0x2F.toByte()) return false
-                        val bits = readIntLE(bytes, d + 1)
-                        val w = (bits and 0x3FFF) + 1
-                        val h = ((bits ushr 14) and 0x3FFF) + 1
-                        if (w !in 1..16384 || h !in 1..16384) return false
-                        hasImage = true
-                    }
-                    0x56503858 -> { // "VP8X"
-                        if (chunkSize != 10L) return false
-                    }
-                }
-                val padded = chunkSize + (chunkSize and 1L)
-                if (dataStart + padded > end) return false
-                pos = dataStart + padded
-            }
-            return pos == end && hasImage
-        }
 
         private fun isHttpsUrl(url: String): Boolean =
             try {
@@ -1563,6 +1335,7 @@ class Scraper(
             steamGridKey: String?,
             screenScraper: ScraperAccount.ScreenScraperCredentials?,
             allowRescrapeScrapedSlots: Boolean,
+            decodeImage: (ByteArray) -> String? = ImageFiles::decodeMimeType,
             sgdbLimiter: RateLimiter = RateLimiter(0L),
             ssLimiter: RateLimiter = RateLimiter(0L),
             shouldContinue: () -> Boolean = { true },
@@ -1605,7 +1378,7 @@ class Scraper(
                 val bytes =
                     try {
                         executeWithBackoff(limiter, shouldContinue, sleepMs) {
-                            transport.getBytes(candidate.url, MAX_IMAGE_BYTES, provider)
+                            transport.getBytes(candidate.url, ImageFiles.MAX_IMAGE_BYTES, provider)
                         }
                     } catch (interrupted: InterruptedException) {
                         throw interrupted
@@ -1616,7 +1389,7 @@ class Scraper(
                         return null
                     }
                 if (!shouldContinue()) throw InterruptedException("Cancelled")
-                val detectedExt = detectImageExtension(bytes)
+                val detectedExt = ImageFiles.downloadExtension(bytes, decodeImage)
                 if (detectedExt == null) {
                     if (lastError == null) lastError = "Downloaded artwork from $provider was incomplete."
                     return null

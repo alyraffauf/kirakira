@@ -489,6 +489,7 @@ object ScraperTest {
             }
         val steamResult =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = steamEntry,
                 store = store,
                 transport = steamTransport,
@@ -504,10 +505,10 @@ object ScraperTest {
 
         // 2. Corrupted/HTML image bytes are rejected and never written to disk.
         val htmlBytes = "<html><body>Error</body></html>".toByteArray(StandardCharsets.UTF_8)
-        check(Scraper.detectImageExtension(SAMPLE_PNG) == "png")
-        check(Scraper.detectImageExtension(SAMPLE_JPG) == "jpg")
-        check(Scraper.detectImageExtension(SAMPLE_WEBP) == "webp")
-        check(Scraper.detectImageExtension(htmlBytes) == null)
+        check(ImageFiles.downloadExtension(SAMPLE_PNG, HostImages::mime) == "png")
+        check(ImageFiles.downloadExtension(SAMPLE_JPG, HostImages::mime) == "jpg")
+        check(ImageFiles.downloadExtension(SAMPLE_WEBP, HostImages::mime) == "webp")
+        check(ImageFiles.downloadExtension(htmlBytes, HostImages::mime) == null)
 
         // 3. Curated ES-DE cover is preserved while missing hero/logo + ScreenScraper metadata are scraped.
         val romFile = File(dir, "Chrono Trigger (USA).sfc").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
@@ -557,6 +558,7 @@ object ScraperTest {
         val ssCreds = ScraperAccount.ScreenScraperCredentials("alice", "secret", "dev1", "devpass")
         val snesResult =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = snesEntry,
                 store = store,
                 transport = comboTransport,
@@ -578,6 +580,7 @@ object ScraperTest {
         developer = "Square Enix"
         val refreshed =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = snesEntry,
                 store = store,
                 transport = comboTransport,
@@ -640,6 +643,7 @@ object ScraperTest {
         val deniedEntry = Entry(Fixtures.GBA, File(dir, "Denied.gba"), emptyMap())
         val deniedRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = deniedEntry,
                 store = store,
                 transport = deniedTransport,
@@ -662,6 +666,7 @@ object ScraperTest {
         val fallbackEntry = Entry(Fixtures.SNES, File(dir, "Mega Man X.sfc").apply { writeBytes(byteArrayOf(9)) }, emptyMap())
         val fallbackRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = fallbackEntry,
                 store = store,
                 transport = fallbackWithFatalTransport,
@@ -703,6 +708,7 @@ object ScraperTest {
         val limitedEntry = Entry(Fixtures.GBA, File(dir, "Metroid.gba").apply { writeBytes(byteArrayOf(7)) }, emptyMap())
         val limitedRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = limitedEntry,
                 store = store,
                 transport = mediaLimitedTransport,
@@ -742,6 +748,7 @@ object ScraperTest {
         val ssLimitedEntry = Entry(Fixtures.GBA, File(dir, "Castlevania.gba").apply { writeBytes(byteArrayOf(5)) }, emptyMap())
         val ssLimitedRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = ssLimitedEntry,
                 store = store,
                 transport = ssMediaLimitedTransport,
@@ -915,16 +922,22 @@ object ScraperTest {
         val appPrivate = File(dir, "private").apply { mkdirs() }
         val store = ScraperStore(appPrivate)
 
-        // 1. Truncated PNG / JPEG / WebP payloads are rejected by detectImageExtension and do not
+        // 1. Truncated PNG / JPEG / WebP payloads are rejected by downloadExtension and do not
         //    overwrite an existing cached cover on rescrape.
         val truncatedPng = SAMPLE_PNG.copyOf(16)
         val truncatedJpg = SAMPLE_JPG.copyOf(24)
         val truncatedWebp = SAMPLE_WEBP.copyOf(16)
-        check(Scraper.detectImageExtension(truncatedPng) == null) { "Truncated PNG was accepted" }
-        check(Scraper.detectImageExtension(truncatedJpg) == null) { "Truncated JPEG was accepted" }
-        check(Scraper.detectImageExtension(truncatedWebp) == null) { "Truncated WebP was accepted" }
+        check(ImageFiles.downloadExtension(truncatedPng, HostImages::mime) == null) { "Truncated PNG was accepted" }
+        check(ImageFiles.downloadExtension(truncatedJpg, HostImages::mime) == null) { "Truncated JPEG was accepted" }
+        check(ImageFiles.downloadExtension(truncatedWebp, HostImages::mime) == null) { "Truncated WebP was accepted" }
 
-        check(Scraper.detectImageExtension(SAMPLE_PNG) { error("Decoder failed") } == null)
+        check(ImageFiles.downloadExtension(SAMPLE_PNG) { error("Decoder failed") } == null)
+
+        val badCrc = SAMPLE_PNG.clone().apply { this[lastIndex] = 0 }
+        check(ImageFiles.downloadExtension(badCrc) { "image/png" } == null)
+        check(ImageFiles.downloadExtension(SAMPLE_JPG.dropLast(2).toByteArray()) { "image/jpeg" } == null)
+        check(ImageFiles.downloadExtension(SAMPLE_PNG) { "image/gif" } == null)
+        check(!ImageFiles.completePng(SAMPLE_PNG, 0))
 
         val existingCover = store.saveMedia("snes", ScraperStore.Slot.COVER, "KeepMe", "png", SAMPLE_PNG)
         val originalBytes = existingCover.readBytes()
@@ -943,6 +956,7 @@ object ScraperTest {
             }
         val truncRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = rescrapeEntry,
                 store = store,
                 transport = truncatedTransport,
@@ -980,6 +994,7 @@ object ScraperTest {
             Entry(Fixtures.SNES, File(dir, "SaveFail.sfc").apply { writeBytes(byteArrayOf(4)) }, emptyMap())
         val saveFailRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = saveFailEntry,
                 store = blockedStore,
                 transport = validTransport,
@@ -1098,6 +1113,7 @@ object ScraperTest {
             Entry(Fixtures.SNES, File(dir, "Partial.sfc").apply { writeBytes(byteArrayOf(5)) }, emptyMap())
         val partialRes =
             Scraper.scrapeEntry(
+                decodeImage = HostImages::mime,
                 entry = partialEntry,
                 store = store,
                 transport = partialCancelTransport,
