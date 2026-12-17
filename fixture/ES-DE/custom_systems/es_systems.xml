@@ -1,0 +1,1 @@
+<systemList><system><name>demo</name><fullname>Demo</fullname><path>%ROMPATH%/demo</path><extension>.game</extension><command label="Clock">%ANDROIDAPP%=%FILEINJECT%</command></system></systemList>
