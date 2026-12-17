@@ -1229,6 +1229,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             singleAmbient = overlay
             controls.addView(overlay)
             setContentView(controls)
+            syncSingleAmbient()
         } else {
             singleAmbient?.setActive(false)
             singleAmbient = null
