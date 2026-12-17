@@ -2906,7 +2906,6 @@ class Panels(private val home: Home) {
         val status = ShizukuBridge.cachedStatus()
         val provider = ShizukuBridge.activeProvider()
         val statusText = ShizukuBridge.statusLabel(status)
-        val usingAyn = provider == ShizukuBridge.Provider.AYN
         val closeCompanion = NowPlaying.closeCompanionOnQuit(home.prefs)
         val autoClose = NowPlaying.autoClosePrevious(home.prefs)
         val options = mutableListOf<Choice>()
@@ -2915,10 +2914,17 @@ class Panels(private val home: Home) {
                 options.add(
                     Choice("check-fat-duotone", "Status: $statusText", {
                         home.probeRunningGames()
-                        home.message(
-                            if (usingAyn) "Enhanced access is active via AYN's built-in service."
-                            else "Enhanced access is active."
-                        )
+                        val providerMessage =
+                            when (provider) {
+                                ShizukuBridge.Provider.AYN ->
+                                    "Enhanced access is active via AYN's built-in service."
+                                ShizukuBridge.Provider.RETROID ->
+                                    "Enhanced access is active via Retroid's built-in service."
+                                ShizukuBridge.Provider.BUILT_IN ->
+                                    "Enhanced access is active via the device's built-in service."
+                                else -> "Enhanced access is active."
+                            }
+                        home.message(providerMessage)
                     }, active = true)
                 )
             }
@@ -2943,9 +2949,9 @@ class Panels(private val home: Home) {
                             b.setTitle("Enhanced access")
                                 .setMessage(
                                     "Now Playing and Resume work without extra permissions.\n\n" +
-                                        "On AYN handhelds (Thor, Odin), KiraKira automatically uses " +
-                                        "the built-in AYN service when available. On other devices, " +
-                                        "install and start Shizuku.\n\n" +
+                                        "On AYN handhelds (Thor, Odin) and Retroid Pocket devices, " +
+                                        "KiraKira automatically uses the firmware's built-in service " +
+                                        "when available. On other devices, install and start Shizuku.\n\n" +
                                         "Either route unlocks one-press Quick-Kill for emulators and " +
                                         "companion apps, live process detection, system-wide tracking " +
                                         "for games launched outside KiraKira, and automatic cleanup " +

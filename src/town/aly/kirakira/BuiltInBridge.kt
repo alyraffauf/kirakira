@@ -1,6 +1,7 @@
 package town.aly.kirakira
 
 import android.content.Context
+import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
@@ -8,6 +9,7 @@ import android.util.Log
 import java.io.File
 import java.io.FileInputStream
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Callable
@@ -19,19 +21,20 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Built-in Enhanced Access transport for AYN handhelds (Thor / Odin firmware).
+ * Built-in Enhanced Access transport for handhelds that ship a root `pservice` daemon publishing
+ * the `PServerBinder` binder service, including AYN (Thor / Odin) and Retroid Pocket firmware.
  *
- * AYN ships a root daemon (`pservice`) that publishes the `PServerBinder` binder service.
  * Transaction code 0 takes a two-element string array `[shellCommand, "0"]` and executes the
  * command as `uid=0`. Its returned stdout is only a single line, so KiraKira follows the same
- * pattern as the stock AYN apps: run a small shell script from app-private storage that writes
- * stdout, stderr, and exit status to files, chowns them back to the launcher UID, and returns.
+ * pattern as the stock firmware apps: run a small shell script from app-private storage that
+ * writes stdout, stderr, and exit status to files, chowns them back to the launcher UID, and
+ * returns.
  *
- * KiraKira only ever sends validated, fixed commands (`ps`, `am force-stop`) through this
- * transport and never accepts arbitrary shell input from callers.
+ * KiraKira only ever sends validated, fixed commands (`ps`, `am force-stop`, helper snapshots)
+ * through this transport and never accepts arbitrary shell input from callers.
  */
-object AynBridge {
-    private const val TAG = "KiraKira-Ayn"
+object BuiltInBridge {
+    private const val TAG = "KiraKira-BuiltIn"
     const val SERVICE_NAME = "PServerBinder"
     const val MAX_COMMAND_CHARS = 279
     private const val MAX_OUTPUT_BYTES = 512 * 1024
@@ -39,6 +42,12 @@ object AynBridge {
     private const val WORKER_THREADS = 2
     private const val QUEUE_CAPACITY = 4
     private val SAFE_ARG = Regex("^[A-Za-z0-9_@%+=:,./-]+$")
+
+    enum class Vendor {
+        AYN,
+        RETROID,
+        GENERIC,
+    }
 
     private val bindLock = Any()
     @Volatile private var boundContext: Context? = null
@@ -53,7 +62,7 @@ object AynBridge {
             TimeUnit.SECONDS,
             ArrayBlockingQueue(QUEUE_CAPACITY),
             { runnable ->
-                Thread(runnable, "KiraKira-AynCommand").apply { isDaemon = true }
+                Thread(runnable, "KiraKira-BuiltInCommand").apply { isDaemon = true }
             },
             ThreadPoolExecutor.AbortPolicy(),
         )
@@ -69,13 +78,37 @@ object AynBridge {
         }
     }
 
+    internal fun vendorFor(
+        manufacturer: String?,
+        model: String?,
+        brand: String?,
+    ): Vendor {
+        val identity =
+            listOf(manufacturer, model, brand)
+                .filterNot { it.isNullOrBlank() }
+                .joinToString(" ")
+                .lowercase(Locale.ROOT)
+        return when {
+            "retroid" in identity -> Vendor.RETROID
+            "ayn" in identity -> Vendor.AYN
+            else -> Vendor.GENERIC
+        }
+    }
+
+    fun currentVendor(): Vendor =
+        try {
+            vendorFor(Build.MANUFACTURER, Build.MODEL, Build.BRAND)
+        } catch (_: Throwable) {
+            Vendor.GENERIC
+        }
+
     private fun resolveStorage(): Pair<File, Int>? {
         val appContext = boundContext ?: return null
         val uid = ownerUid
         if (uid < 0) return null
         val cacheDir = appContext.cacheDir
         var dir: File? = null
-        for (name in arrayOf("ayn-access", "ayn-access-2", "ayn-access-3")) {
+        for (name in arrayOf("builtin-access", "builtin-access-2", "builtin-access-3")) {
             val candidate = File(cacheDir, name)
             if (!candidate.isDirectory && !candidate.mkdirs() && !candidate.isDirectory) continue
             if (!candidate.canWrite()) continue
@@ -143,8 +176,8 @@ object AynBridge {
             append("#!/system/bin/sh\n")
             append("umask 077\n")
             append(invocation).append(" >").append(out).append(" 2>").append(err).append('\n')
-            append("ayn_rc=$?\n")
-            append("printf '%s\\n' \"\$ayn_rc\" > ").append(rc).append('\n')
+            append("builtin_rc=$?\n")
+            append("printf '%s\\n' \"\$builtin_rc\" > ").append(rc).append('\n')
             append("/system/bin/chown ").append(uid).append(' ')
                 .append(out).append(' ').append(err).append(' ').append(rc).append('\n')
             append("/system/bin/chmod 600 ")
@@ -175,7 +208,7 @@ object AynBridge {
                     if (cancelled.get()) return@Callable null
                     val storage = resolveStorage()
                     if (storage == null) {
-                        Log.w(TAG, "AYN storage unavailable")
+                        Log.w(TAG, "Built-in storage unavailable")
                         return@Callable null
                     }
                     val dir = storage.first
@@ -198,7 +231,7 @@ object AynBridge {
                     )
                     val vendorCommand = "/system/bin/sh ${script.absolutePath}"
                     if (vendorCommand.length > MAX_COMMAND_CHARS) {
-                        Log.w(TAG, "AYN command path too long: ${vendorCommand.length}")
+                        Log.w(TAG, "Built-in command path too long: ${vendorCommand.length}")
                         return@Callable null
                     }
                     if (cancelled.get()) return@Callable null
@@ -208,7 +241,7 @@ object AynBridge {
                     }
                     if (cancelled.get()) return@Callable null
                     if (!rc.isFile) {
-                        Log.w(TAG, "AYN exit status missing")
+                        Log.w(TAG, "Built-in exit status missing")
                         return@Callable null
                     }
                     val exitCode =
@@ -225,7 +258,7 @@ object AynBridge {
                         incomplete = false,
                     )
                 } catch (t: Throwable) {
-                    Log.w(TAG, "AYN command failed", t)
+                    Log.w(TAG, "Built-in command failed", t)
                     null
                 } finally {
                     cleanupFiles(script, out, err, rc)
