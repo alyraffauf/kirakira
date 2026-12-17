@@ -36,6 +36,7 @@ class Reader : Instrumentation() {
             when (screen) {
                 "companion" -> checkCompanion()
                 "details" -> checkDetails()
+                "options" -> checkOptions()
                 "sessions" -> checkSessions()
                 "empty-tray" -> checkEmptyTray()
                 else -> checkHome()
@@ -192,14 +193,62 @@ class Reader : Instrumentation() {
         }
     }
 
-    private fun stick(x: Float) {
-        for (value in floatArrayOf(x, 0f)) {
+    private fun stick(x: Float, y: Float = 0f, holdMs: Long = 0) {
+        for (held in listOf(true, false)) {
+            if (!held && holdMs > 0) SystemClock.sleep(holdMs)
             val now = SystemClock.uptimeMillis()
-            val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_MOVE, value, 0f, 0)
+            val event =
+                MotionEvent.obtain(
+                    now, now, MotionEvent.ACTION_MOVE, if (held) x else 0f, if (held) y else 0f, 0
+                )
             event.source = InputDevice.SOURCE_JOYSTICK
             check(ui.injectInputEvent(event, true)) { "Could not send stick movement" }
             event.recycle()
         }
+    }
+
+    private fun checkOptions() {
+        fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
+        val game = await("selected game") {
+            it.isSelected && it.actionList.any { action -> action.label == "Game details" }
+        }.label
+        key(KeyEvent.KEYCODE_BUTTON_Y)
+        val list = await("scrollable game options") {
+            it.className == "android.widget.ListView" && it.isScrollable && it.childCount >= 4
+        }
+        val viewport = list.bounds()
+        val rows = List(list.childCount) { list.getChild(it) }
+        val height = rows.first().bounds().height()
+        val edge = rows.last()
+        check(edge.bounds().height() < height || edge.bounds().bottom > viewport.bottom) {
+            "Use a game with a partially visible last row"
+        }
+        // The dialog scales in. Compare bounds from the same frame as the selected row.
+        fun selected(row: AccessibilityNodeInfo) = await("selected option ${row.label}") {
+            if (!it.isSelected || it.label != row.label) return@await false
+            val parent = it.parent ?: return@await false
+            val fullHeight = parent.getChild(1)?.bounds()?.height() ?: return@await false
+            parent.bounds().contains(it.bounds()) && it.bounds().height() >= fullHeight - 1
+        }
+
+        selected(rows.first())
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        selected(rows.first())
+        repeat(rows.size - 2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        val before = rows[rows.lastIndex - 1]
+        val focused = selected(before)
+        check(focused.parent.actionList.none { it.id == ACTION_SCROLL_BACKWARD }) {
+            "Scrolled while the option still fit: ${before.bounds()} to ${focused.bounds()}"
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        selected(edge)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        selected(rows[rows.lastIndex - 2])
+        stick(0f, 1f, holdMs = 430)
+        selected(edge)
+        key(KeyEvent.KEYCODE_BACK)
+        await("original game") { it.isSelected && it.label == game }
     }
 
     private fun checkDetails() {

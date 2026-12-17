@@ -254,13 +254,11 @@ class Panels(private val home: Home) {
         stackOnTop: Boolean = false,
         description: String? = null,
     ): AlertDialog {
-        var selected = initialSelection.coerceIn(0, (options.size - 1).coerceAtLeast(0))
-        lateinit var adapter: ArrayAdapter<Choice>
         val dialog =
             showDialog(stackOnTop = stackOnTop) { b ->
                 val ctx = b.context
                 val scale = panelScale(ctx)
-                adapter =
+                val adapter =
                     object :
                         ArrayAdapter<Choice>(
                             ctx,
@@ -283,9 +281,6 @@ class Panels(private val home: Home) {
                             )
                             row.minHeight = maxOf(touchSize(ctx), px(124, scale))
                             row.setPadding(px(36, scale), 0, px(33, scale), 0)
-                            row.background =
-                                if (i == selected) surface(colors.selection, px(32, scale))
-                                else null
                             val tint = iconColor(option.icon)
                             val bubbleTint =
                                 (tint and 0x00ffffff) or
@@ -339,41 +334,11 @@ class Panels(private val home: Home) {
         } else ViewGroup.LayoutParams.WRAP_CONTENT
         boundWindow(dialog, px(1140, scale), height)
         val list = dialog.listView
-        list.setSelector(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        list.setDivider(null)
-        list.setScrollBarFadeDuration(350)
-        list.isFocusable = true
-        list.requestFocus()
-        if (options.isNotEmpty()) {
-            list.setSelection(selected)
-        }
-        dialog.setOnKeyListener { _, code, event ->
-            if (options.isEmpty()) return@setOnKeyListener handle(dialog, code, event)
-            when {
-                code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        val delta = if (code == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
-                        selected = Math.floorMod(selected + delta, options.size)
-                        adapter.notifyDataSetChanged()
-                        if (ValueAnimator.areAnimatorsEnabled()) {
-                            list.smoothScrollToPosition(selected)
-                        } else {
-                            list.setSelection(selected)
-                        }
-                    }
-                    true
-                }
-                home.isConfirm(code) -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        val picked = selected
-                        dialog.dismiss()
-                        home.main.post { options[picked].action() }
-                    }
-                    true
-                }
-                else -> handle(dialog, code, event)
-            }
-        }
+        list.selector = surface(colors.selection, px(32, scale))
+        list.divider = null
+        list.scrollBarFadeDuration = 350
+        list.requestFocusFromTouch()
+        if (options.isNotEmpty()) list.setSelection(initialSelection.coerceIn(options.indices))
         return dialog
     }
 
@@ -2553,7 +2518,6 @@ class Panels(private val home: Home) {
             val close = if (enhanced) "Close" else "Manage"
             hint.text = "${home.buttons.confirm}  $action     X  $close     ${home.buttons.cancel}  Back"
             preview?.show(current, icons[current.entryKey])
-            adapter.notifyDataSetChanged()
         }
 
         fun close(index: Int) {
@@ -2565,6 +2529,7 @@ class Panels(private val home: Home) {
 
         fun options(index: Int) {
             selected = index
+            if (listView.selectedItemPosition != index) listView.setSelection(index)
             updateSelection()
             nowPlayingItemOptions(sessions[index], dialog) { close(index) }
         }
@@ -2623,14 +2588,9 @@ class Panels(private val home: Home) {
                                     orientation = LinearLayout.HORIZONTAL
                                     gravity = Gravity.CENTER_VERTICAL
                                     setPadding(px(28, scale), px(18, scale), px(22, scale), px(18, scale))
-                                    background =
-                                        if (i == selected) surface(colors.selection, px(30, scale))
-                                        else null
                                 }
                             val artBitmap = icons[session.entryKey]
                             val iconBox = px(122, scale)
-                            row.isSelected = i == selected
-                            row.isActivated = i == selected
                             if (artBitmap != null) {
                                 val thumb =
                                     ImageView(ctx).apply {
@@ -2713,10 +2673,8 @@ class Panels(private val home: Home) {
                         }
                     }
                 list.adapter = adapter
-                list.setSelector(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                list.selector = surface(colors.selection, px(30, scale))
                 list.divider = null
-                list.isFocusable = true
-                list.setSelection(selected)
                 list.setPadding(px(10, scale), px(4, scale), px(10, scale), px(8, scale))
                 list.setOnItemClickListener { _, _, position, _ ->
                     if (position in sessions.indices) {
@@ -2762,6 +2720,7 @@ class Panels(private val home: Home) {
                 home.main.post {
                     if (dialog.isShowing) {
                         icons[session.entryKey] = image
+                        adapter.notifyDataSetChanged()
                         updateSelection()
                     }
                 }
@@ -2777,40 +2736,24 @@ class Panels(private val home: Home) {
             }
         }
         updateSelection()
-        listView.requestFocus()
+        listView.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>, row: View?, position: Int, id: Long) {
+                if (position in sessions.indices && position != selected) {
+                    selected = position
+                    updateSelection()
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>) = Unit
+        }
+        listView.requestFocusFromTouch()
         listView.setSelection(selected)
         dialog.setOnKeyListener { _, code, event ->
-            when {
-                code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        val delta = if (code == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
-                        selected = Math.floorMod(selected + delta, sessions.size)
-                        updateSelection()
-                        if (ValueAnimator.areAnimatorsEnabled()) {
-                            listView.smoothScrollToPosition(selected)
-                        } else {
-                            listView.setSelection(selected)
-                        }
-                    }
-                    true
-                }
-                home.isConfirm(code) -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        val picked = sessions[selected]
-                        dialog.dismiss()
-                        home.main.post { home.resumeSuspended(picked) }
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        close(selected)
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_BUTTON_Y -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        options(selected)
+            when (code) {
+                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y -> {
+                    val position = listView.selectedItemPosition
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && position in sessions.indices) {
+                        if (code == KeyEvent.KEYCODE_BUTTON_X) close(position) else options(position)
                     }
                     true
                 }
