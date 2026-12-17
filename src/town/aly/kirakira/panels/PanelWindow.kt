@@ -185,15 +185,17 @@ abstract class PanelWindow(internal val host: CompanionHost) {
             "x-bold" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
             "trophy",
             "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
+            "key-bold",
             "timer-duotone" -> colors.accentInk
             "folder-open",
             "folder-simple-plus",
             "push-pin",
+            "download-simple-bold",
             "arrows-clockwise",
             "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
             "squares-four",
             "monitor-play-duotone",
-            "sparkle-duotone",
+            "image-square-bold",
             "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
             "game-controller",
             "check-fat-duotone",

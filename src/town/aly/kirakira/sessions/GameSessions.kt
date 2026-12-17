@@ -309,7 +309,7 @@ internal class GameSessions(private val home: Home) {
                         if (sameContext) {
                             home.panels.closeGameFallback(live)
                         } else {
-                            home.message("Enhanced access is unavailable.")
+                            home.message("Game management is unavailable.")
                         }
                         return@post
                     }
@@ -350,7 +350,7 @@ internal class GameSessions(private val home: Home) {
             processWorker.execute {
                 if (!ShizukuBridge.defaultBackend.isReady()) {
                     home.main.post {
-                        if (!home.isDestroyed()) home.message("Enhanced access is unavailable.")
+                        if (!home.isDestroyed()) home.message("Game management is unavailable.")
                     }
                     return@execute
                 }
@@ -650,7 +650,7 @@ internal class GameSessions(private val home: Home) {
                 null
             }
         if (launch == null) {
-            home.message("Install Shizuku to enable Enhanced access.")
+            home.message("Install Shizuku to enable Game management.")
             return
         }
         try {
@@ -668,7 +668,7 @@ internal class GameSessions(private val home: Home) {
             return
         }
         if (ShizukuBridge.hasPermission()) {
-            home.message("Enhanced access is already connected.")
+            home.message("Game management is already connected.")
             home.pages.statusChanged(Page.SYSTEM)
             if (home.pages.showing) home.pages.refresh()
             return

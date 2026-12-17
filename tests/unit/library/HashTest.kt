@@ -122,6 +122,7 @@ object HashTest {
                 throw AssertionError("Expected IOException for trailing bytes beyond declared size")
             } catch (_: java.io.IOException) {}
 
+            headerVariants(temp)
             snesEightKibCopierHeader(temp)
             n64ByteOrderValidation()
             unknownEntrySizeStreaming()
@@ -136,6 +137,36 @@ object HashTest {
 
     private fun platform(folder: String, extensions: String): Platform =
         Platform(folder, folder.uppercase(), folder, extensions, emptyMap(), Fixtures.catalog())
+
+    private fun headerVariants(temp: Path) {
+        // Generated with rc_hash_generate at rcheevos 1376722 for both header variants.
+        val payload = ByteArray(128 * 1024) { (it * 37).toByte() }
+        val expected = "4fb7136e9b466db99636c72207adc6f1"
+        val lynx = ByteArray(64).apply {
+            "LYNX".toByteArray().copyInto(this)
+            this[5] = 2
+            this[8] = 1
+        }
+        for ((folder, header) in listOf("pcengine" to ByteArray(512), "tg16" to ByteArray(512),
+            "atarilynx" to lynx, "lynx" to lynx)) {
+            val system = platform(folder, "bin")
+            for (data in listOf(payload, header + payload)) {
+                for (size in listOf(-1L, data.size.toLong())) {
+                    val digest = MessageDigest.getInstance("MD5")
+                    RomHash.read(system, data.inputStream(), size, digest)
+                    check(HexFormat.of().formatHex(digest.digest()) == expected) { "$folder size=$size" }
+                }
+            }
+            val file = temp.resolve("$folder.bin").toFile().apply { writeBytes(header + payload) }
+            val entry = Entry(system, file, emptyMap())
+            val old = "${entry.key}/${file.length()}/${file.lastModified()}"
+            val prefs = Preferences.create()
+            prefs.edit().putString(old, "obsolete").apply()
+            check(Achievements.resolveRomHash(system, entry.key, file, prefs, false) == expected)
+            Achievements.prepareCachePrune(listOf(entry), prefs, Preferences.create())()
+            check(prefs.all.values.toList() == listOf(expected))
+        }
+    }
 
     private fun snesEightKibCopierHeader(temp: Path) {
         val header = ByteArray(512) { (it and 0xff).toByte() }

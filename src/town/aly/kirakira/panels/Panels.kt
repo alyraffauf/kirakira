@@ -376,8 +376,8 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 val hasScraped = home.scraper.hasScrapedMedia(item)
                 actions.add(
                     Choice(
-                        "sparkle-duotone",
-                        if (hasScraped) "Rescrape artwork" else "Scrape artwork",
+                        "download-simple-bold",
+                        if (hasScraped) "Refresh artwork" else "Download artwork",
                         { home.scrapeGame(item) },
                     )
                 )
@@ -385,9 +385,20 @@ class Panels(private val home: Home) : PanelWindow(home) {
             if (item.rom != null && b.isFolder() && (item.hero != null || item.cover != null)) {
                 actions.add(Choice("squares-four", "Folder artwork", { artwork(item) }))
             }
-            actions.add(Choice("sparkle-duotone", "Custom artwork", { customArtwork(item) }))
+            actions.add(Choice("image-square-bold", "Custom artwork", { customArtwork(item) }))
         }
         shelfChoices(item.title, actions)
+    }
+
+    fun confirmResetWallpapers() {
+        val dialog = showDialog { b ->
+            b.setTitle("Reset wallpapers?")
+                .setMessage("This removes custom wallpapers from both screens and restores the defaults.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reset") { _, _ -> home.resetWallpapers() }
+        }
+        val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+        cancel.post { if (dialog.isShowing) cancel.requestFocusFromTouch() }
     }
 
     fun wallpaperOptions(slot: CustomArt.WallpaperSlot, title: String) {
@@ -406,7 +417,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 Choice("squares-four", "Set custom cover", action = {
                     home.pickCustomArtwork(item, CustomArt.Kind.COVER)
                 }),
-                Choice("monitor-play-duotone", "Set custom hero", action = {
+                Choice("monitor-play-duotone", "Set game background", action = {
                     home.pickCustomArtwork(item, CustomArt.Kind.HERO)
                 }),
             )
@@ -1388,7 +1399,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     home.games.dismissSuspended(session.entryKey)
                 }))
             }
-            add(Choice("sparkle-duotone", "Enhanced access", {
+            add(Choice("key-bold", Page.ACCESS.title, {
                 parent.dismiss()
                 home.pages.enhancedAccess()
             }))
@@ -1428,7 +1439,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 Choice("minus-circle", "Dismiss from Now Playing", {
                     home.games.dismissSuspended(session.entryKey)
                 }),
-                Choice("sparkle-duotone", "Set up Enhanced access", {
+                Choice("key-bold", "Set up game management", {
                     home.pages.enhancedAccess()
                 }),
             )
@@ -1437,9 +1448,9 @@ class Panels(private val home: Home) : PanelWindow(home) {
 
     fun aboutAccess() {
         showDialog { b ->
-            b.setTitle("Enhanced access")
+            b.setTitle(Page.ACCESS.title)
                 .setMessage(
-                    "Resume works without setup. Enhanced access also lets you close games and " +
+                    "Resume works without setup. Game management also lets you close games and " +
                         "find emulators opened outside KiraKira.\n\n" +
                         "Compatible AYN and Retroid handhelds connect automatically. On other devices, " +
                         "install and start Shizuku, then grant KiraKira permission."
@@ -1492,11 +1503,8 @@ class Panels(private val home: Home) : PanelWindow(home) {
             )
         }
         options.add(
-            Choice("arrows-clockwise", "Rescan library now", {
-                if (android.os.Environment.isExternalStorageManager()) home.scan()
-                else home.requestFileAccess()
-            })
+            Choice("arrows-clockwise", "Rescan library", home::rescanLibrary)
         )
-        choices("ROM folders & setup", options)
+        choices("ROM folders", options)
     }
 }
