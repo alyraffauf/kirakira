@@ -376,7 +376,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 val hasScraped = home.scraper.hasScrapedMedia(item)
                 actions.add(
                     Choice(
-                        "sparkle-duotone",
+                        "download-simple-bold",
                         if (hasScraped) "Rescrape artwork" else "Scrape artwork",
                         { home.scrapeGame(item) },
                     )
@@ -385,7 +385,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             if (item.rom != null && b.isFolder() && (item.hero != null || item.cover != null)) {
                 actions.add(Choice("squares-four", "Folder artwork", { artwork(item) }))
             }
-            actions.add(Choice("sparkle-duotone", "Custom artwork", { customArtwork(item) }))
+            actions.add(Choice("image-square-bold", "Custom artwork", { customArtwork(item) }))
         }
         shelfChoices(item.title, actions)
     }
@@ -1399,7 +1399,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     home.games.dismissSuspended(session.entryKey)
                 }))
             }
-            add(Choice("sparkle-duotone", "Enhanced access", {
+            add(Choice("key-bold", "Enhanced access", {
                 parent.dismiss()
                 home.pages.enhancedAccess()
             }))
@@ -1439,7 +1439,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 Choice("minus-circle", "Dismiss from Now Playing", {
                     home.games.dismissSuspended(session.entryKey)
                 }),
-                Choice("sparkle-duotone", "Set up Enhanced access", {
+                Choice("key-bold", "Set up Enhanced access", {
                     home.pages.enhancedAccess()
                 }),
             )

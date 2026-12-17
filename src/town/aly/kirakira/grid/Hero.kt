@@ -528,6 +528,7 @@ class Hero internal constructor(
             trophies,
             if (wide) data.collection else "",
             if (wide) data.nowPlaying else "",
+            shortcuts = true,
         )
     }
 
@@ -599,7 +600,7 @@ class Hero internal constructor(
                     else -> ""
                 }
             val layout =
-                StatusBar.measureNowPlayingPill(
+                StatusBar.measure(
                     draw = painter,
                     width = w,
                     wide = wide,
@@ -607,9 +608,8 @@ class Hero internal constructor(
                     date = home.date,
                     clock = home.clock,
                     trophies = trophies,
-                    collection = collection,
-                    nowPlaying = pill,
-                ) ?: return null
+                    shortcuts = true,
+                ).nowPlaying(painter.measure(pill, 36f, painter.bold)) ?: return null
             return pill to layout
         }
 

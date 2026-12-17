@@ -265,7 +265,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     add(PageItem("circle-half-duotone", "Mode", action = "Change") { cycleMode(1) })
                     add(palette("sun-duotone", Page.LIGHT, home.lightTheme))
                     add(palette("moon-stars-duotone", Page.DARK, home.darkTheme))
-                    add(PageItem("grid-four-fill", "Grid size", action = "Change") { cycleDensity(1) })
+                    add(PageItem("arrows-out-simple-bold", "Grid size", action = "Change") { cycleDensity(1) })
                     val dual = home.hasSecondDisplay()
                     val seasonal = AmbientParticles.isEnabled(home.prefs)
                     add(
@@ -407,7 +407,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     ) {
                         home.panels.screenshotFolder()
                     },
-                    PageItem("sparkle-duotone", "Scraper", destination = Page.SCRAPER) {
+                    PageItem("download-simple-bold", "Scraper", destination = Page.SCRAPER) {
                         enter(Page.SCRAPER)
                     },
                 )
@@ -416,7 +416,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     if (home.scraper.batchRunning) {
                         PageItem("x-bold", "Cancel scraping", action = "Cancel") { home.scraper.cancelBatch() }
                     } else {
-                        PageItem("arrows-clockwise", "Scrape missing artwork", action = "Scrape") {
+                        PageItem("download-simple-bold", "Scrape missing artwork", action = "Scrape") {
                             home.scrapeMissingArtwork()
                         }
                     },
@@ -514,7 +514,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     )
                     add(
                         PageItem(
-                            "sparkle-duotone",
+                            "key-bold",
                             "Enhanced access",
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
                             destination = Page.ACCESS,
@@ -586,7 +586,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             ))
                         ShizukuBridge.Status.NOT_INSTALLED ->
                             add(PageItem(
-                                "sparkle-duotone",
+                                "question",
                                 "How to connect",
                                 hint = "Learn how to set up Shizuku",
                                 select = home.panels::aboutAccess,
