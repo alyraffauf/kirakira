@@ -561,7 +561,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 applyCustomArtworkChange(key)
                 message(
                     if (kind == CustomArt.Kind.COVER) "Custom cover updated."
-                    else "Custom hero updated."
+                    else "Background updated."
                 )
             }
         }
@@ -1042,6 +1042,20 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
     }
 
+    internal fun emptyLibrary() = browser.emptyLibrary(fileAccess, reading)
+
+    internal fun rescanLibrary() {
+        if (reading) return
+        if (Environment.isExternalStorageManager()) scan() else requestFileAccess()
+    }
+
+    private fun refreshEmptyLibrary() {
+        if (::grid.isInitialized && emptyLibrary() != null) {
+            grid.invalidate()
+            grid.describeFocus()
+        }
+    }
+
     fun scan() {
         if (reading) {
             rescanPending = true
@@ -1052,6 +1066,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         pages.statusChanged(Page.LIBRARY)
         rescanPending = false
         fileAccess = Environment.isExternalStorageManager()
+        refreshEmptyLibrary()
         loader.execute {
             val library =
                 try {
@@ -1062,8 +1077,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             main.post {
                 reading = false
                 if (isDestroyed()) return@post
-                pages.statusChanged(Page.LIBRARY)
                 if (library == null) {
+                    pages.statusChanged(Page.LIBRARY)
+                    refreshEmptyLibrary()
                     message("Could not scan library.")
                     libraryChanges.packagesChanged(coveredPackages)
                     if (rescanPending) scan()
@@ -1102,6 +1118,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                     pendingScraped.clear()
                 }
                 val migrated = browser.rebuild(library)
+                pages.statusChanged(Page.LIBRARY)
                 if (firstTray || migrated) {
                     ShelfStore.save(prefs, browser.shelf)
                 }
@@ -1230,6 +1247,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             singleAmbient = overlay
             controls.addView(overlay)
             setContentView(controls)
+            syncSingleAmbient()
         } else {
             singleAmbient?.setActive(false)
             singleAmbient = null
@@ -1375,6 +1393,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     private fun setConnection(status: NetworkStatus) {
         if (networkStatus == status) return
         networkStatus = status
+        pages.connectionChanged()
         redrawStatus()
     }
 
@@ -1740,7 +1759,15 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return
         }
         if (browser.empty() && !browser.inTray()) {
-            pages.menu()
+            when (emptyLibrary()) {
+                Browser.EmptyLibrary.SCANNING -> Unit
+                Browser.EmptyLibrary.ACCESS -> requestFileAccess()
+                Browser.EmptyLibrary.CHOOSE ->
+                    if (Environment.isExternalStorageManager()) pickPrimaryRomFolder()
+                    else requestFileAccess()
+                Browser.EmptyLibrary.RESCAN -> rescanLibrary()
+                null -> pages.menu()
+            }
             return
         }
         val item = browser.highlighted()
@@ -1873,9 +1900,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             val base =
                 when {
                     result.anyArtworkUpdated && result.metadataUpdated ->
-                        "Updated artwork and metadata for ${entry.title}"
+                        "Updated artwork and game details for ${entry.title}"
                     result.anyArtworkUpdated -> "Updated artwork for ${entry.title}"
-                    result.metadataUpdated -> "Updated metadata for ${entry.title}"
+                    result.metadataUpdated -> "Updated game details for ${entry.title}"
                     result.error != null -> result.error
                     else -> "No new artwork found for ${entry.title}"
                 }

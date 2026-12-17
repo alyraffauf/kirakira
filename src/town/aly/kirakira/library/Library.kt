@@ -15,6 +15,12 @@ import java.util.concurrent.*
 import org.xmlpull.v1.*
 
 class Library {
+    private var scannedFolders: List<String> = emptyList()
+
+    internal data class ScanSummary(val games: Int, val systems: List<String>, val folders: List<String>)
+
+    internal fun scanSummary() = ScanSummary(games.size, systems.map { it.title }, scannedFolders)
+
     val games = mutableListOf<Entry>()
     // The session worker may still be iterating the previous list during a package update.
     @Volatile var apps = mutableListOf<Entry>()
@@ -29,11 +35,13 @@ class Library {
     private val supportedPackages = LinkedHashSet<String>()
     var fingerprint: String = ""
         private set
+    internal val hasRomFolder: Boolean
     private val roots: List<File>
     private val scrapedStore: ScraperStore?
     private val customArtDir: File?
 
     constructor() {
+        hasRomFolder = false
         roots = emptyList()
         scrapedStore = null
         customArtDir = null
@@ -58,6 +66,7 @@ class Library {
         scrapedRoot: File? = null,
         customArtDir: File? = null,
     ) {
+        hasRomFolder = romRoots.isNotEmpty()
         roots = storageAll(romRoots, internal)
         scrapedStore = scrapedRoot?.let(::ScraperStore)
         this.customArtDir = customArtDir
@@ -66,6 +75,7 @@ class Library {
 
     constructor(context: Context, prefs: SharedPreferences) {
         val romRoots = LibraryRoots.findAll(context, prefs)
+        hasRomFolder = romRoots.isNotEmpty()
         roots = storageAll(romRoots, Environment.getExternalStorageDirectory())
         scrapedStore = ScraperStore(context.filesDir)
         customArtDir = CustomArt.dir(context)
@@ -74,7 +84,7 @@ class Library {
         val discoveredApps = scanWithApps({ readApps(context, prefs) }) {
             rememberSupportedPackages(catalog)
             if (romRoots.isEmpty()) {
-                warnings.add("No ROM folder found. Open Settings → Library → ROM folders & setup.")
+                warnings.add("No ROM folder found. Open Settings → Library → ROM folders.")
             } else {
                 scanAll(romRoots, prefs, Xml::newPullParser, catalog)
             }
@@ -113,6 +123,7 @@ class Library {
         parsers: () -> XmlPullParser,
         catalog: SystemCatalog,
     ) {
+        scannedFolders = romRoots.map { it.path }
         warnings.addAll(catalog.warnings)
         rememberSupportedPackages(catalog)
         if (romRoots.isEmpty()) return

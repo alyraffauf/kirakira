@@ -350,6 +350,17 @@ object AchievementsTest {
                 }
             check(fetchCalls == 3 && stale.getJSONObject(0).getInt("ID") == 200)
 
+            val saved = catalogFile.readText()
+            for (bad in listOf("[null]", "[{}]", """[{"ID":1,"Hashes":[null]}]""",
+                """[{"ID":2,"Hashes":["abc"]},null]""")) {
+                val fallback = Achievements.loadCatalog(catalogFile, staleNow) { bad }
+                check(fallback.getJSONObject(0).getInt("ID") == 200)
+                check(catalogFile.readText() == saved)
+            }
+            catalogFile.writeText("[null]")
+            val repaired = Achievements.loadCatalog(catalogFile, catalogFile.lastModified()) { saved }
+            check(repaired.getJSONObject(0).getInt("ID") == 200)
+
             // Expired catalog must NOT hide Denied auth error.
             try {
                 Achievements.loadCatalog(catalogFile, staleNow) {

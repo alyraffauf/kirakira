@@ -7,7 +7,6 @@ import android.graphics.Shader.TileMode.CLAMP
 class Porcelain(private val colors: Palette) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
     private val path = Path()
-    private val r = RectF()
 
     private fun color(value: Int): Paint {
         p.shader = null
@@ -61,7 +60,7 @@ class Porcelain(private val colors: Palette) {
     }
 
     fun backdrop(w: Int, h: Int, top: Boolean): Bitmap {
-        // The lower backdrop is purely smooth gradients; half resolution is visually identical
+        // The lower backdrop uses half resolution for the gradient and small stars
         // at 1/4 the RAM and GPU bandwidth. The upper backdrop composites in full 8-bit color
         // and converts once to RGB_565 to match Hero's RGB_565 surface at half the RAM.
         val bw = if (top) w else maxOf(1, w / 2)
@@ -72,83 +71,18 @@ class Porcelain(private val colors: Palette) {
         c.translate(transform.tx, transform.ty)
         c.scale(transform.scale, transform.scale)
         c.drawPaint(ramp(0f, 1080f, *colors.backdropRamp))
-        val w0 = colors.backdropWashes[0]
-        val w1 = colors.backdropWashes[1]
-        val w2 = colors.backdropWashes[2]
-        val w3 = colors.backdropWashes[3]
-        if (colors.dark) {
-            if (w0 != 0) wash(c, 960f, 180f, 1080f, w0)
-            if (w1 != 0) wash(c, 960f, 920f, 940f, w1)
-        } else {
-            if (w0 != 0) wash(c, 160f, 160f, 920f, w0)
-            if (w1 != 0) wash(c, 1750f, 720f, 920f, w1)
-            if (w2 != 0) wash(c, 1620f, 210f, 740f, w2)
-            wash(c, 1210f, 90f, 660f, 0x46fff6e0)
-            if (w3 != 0) wash(c, 380f, 1050f, 760f, w3)
+        fun backdropWash(index: Int, x: Float, y: Float, radius: Float) {
+            val tint = colors.backdropWashes[index]
+            if (tint != 0) wash(c, x, y, radius, Palette.withAlpha(tint, (tint ushr 24) / 2))
         }
-        if (top) {
-            // Echo the staggered pillow rows on the top LCD with softer squircle corners.
-            for (i in -1 until 6) {
-                for (j in -1 until 10) {
-                    val x = (j * 239 + (if (i % 2 == 0) 0 else 115) - 30).toFloat()
-                    val y = (i * 225 - 55).toFloat()
-                    r.set(x, y, x + 204, y + 199)
-                    c.drawRoundRect(r, 52f, 52f, color(colors.color(0x68ffffff, 0x0bffffff)))
-                    r.inset(15f, 15f)
-                    c.drawRoundRect(
-                        r,
-                        36f,
-                        36f,
-                        color(
-                            if (colors.dark) 0x44000000
-                            else Palette.withAlpha(colors.ink, 0x16)
-                        ),
-                    )
-                }
-            }
-            val veil = colors.backdropRamp[2]
-            val lightTop = colors.backdropRamp[0]
-            if (colors.dark) {
-                c.drawPaint(
-                    ramp(
-                        0f,
-                        1080f,
-                        Palette.withAlpha(veil, 0xe0),
-                        Palette.withAlpha(veil, 0x18),
-                        Palette.withAlpha(veil, 0x00),
-                        Palette.withAlpha(veil, 0x62),
-                        Palette.withAlpha(colors.backdropRamp[3], 0xf0),
-                    )
-                )
-                wash(c, 950f, 876f, 770f, Palette.withAlpha(veil, 0xa8))
-            } else {
-                c.drawPaint(
-                    ramp(
-                        0f,
-                        1080f,
-                        Palette.withAlpha(lightTop, 0xeb),
-                        Palette.withAlpha(lightTop, 0x34),
-                        0x00ffffff,
-                        Palette.withAlpha(lightTop, 0x20),
-                        Palette.withAlpha(colors.backdropRamp[3], 0xb2),
-                    )
-                )
-                wash(c, 950f, 876f, 770f, Palette.withAlpha(lightTop, 0xd8))
-            }
-        } else if (!colors.dark) {
-            val glow = colors.backdropRamp[0]
-            wash(c, 1030f, 320f, 880f, Palette.withAlpha(glow, 0x99))
-            c.drawPaint(
-                ramp(
-                    0f,
-                    1080f,
-                    Palette.withAlpha(glow, 0x35),
-                    0x00ffffff,
-                    0x00ffffff,
-                    0x06ffffff,
-                    Palette.withAlpha(glow, 0x92),
-                )
-            )
+        if (colors.dark) {
+            backdropWash(0, 960f, 180f, 1080f)
+            backdropWash(1, 960f, 920f, 940f)
+        } else {
+            backdropWash(0, 160f, 160f, 920f)
+            backdropWash(1, 1750f, 720f, 920f)
+            backdropWash(2, 1620f, 210f, 740f)
+            backdropWash(3, 380f, 1050f, 760f)
         }
         scatterStars(c, top)
         bitmap.setHasAlpha(false)
