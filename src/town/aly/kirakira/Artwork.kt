@@ -1062,6 +1062,17 @@ class Artwork(
             )
         }
 
+        internal fun appIcon(context: Context, packageName: String): Bitmap? =
+            try {
+                val drawable = context.packageManager.getApplicationIcon(packageName)
+                val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+                drawable.draw(Canvas(bitmap))
+                bitmap
+            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                null
+            }
+
         fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
             decode(item.cover, max, lowRam)
                 ?: item.originalCover

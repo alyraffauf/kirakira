@@ -85,6 +85,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var companion: GameCompanion? = null
     private lateinit var grid: Grid
     private var hero: Hero? = null
+    internal val sessionPreviewHost get() = hero?.frame
     private var swapped = false
     val isSwapped: Boolean
         get() = swapped
@@ -2086,11 +2087,10 @@ class Home : Activity(), DisplayManager.DisplayListener {
         } catch (_: RejectedExecutionException) {}
     }
 
-    fun quickKillAll() {
+    fun quickKillAll(snapshot: List<SuspendedGame>, enhanced: Boolean) {
         systemProbeGeneration++
-        val snapshot = nowPlaying.sessions()
         if (snapshot.isEmpty()) return
-        if (!ShizukuBridge.isReadyCached()) {
+        if (!enhanced) {
             for (session in snapshot) {
                 nowPlaying.removeIfGeneration(session.entryKey, session.generation)
             }
@@ -2163,6 +2163,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                         main.post {
                             if (!isDestroyed() && visible) {
                                 changed()
+                                panels.sessionsChanged()
                                 if (pages.showing) pages.refresh()
                             }
                         }
@@ -2195,19 +2196,23 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private fun startSystemProbe() {
         val generation = systemProbeGeneration
         val library = browser.library
+        val tracked = nowPlaying.sessions()
         val sourceDir = applicationInfo.sourceDir
         try {
             processWorker.execute {
                 try {
-                    val snapshot = ShizukuBridge.queryTaskSnapshot(sourceDir)
-                    val resolved =
-                        if (snapshot == null) emptyList() else resolveExternalTasks(snapshot, library)
-                    if (resolved.isEmpty()) return@execute
+                    val snapshot = ShizukuBridge.queryTaskSnapshot(sourceDir) ?: return@execute
+                    val resolved = resolveExternalTasks(snapshot, library)
+                    val missing = snapshot.missingExternal(tracked)
+                    if (resolved.isEmpty() && missing.isEmpty()) return@execute
                     main.post {
                         if (generation != systemProbeGeneration) return@post
                         if (isDestroyed() || !visible || !resumed || launching) return@post
                         if (!browser.loaded() || browser.library !== library) return@post
                         adoptExternalTasks(resolved)
+                        if (missing.isNotEmpty()) {
+                            main.postDelayed({ confirmMissingTasks(generation, missing) }, 750L)
+                        }
                     }
                 } finally {
                     val retry = systemProbeGate.finish()
@@ -2226,6 +2231,30 @@ class Home : Activity(), DisplayManager.DisplayListener {
             }
         } catch (_: RejectedExecutionException) {
             systemProbeGate.cancel()
+        }
+    }
+
+    private fun confirmMissingTasks(generation: Long, missing: List<SuspendedGame>) {
+        fun valid() = generation == systemProbeGeneration && !isDestroyed() && resumed && !launching
+        if (!valid()) return
+        val sourceDir = applicationInfo.sourceDir
+        processWorker.execute {
+            val snapshot = ShizukuBridge.queryTaskSnapshot(sourceDir) ?: return@execute
+            val gone = snapshot.missingExternal(missing)
+            main.post {
+                if (!valid()) return@post
+                var removed = false
+                for (session in gone) {
+                    if (nowPlaying.removeIfGeneration(session.entryKey, session.generation) != null) {
+                        removed = true
+                    }
+                }
+                if (removed) {
+                    changed()
+                    panels.sessionsChanged()
+                    if (pages.showing) pages.refresh()
+                }
+            }
         }
     }
 
@@ -2360,6 +2389,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         }
         if (changedAny) {
             changed()
+            panels.sessionsChanged()
             if (pages.showing) pages.refresh()
         }
     }

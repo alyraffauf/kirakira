@@ -11,7 +11,8 @@ internal enum class Page(val title: String) {
     SCRAPER("Scraper"),
     ACHIEVEMENTS("Achievements"),
     CONTROLS("Controls"),
-    SYSTEM("System");
+    SYSTEM("System"),
+    ACCESS("Enhanced access");
 
     val isPalette
         get() = this == LIGHT || this == DARK

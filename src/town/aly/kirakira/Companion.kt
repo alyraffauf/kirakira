@@ -140,6 +140,11 @@ class Companion : Activity() {
     override fun onStart() {
         super.onStart()
         if (!::view.isInitialized) return
+        // Android may surface an older lower-display task after an unrelated app opens.
+        if (home.companion !== this || (trackerId > 0 && home.sessionTracker.active?.id != trackerId)) {
+            finishAndRemoveTask()
+            return
+        }
         visible = true
         light.start()
         if (

@@ -48,17 +48,23 @@ DS, 3DS and known dual-screen apps keep both screens. For another app, select it
 
 ## Now playing and Quick-Kill
 
+<p align="center">
+  <img src="screenshots/thor-details.webp" width="48%" alt="Game Details on the AYN Thor with Resume focused for a suspended game.">
+  <img src="screenshots/thor-now-playing.webp" width="48%" alt="Now playing on the AYN Thor with Dolphin and a suspended game in RetroArch.">
+</p>
+
 Pressing Home while playing suspends the game in **Now playing** instead of losing track of your session. Suspended games show a green live dot on their grid and tray tiles, a live pill in the upper status bar, and a **Now playing** entry at the top of **Start → Menu**.
 
 - Press **A** on a suspended tile (or pick it in **Now playing**) to resume the existing task without reloading the ROM.
+- Press **X** on a game tile to see Details. **Play** or **Resume** starts focused. Use **Options** for achievements, emulator selection or closing a suspended game.
 - Press **Y** on a suspended tile to **Resume**, **Launch again**, or **Close game**.
-- In **Now playing**, press **A** to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch.
+- In **Now playing**, press **A** to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch. The opposite screen previews the selected session. **B** returns from Options to the same row. **Close all** requires confirmation.
 
 **Enhanced access (AYN/Retroid built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin) and Retroid Pocket devices (such as the Pocket Duo Lite), KiraKira automatically uses the firmware's built-in privileged service when present — **Start → Settings → System → Enhanced access** shows **Connected (AYN)** or **Connected (Retroid)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
 
 - **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
 - **Automatic liveness checks** when returning Home so games closed inside an emulator disappear from Now playing automatically.
-- **System-wide game tracking** — games and emulators launched outside KiraKira (for example from Android's app drawer or another launcher) are added to Now playing when you return Home, with the exact game matched when the running task identifies its ROM.
+- **System-wide game tracking** — games and emulators launched outside KiraKira (for example from Android's app drawer or another launcher) are added to Now playing when you return Home, with the exact game matched when the running task identifies its ROM. Otherwise, choose **Return to app** to reopen the emulator. An externally opened emulator disappears after its task exits, even if Android caches its process.
 - **Auto-close previous game** (optional toggle) to free memory automatically before launching a game in a different emulator.
 
 ## Controls
