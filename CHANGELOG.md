@@ -1,5 +1,13 @@
 # KiraKira releases
 
+## 0.11.0
+
+- **Preview Settings on the other screen.** On dual-screen handhelds, highlight a wallpaper or theme to see how it looks before you apply it. Browse Library and Achievements to see scan results and recent unlocks.
+- **Set up your library from the empty grid.** KiraKira shows the next step for your device. You can grant file access, choose a ROM folder, or rescan for games. Installing or updating Android apps no longer triggers a full ROM scan.
+- **Find the right control.** Four squares open Apps, and diagonal arrows change the grid size. Suspended games show which button resumes play, even if you swapped A and B. Resetting both wallpapers now asks for confirmation.
+- **Quieter navigation.** Moving between tiles no longer triggers flashes or sparkles. For a still backdrop, turn off **Seasonal effects** in **Settings → Appearance**.
+- **RetroAchievements** now recognizes more PC Engine and Atari Lynx games with ROM headers.
+
 ## 0.10.1
 
 - On the lower screen, the toolbar and shortcut tray now highlight your selection the same way. The selected icon lifts slightly above a soft glow and a short underline. The toolbar no longer shows a box or corner star.
