@@ -600,6 +600,7 @@ object NowPlayingTest {
                 BuiltInBridge.Vendor.RETROID
         )
         check(BuiltInBridge.vendorFor("Unknown", "Generic", null) == BuiltInBridge.Vendor.GENERIC)
+        check(BuiltInBridge.vendorFor("Wayne", "Wayne Phone", null) == BuiltInBridge.Vendor.GENERIC)
         check(
             ShizukuBridge.providerForVendor(BuiltInBridge.Vendor.AYN) ==
                 ShizukuBridge.Provider.AYN

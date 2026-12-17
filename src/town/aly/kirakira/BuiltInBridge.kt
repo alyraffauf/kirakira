@@ -42,6 +42,7 @@ object BuiltInBridge {
     private const val WORKER_THREADS = 2
     private const val QUEUE_CAPACITY = 4
     private val SAFE_ARG = Regex("^[A-Za-z0-9_@%+=:,./-]+$")
+    private val VENDOR_SEPARATOR = Regex("[^a-z0-9]+")
 
     enum class Vendor {
         AYN,
@@ -83,14 +84,19 @@ object BuiltInBridge {
         model: String?,
         brand: String?,
     ): Vendor {
-        val identity =
-            listOf(manufacturer, model, brand)
-                .filterNot { it.isNullOrBlank() }
-                .joinToString(" ")
-                .lowercase(Locale.ROOT)
+        val tokens = HashSet<String>()
+        fun addIdentity(value: String?) {
+            if (value.isNullOrBlank()) return
+            for (token in value.lowercase(Locale.ROOT).split(VENDOR_SEPARATOR)) {
+                if (token.isNotEmpty()) tokens.add(token)
+            }
+        }
+        addIdentity(manufacturer)
+        addIdentity(model)
+        addIdentity(brand)
         return when {
-            "retroid" in identity -> Vendor.RETROID
-            "ayn" in identity -> Vendor.AYN
+            "retroid" in tokens -> Vendor.RETROID
+            "ayn" in tokens -> Vendor.AYN
             else -> Vendor.GENERIC
         }
     }
@@ -118,8 +124,18 @@ object BuiltInBridge {
         val resolved = dir ?: return null
         if (prunePending.compareAndSet(true, false)) {
             pruneStaleFiles(resolved)
+            pruneLegacyDirectories(cacheDir)
         }
         return resolved to uid
+    }
+
+    private fun pruneLegacyDirectories(cacheDir: File) {
+        for (name in arrayOf("ayn-access", "ayn-access-2", "ayn-access-3")) {
+            try {
+                val legacy = File(cacheDir, name)
+                if (legacy.exists()) legacy.deleteRecursively()
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun pruneStaleFiles(dir: File) {
