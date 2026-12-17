@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Lint shell scripts
-        run: shellcheck -x lint.sh build.sh test.sh kotlin.sh bench.sh art/render.sh tests/device/run.sh
+        run: shellcheck -x deslop.sh lint.sh build.sh test.sh kotlin.sh bench.sh art/render.sh tests/device/run.sh
       - name: Lint workflows
         run: |
           archive="$RUNNER_TEMP/actionlint.tar.gz"
@@ -57,6 +57,8 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
+      - name: Check architecture with deslop-please
+        run: ./deslop.sh
       - name: Lint Kotlin
         run: ./lint.sh
       - name: Save Detekt report

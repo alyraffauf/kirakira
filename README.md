@@ -166,6 +166,8 @@ With **touch**, tap a tile to select it, tap again to open it, or hold for optio
 
 On Apple Silicon macOS or x86-64 Linux, run `nix develop` to load JDK 21, Android SDK 35, platform tools, and the linters. The [shell](nix/dev-shell.nix) enables the Android SDK license in nixpkgs. To run one command, use `nix develop -c ./test.sh`.
 
+Run [`./deslop.sh`](deslop.sh) to check Kotlin sources, tests, and Python release scripts with [deslop-please](https://github.com/deterministic-machines/deslop-please). The first run builds a pinned revision with Kotlin support using Cargo and caches it under `build/deslop/`. The script creates temporary project manifests for discovery because KiraKira builds with shell scripts. Any finding fails `verify`, the Android CI check required for merges into `main`.
+
 Run `./lint.sh` for the [Detekt checks](.github/detekt.yml). The first run downloads the pinned CLI. Open `build/lint/detekt.html` for the full report. Method length, complexity, and numeric literals are advisory. Kotlin compiler warnings fail builds and tests. CI also runs ShellCheck and actionlint.
 
 Run `./test.sh` for host tests. To replay a property failure, run the command printed for that suite on the failing revision, for example `SEED=31415926 CASES=20000 ./test.sh --properties navigation`.
