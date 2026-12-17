@@ -212,7 +212,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     add(PageItem("circle-half-duotone", "Mode") { cycleMode(1) })
                     add(palette("sun-duotone", Page.LIGHT, home.lightTheme))
                     add(palette("moon-stars-duotone", Page.DARK, home.darkTheme))
-                    add(PageItem("grid-four-fill", "Grid size") { cycleDensity(1) })
+                    add(PageItem("arrows-out-simple-bold", "Grid size") { cycleDensity(1) })
                     val dual = home.hasSecondDisplay()
                     val seasonal = AmbientParticles.isEnabled(home.prefs)
                     add(
@@ -325,7 +325,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     PageItem("folder-open", "Screenshots folder") {
                         home.panels.screenshotFolder()
                     },
-                    PageItem("sparkle-duotone", "Scraper", destination = Page.SCRAPER) {
+                    PageItem("download-simple-bold", "Scraper", destination = Page.SCRAPER) {
                         enter(Page.SCRAPER)
                     },
                 )
@@ -334,7 +334,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     if (home.scraper.batchRunning) {
                         PageItem("x-bold", "Cancel scraping") { home.scraper.cancelBatch() }
                     } else {
-                        PageItem("arrows-clockwise", "Scrape missing artwork") {
+                        PageItem("download-simple-bold", "Scrape missing artwork") {
                             home.scrapeMissingArtwork()
                         }
                     },
@@ -402,7 +402,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     )
                     add(
                         PageItem(
-                            "sparkle-duotone",
+                            "key-bold",
                             "Enhanced access",
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
                             select = ::enhancedAccess,
@@ -437,7 +437,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         ShizukuBridge.Status.NOT_RUNNING ->
                             add(PageItem("arrows-clockwise", "Open Shizuku", select = home.games::openShizukuManager))
                         ShizukuBridge.Status.NOT_INSTALLED ->
-                            add(PageItem("sparkle-duotone", "How to connect", select = home.panels::aboutAccess))
+                            add(PageItem("question", "How to connect", select = home.panels::aboutAccess))
                     }
                     val closeApps = NowPlaying.closeCompanionOnQuit(home.prefs)
                     val autoClose = NowPlaying.autoClosePrevious(home.prefs)

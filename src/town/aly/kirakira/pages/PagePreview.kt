@@ -324,7 +324,8 @@ internal class PagePreview(
             val glyph =
                 when (section) {
                     Page.LIBRARY -> "folder-open-fill"
-                    Page.ACCESS, Page.SCRAPER -> "sparkle-duotone"
+                    Page.ACCESS -> "key-bold"
+                    Page.SCRAPER -> "download-simple-bold"
                     Page.ACHIEVEMENTS -> "trophy-fill"
                     Page.CONTROLS -> "game-controller-fill"
                     else -> "gear-six-fill"

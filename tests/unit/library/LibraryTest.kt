@@ -372,7 +372,7 @@ object LibraryTest {
                     "(?:\\.(?:glyph|drawable)|glyphs\\.(?:draw|drawable|icon)|Glyphs\\.glyph)\\s*\\(\\s*(?:[^,\"]+,\\s*)?(?:if\\s*\\([^)]*\\)\\s*\"([a-z0-9-]+)\"\\s*else\\s*\"([a-z0-9-]+)\"|\"([a-z0-9-]+)\")"
                 ),
                 Pattern.compile("Glyphs\\.bitmap\\s*\\(\\s*[^,]+,\\s*\"glyphs/([a-z0-9-]+)\""),
-                Pattern.compile("\\bicon\\s*\\(\\s*c\\s*,\\s*\"([a-z0-9-]+)\""),
+                Pattern.compile("\\b(?:icon|shortcut)\\s*\\(\\s*c\\s*,\\s*\"([a-z0-9-]+)\""),
             )
         val symbolsPattern =
             Pattern.compile("SYMBOLS\\s*(?::\\s*Array<String>)?\\s*=\\s*arrayOf\\s*\\(([^)]+)\\)")
@@ -404,7 +404,10 @@ object LibraryTest {
             }
         }
         for (required in
-            listOf("house-simple", "grid-four-fill", "dots-nine-bold", "wifi-high-bold", "plus-bold")) {
+            listOf(
+                "house-simple", "gear-six-fill", "wifi-high-bold", "plus-bold", "grid-four-fill",
+                "squares-four-fill", "arrows-out-simple-bold", "download-simple-bold", "image-square-bold", "key-bold",
+            )) {
             check(icons.contains(required), "Glyph audit did not discover $required")
         }
         for (system in Fixtures.values()) {
