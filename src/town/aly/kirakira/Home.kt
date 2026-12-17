@@ -78,7 +78,25 @@ class Home : Activity(), DisplayManager.DisplayListener {
     var date = ""
     var progress = ""
     var battery = 0
-    var online = false
+    internal var networkStatus = NetworkStatus.Offline
+        private set
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+    private var defaultNetwork: Network? = null
+    private val networkCallback =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (!visible) return
+                defaultNetwork = network
+                setConnection(NetworkStatus.from(caps))
+            }
+
+            override fun onLost(network: Network) {
+                if (!visible || network != defaultNetwork) return
+                defaultNetwork = null
+                setConnection(NetworkStatus.Offline)
+            }
+        }
+
     private lateinit var displays: DisplayManager
     private var second: Presentation? = null
     private var singleAmbient: AmbientOverlay? = null
@@ -208,9 +226,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         object : Runnable {
             override fun run() {
                 updateStatus()
-                hero?.controlsChanged()
-                pages.invalidate()
-                hero?.bind()
+                redrawStatus()
                 main.postDelayed(this, 60000 - System.currentTimeMillis() % 60000)
             }
         }
@@ -360,8 +376,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             message("Checking for updates…")
             return
         }
-        val connectivity = getSystemService(ConnectivityManager::class.java)
-        if (connectivity?.activeNetwork == null) {
+        if (connectivity.activeNetwork == null) {
             val offline = "You’re offline. Connect to the internet to check for updates."
             updateStatus = offline
             pages.statusChanged(Page.SYSTEM)
@@ -1039,6 +1054,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         visible = true
         displays.registerDisplayListener(this, main)
         registerReceivers()
+        connectivity.registerDefaultNetworkCallback(networkCallback, main)
         attach()
         tick.run()
         if (
@@ -1351,6 +1367,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
         main.removeCallbacks(displaySync)
         main.removeCallbacks(pendingScan)
         displays.unregisterDisplayListener(this)
+        connectivity.unregisterNetworkCallback(networkCallback)
         unregisterReceivers()
         second?.dismiss()
         second = null
@@ -1414,8 +1431,21 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 getSystemService(BatteryManager::class.java)
                     .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
             )
-        val connectivity = getSystemService(ConnectivityManager::class.java)
-        online = connectivity.activeNetwork != null
+        // Seed the first frame and refresh signal readings on devices that coalesce changes.
+        defaultNetwork = connectivity.activeNetwork
+        networkStatus = NetworkStatus.from(connectivity.getNetworkCapabilities(defaultNetwork))
+    }
+
+    private fun setConnection(status: NetworkStatus) {
+        if (networkStatus == status) return
+        networkStatus = status
+        redrawStatus()
+    }
+
+    private fun redrawStatus() {
+        hero?.controlsChanged()
+        pages.invalidate()
+        hero?.bind()
     }
 
     private fun remember() {

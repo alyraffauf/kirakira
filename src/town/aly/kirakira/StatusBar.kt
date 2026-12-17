@@ -2,9 +2,11 @@ package town.aly.kirakira
 
 import android.graphics.Canvas
 import android.graphics.Paint.Align.*
+import android.graphics.Path
 
 /** Each rendering thread owns its own Studio and paints. Read only the supplied status snapshot. */
 internal class StatusBar(private val draw: Studio, private val colors: Palette, private val wide: Boolean) {
+    private val signalClip = Path()
     private val glass = Bloom(colors, if (wide) 82f else 72f)
     private val y = if (wide) 69f else 60f
     private val margin = if (wide) 40f else 26f
@@ -12,7 +14,7 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
     fun draw(
         c: Canvas,
         width: Float,
-        online: Boolean,
+        network: NetworkStatus,
         date: String,
         clock: String,
         battery: Int,
@@ -20,26 +22,18 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         collection: String = "",
         nowPlaying: String = "",
     ) {
-        val network = if (online) "Internet" else "Offline"
         val end = width - margin
         val dateWidth = draw.measure(date, 40f, draw.regular)
         val timeWidth = draw.measure(clock, 41f, draw.bold)
         val divider = end - 174f - timeWidth
         val right = divider - dateWidth - 68f
-        val nameEnd = margin + 86 + draw.measure(network, 40f, draw.bold)
+        val nameEnd = margin + 86 + draw.measure(network.label, 40f, draw.bold)
         val extra = if (trophies.isEmpty()) 0f else 86 + draw.measure(trophies, 40f, draw.bold)
         val leftEnd = minOf(nameEnd + 59 + extra, right - 24)
         val ink = colors.ink
         glass.draw(c, (margin + leftEnd) / 2, y, leftEnd - margin)
-        draw.glyphs.draw(
-            c,
-            "wifi-high-bold",
-            margin + 46,
-            y,
-            52f,
-            if (online) colors.accentInk else colors.muted,
-        )
-        draw.label(c, network, margin + 86, y + 14, 40f, ink, draw.bold, LEFT)
+        networkIcon(c, network)
+        draw.label(c, network.label, margin + 86, y + 14, 40f, ink, draw.bold, LEFT)
         if (extra > 0 && leftEnd - nameEnd > 135) {
             draw.glyphs.draw(c, "trophy-fill", nameEnd + 61, y, 50f, colors.starGold)
             draw.fit(c, trophies, nameEnd + 98, y + 14, 40f, leftEnd - nameEnd - 126, ink, LEFT)
@@ -57,7 +51,7 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
                     draw = draw,
                     width = width,
                     wide = wide,
-                    online = online,
+                    network = network,
                     date = date,
                     clock = clock,
                     trophies = trophies,
@@ -107,6 +101,32 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         }
     }
 
+    private fun networkIcon(c: Canvas, network: NetworkStatus) {
+        val x = margin + 46
+        val tint =
+            when (network.access) {
+                NetworkStatus.Access.OFFLINE -> colors.muted
+                NetworkStatus.Access.ONLINE -> colors.accentInk
+                else -> colors.starGold
+            }
+        val signal = network.signal
+        if (signal == null) {
+            val offline = network.access == NetworkStatus.Access.OFFLINE
+            draw.glyphs.draw(c, if (offline) "link-break-bold" else "link-bold", x, y, 52f, tint)
+            return
+        }
+        if (signal != NetworkStatus.Signal.STRONG) {
+            draw.glyphs.draw(c, "wifi-high-bold", x, y, 52f, Palette.withAlpha(colors.ink, 55))
+            // At 52 units the glyph's arcs are spaced 10 units apart around its bottom dot.
+            signalClip.rewind()
+            signalClip.addCircle(x, y + 15.5f, 5f + signal.bars * 10f, Path.Direction.CW)
+            c.save()
+            c.clipPath(signalClip)
+        }
+        draw.glyphs.draw(c, "wifi-high-bold", x, y, 52f, tint)
+        if (signal != NetworkStatus.Signal.STRONG) c.restore()
+    }
+
     internal data class NowPlayingPillLayout(
         val left: Float,
         val right: Float,
@@ -123,7 +143,7 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
             draw: Studio,
             width: Float,
             wide: Boolean,
-            online: Boolean,
+            network: NetworkStatus,
             date: String,
             clock: String,
             trophies: String,
@@ -132,13 +152,12 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         ): NowPlayingPillLayout? {
             if (!showsNowPlayingPill(collection, nowPlaying)) return null
             val margin = if (wide) 40f else 26f
-            val network = if (online) "Internet" else "Offline"
             val end = width - margin
             val dateWidth = draw.measure(date, 40f, draw.regular)
             val timeWidth = draw.measure(clock, 41f, draw.bold)
             val divider = end - 174f - timeWidth
             val right = divider - dateWidth - 68f
-            val nameEnd = margin + 86 + draw.measure(network, 40f, draw.bold)
+            val nameEnd = margin + 86 + draw.measure(network.label, 40f, draw.bold)
             val extra = if (trophies.isEmpty()) 0f else 86 + draw.measure(trophies, 40f, draw.bold)
             val leftEnd = minOf(nameEnd + 59 + extra, right - 24)
             val space = 2 * minOf(width / 2 - leftEnd, right - width / 2) - 112f
@@ -152,15 +171,14 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
             return NowPlayingPillLayout(left, rightEdge, textWidth, dotSpace, pillWidth)
         }
 
-        internal fun homeLabel(online: Boolean, progress: String, totalAchievements: Int): String {
-            val network = if (online) "online" else "offline"
+        internal fun homeLabel(network: NetworkStatus, progress: String, totalAchievements: Int): String {
             val trophies =
                 when {
                     progress.isNotEmpty() -> ", " + progress.replace(" / ", " of ")
                     totalAchievements > 0 -> ", $totalAchievements achievements on account"
                     else -> ""
                 }
-            return "Home, $network$trophies"
+            return "Home, ${network.description}$trophies"
         }
 
         internal fun settingsLabel(date: String, clock: String, battery: Int): String =

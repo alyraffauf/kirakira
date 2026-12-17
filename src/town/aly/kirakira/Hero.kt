@@ -74,7 +74,7 @@ class Hero internal constructor(
         val battery: Int,
         val clock: String,
         val date: String,
-        val online: Boolean,
+        val network: NetworkStatus,
         val collection: String,
         val nowPlaying: String,
     )
@@ -93,7 +93,7 @@ class Hero internal constructor(
             battery = home.battery,
             clock = home.clock,
             date = home.date,
-            online = home.online,
+            network = home.networkStatus,
             collection =
                 if (
                     item != null &&
@@ -521,7 +521,7 @@ class Hero internal constructor(
         statusBar.draw(
             c,
             w,
-            data.online,
+            data.network,
             data.date,
             data.clock,
             data.battery,
@@ -603,7 +603,7 @@ class Hero internal constructor(
                     draw = painter,
                     width = w,
                     wide = wide,
-                    online = home.online,
+                    network = home.networkStatus,
                     date = home.date,
                     clock = home.clock,
                     trophies = trophies,
@@ -623,7 +623,7 @@ class Hero internal constructor(
                 val (nowPlayingPill, pillBounds) = pillMatch
                 out.add(
                         "home",
-                        StatusBar.homeLabel(home.online, home.progress, total),
+                        StatusBar.homeLabel(home.networkStatus, home.progress, total),
                         0f,
                         0f,
                         pillBounds.left,
@@ -652,7 +652,7 @@ class Hero internal constructor(
             } else {
                 out.add(
                         "home",
-                        StatusBar.homeLabel(home.online, home.progress, total),
+                        StatusBar.homeLabel(home.networkStatus, home.progress, total),
                         0f,
                         0f,
                         w / 2,

@@ -199,7 +199,7 @@ internal class PagePreview(
         status.draw(
             c,
             layout.width,
-            home.online,
+            home.networkStatus,
             home.date,
             home.clock,
             home.battery,
