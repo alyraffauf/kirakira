@@ -291,32 +291,24 @@ object NavigationTest {
 
     private fun accessibilitySemanticsAndStatusLabels() {
         check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasAdjust = false, hasClick = true) ==
+            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasClick = true) ==
                 android.widget.Button::class.java.name
         )
         check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasAdjust = false, hasClick = false) ==
+            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasClick = false) ==
                 android.widget.TextView::class.java.name
         )
         check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.AUTO, hasAdjust = true, hasClick = false) ==
-                android.widget.SeekBar::class.java.name
-        )
-        check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.SWITCH, hasAdjust = false, hasClick = true) ==
+            CanvasAccess.classNameForRole(CanvasAccess.Role.SWITCH, hasClick = true) ==
                 android.widget.Switch::class.java.name
         )
         check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.RADIO, hasAdjust = false, hasClick = true) ==
+            CanvasAccess.classNameForRole(CanvasAccess.Role.RADIO, hasClick = true) ==
                 android.widget.RadioButton::class.java.name
         )
         check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.TEXT, hasAdjust = false, hasClick = true) ==
+            CanvasAccess.classNameForRole(CanvasAccess.Role.TEXT, hasClick = true) ==
                 android.widget.TextView::class.java.name
-        )
-        check(
-            CanvasAccess.classNameForRole(CanvasAccess.Role.SEEKBAR, hasAdjust = false, hasClick = false) ==
-                android.widget.SeekBar::class.java.name
         )
 
         val gate = CanvasAccess.SelectionGate()
