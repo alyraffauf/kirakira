@@ -28,6 +28,11 @@ Tap a shortcut once to open it. With a controller, press **Down** from the botto
 
 Tap the gear on Home or press **Start → Settings**. Move between the six sections to preview each one on the artwork screen. Press **A** to open a section and **B** to go back. Press **Start** again to return to the library.
 
+<p align="center">
+  <img src="screenshots/thor-system.webp" width="48%" alt="System settings with Swap screens selected on the Thor.">
+  <img src="screenshots/thor-appearance.webp" width="48%" alt="Appearance settings with Dark theme selected on the Thor.">
+</p>
+
 In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color. Toggle **Seasonal effects** for subtle theme-matched Canvas particles (petals, fireflies, leaves, snow, or starlight), or enable **Video snaps** (disabled by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
 ## In-game companion

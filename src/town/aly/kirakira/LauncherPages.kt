@@ -46,6 +46,7 @@ internal class LauncherPages(private val home: Home) {
     private var artwork: FrameLayout? = null
     private var heroPanel: PanelLayout? = null
     private var content: PageView? = null
+    private var settingsList: SettingsList? = null
     private var preview: PagePreview? = null
     var items = emptyList<PageItem>()
         private set
@@ -119,6 +120,7 @@ internal class LauncherPages(private val home: Home) {
         heroPanel = hero?.panel
         artwork = hero?.let { FrameLayout(it.context).apply { addView(it.frame) } }
         content = null
+        settingsList = null
         preview = null
         if (showing) refresh()
         return controls to artwork
@@ -534,7 +536,10 @@ internal class LauncherPages(private val home: Home) {
                         KEYCODE_DPAD_DOWN -> 1
                         else -> 0
                     }
-                if (page == Page.APPEARANCE && index == 0 && dx != 0) {
+                val list = settingsList
+                if (list != null && (dy != 0 || page?.isPalette == true)) {
+                    list.move(if (dx + dy < 0) KEYCODE_DPAD_UP else KEYCODE_DPAD_DOWN)
+                } else if (page == Page.APPEARANCE && index == 0 && dx != 0) {
                     cycleMode(dx)
                 } else if (page == Page.APPEARANCE && index == GRID_SIZE_INDEX && dx != 0) {
                     cycleDensity(dx)
@@ -573,6 +578,9 @@ internal class LauncherPages(private val home: Home) {
 
     fun controlsChanged() {
         content?.accessibilityNodeProvider?.changed()
+        settingsList?.importantForAccessibility =
+            if (home.panels.open()) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         preview?.importantForAccessibility =
             if (home.panels.open()) View.IMPORTANT_FOR_ACCESSIBILITY_NO
             else View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -594,6 +602,7 @@ internal class LauncherPages(private val home: Home) {
                 }
             }
             content?.accessibilityNodeProvider?.changed()
+            settingsList?.status(content?.info(section))
             content?.invalidate()
         }
         if (preview != null && previewPage == section) preview?.update()
@@ -622,6 +631,19 @@ internal class LauncherPages(private val home: Home) {
                 PageView(controls.context, home, panel, artwork == null).also {
                     controls.addView(it)
                 }
+        }
+        if (settingsList?.page != current) {
+            settingsList?.let(controls::removeView)
+            settingsList = null
+        }
+        if (current != null && !current.isGrid && current != Page.CONTROLS) {
+            val frame = checkNotNull(content)
+            if (settingsList == null) {
+                settingsList = SettingsList(controls.context, home, panel, current, frame.paint).also {
+                    controls.addView(it)
+                }
+            }
+            settingsList?.refresh(frame.info(current))
         }
         artwork?.let { root ->
             if (current == null || current == Page.MENU) {
