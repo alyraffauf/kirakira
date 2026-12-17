@@ -133,7 +133,11 @@ If your development build is ahead of the latest release, wait for a newer stabl
 
 ### Build locally
 
-You need JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Android platform tools, Bash, and `zip`, with `ANDROID_HOME` pointing to your SDK. The first run downloads the pinned Kotlin toolchain in [kotlin.lock](kotlin.lock). Later builds work offline.
+On x86-64 Linux or Apple Silicon macOS, run `nix develop` from the repository root. The [development shell](nix/dev-shell.nix) provides JDK 21, Android SDK Platform 35, Build Tools 35.0.0, platform tools, Bash, and `zip`.
+
+If you supply those tools yourself, the [build scripts](android.sh) look for `ANDROID_HOME`, then `ANDROID_SDK_ROOT`. With neither set, they use `~/Android/Sdk` on Linux and `~/Library/Android/sdk` on macOS. Put `adb` on your path for the install commands below.
+
+The first run downloads the pinned Kotlin toolchain in [kotlin.lock](kotlin.lock). Later builds work offline.
 
 ```sh
 ./build.sh
@@ -169,7 +173,7 @@ With **touch**, tap a tile to select it, tap again to open it, or hold for optio
 
 ## Development
 
-On Apple Silicon macOS or x86-64 Linux, run `nix develop` to load JDK 21, Android SDK 35, platform tools, and the linters. The [shell](nix/dev-shell.nix) enables the Android SDK license in nixpkgs. To run one command, use `nix develop -c ./test.sh`.
+The [development shell](nix/dev-shell.nix) enables the Android SDK license in nixpkgs and includes the linters. Run `nix develop -c ./build.sh` to build or `nix develop -c ./test.sh` to run the host tests. Neither command needs hardware virtualization.
 
 Run [`./deslop.sh`](deslop.sh) to check Kotlin sources, tests, and Python release scripts with [deslop-please](https://github.com/deterministic-machines/deslop-please). The first run builds a pinned revision with Kotlin support using Cargo and caches it under `build/deslop/`. The script creates temporary project manifests for discovery because KiraKira builds with shell scripts. Any finding fails `verify`, the Android CI check required for merges into `main`.
 
@@ -178,6 +182,15 @@ Run `./lint.sh` for the [Detekt checks](.github/detekt.yml). The first run downl
 Run `./test.sh` for host tests. To replay a property failure, run the command printed for that suite on the failing revision, for example `SEED=31415926 CASES=20000 ./test.sh --properties navigation`.
 
 Use `./art/render.sh` with resvg 0.50 or 0.51 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
+
+### Live emulator testing
+
+Run `nix develop .#emulator -c ./tests/device/emulator.sh` to build and install the current checkout on a fresh dual-screen Android 35 emulator and test swapping displays. The emulator runs headlessly, including over SSH.
+
+- On x86-64 Linux, the emulator uses an x86-64 image and needs read and write access to `/dev/kvm`.
+- On Apple Silicon macOS, it uses an ARM64 image and Hypervisor.framework.
+
+The [android-emulator skill](.agents/skills/android-emulator/SKILL.md) covers interactive ADB sessions, screenshots, and first-run testing.
 
 ### Screen reader and controller checks
 

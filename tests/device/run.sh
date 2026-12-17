@@ -5,11 +5,8 @@ case "${1:-home}" in
   home|settings|swap|details|options|sessions|companion|empty-tray|--build-only) ;;
   *) echo "Usage: $0 [home|settings|swap|details|options|sessions|companion|empty-tray|--build-only]" >&2; exit 2 ;;
 esac
-sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
-if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
-command -v java >/dev/null 2>&1 || { echo "Missing JDK 21: install Java or set JAVA_HOME" >&2; exit 1; }
+. ./android.sh
 export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
-platform="$sdk/platforms/android-35/android.jar"
 key="$HOME/.android/kirakira-dev.keystore"
 test -f "$key" || { echo 'Run ./build.sh first' >&2; exit 1; }
 mkdir -p build

@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
-if [ -n "${JAVA_HOME:-}" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
-command -v java >/dev/null 2>&1 || { echo "Missing JDK 21: install Java or set JAVA_HOME" >&2; exit 1; }
-platform="$sdk/platforms/android-35/android.jar"
-test -f "$platform" || { echo 'Missing Android SDK Platform 35' >&2; exit 1; }
+. ./android.sh
 mode=${1:---all}
 if [[ "$mode" != --all && "$mode" != --unit && "$mode" != --properties ]] ||
    [[ $# -gt 2 || ( $# -eq 2 && "$mode" != --properties ) ]]; then
