@@ -15,6 +15,6 @@ class SecondaryHome : Activity() {
         }
         // A stray touch must not move controller focus away from the task switcher.
         window.addFlags(FLAG_NOT_TOUCHABLE)
-        Home.immersive(window)
+        immersive(window)
     }
 }

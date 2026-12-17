@@ -404,9 +404,9 @@ class Artwork(
                     val x = w / 2f + offset + if (i % 2 == 0) -off else off
                     val width = size
                     val height = size
-                    val file = if (main) folder.hero else folder.previews[i]
+                    val file = if (main) folder.hero else folder.previewAt(i)
                     val fallbackFile =
-                        if (main) folder.originalHero else folder.previewFallbacks.getOrNull(i)
+                        if (main) folder.originalHero else folder.fallbackAt(i)
                     val targetW = Math.ceil(width.toDouble()).toInt()
                     val targetH = Math.ceil(height.toDouble()).toInt()
                     val b =
@@ -895,8 +895,7 @@ class Artwork(
             var cover: Bitmap? =
                 if (item.folder()) {
                     ImageFiles.decodeCover(item.cover, 178, 167, false)
-                        ?: item.originalCover
-                            ?.takeIf { it != item.cover }
+                        ?: item.coverFallback()
                             ?.let { ImageFiles.decodeCover(it, 178, 167, false) }
                 } else {
                     decodeEntryCover(item, 244, false)
@@ -1091,8 +1090,7 @@ class Artwork(
 
         fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
             ImageFiles.decode(item.cover, max, lowRam)
-                ?: item.originalCover
-                    ?.takeIf { it != item.cover }
+                ?: item.coverFallback()
                     ?.let { ImageFiles.decode(it, max, lowRam) }
 
         fun decodeEntryHero(
@@ -1102,8 +1100,7 @@ class Artwork(
             lowRam: Boolean = false,
         ): Bitmap? =
             ImageFiles.decodeCover(item.hero, targetW, targetH, lowRam)
-                ?: item.originalHero
-                    ?.takeIf { it != item.hero }
+                ?: item.heroFallback()
                     ?.let { ImageFiles.decodeCover(it, targetW, targetH, lowRam) }
     }
 }

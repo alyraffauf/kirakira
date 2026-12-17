@@ -78,6 +78,26 @@ class Browser {
 
     fun customOrSearch() = shelf.custom(tab) || tab == SEARCH
 
+    fun pinnedKeys(): List<String> = shelf.order(Shelf.TRAY).toList()
+
+    fun pin(key: String) = shelf.add(Shelf.TRAY, key)
+
+    fun unpin(key: String) = shelf.order(Shelf.TRAY).remove(key)
+
+    fun replacePin(old: String, key: String) {
+        val pins = shelf.order(Shelf.TRAY)
+        val slot = pins.indexOf(old)
+        if (slot >= 0 && key !in pins) pins[slot] = key
+    }
+
+    fun chooseFolderArt(key: String?, banner: Boolean = false) = shelf.setArtwork(tab, key, banner)
+
+    fun contains(folder: String, item: Entry) = item.key in shelf.order(folder)
+
+    fun addToFolder(folder: String, item: Entry) = shelf.add(folder, item.key)
+
+    fun deleteFolder(folder: Entry) = shelf.delete(folder.key)
+
     fun hasSavedTray() = shelf.rows.containsKey(Shelf.TRAY)
 
     fun inTray(): Boolean = quick >= 0 && quick < tray.size
@@ -195,7 +215,6 @@ class Browser {
     }
 
     private fun updateFolder(folder: Entry, contents: List<Entry>) {
-        folder.count = contents.size
         FolderArt.select(
             folder,
             contents,

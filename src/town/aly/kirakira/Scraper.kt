@@ -2,8 +2,8 @@ package town.aly.kirakira
 
 import android.app.Activity
 import android.graphics.BitmapFactory
-import android.os.Handler
 import android.os.Build
+import android.os.Handler
 import android.os.Process
 import android.util.Log
 import java.io.ByteArrayOutputStream

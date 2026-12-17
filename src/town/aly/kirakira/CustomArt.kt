@@ -147,11 +147,10 @@ object CustomArt {
      * [Entry.originalHero] for instant fallback when files are missing or restored.
      */
     fun apply(item: Entry, prefs: SharedPreferences, baseDir: File) {
-        if (!item.originalsCaptured) {
-            item.captureOriginalArtwork()
-        }
-        item.cover = resolveEntryArt(item.key, Kind.COVER, prefs, baseDir) ?: item.originalCover
-        item.hero = resolveEntryArt(item.key, Kind.HERO, prefs, baseDir) ?: item.originalHero
+        item.overrideArtwork(
+            resolveEntryArt(item.key, Kind.COVER, prefs, baseDir),
+            resolveEntryArt(item.key, Kind.HERO, prefs, baseDir),
+        )
     }
 
     /** Record a saved wallpaper path in [prefs], deleting any prior replaced file. */

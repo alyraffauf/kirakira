@@ -44,11 +44,11 @@ internal class GameTransition {
     }
 
     private fun play(grid: Grid, hero: Hero?, image: Bitmap, origin: Origin, returning: Boolean) {
-        val art = overlay(grid, image, grid.panel)
+        val art = transitionOverlay(grid, image, grid.panel)
         // Cover the SurfaceView while Android recreates it on return.
         val curtain = hero?.let {
             val fadeToBlack = !returning && it.context.display.displayId == Display.DEFAULT_DISPLAY
-            overlay(it.frame, if (fadeToBlack) null else image, it.panel).apply {
+            transitionOverlay(it.frame, if (fadeToBlack) null else image, it.panel).apply {
                 setBackgroundColor(Color.BLACK)
                 alpha = if (returning) 1f else 0f
             }
@@ -119,14 +119,14 @@ internal class GameTransition {
                 } else ActivityOptions.makeBasic()
             return options.setLaunchDisplayId(displayId)
         }
-
-        fun overlay(host: ViewGroup, image: Bitmap?, panel: PanelLayout): ImageView =
-            ImageView(host.context).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(image)
-                layout(0, 0, panel.widthPx, panel.heightPx)
-                host.overlay.add(this)
-            }
     }
 }
+
+internal fun transitionOverlay(host: ViewGroup, image: Bitmap?, panel: PanelLayout): ImageView =
+    ImageView(host.context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        setImageBitmap(image)
+        layout(0, 0, panel.widthPx, panel.heightPx)
+        host.overlay.add(this)
+    }

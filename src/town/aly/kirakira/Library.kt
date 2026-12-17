@@ -520,11 +520,6 @@ class Library {
                 Entry(system, file, metadata[file].orEmpty(), relative, rootPlayer = gameList.preferred)
             scrapedMeta[relative]?.let(item::mergeMetadata)
             if ("true" == item.field("hidden")) continue
-            item.cover = covers.resolve(relStem, name)
-            item.hero = heroes.resolve(relStem, name)
-            item.logo = logos.resolve(relStem, name)
-            item.manual = manuals.resolve(relStem, name)
-            item.video = videos.resolve(relStem, name)
             val seenIds = HashSet<Any>(4)
             val seenPaths = HashSet<String>(4)
             mediaScreenshots.collect(
@@ -536,24 +531,25 @@ class Library {
                 seenPaths,
                 ambiguousRomStems,
             )
-            if (item.hero == null) {
-                item.hero = item.screenshots.firstOrNull()
-                if (item.hero == null && scrapedStore != null) {
-                    if (scrapedHeroes == null) {
-                        scrapedHeroes =
-                            ArtworkIndex().also { index ->
-                                addArtwork(
-                                    index,
-                                    scrapedStore.mediaDir(system.folder),
-                                    ScraperStore.Slot.HERO.folder,
-                                    maxDepth = Int.MAX_VALUE,
-                                )
-                            }
-                    }
-                    item.hero = scrapedHeroes.resolve(relStem, name)
+            var hero = heroes.resolve(relStem, name)
+            if (hero == null && !item.hasScreenshots() && scrapedStore != null) {
+                if (scrapedHeroes == null) {
+                    scrapedHeroes =
+                        ArtworkIndex().also { index ->
+                            addArtwork(
+                                index,
+                                scrapedStore.mediaDir(system.folder),
+                                ScraperStore.Slot.HERO.folder,
+                                maxDepth = Int.MAX_VALUE,
+                            )
+                        }
                 }
+                hero = scrapedHeroes.resolve(relStem, name)
             }
-            item.captureOriginalArtwork()
+            item.loadMedia(
+                covers.resolve(relStem, name), hero, logos.resolve(relStem, name),
+                manuals.resolve(relStem, name), videos.resolve(relStem, name),
+            )
             readPreferences(item, prefs, customArtDir = customArtDir)
             entries.add(item)
         }
@@ -1118,14 +1114,8 @@ class Library {
             return ANDROID_PACKAGE.matches(pkg) && ANDROID_CLASS.matches(cls)
         }
 
-        // Unprefixed ROM paths can also be legacy Android component names.
-        private fun favoriteKey(item: Entry) =
-            if (item.rom != null) "star/rom:${item.key}" else "star/${item.key}"
-
-        fun setFavorite(item: Entry, prefs: SharedPreferences, favorite: Boolean) {
-            item.favorite = favorite
-            prefs.edit().putBoolean(favoriteKey(item), favorite).apply()
-        }
+        fun setFavorite(item: Entry, prefs: SharedPreferences, favorite: Boolean) =
+            item.setFavorite(prefs, favorite)
 
         fun readPreferences(
             item: Entry,
@@ -1133,9 +1123,9 @@ class Library {
             appLegacyKeys: Set<String> = emptySet(),
             customArtDir: File? = null,
         ) {
-            val key = favoriteKey(item)
+            val key = item.favoriteKey
             val defaultFav = item.field("favorite") == "true"
-            item.favorite =
+            val favorite =
                 if (prefs.contains(key)) {
                     prefs.getBoolean(key, defaultFav)
                 } else {
@@ -1151,11 +1141,7 @@ class Library {
             if (customArtDir != null && !item.folder()) {
                 CustomArt.apply(item, prefs, customArtDir)
             }
-            item.playtime = PlaySession.playtime(item, prefs)
-            item.playCount = PlaySession.playCount(item, prefs)
-            if (item.rom == null) return
-            item.hideLogo = prefs.getBoolean("hideLogo/" + item.key, false)
-            item.lastPlayed = prefs.getLong("play/" + item.key, 0L)
+            item.restorePreferences(prefs, favorite)
         }
     }
 }

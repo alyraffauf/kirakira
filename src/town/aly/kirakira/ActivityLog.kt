@@ -462,7 +462,7 @@ class SessionTracker {
             )
             .apply()
         if (entry != null && entry.key == current.key) {
-            entry.playtime = PlaySession.playtime(current.key, prefs)
+            entry.refreshPlayStats(prefs)
         }
         return delta
     }
@@ -505,8 +505,7 @@ class SessionTracker {
         if (!ActivityLog.completeSession(prefs, session, remaining)) return null
         val live = entryResolver?.invoke(current.key)
         if (live != null) {
-            live.playtime = PlaySession.playtime(live.key, prefs)
-            live.playCount = PlaySession.playCount(live.key, prefs)
+            live.refreshPlayStats(prefs)
         }
         return session
     }

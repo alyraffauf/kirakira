@@ -186,10 +186,10 @@ class CompanionLight(private val activity: GameCompanion) {
             return null
         }
 
-        fun linked(home: Home): Boolean =
+        fun linked(home: CompanionHost): Boolean =
             home.prefs.getBoolean(LINK, true) && Settings.System.canWrite(home)
 
-        fun toggle(home: Home) {
+        fun toggle(home: CompanionHost) {
             if (!Settings.System.canWrite(home)) {
                 try {
                     home.prefs.edit().putBoolean(LINK, true).apply()

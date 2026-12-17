@@ -13,17 +13,10 @@ object FolderArt {
     fun select(folder: Entry, entries: List<Entry>, tile: Entry?, banner: Entry?) {
         // System tiles keep their hardware portrait unless the user picked a custom tile game.
         val tileEntry = if (folder.system == null) pickTileEntry(entries, tile) else chosenEntry(entries, tile)
-        folder.cover = boxArt(tileEntry)
-        folder.originalCover = originalBoxArt(tileEntry)
+        folder.setFolderTile(entries.size, tileEntry)
 
         val lead = pickLead(folder, entries, banner)
-        folder.hero = boxArt(lead)
-        folder.originalHero = originalBoxArt(lead)
-        folder.ambient = washArt(lead)
-        folder.originalAmbient = originalWashArt(lead)
-
-        folder.previews.clear()
-        folder.previewFallbacks.clear()
+        folder.setFolderBanner(boxArt(lead), originalBoxArt(lead), washArt(lead), originalWashArt(lead))
         val main = folder.hero
         val candidates = rankedFlanks(folder, entries, lead, main)
         val usedSeries = hashSetOf<String>()
@@ -32,19 +25,17 @@ object FolderArt {
         // Pass 1: prefer distinct series so twin editions (e.g. Dark/Light) don't crowd the strip.
         for (e in candidates) {
             val picture = boxArt(e) ?: continue
-            if (picture == main || folder.previews.contains(picture)) continue
+            if (folder.hasPreview(picture)) continue
             val series = seriesKey(e.title)
             if (series.isNotEmpty() && !usedSeries.add(series)) continue
-            folder.previews.add(picture)
-            folder.previewFallbacks.add(originalBoxArt(e))
+            folder.addPreview(picture, originalBoxArt(e))
             if (folder.previews.size == 4) return
         }
         // Pass 2: fill any remaining slots if the folder has fewer than 4 distinct series.
         for (e in candidates) {
             val picture = boxArt(e) ?: continue
-            if (picture == main || folder.previews.contains(picture)) continue
-            folder.previews.add(picture)
-            folder.previewFallbacks.add(originalBoxArt(e))
+            if (folder.hasPreview(picture)) continue
+            folder.addPreview(picture, originalBoxArt(e))
             if (folder.previews.size == 4) return
         }
     }

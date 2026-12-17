@@ -427,8 +427,8 @@ class Hero internal constructor(
                 val pillHalf = subW * .5f + 34f
                 val pillMid = subBaseline - subSize * .35f
                 val pillH = if (wide) 29f else 26f
-                val pillColors =
-                    item.system?.folder?.let { draw.systemPillColors(it, colors.dark) }
+                val system = item.system
+                val pillColors = if (system == null) null else draw.systemPillColors(system.folder, colors.dark)
                 val fillTint =
                     pillColors?.get(0) ?: colors.color(0x88ffffff.toInt(), 0x42242e44)
                 val rimTint =

@@ -1,6 +1,7 @@
 package town.aly.kirakira
 
 import android.content.ComponentName
+import android.content.SharedPreferences
 import java.io.File
 
 class Entry {
@@ -49,6 +50,107 @@ class Entry {
     fun countLabel() = "$count " + if (count == 1) "title" else "titles"
 
     fun folder(): Boolean = app == null && rom == null
+
+    fun hasScreenshots() = screenshots.isNotEmpty()
+
+    fun screenshotSnapshot() = screenshots.toList()
+
+    fun loadMedia(cover: File?, hero: File?, logo: File?, manual: File?, video: File?) {
+        this.cover = cover
+        this.hero = hero ?: screenshots.firstOrNull()
+        this.logo = logo
+        this.manual = manual
+        this.video = video
+        captureOriginalArtwork()
+    }
+
+    fun overrideArtwork(cover: File?, hero: File?) {
+        if (!originalsCaptured) captureOriginalArtwork()
+        this.cover = cover ?: originalCover
+        this.hero = hero ?: originalHero
+    }
+
+    /** Update the fallback even while a custom image is selected. */
+    fun mergeArtwork(
+        cover: File?,
+        hero: File?,
+        logo: File?,
+        canReplace: (File?) -> Boolean,
+    ): Boolean {
+        if (!originalsCaptured) captureOriginalArtwork()
+        var changed = false
+        if (cover != null && canReplace(originalCover)) {
+            originalCover = cover
+            changed = true
+        }
+        if (hero != null && canReplace(originalHero)) {
+            originalHero = hero
+            changed = true
+        }
+        if (logo != null && canReplace(this.logo)) this.logo = logo
+        return changed
+    }
+
+    fun setFolderTile(entries: Int, tile: Entry?) {
+        count = entries
+        cover = tile?.cover ?: tile?.hero
+        originalCover = tile?.originalCover ?: tile?.originalHero
+    }
+
+    fun setFolderBanner(picture: File?, fallback: File?, wash: File?, originalWash: File?) {
+        hero = picture
+        originalHero = fallback
+        ambient = wash
+        originalAmbient = originalWash
+        previews.clear()
+        previewFallbacks.clear()
+    }
+
+    fun hasPreview(file: File) = file == hero || file in previews
+
+    fun addPreview(file: File, fallback: File?) {
+        previews.add(file)
+        previewFallbacks.add(fallback)
+    }
+
+    fun previewAt(index: Int) = previews[index]
+
+    fun fallbackAt(index: Int) = previewFallbacks.getOrNull(index)
+
+    fun coverFallback() = originalCover?.takeIf { it != cover }
+
+    fun heroFallback() = originalHero?.takeIf { it != hero }
+
+    fun restorePreferences(prefs: SharedPreferences, favorite: Boolean) {
+        this.favorite = favorite
+        refreshPlayStats(prefs)
+        if (rom != null) {
+            hideLogo = prefs.getBoolean("hideLogo/$key", false)
+            lastPlayed = prefs.getLong("play/$key", 0L)
+        }
+    }
+
+    fun refreshPlayStats(prefs: SharedPreferences) {
+        playtime = PlaySession.playtime(this, prefs)
+        playCount = PlaySession.playCount(this, prefs)
+    }
+
+    internal val favoriteKey get() = if (rom != null) "star/rom:$key" else "star/$key"
+
+    fun setFavorite(prefs: SharedPreferences, enabled: Boolean) {
+        favorite = enabled
+        prefs.edit().putBoolean(favoriteKey, enabled).apply()
+    }
+
+    fun toggleLogo(prefs: SharedPreferences) {
+        hideLogo = !hideLogo
+        prefs.edit().putBoolean("hideLogo/$key", hideLogo).apply()
+    }
+
+    fun recordLaunch(prefs: SharedPreferences, now: Long) {
+        lastPlayed = now
+        prefs.edit().putLong("play/$key", now).apply()
+    }
 
     fun captureOriginalArtwork() {
         originalCover = cover

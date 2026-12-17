@@ -1,0 +1,68 @@
+package town.aly.kirakira
+
+import android.graphics.Canvas
+
+internal class PageItem(
+    val icon: String,
+    val label: String,
+    val toggle: Boolean? = null,
+    val value: String? = null,
+    val theme: Palette.Theme? = null,
+    val destination: Page? = null,
+    val detail: String? = null,
+    val select: () -> Unit,
+)
+
+/** Navigation and presentation shared by the settings list and both display panels. */
+internal interface PageModel {
+    val palette: Palette
+    val art: Artwork
+    val density: TileLayout.Density
+    val appearance: Palette.Mode
+    val lightTheme: Palette.Theme
+    val darkTheme: Palette.Theme
+    val buttons: ControllerButtons
+    val reading: Boolean
+    val updateStatus: String
+    val appVersion: String?
+    val account: String
+    val achievementStatus: String
+    val companionEnabled: Boolean
+    val dim: Boolean
+    fun scraperStatus(): String
+    fun screenshotFolder(): String
+    fun blocked(): Boolean
+    fun hasSecondDisplay(): Boolean
+    fun drawStatus(status: StatusBar, c: Canvas, width: Float)
+    fun back()
+    fun focus(position: Int)
+    fun activate(position: Int)
+    fun mode(mode: Palette.Mode)
+    fun density(density: TileLayout.Density)
+
+    val page: Page?
+    val index: Int
+    val parent: String
+    val gridPanel: PanelLayout
+    val layout: TileLayout
+    val items: List<PageItem>
+    val action: String
+
+    val selectedTheme: Palette.Theme
+        get() =
+            when (page) {
+                Page.LIGHT,
+                Page.DARK -> items.getOrNull(index)?.theme ?: palette.theme
+                Page.APPEARANCE -> items.getOrNull(index)?.theme ?: palette.theme
+                else -> palette.theme
+            }
+
+    val previewPage: Page
+        get() =
+            if (page == Page.SETTINGS) items.getOrNull(index)?.destination ?: Page.SETTINGS
+            else checkNotNull(page)
+
+    companion object {
+        const val GRID_SIZE_INDEX = 3
+    }
+}

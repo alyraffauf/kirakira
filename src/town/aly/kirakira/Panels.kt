@@ -4,30 +4,32 @@ import android.animation.ValueAnimator
 import android.app.*
 import android.content.*
 import android.graphics.*
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.provider.Settings
 import android.text.InputType
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
 import java.io.File
 import java.util.*
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
+import town.aly.kirakira.PanelStyle.decorate
+import town.aly.kirakira.PanelStyle.style
+import town.aly.kirakira.PanelStyle.surface
 
-class Panels(private val home: Home) {
+class Panels(private val home: Home) : PanelWindow(home) {
+    override val buttons get() = home.buttons
+
+    override fun play(item: Entry, session: SuspendedGame?) {
+        when {
+            session != null -> home.games.resumeSuspended(session)
+            item === home.browser.highlighted() -> home.launch()
+            else -> home.message("Library refreshed. Choose the game again.")
+        }
+    }
+
     // WindowManager.LayoutParams.TYPE_PRESENTATION is hidden; dialogs shown with the
     // Presentation's window context must use its matching window type.
-    private val colors = home.palette
-    private val type = Studio(home)
     private val WINDOW_TYPE_PRESENTATION = 2037
     private val stack = ArrayDeque<AlertDialog>()
     private var switcher: AlertDialog? = null
@@ -55,55 +57,10 @@ class Panels(private val home: Home) {
 
     private fun builder(ctx: Context): AlertDialog.Builder = AlertDialog.Builder(ctx, dialogTheme())
 
-    private fun hostMetrics(context: Context): Pair<Int, Int> {
-        val bounds =
-            context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
-        return bounds.width().coerceAtLeast(1) to bounds.height().coerceAtLeast(1)
-    }
-
-    private fun uiScale(context: Context): Float {
-        val (w, h) = hostMetrics(context)
-        return minOf(1f, w / 1920f, h / 1080f).coerceAtLeast(0.55f)
-    }
-
-    // A nearly square lower screen has room for full-size text. Reflow the content
-    // instead of fitting an entire 16:9 layout into the available width.
-    private fun panelScale(ctx: Context): Float {
-        val (w, h) = hostMetrics(ctx)
-        return minOf(1f, w / 1200f, h / 960f).coerceAtLeast(.55f)
-    }
-
-    private fun touchSize(ctx: Context) = Math.round(48 * ctx.resources.displayMetrics.density)
-
-    private fun panelText(ctx: Context, size: Int, scale: Float): Int =
-        Math.round(TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP,
-            size * scale / ctx.resources.displayMetrics.density,
-            ctx.resources.displayMetrics,
-        ))
-
-    private fun px(base: Int, scale: Float): Int = Math.round(base * scale).coerceAtLeast(1)
-
-    private fun px(base: Float, scale: Float): Float = base * scale
-
-    private fun boundWindow(
-        dialog: AlertDialog,
-        desiredW: Int,
-        desiredH: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
-    ) {
-        val window = dialog.window ?: return
-        val (metricsW, metricsH) = hostMetrics(dialog.context)
-        val maxW = (metricsW * 0.92f).toInt()
-        val maxH = (metricsH * 0.90f).toInt()
-        val w = if (desiredW > 0) minOf(desiredW, maxW) else desiredW
-        val h = if (desiredH > 0) minOf(desiredH, maxH) else desiredH
-        window.setLayout(w, h)
-    }
-
-    private fun showDialog(
-        onSecond: Boolean = home.hasSecondDisplay() && !home.isSwapped,
-        stackOnTop: Boolean = false,
-        onDismiss: (() -> Unit)? = null,
+    override fun showDialog(
+        onSecond: Boolean?,
+        stackOnTop: Boolean,
+        onDismiss: (() -> Unit)?,
         build: (AlertDialog.Builder) -> Unit,
     ): AlertDialog {
         home.bumpUiInteraction()
@@ -114,7 +71,8 @@ class Panels(private val home: Home) {
         if (!stackOnTop) {
             dismiss()
         }
-        val ctx = if (onSecond) home.secondContext() ?: home else home
+        val secondary = onSecond ?: (home.hasSecondDisplay() && !home.isSwapped)
+        val ctx = if (secondary) home.secondContext() ?: home else home
         val b = builder(ctx)
         build(b)
         val dialog = b.create()
@@ -179,7 +137,7 @@ class Panels(private val home: Home) {
         return dialog
     }
 
-    private fun handle(dialog: AlertDialog, code: Int, event: KeyEvent): Boolean {
+    override fun handle(dialog: AlertDialog, code: Int, event: KeyEvent): Boolean {
         if (
             home.isConfirm(code) &&
                 code != KeyEvent.KEYCODE_DPAD_CENTER &&
@@ -239,136 +197,6 @@ class Panels(private val home: Home) {
         }
     }
 
-    private data class Choice(
-        val icon: String,
-        val name: String,
-        val action: () -> Unit,
-        val active: Boolean = false,
-        val muted: Boolean = false,
-    )
-
-    private fun choices(
-        title: String,
-        options: List<Choice>,
-        initialSelection: Int = 0,
-        stackOnTop: Boolean = false,
-        description: String? = null,
-    ): AlertDialog {
-        val dialog =
-            showDialog(stackOnTop = stackOnTop) { b ->
-                val ctx = b.context
-                val scale = panelScale(ctx)
-                val adapter =
-                    object :
-                        ArrayAdapter<Choice>(
-                            ctx,
-                            android.R.layout.simple_list_item_1,
-                            options,
-                        ) {
-                        override fun getView(i: Int, view: View?, parent: ViewGroup): View {
-                            val row = super.getView(i, view, parent) as TextView
-                            val option = options[i]
-                            row.setText(option.name)
-                            row.contentDescription =
-                                if (option.active) "${option.name}, selected" else option.name
-                            row.typeface = type.bold
-                            row.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 40, scale).toFloat())
-                            row.setSingleLine(false)
-                            row.maxLines = 2
-                            row.ellipsize = android.text.TextUtils.TruncateAt.END
-                            row.setTextColor(
-                                if (option.muted && !option.active) colors.muted else colors.ink
-                            )
-                            row.minHeight = maxOf(touchSize(ctx), px(124, scale))
-                            row.setPadding(px(36, scale), 0, px(33, scale), 0)
-                            val tint = iconColor(option.icon)
-                            val bubbleTint =
-                                (tint and 0x00ffffff) or
-                                    (if (colors.dark) 0x2c000000 else 0x22000000)
-                            val bubble =
-                                GradientDrawable().apply {
-                                    shape = GradientDrawable.OVAL
-                                    setColor(bubbleTint)
-                                }
-                            val glyph =
-                                type.drawable(home, option.icon, tint, px(44, scale))
-                            val inset = px(12, scale)
-                            val box = px(68, scale)
-                            val icon =
-                                LayerDrawable(arrayOf(bubble, glyph)).apply {
-                                    setLayerInset(1, inset, inset, inset, inset)
-                                    setBounds(0, 0, box, box)
-                                }
-                            row.setCompoundDrawables(icon, null, null, null)
-                            row.compoundDrawablePadding = px(24, scale)
-                            return row
-                        }
-                    }
-                val name = text(title, panelText(ctx, 52, scale), colors.ink, type.heavy, ctx)
-                name.maxLines = 2
-                name.ellipsize = android.text.TextUtils.TruncateAt.END
-                name.setPadding(
-                    px(36, scale),
-                    px(22, scale),
-                    px(30, scale),
-                    px(23, scale),
-                )
-                name.isAccessibilityHeading = true
-                val header = column(ctx)
-                header.addView(name)
-                if (description != null) {
-                    val detail = text(description, panelText(ctx, 36, scale), colors.muted, type.regular, ctx)
-                    detail.setPadding(px(36, scale), 0, px(30, scale), px(24, scale))
-                    header.addView(detail)
-                }
-                b.setCustomTitle(header).setAdapter(adapter) { _, i ->
-                    if (i in options.indices) {
-                        home.main.post { options[i].action() }
-                    }
-                }
-            }
-        val scale = panelScale(dialog.context)
-        val rowHeight = maxOf(touchSize(dialog.context), px(124, scale))
-        val height = if (rowHeight * options.size > hostMetrics(dialog.context).second * .8f) {
-            hostMetrics(dialog.context).second
-        } else ViewGroup.LayoutParams.WRAP_CONTENT
-        boundWindow(dialog, px(1140, scale), height)
-        val list = dialog.listView
-        list.selector = surface(colors.selection, px(32, scale))
-        list.divider = null
-        list.scrollBarFadeDuration = 350
-        list.requestFocusFromTouch()
-        if (options.isNotEmpty()) list.setSelection(initialSelection.coerceIn(options.indices))
-        return dialog
-    }
-
-    private fun iconColor(name: String): Int {
-        return when (name) {
-            "heart",
-            "heart-fill",
-            "trash",
-            "minus-circle",
-            "link-break-bold",
-            "x-bold" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
-            "trophy",
-            "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
-            "timer-duotone" -> colors.accentInk
-            "folder-open",
-            "folder-simple-plus",
-            "push-pin",
-            "arrows-clockwise",
-            "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
-            "squares-four",
-            "monitor-play-duotone",
-            "sparkle-duotone",
-            "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
-            "game-controller",
-            "check-fat-duotone",
-            "arrows-out-cardinal" -> colors.color(0xff009878.toInt(), 0xff57ebbc.toInt())
-            else -> colors.muted
-        }
-    }
-
     // A rescan can replace the selection, close a system folder or clear tray focus.
     private fun shelfChoices(
         title: String,
@@ -393,15 +221,15 @@ class Panels(private val home: Home) {
     }
 
     private fun trayChoice(item: Entry): Choice {
-        val order = home.browser.shelf.order(Shelf.TRAY)
+        val order = home.browser.pinnedKeys()
         val pinned = order.contains(item.key)
         return Choice(
             if (pinned) "push-pin-slash" else "push-pin",
             if (pinned) "Unpin from tray" else "Pin to tray",
             {
                 if (pinned) {
-                    order.remove(item.key)
-                } else if (!home.browser.shelf.add(Shelf.TRAY, item.key)) {
+                    home.browser.unpin(item.key)
+                } else if (!home.browser.pin(item.key)) {
                     val slots = mutableListOf<Choice>()
                     for (key in order) {
                         val shortcut = home.browser.find(key)
@@ -410,7 +238,7 @@ class Panels(private val home: Home) {
                                 "swap",
                                 shortcut?.title ?: "Unavailable shortcut",
                                 {
-                                    order[order.indexOf(key)] = item.key
+                                    home.browser.replacePin(key, item.key)
                                     home.saveTray()
                                 },
                             )
@@ -422,14 +250,6 @@ class Panels(private val home: Home) {
                 home.saveTray()
             },
         )
-    }
-
-    private fun closeLabel(session: SuspendedGame): String {
-        if (!ShizukuBridge.isReadyCached()) return "Close or dismiss"
-        val label = if (session.isRom) "Close game" else "Close app"
-        val count = session.companionPackages.size
-        if (count == 0 || !NowPlaying.closeCompanionOnQuit(home.prefs)) return label
-        return "$label + $count companion " + if (count == 1) "app" else "apps"
     }
 
     fun organize() {
@@ -445,9 +265,9 @@ class Panels(private val home: Home) {
         val suspended = if (!item.folder()) home.nowPlaying.findByKey(item.key) else null
         if (suspended != null) {
             val resume = if (suspended.isRom) "Resume" else "Return to app"
-            actions.add(Choice("game-controller", resume, { home.resumeSuspended(suspended) }, active = true))
+            actions.add(Choice("game-controller", resume, { home.games.resumeSuspended(suspended) }, active = true))
             if (suspended.isRom) {
-                actions.add(Choice("arrows-clockwise", "Launch again", { home.launchFresh(item) }))
+                actions.add(Choice("arrows-clockwise", "Launch again", { home.games.launchFresh(item) }))
             }
             actions.add(
                 Choice(
@@ -633,7 +453,7 @@ class Panels(private val home: Home) {
         shelfChoices("${system.title} emulator", options, initial)
     }
 
-    private fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)? = null) {
+    override fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)?) {
         val system = item.system ?: return
         val pm = home.packageManager
         val entries =
@@ -699,7 +519,7 @@ class Panels(private val home: Home) {
                     "squares-four",
                     "Use as folder tile",
                     {
-                        b.shelf.setArtwork(b.tab, game.key)
+                        b.chooseFolderArt(game.key)
                         home.updateShelf(b.tab, game.key)
                         home.back()
                     },
@@ -708,7 +528,7 @@ class Panels(private val home: Home) {
                     "game-controller",
                     "Use as folder banner",
                     {
-                        b.shelf.setArtwork(b.tab, game.key, banner = true)
+                        b.chooseFolderArt(game.key, banner = true)
                         home.updateShelf(b.tab, game.key)
                         home.back()
                     },
@@ -717,7 +537,7 @@ class Panels(private val home: Home) {
                     "arrows-clockwise",
                     "Restore original artwork",
                     {
-                        b.shelf.setArtwork(b.tab, null)
+                        b.chooseFolderArt(null)
                         home.updateShelf(b.tab, game.key)
                         home.back()
                     },
@@ -733,7 +553,7 @@ class Panels(private val home: Home) {
         for (f in b.folders()) {
             if (
                 item.rom != null && item.system === f.system ||
-                    b.shelf.order(f.key).contains(item.key)
+                    b.contains(f.key, item)
             )
                 continue
             options.add(
@@ -741,7 +561,7 @@ class Panels(private val home: Home) {
                     "folder-open",
                     f.title,
                     {
-                        b.shelf.add(f.key, item.key)
+                        b.addToFolder(f.key, item)
                         home.updateShelf(b.tab, item.key)
                         home.message("Added to " + f.title)
                     },
@@ -805,7 +625,7 @@ class Panels(private val home: Home) {
                     )
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete folder") { _, _ ->
-                        home.browser.shelf.delete(folder.key)
+                        home.browser.deleteFolder(folder)
                         home.updateShelf(Shelf.HOME, "")
                     }
             }
@@ -846,37 +666,6 @@ class Panels(private val home: Home) {
         }
         query.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-    }
-
-    private fun text(
-        value: String,
-        size: Int,
-        color: Int,
-        face: Typeface,
-        ctx: Context = home,
-    ): TextView {
-        val line = TextView(ctx)
-        line.typeface = face
-        line.setTextColor(color)
-        line.setTextSize(TypedValue.COMPLEX_UNIT_PX, size.toFloat())
-        line.setText(value)
-        line.setLineSpacing(3f, 1.09f)
-        return line
-    }
-
-    private fun column(ctx: Context): LinearLayout {
-        val layout = LinearLayout(ctx)
-        layout.orientation = LinearLayout.VERTICAL
-        return layout
-    }
-
-    private fun findScrollView(view: View?): ScrollView? {
-        var current: ViewParent? = view?.parent
-        while (current != null) {
-            if (current is ScrollView) return current
-            current = current.parent
-        }
-        return null
     }
 
     fun screenshotFolder() {
@@ -936,1100 +725,6 @@ class Panels(private val home: Home) {
         }
         field.requestFocus()
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-    }
-
-    fun details(item: Entry) {
-        val system = requireNotNull(item.system)
-        val progress = home.achievements.progress(item)
-        val shots = item.screenshots.toList()
-        val dismissed = AtomicBoolean(false)
-        lateinit var scroll: ScrollView
-        lateinit var dialog: AlertDialog
-        val session = home.nowPlaying.findByKey(item.key)
-        lateinit var primaryButton: Button
-        val thumbViews = ArrayList<ImageView>(minOf(shots.size, MAX_STRIP_THUMBS))
-        var resolvedOnSecond = false
-
-        fun openViewer(startIndex: Int) {
-            if (shots.isEmpty() || !dialog.isShowing) return
-            val previous = dialog.currentFocus ?: primaryButton
-            screenshotViewer(item, shots, startIndex, resolvedOnSecond) {
-                if (dialog.isShowing) {
-                    dialog.window?.decorView?.post {
-                        if (dialog.isShowing) previous.requestFocusFromTouch()
-                    }
-                }
-            }
-        }
-
-        fun actionButton(
-            ctx: Context,
-            label: String,
-            tint: Int,
-            scale: Float,
-            description: String? = null,
-            weight: Float = 1f,
-            onClick: () -> Unit,
-        ): Button {
-            val btn = Button(ctx)
-            btn.text = label
-            if (description != null) btn.contentDescription = description
-            btn.isSingleLine = true
-            btn.ellipsize = TextUtils.TruncateAt.END
-            btn.layoutParams = LinearLayout.LayoutParams(0, -2, weight)
-            style(btn, tint, colors, type, scale)
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 40, scale).toFloat())
-            btn.minHeight = maxOf(touchSize(ctx), px(118, scale))
-            btn.setPadding(px(12, scale), 0, px(12, scale), 0)
-            btn.setOnClickListener { onClick() }
-            return btn
-        }
-
-        dialog =
-            showDialog(onDismiss = { dismissed.set(true) }) { b ->
-                val ctx = b.context
-                resolvedOnSecond = ctx.display?.displayId != home.display.displayId
-                thumbViews.clear()
-                val scale = panelScale(ctx)
-                val root = column(ctx)
-                val copy = column(ctx)
-                val inset = px(38, scale)
-                copy.setPadding(inset, px(28, scale), inset, px(24, scale))
-                val card = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
-                val coverSize = px(248, scale)
-                val image = ImageView(ctx)
-                image.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                image.scaleType = ImageView.ScaleType.FIT_CENTER
-                image.background = surface(colors.tile, px(26, scale))
-                image.clipToOutline = true
-                image.setImageBitmap(home.art.tile(item))
-                card.addView(image, coverSize, coverSize)
-                home.loader.execute {
-                    if (dismissed.get()) return@execute
-                    val cover = ImageFiles.decode(home.art.coverFile(item), 640) ?: return@execute
-                    if (dismissed.get()) {
-                        cover.recycle()
-                        return@execute
-                    }
-                    home.main.post {
-                        if (!dismissed.get() && image.isAttachedToWindow) {
-                            image.setImageBitmap(cover)
-                        } else {
-                            cover.recycle()
-                        }
-                    }
-                }
-                val heading = column(ctx)
-                heading.setPadding(inset, 0, 0, 0)
-                val accent = if (session != null) iconColor("game-controller") else colors.accentInk
-                val status = if (session != null) "●  Suspended  ·  " else ""
-                heading.addView(text(status + system.title, panelText(ctx, 33, scale), accent, type.bold, ctx))
-                heading.addView(
-                    text(item.title, panelText(ctx, 56, scale), colors.ink, type.heavy, ctx).apply {
-                        isAccessibilityHeading = true
-                        setPadding(0, px(6, scale), 0, px(10, scale))
-                    }
-                )
-                val playerLabel = session?.playerName?.takeIf { it.isNotBlank() }
-                    ?: Players.playerName(home, item, home.prefs)
-                heading.addView(text(playerLabel, panelText(ctx, 35, scale), colors.muted, type.bold, ctx))
-                card.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-                copy.addView(card)
-                val data = StringJoiner("    ")
-                if (!item.year().isEmpty()) {
-                    data.add(item.year())
-                }
-                if (!item.field("genre").isEmpty()) {
-                    data.add(item.field("genre"))
-                }
-                if (!item.field("players").isEmpty()) {
-                    val players = item.field("players")
-                    data.add(players + if (players == "1") " player" else " players")
-                }
-                try {
-                    val rating = item.field("rating").toFloat()
-                    if (rating > 0 && rating <= 1) {
-                        data.add("★ " + Math.round(rating * 100) + "%")
-                    }
-                } catch (_: NumberFormatException) {}
-                val playtimeMs = PlaySession.playtime(item, home.prefs)
-                val playCount = PlaySession.playCount(item, home.prefs)
-                val playSummary = PlaySession.formatPlayStats(playtimeMs, playCount)
-                if (playSummary.isNotEmpty()) {
-                    heading.addView(text(playSummary, panelText(ctx, 32, scale), colors.muted, type.regular, ctx))
-                }
-                if (data.length() > 0) {
-                    copy.addView(
-                        text(data.toString(), panelText(ctx, 33, scale), colors.muted, type.bold, ctx).apply {
-                            setPadding(0, px(28, scale), 0, px(22, scale))
-                        }
-                    )
-                }
-                if (item.field("desc").isNotEmpty()) {
-                    val body = text(item.field("desc"), panelText(ctx, 38, scale), colors.ink, type.regular, ctx)
-                    body.setPadding(0, px(12, scale), 0, px(24, scale))
-                    copy.addView(body)
-                }
-                val developer = item.field("developer")
-                val publisher = item.field("publisher")
-                if (developer.isNotEmpty()) {
-                    copy.addView(
-                        text("Developed by " + developer, panelText(ctx, 32, scale), colors.muted, type.bold, ctx)
-                    )
-                }
-                if (publisher.isNotEmpty() && publisher != developer) {
-                    copy.addView(
-                        text("Published by " + publisher, panelText(ctx, 32, scale), colors.muted, type.bold, ctx)
-                    )
-                }
-                if (shots.isNotEmpty()) {
-                    val headerText =
-                        if (shots.size == 1) "Screenshot" else "Screenshots  ·  ${shots.size}"
-                    val stripHeader =
-                        text(headerText, panelText(ctx, 34, scale), colors.muted, type.bold, ctx).apply {
-                            setPadding(0, px(26, scale), 0, px(12, scale))
-                            isAccessibilityHeading = true
-                        }
-                    copy.addView(stripHeader)
-                    val strip =
-                        LinearLayout(ctx).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            setPadding(0, px(2, scale), px(8, scale), px(12, scale))
-                        }
-                    val thumbW = px(236, scale)
-                    val thumbH = px(133, scale)
-                    val thumbRadius = px(18, scale)
-                    val thumbGap = px(16, scale)
-                    val thumbStroke = colors.hairline
-                    val stripCount = minOf(shots.size, MAX_STRIP_THUMBS)
-                    for (i in 0 until stripCount) {
-                        val file = shots[i]
-                        val thumbBg =
-                            surface(colors.tile, thumbRadius).apply {
-                                setStroke(px(2, scale), thumbStroke)
-                            }
-                        val thumb =
-                            ImageView(ctx).apply {
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                background = thumbBg
-                                clipToOutline = true
-                                isFocusable = false
-                                isFocusableInTouchMode = false
-                                isClickable = true
-                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                                contentDescription =
-                                    Screenshots.thumbnailDescription(
-                                        i,
-                                        shots.size,
-                                        Screenshots.caption(file),
-                                    )
-                                setOnClickListener { openViewer(i) }
-                            }
-                        val lp = LinearLayout.LayoutParams(thumbW, thumbH)
-                        if (i < stripCount - 1 || shots.size > stripCount) {
-                            lp.marginEnd = thumbGap
-                        }
-                        strip.addView(thumb, lp)
-                        thumbViews.add(thumb)
-                    }
-                    if (shots.size > stripCount) {
-                        val remaining = shots.size - stripCount
-                        val more =
-                            text("+$remaining more", panelText(ctx, 34, scale), colors.ink, type.bold, ctx).apply {
-                                gravity = Gravity.CENTER
-                                setPadding(px(24, scale), 0, px(24, scale), 0)
-                                background =
-                                    surface(colors.buttonSecondary, thumbRadius).apply {
-                                        setStroke(px(2, scale), thumbStroke)
-                                    }
-                                isFocusable = false
-                                isClickable = true
-                                contentDescription = "Open remaining $remaining screenshots"
-                                setOnClickListener { openViewer(stripCount) }
-                            }
-                        strip.addView(more, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, thumbH))
-                    }
-                    val stripScroll =
-                        HorizontalScrollView(ctx).apply {
-                            isHorizontalScrollBarEnabled = false
-                            isFocusable = false
-                            isFocusableInTouchMode = false
-                            setDefaultFocusHighlightEnabled(false)
-                            addView(strip)
-                        }
-                    copy.addView(
-                        stripScroll,
-                        LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ),
-                    )
-                }
-                scroll = ScrollView(ctx)
-                scroll.addView(copy)
-                scroll.isVerticalFadingEdgeEnabled = true
-                scroll.setFadingEdgeLength(px(38, scale))
-                scroll.setDefaultFocusHighlightEnabled(false)
-                scroll.setFocusable(false)
-                scroll.setVerticalScrollBarEnabled(true)
-                root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-                root.addView(View(ctx).apply { setBackgroundColor(colors.hairline) }, -1, px(2, scale))
-                val bar = LinearLayout(ctx).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(px(14, scale), px(22, scale), px(14, scale), px(12, scale))
-                }
-                val primary = if (session != null) "Resume" else "Play"
-                primaryButton =
-                    actionButton(ctx, primary, colors.buttonPrimary, scale) {
-                        dialog.dismiss()
-                        if (session != null) {
-                            home.resumeSuspended(session)
-                        } else if (item === home.browser.highlighted()) {
-                            home.launch()
-                        } else {
-                            home.message("Library refreshed. Choose the game again.")
-                        }
-                    }
-                bar.addView(primaryButton)
-                if (shots.isNotEmpty()) {
-                    val label = if (shots.size == 1) "Screenshot" else "Screenshots"
-                    bar.addView(
-                        actionButton(
-                            ctx,
-                            label,
-                            colors.buttonSecondary,
-                            scale,
-                            description = "Screenshots, ${shots.size} available",
-                            weight = 1.45f,
-                        ) {
-                            openViewer(0)
-                        }
-                    )
-                }
-                val extras = buildList {
-                    if (progress.isNotEmpty()) {
-                        add(Choice("trophy", "Achievements  $progress", { badges(item, progress) }))
-                    }
-                    if (system.hasPlayers()) {
-                        add(Choice("game-controller", "Change emulator", {
-                            chooseGameEmulator(item) { details(item) }
-                        }))
-                    }
-                    if (session != null) {
-                        if (isEmpty()) add(Choice("arrow-left-bold", "Back", {}))
-                        add(Choice("x-bold", closeLabel(session), {
-                            dialog.dismiss()
-                            home.quickKill(session)
-                        }))
-                    }
-                }
-                if (extras.isNotEmpty()) {
-                    bar.addView(actionButton(ctx, "Options", colors.buttonSecondary, scale) {
-                        choices(item.title, extras, stackOnTop = true)
-                    })
-                }
-                bar.addView(actionButton(ctx, "Back", colors.buttonSecondary, scale) { dialog.dismiss() })
-                root.addView(
-                    bar,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-                b.setView(root)
-            }
-        val scale = panelScale(dialog.context)
-        boundWindow(dialog, px(1500, scale), px(980, scale))
-        if (thumbViews.isNotEmpty()) {
-            val thumbMax = px(320, scale).coerceIn(192, 360)
-            home.loader.execute {
-                for (i in thumbViews.indices) {
-                    if (dismissed.get()) break
-                    val bmp = ImageFiles.decode(shots[i], thumbMax, lowRam = true) ?: continue
-                    if (dismissed.get()) {
-                        bmp.recycle()
-                        break
-                    }
-                    val target = thumbViews[i]
-                    home.main.post {
-                        if (!dismissed.get() && target.isAttachedToWindow) {
-                            target.setImageBitmap(bmp)
-                        } else {
-                            bmp.recycle()
-                        }
-                    }
-                }
-            }
-        }
-        primaryButton.post { if (dialog.isShowing) primaryButton.requestFocusFromTouch() }
-        dialog.setOnKeyListener { _, code, event ->
-            when {
-                code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    // Forwarded stick events skip ViewRoot's directional focus search.
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        val direction = if (code == KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
-                        val current = dialog.currentFocus ?: primaryButton
-                        current.focusSearch(direction)?.requestFocusFromTouch()
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        scroll.isSmoothScrollingEnabled = ValueAnimator.areAnimatorsEnabled()
-                        scroll.arrowScroll(if (code == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN)
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_BUTTON_Y -> {
-                    if (system.hasPlayers()) {
-                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                            chooseGameEmulator(item) { details(item) }
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                else -> handle(dialog, code, event)
-            }
-        }
-    }
-
-    private fun screenshotViewer(
-        item: Entry,
-        shots: List<File>,
-        initialIndex: Int,
-        onSecond: Boolean,
-        onClosed: () -> Unit,
-    ) {
-        if (shots.isEmpty()) return
-        var index = initialIndex.coerceIn(shots.indices)
-        val closed = AtomicBoolean(false)
-        val generation = AtomicInteger(0)
-        lateinit var dialog: AlertDialog
-        lateinit var captionView: TextView
-        lateinit var counterView: TextView
-        lateinit var stageImage: ImageView
-        lateinit var statusView: TextView
-        val dotViews = ArrayList<View>()
-        val viewerInk = 0xfff5f7fb.toInt()
-        val viewerMuted = 0xffb4bccb.toInt()
-
-        fun circleIconButton(
-            ctx: Context,
-            icon: android.graphics.drawable.Drawable,
-            size: Int,
-            glyphSize: Int,
-            fill: Int,
-            pressedFill: Int,
-            description: String,
-            onClick: () -> Unit,
-        ): ImageButton {
-            val states = StateListDrawable()
-            states.addState(intArrayOf(android.R.attr.state_pressed), surface(pressedFill, size))
-            states.addState(intArrayOf(android.R.attr.state_focused), surface(colors.buttonFocus, size))
-            states.addState(
-                intArrayOf(),
-                surface(fill, size).apply { setStroke(2, 0x38ffffff) },
-            )
-            val pad = ((size - glyphSize) / 2).coerceAtLeast(0)
-            return ImageButton(ctx).apply {
-                background = states
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(pad, pad, pad, pad)
-                setImageDrawable(icon)
-                contentDescription = description
-                isFocusable = false
-                setDefaultFocusHighlightEnabled(false)
-                setOnClickListener { onClick() }
-            }
-        }
-
-        var loadForCurrent: (() -> Unit)? = null
-
-        fun step(delta: Int) {
-            if (shots.size <= 1) return
-            index = Screenshots.stepIndex(index, delta, shots.size)
-            loadForCurrent?.invoke()
-        }
-
-        dialog =
-            showDialog(
-                onSecond = onSecond,
-                stackOnTop = true,
-                onDismiss = {
-                    closed.set(true)
-                    generation.incrementAndGet()
-                    onClosed()
-                },
-            ) { b ->
-                val ctx = b.context
-                val scale = panelScale(ctx)
-                val root =
-                    column(ctx).apply {
-                        setPadding(px(28, scale), px(22, scale), px(28, scale), px(20, scale))
-                        // AlertDialog measures custom content at wrap_content. Give the swipe
-                        // surface the available height even for a small handheld screenshot.
-                        minimumHeight = (hostMetrics(ctx).second * .94f).toInt()
-                        accessibilityPaneTitle = "Screenshot viewer, ${item.title}"
-                    }
-
-                val topBar =
-                    LinearLayout(ctx).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(px(8, scale), 0, px(4, scale), px(14, scale))
-                    }
-                val titleCol = column(ctx)
-                val titleView =
-                    text(item.title, px(36, scale), viewerInk, type.heavy, ctx).apply {
-                        isSingleLine = true
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
-                captionView =
-                    text("", px(27, scale), viewerMuted, type.bold, ctx).apply {
-                        isSingleLine = true
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
-                titleCol.addView(titleView)
-                titleCol.addView(captionView)
-                topBar.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-                counterView =
-                    text("", px(29, scale), viewerInk, type.bold, ctx).apply {
-                        background = surface(0x28ffffff, px(999, scale))
-                        setPadding(px(22, scale), px(10, scale), px(22, scale), px(10, scale))
-                    }
-                val counterLp =
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply {
-                        marginStart = px(16, scale)
-                        marginEnd = px(14, scale)
-                    }
-                topBar.addView(counterView, counterLp)
-
-                val closeSize = px(72, scale)
-                val closeGlyph = px(32, scale)
-                val closeBtn =
-                    circleIconButton(
-                        ctx,
-                        type.drawable(home, "x-bold", viewerInk, closeGlyph),
-                        closeSize,
-                        closeGlyph,
-                        0x28ffffff,
-                        0x52ffffff,
-                        "Close screenshot viewer",
-                    ) {
-                        dialog.dismiss()
-                    }
-                topBar.addView(closeBtn, LinearLayout.LayoutParams(closeSize, closeSize))
-                root.addView(
-                    topBar,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-
-                val stage = FrameLayout(ctx)
-                stageImage =
-                    ImageView(ctx).apply {
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                        setPadding(px(12, scale), px(6, scale), px(12, scale), px(6, scale))
-                    }
-                stage.addView(
-                    stageImage,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    ),
-                )
-                statusView =
-                    text("Loading…", px(30, scale), viewerMuted, type.bold, ctx).apply {
-                        gravity = Gravity.CENTER
-                    }
-                stage.addView(
-                    statusView,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.CENTER,
-                    ),
-                )
-
-                val gestures =
-                    GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
-                        private var advanced = false
-                        private val slop = ViewConfiguration.get(ctx).scaledPagingTouchSlop
-
-                        override fun onDown(e: MotionEvent): Boolean {
-                            advanced = false
-                            return true
-                        }
-
-                        override fun onScroll(
-                            first: MotionEvent?,
-                            last: MotionEvent,
-                            distanceX: Float,
-                            distanceY: Float,
-                        ): Boolean {
-                            if (first == null || advanced || shots.size < 2) return false
-                            val dx = last.x - first.x
-                            if (abs(dx) <= maxOf(slop.toFloat(), abs(last.y - first.y))) return false
-                            advanced = true
-                            step(if (dx < 0f) 1 else -1)
-                            return true
-                        }
-
-                        override fun onSingleTapUp(e: MotionEvent): Boolean {
-                            dialog.dismiss()
-                            return true
-                        }
-
-                        override fun onFling(
-                            first: MotionEvent?,
-                            last: MotionEvent,
-                            velocityX: Float,
-                            velocityY: Float,
-                        ): Boolean {
-                            if (advanced || shots.size < 2 || abs(velocityX) <= abs(velocityY)) return false
-                            step(if (velocityX < 0f) 1 else -1)
-                            return true
-                        }
-                    })
-                stage.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
-
-                if (shots.size > 1) {
-                    val navSize = px(82, scale)
-                    val navGlyph = px(38, scale)
-                    val navMargin = px(12, scale)
-                    val prevBtn =
-                        circleIconButton(
-                            ctx,
-                            type.drawable(home, "caret-left-bold", viewerInk, navGlyph),
-                            navSize,
-                            navGlyph,
-                            0x66121620,
-                            0x99262d3d.toInt(),
-                            "Previous screenshot",
-                        ) {
-                            step(-1)
-                        }
-                    stage.addView(
-                        prevBtn,
-                        FrameLayout.LayoutParams(navSize, navSize, Gravity.START or Gravity.CENTER_VERTICAL).apply {
-                            marginStart = navMargin
-                        },
-                    )
-                    val nextBtn =
-                        circleIconButton(
-                            ctx,
-                            type.drawable(home, "caret-right-bold", viewerInk, navGlyph),
-                            navSize,
-                            navGlyph,
-                            0x66121620,
-                            0x99262d3d.toInt(),
-                            "Next screenshot",
-                        ) {
-                            step(1)
-                        }
-                    stage.addView(
-                        nextBtn,
-                        FrameLayout.LayoutParams(navSize, navSize, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                            marginEnd = navMargin
-                        },
-                    )
-                }
-
-                root.addView(
-                    stage,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
-                )
-
-                val bottomBar =
-                    LinearLayout(ctx).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER
-                        setPadding(0, px(14, scale), 0, px(2, scale))
-                    }
-                if (shots.size in 2..12) {
-                    val dotSize = px(12, scale)
-                    val dotGap = px(10, scale)
-                    for (i in shots.indices) {
-                        val dot =
-                            View(ctx).apply {
-                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                            }
-                        val lp = LinearLayout.LayoutParams(dotSize, dotSize)
-                        lp.marginEnd = if (i < shots.lastIndex) dotGap else px(24, scale)
-                        bottomBar.addView(dot, lp)
-                        dotViews.add(dot)
-                    }
-                }
-                val cancelLabel = home.buttons.cancel.name
-                val hint =
-                    if (shots.size > 1) "◀ ▶  Switch    ·    $cancelLabel  Close"
-                    else "$cancelLabel  Close"
-                bottomBar.addView(
-                    text(hint, px(26, scale), viewerMuted, type.bold, ctx).apply {
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    }
-                )
-                root.addView(
-                    bottomBar,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-                b.setView(root)
-            }
-
-        val scale = panelScale(dialog.context)
-        val (metricsW, metricsH) = hostMetrics(dialog.context)
-        dialog.window?.let { window ->
-            window.setLayout((metricsW * 0.96f).toInt(), (metricsH * 0.94f).toInt())
-            val frame = surface(0xf50c0f16.toInt(), px(34, scale))
-            frame.setStroke(px(2, scale), 0x38ffffff)
-            window.setBackgroundDrawable(frame)
-            window.setDimAmount(0.84f)
-        }
-
-        val maxDecode = maxOf(metricsW, metricsH).coerceIn(1024, 1920)
-        loadForCurrent = {
-            val reqIndex = index
-            val reqGen = generation.incrementAndGet()
-            val file = shots[reqIndex]
-            val cap = Screenshots.caption(file)
-            captionView.text = cap
-            counterView.text = Screenshots.counter(reqIndex, shots.size)
-            counterView.contentDescription = "Screenshot ${reqIndex + 1} of ${shots.size}"
-            stageImage.contentDescription =
-                Screenshots.viewerDescription(item.title, reqIndex, shots.size, cap)
-            for (i in dotViews.indices) {
-                val active = i == reqIndex
-                dotViews[i].background =
-                    surface(if (active) colors.accent else 0x4cffffff, px(99, scale))
-            }
-            statusView.text = "Loading…"
-            statusView.visibility = View.VISIBLE
-            home.loader.execute {
-                if (closed.get() || generation.get() != reqGen) return@execute
-                val bmp = ImageFiles.decode(file, maxDecode, lowRam = false)
-                if (closed.get() || generation.get() != reqGen) {
-                    bmp?.recycle()
-                    return@execute
-                }
-                home.main.post {
-                    if (closed.get() || generation.get() != reqGen || !dialog.isShowing) {
-                        bmp?.recycle()
-                        return@post
-                    }
-                    if (bmp != null) {
-                        stageImage.setImageBitmap(bmp)
-                        statusView.visibility = View.GONE
-                    } else {
-                        stageImage.setImageDrawable(null)
-                        statusView.text = "Could not load screenshot"
-                        statusView.visibility = View.VISIBLE
-                    }
-                }
-            }
-        }
-        loadForCurrent?.invoke()
-
-        dialog.setOnKeyListener { _, code, event ->
-            when {
-                code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_BUTTON_L1 -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
-                        step(-1)
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_BUTTON_R1 -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
-                        step(1)
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
-                        step(-1)
-                    }
-                    true
-                }
-                code == KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && shots.size > 1) {
-                        step(1)
-                    }
-                    true
-                }
-                home.isCancel(code) &&
-                    code != KeyEvent.KEYCODE_BACK &&
-                    code != KeyEvent.KEYCODE_ESCAPE -> {
-                    if (event.action == KeyEvent.ACTION_UP) {
-                        dialog.dismiss()
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun badges(game: Entry, progress: String) {
-        val list =
-            showDialog(stackOnTop = true) { b ->
-                b.setTitle(game.title + "    " + progress)
-                    .setMessage("Getting achievements…")
-                    .setPositiveButton("Done", null)
-            }
-        val scale = uiScale(list.context)
-        boundWindow(list, px(1440, scale), px(932, scale))
-        val scrollStep = px(180, scale)
-        list.setOnKeyListener { _, code, event ->
-            when (code) {
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        val scroller =
-                            findScrollView(list.findViewById<TextView>(android.R.id.message))
-                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
-                        if (ValueAnimator.areAnimatorsEnabled()) {
-                            scroller?.smoothScrollBy(0, dy)
-                        } else {
-                            scroller?.scrollBy(0, dy)
-                        }
-                    }
-                    true
-                }
-                else -> handle(list, code, event)
-            }
-        }
-        home.achievements.list(
-            game,
-            { rows ->
-                if (!list.isShowing) return@list
-                list.setMessage(badgeLabels(rows, colors))
-            },
-        )
-    }
-
-    fun activityLog() {
-        val summary = ActivityLog.summarize(home.prefs, home.browser.index)
-        val nowMs = System.currentTimeMillis()
-        lateinit var scroll: ScrollView
-        val dialog =
-            showDialog { b ->
-                val ctx = b.context
-                val scale = uiScale(ctx)
-
-                val heading = text("Activity log", px(43, scale), colors.ink, type.heavy, ctx)
-                heading.isAccessibilityHeading = true
-                heading.setPadding(px(36, scale), px(24, scale), px(36, scale), px(18, scale))
-                heading.setCompoundDrawablesRelative(
-                    type.drawable(home, "timer-duotone", colors.accentInk, px(48, scale)),
-                    null,
-                    null,
-                    null,
-                )
-                heading.compoundDrawablePadding = px(20, scale)
-
-                val body = column(ctx)
-                body.setPadding(px(32, scale), px(6, scale), px(32, scale), px(20, scale))
-
-                // Summary totals strip: Total time · Games played · Sessions
-                val statsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-                fun statCard(value: String, caption: String, accentValue: Boolean, gapStart: Boolean) {
-                    val card =
-                        column(ctx).apply {
-                            gravity = Gravity.CENTER
-                            background =
-                                surface(colors.tile, px(24, scale)).apply {
-                                    setStroke(px(2, scale), this@Panels.colors.hairline)
-                                }
-                            setPadding(px(20, scale), px(22, scale), px(20, scale), px(20, scale))
-                            isScreenReaderFocusable = true
-                            contentDescription = "$caption: $value"
-                        }
-                    val v =
-                        text(
-                            value,
-                            px(42, scale),
-                            if (accentValue) colors.accentInk else colors.ink,
-                            type.heavy,
-                            ctx,
-                        )
-                    v.gravity = Gravity.CENTER
-                    v.maxLines = 1
-                    v.ellipsize = android.text.TextUtils.TruncateAt.END
-                    val c = text(caption, px(26, scale), colors.muted, type.bold, ctx)
-                    c.gravity = Gravity.CENTER
-                    c.maxLines = 1
-                    c.ellipsize = android.text.TextUtils.TruncateAt.END
-                    c.setPadding(0, px(6, scale), 0, 0)
-                    card.addView(v)
-                    card.addView(c)
-                    val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    if (gapStart) lp.marginStart = px(16, scale)
-                    statsRow.addView(card, lp)
-                }
-
-                val totalTimeText =
-                    if (summary.totalPlaytimeMs > 0L) {
-                        PlaySession.formatPlaytime(summary.totalPlaytimeMs)
-                    } else {
-                        "0m"
-                    }
-                statCard(totalTimeText, "Total time", accentValue = true, gapStart = false)
-                statCard(
-                    summary.gamesPlayed.toString(),
-                    if (summary.gamesPlayed == 1) "Game played" else "Games played",
-                    accentValue = false,
-                    gapStart = true,
-                )
-                statCard(
-                    summary.totalSessions.toString(),
-                    if (summary.totalSessions == 1) "Session" else "Sessions",
-                    accentValue = false,
-                    gapStart = true,
-                )
-                body.addView(
-                    statsRow,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-
-                fun addSectionTitle(label: String) {
-                    val header = text(label, px(34, scale), colors.ink, type.heavy, ctx)
-                    header.isAccessibilityHeading = true
-                    header.setPadding(px(6, scale), px(30, scale), px(6, scale), px(12, scale))
-                    body.addView(header)
-                }
-
-                fun addEntryRow(
-                    primary: String,
-                    secondary: String,
-                    rightPrimary: String,
-                    rightSecondary: String,
-                    accentRight: Boolean,
-                    description: String,
-                ) {
-                    val row =
-                        LinearLayout(ctx).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            background =
-                                surface(colors.tile, px(22, scale)).apply {
-                                    setStroke(px(2, scale), this@Panels.colors.hairline)
-                                }
-                            setPadding(px(26, scale), px(18, scale), px(26, scale), px(18, scale))
-                            isScreenReaderFocusable = true
-                            contentDescription = description
-                        }
-                    val leftCol = column(ctx)
-                    val titleView = text(primary, px(31, scale), colors.ink, type.bold, ctx)
-                    titleView.maxLines = 1
-                    titleView.ellipsize = android.text.TextUtils.TruncateAt.END
-                    leftCol.addView(titleView)
-                    if (secondary.isNotEmpty()) {
-                        val subView = text(secondary, px(25, scale), colors.muted, type.regular, ctx)
-                        subView.maxLines = 1
-                        subView.ellipsize = android.text.TextUtils.TruncateAt.END
-                        subView.setPadding(0, px(4, scale), 0, 0)
-                        leftCol.addView(subView)
-                    }
-                    val leftLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    leftLp.marginEnd = px(20, scale)
-                    row.addView(leftCol, leftLp)
-
-                    val rightCol = column(ctx).apply { gravity = Gravity.END }
-                    val rpView =
-                        text(
-                            rightPrimary,
-                            px(31, scale),
-                            if (accentRight) colors.accentInk else colors.ink,
-                            type.heavy,
-                            ctx,
-                        )
-                    rpView.gravity = Gravity.END
-                    rpView.maxLines = 1
-                    rightCol.addView(rpView)
-                    if (rightSecondary.isNotEmpty()) {
-                        val rsView =
-                            text(rightSecondary, px(24, scale), colors.muted, type.regular, ctx)
-                        rsView.gravity = Gravity.END
-                        rsView.maxLines = 1
-                        rsView.setPadding(0, px(4, scale), 0, 0)
-                        rightCol.addView(rsView)
-                    }
-                    row.addView(
-                        rightCol,
-                        LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ),
-                    )
-                    val rowLp =
-                        LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        )
-                    rowLp.bottomMargin = px(12, scale)
-                    body.addView(row, rowLp)
-                }
-
-                if (summary.mostPlayed.isEmpty() && summary.recentSessions.isEmpty()) {
-                    val empty =
-                        text(
-                            "No play sessions recorded yet. Launch any game or app to start" +
-                                " tracking your playtime.",
-                            px(32, scale),
-                            colors.muted,
-                            type.regular,
-                            ctx,
-                        )
-                    empty.gravity = Gravity.CENTER
-                    empty.setPadding(px(28, scale), px(54, scale), px(28, scale), px(42, scale))
-                    body.addView(empty)
-                } else {
-                    if (summary.mostPlayed.isNotEmpty()) {
-                        addSectionTitle("Most played")
-                        val topLimit = 15
-                        for ((i, stat) in summary.mostPlayed.take(topLimit).withIndex()) {
-                            val timeLabel =
-                                if (stat.playtimeMs > 0L) PlaySession.formatPlaytime(stat.playtimeMs)
-                                else "<1m"
-                            val countLabel =
-                                when (stat.playCount) {
-                                    0 -> ""
-                                    1 -> "1 session"
-                                    else -> "${stat.playCount} sessions"
-                                }
-                            val desc =
-                                buildString {
-                                    append("${i + 1}. ${stat.title}")
-                                    if (stat.system.isNotEmpty()) append(", ${stat.system}")
-                                    append(", $timeLabel")
-                                    if (countLabel.isNotEmpty()) append(", $countLabel")
-                                }
-                            addEntryRow(
-                                primary = stat.title,
-                                secondary = stat.system,
-                                rightPrimary = timeLabel,
-                                rightSecondary = countLabel,
-                                accentRight = true,
-                                description = desc,
-                            )
-                        }
-                        if (summary.mostPlayed.size > topLimit) {
-                            val extra = summary.mostPlayed.size - topLimit
-                            val more =
-                                text(
-                                    "+ $extra more ${if (extra == 1) "title" else "titles"}",
-                                    px(26, scale),
-                                    colors.muted,
-                                    type.bold,
-                                    ctx,
-                                )
-                            more.setPadding(px(8, scale), px(4, scale), px(8, scale), px(8, scale))
-                            body.addView(more)
-                        }
-                    }
-
-                    if (summary.recentSessions.isNotEmpty()) {
-                        addSectionTitle("Recent sessions")
-                        val recentLimit = 50
-                        for (session in summary.recentSessions.take(recentLimit)) {
-                            val whenText = ActivityLog.formatSessionTime(session.startedAt, nowMs)
-                            val sub =
-                                listOf(whenText, session.system)
-                                    .filter { it.isNotEmpty() }
-                                    .joinToString("  ·  ")
-                            val dur = PlaySession.formatPlaytime(session.durationMs)
-                            val desc =
-                                buildString {
-                                    append(session.title)
-                                    if (sub.isNotEmpty()) append(", $sub")
-                                    append(", $dur")
-                                }
-                            addEntryRow(
-                                primary = session.title,
-                                secondary = sub,
-                                rightPrimary = dur,
-                                rightSecondary = "",
-                                accentRight = false,
-                                description = desc,
-                            )
-                        }
-                    }
-                }
-
-                scroll = ScrollView(ctx)
-                scroll.addView(body)
-                scroll.setDefaultFocusHighlightEnabled(false)
-                scroll.setFocusable(false)
-                scroll.setVerticalScrollBarEnabled(true)
-
-                b.setCustomTitle(heading)
-                    .setView(scroll)
-                    .setPositiveButton("Close", null)
-            }
-
-        val scale = uiScale(dialog.context)
-        val hasActivity = summary.mostPlayed.isNotEmpty() || summary.recentSessions.isNotEmpty()
-        boundWindow(
-            dialog,
-            px(1480, scale),
-            if (hasActivity) px(920, scale) else ViewGroup.LayoutParams.WRAP_CONTENT,
-        )
-        val closeButton = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        closeButton?.post { if (dialog.isShowing) closeButton.requestFocusFromTouch() }
-        val scrollStep = px(180, scale)
-        val pageStep = px(480, scale)
-        dialog.setOnKeyListener { _, code, event ->
-            when (code) {
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
-                        if (ValueAnimator.areAnimatorsEnabled()) {
-                            scroll.smoothScrollBy(0, dy)
-                        } else {
-                            scroll.scrollBy(0, dy)
-                        }
-                    }
-                    true
-                }
-                KeyEvent.KEYCODE_BUTTON_L1,
-                KeyEvent.KEYCODE_BUTTON_L2,
-                KeyEvent.KEYCODE_PAGE_UP,
-                KeyEvent.KEYCODE_BUTTON_R1,
-                KeyEvent.KEYCODE_BUTTON_R2,
-                KeyEvent.KEYCODE_PAGE_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        val up =
-                            code == KeyEvent.KEYCODE_BUTTON_L1 ||
-                                code == KeyEvent.KEYCODE_BUTTON_L2 ||
-                                code == KeyEvent.KEYCODE_PAGE_UP
-                        val dy = if (up) -pageStep else pageStep
-                        if (ValueAnimator.areAnimatorsEnabled()) {
-                            scroll.smoothScrollBy(0, dy)
-                        } else {
-                            scroll.scrollBy(0, dy)
-                        }
-                    }
-                    true
-                }
-                else -> handle(dialog, code, event)
-            }
-        }
     }
 
     fun updateAvailable(current: UpdateCheck.SemVer, release: UpdateCheck.Release) {
@@ -2392,101 +1087,6 @@ class Panels(private val home: Home) {
         )
     }
 
-    companion object {
-        private const val MAX_STRIP_THUMBS = 24
-
-        internal fun surface(tint: Int, radius: Int): GradientDrawable {
-            val shape = GradientDrawable()
-            shape.setColor(tint)
-            shape.setCornerRadius(radius.toFloat())
-            return shape
-        }
-
-        internal fun style(
-            button: Button?,
-            tint: Int,
-            colors: Palette,
-            type: Studio,
-            scale: Float = 1f,
-        ) {
-            if (button == null) return
-            val s = scale.coerceAtLeast(0.55f)
-            button.typeface = type.bold
-            button.setTextColor(colors.ink)
-            button.setAllCaps(false)
-            button.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f * s)
-            val states = StateListDrawable()
-            states.addState(
-                intArrayOf(android.R.attr.state_pressed),
-                surface(colors.buttonPress, 999),
-            )
-            states.addState(
-                intArrayOf(android.R.attr.state_focused),
-                surface(colors.buttonFocus, 999),
-            )
-            states.addState(intArrayOf(), surface(tint, 999))
-            button.background = states
-            val hPad = Math.round(44 * s).coerceAtLeast(16)
-            val vPad = Math.round(16 * s).coerceAtLeast(8)
-            button.setPadding(hPad, vPad, hPad, vPad)
-            button.minimumWidth = Math.round(176 * s).coerceAtLeast(96)
-            val hMargin = Math.round(10 * s).coerceAtLeast(4)
-            val vMargin = Math.round(4 * s).coerceAtLeast(2)
-            (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(
-                hMargin,
-                vMargin,
-                hMargin,
-                vMargin,
-            )
-            (button.parent as? View)?.setDefaultFocusHighlightEnabled(false)
-            button.setDefaultFocusHighlightEnabled(false)
-        }
-
-        fun decorate(
-            dialog: AlertDialog,
-            colors: Palette,
-            type: Studio,
-            scale: Float = 1f,
-        ) {
-            val window = dialog.window ?: return
-            val s = scale.coerceAtLeast(0.55f)
-            val panel = surface(colors.panel, Math.round(54 * s).coerceAtLeast(24))
-            panel.setStroke(Math.round(3 * s).coerceAtLeast(2), colors.color(Color.WHITE, 0x34ffffff))
-            val hPad = Math.round(28 * s).coerceAtLeast(12)
-            val topPad = Math.round(20 * s).coerceAtLeast(10)
-            val botPad = Math.round(22 * s).coerceAtLeast(10)
-            panel.setPadding(hPad, topPad, hPad, botPad)
-            window.setBackgroundDrawable(panel)
-            window.setDimAmount(.38f)
-            style(dialog.getButton(-1), colors.buttonPrimary, colors, type, s)
-            style(dialog.getButton(-2), colors.buttonSecondary, colors, type, s)
-            style(dialog.getButton(-3), colors.buttonSecondary, colors, type, s)
-            val description = dialog.findViewById<TextView>(android.R.id.message)
-            if (description != null) {
-                description.setTextColor(colors.ink)
-                description.setLineSpacing(3f * s, 1.07f)
-                description.typeface = type.regular
-                description.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f * s)
-            }
-        }
-
-        fun badgeLabels(rows: String, colors: Palette): SpannableString {
-            val labels = SpannableString(rows)
-            var start = 0
-            while (start < rows.length) {
-                val end = rows.indexOf('\n', start)
-                if (end < 0) break
-                val ink = if (rows[start] == '✓') colors.accentInk else colors.ink
-                labels.setSpan(ForegroundColorSpan(ink), start, end, 0)
-                labels.setSpan(StyleSpan(Typeface.BOLD), start, end, 0)
-                val next = rows.indexOf("\n\n", end)
-                if (next < 0) break
-                start = next + 2
-            }
-            return labels
-        }
-    }
-
     private fun loadBackdrop(key: String, ready: (Bitmap) -> Unit) {
         if (!home.browser.loaded()) return
         val entry = home.browser.find(key) ?: return
@@ -2679,7 +1279,7 @@ class Panels(private val home: Home) {
                 list.setOnItemClickListener { _, _, position, _ ->
                     if (position in sessions.indices) {
                         dialog.dismiss()
-                        home.resumeSuspended(sessions[position])
+                        home.games.resumeSuspended(sessions[position])
                     }
                 }
                 list.setOnItemLongClickListener { _, _, position, _ ->
@@ -2768,12 +1368,12 @@ class Panels(private val home: Home) {
         val options = buildList {
             add(Choice("game-controller", if (session.isRom) "Resume" else "Return to app", {
                 parent.dismiss()
-                home.resumeSuspended(session)
+                home.games.resumeSuspended(session)
             }))
             if (liveEntry != null && session.isRom) {
                 add(Choice("arrows-clockwise", "Launch again", {
                     parent.dismiss()
-                    home.launchFresh(liveEntry)
+                    home.games.launchFresh(liveEntry)
                 }))
             }
             if (enhanced) {
@@ -2785,7 +1385,7 @@ class Panels(private val home: Home) {
                 }))
                 add(Choice("minus-circle", "Dismiss from Now playing", {
                     parent.dismiss()
-                    home.dismissSuspended(session.entryKey)
+                    home.games.dismissSuspended(session.entryKey)
                 }))
             }
             add(Choice("sparkle-duotone", "Enhanced access", {
@@ -2807,7 +1407,7 @@ class Panels(private val home: Home) {
                             Choice("arrow-left-bold", "Cancel", {}),
                             Choice("trash", action, {
                                 parent.dismiss()
-                                home.quickKillAll(snapshot, enhanced)
+                                home.games.quickKillAll(snapshot, enhanced)
                             }),
                         ),
                         stackOnTop = true,
@@ -2826,7 +1426,7 @@ class Panels(private val home: Home) {
                     home.openAppSettingsForPackage(session.packageName)
                 }),
                 Choice("minus-circle", "Dismiss from Now Playing", {
-                    home.dismissSuspended(session.entryKey)
+                    home.games.dismissSuspended(session.entryKey)
                 }),
                 Choice("sparkle-duotone", "Set up Enhanced access", {
                     home.pages.enhancedAccess()

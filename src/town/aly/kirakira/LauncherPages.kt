@@ -8,73 +8,34 @@ import android.provider.Settings
 import android.view.KeyEvent.*
 import android.view.View
 import android.widget.FrameLayout
+import town.aly.kirakira.PageModel.Companion.GRID_SIZE_INDEX
 
-internal class PageItem(
-    val icon: String,
-    val label: String,
-    val toggle: Boolean? = null,
-    val value: String? = null,
-    val theme: Palette.Theme? = null,
-    val destination: Page? = null,
-    val detail: String? = null,
-    val select: () -> Unit,
-)
-
-/** Full-screen routes live in Home so a display swap or a theme change keeps the same page. */
-internal class LauncherPages(private val home: Home) {
+/** Owns the Android windows, service calls and actions for the current page. */
+internal class LauncherPages(private val home: Home) : PageModel {
     private val nav = PageNavigation()
-    val page
+    override val page
         get() = nav.page
 
-    val index
+    override val index
         get() = nav.index
 
-    val parent
+    override val parent
         get() = nav.parent?.title ?: "Home"
 
     val showing
         get() = page != null
 
     private lateinit var panel: PanelLayout
-    val gridPanel
+    override val gridPanel
         get() = panel
 
-    val layout
-        get() = TileLayout.forMenu(panel, home.density, page?.tileCount(items.size) ?: 0)
+    override val layout
+        get() = TileLayout.forMenu(panel, density, page?.tileCount(items.size) ?: 0)
 
-    private lateinit var controls: FrameLayout
-    private var artwork: FrameLayout? = null
-    private var heroPanel: PanelLayout? = null
-    private var content: PageView? = null
-    private var settingsList: SettingsList? = null
-    private var preview: PagePreview? = null
-    var items = emptyList<PageItem>()
+    override var items = emptyList<PageItem>()
         private set
 
-    val companionEnabled
-        get() = home.prefs.getBoolean("companion", true)
-
-    val dim
-        get() = home.prefs.getBoolean(CompanionLight.DIM, true)
-
-    val account
-        get() = home.achievements.username()
-
-    val selectedTheme: Palette.Theme
-        get() =
-            when (page) {
-                Page.LIGHT,
-                Page.DARK -> items.getOrNull(index)?.theme ?: home.palette.theme
-                Page.APPEARANCE -> items.getOrNull(index)?.theme ?: home.palette.theme
-                else -> home.palette.theme
-            }
-
-    val previewPage: Page
-        get() =
-            if (page == Page.SETTINGS) items.getOrNull(index)?.destination ?: Page.SETTINGS
-            else checkNotNull(page)
-
-    val action
+    override val action
         get() =
             when (page) {
                 Page.CONTROLS -> "Done"
@@ -96,6 +57,45 @@ internal class LauncherPages(private val home: Home) {
                     if (items.getOrNull(index)?.toggle != null) "Toggle" else "Select"
                 else -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Open"
             }
+
+    override val palette get() = home.palette
+    override val art get() = home.art
+    override val density get() = home.density
+    override val appearance get() = home.appearance
+    override val lightTheme get() = home.lightTheme
+    override val darkTheme get() = home.darkTheme
+    override val buttons get() = home.buttons
+    override val reading get() = home.reading
+    override val updateStatus get() = home.updateStatus
+    override val appVersion get() = home.appVersion
+    override val achievementStatus get() = home.achievements.status
+    override fun scraperStatus() = home.scraper.summaryStatus()
+    override fun screenshotFolder() = home.screenshotFolder()
+    override fun blocked() = home.panels.open()
+    override fun hasSecondDisplay() = home.hasSecondDisplay()
+
+    override fun drawStatus(status: StatusBar, c: android.graphics.Canvas, width: Float) {
+        val count = home.achievements.total()
+        status.draw(
+            c, width, home.networkStatus, home.date, home.clock, home.battery,
+            if (count == 0) "" else count.toString(),
+        )
+    }
+
+    private lateinit var controls: FrameLayout
+    private var artwork: FrameLayout? = null
+    private var heroPanel: PanelLayout? = null
+    private var content: PageView? = null
+    private var settingsList: SettingsList? = null
+    private var preview: PagePreview? = null
+    override val companionEnabled
+        get() = home.prefs.getBoolean("companion", true)
+
+    override val dim
+        get() = home.prefs.getBoolean(CompanionLight.DIM, true)
+
+    override val account
+        get() = home.achievements.username()
 
     fun saveState(out: Bundle) {
         val stack = nav.snapshot()
@@ -135,7 +135,7 @@ internal class LauncherPages(private val home: Home) {
 
     fun enhancedAccess() {
         if (page != Page.ACCESS) enter(Page.ACCESS)
-        home.refreshShizukuStatus()
+        home.games.refreshShizukuStatus()
     }
 
     fun settings() {
@@ -150,7 +150,7 @@ internal class LauncherPages(private val home: Home) {
         refresh()
     }
 
-    fun back() {
+    override fun back() {
         home.bumpUiInteraction()
         home.pad.stop()
         nav.back()
@@ -433,9 +433,9 @@ internal class LauncherPages(private val home: Home) {
                     when (ShizukuBridge.cachedStatus()) {
                         ShizukuBridge.Status.READY -> Unit
                         ShizukuBridge.Status.PERMISSION_REQUIRED ->
-                            add(PageItem("link-bold", "Grant Shizuku access", select = home::requestShizukuPermission))
+                            add(PageItem("link-bold", "Grant Shizuku access", select = home.games::requestShizukuPermission))
                         ShizukuBridge.Status.NOT_RUNNING ->
-                            add(PageItem("arrows-clockwise", "Open Shizuku", select = home::openShizukuManager))
+                            add(PageItem("arrows-clockwise", "Open Shizuku", select = home.games::openShizukuManager))
                         ShizukuBridge.Status.NOT_INSTALLED ->
                             add(PageItem("sparkle-duotone", "How to connect", select = home.panels::aboutAccess))
                     }
@@ -490,7 +490,7 @@ internal class LauncherPages(private val home: Home) {
         refresh()
     }
 
-    fun mode(mode: Palette.Mode) {
+    override fun mode(mode: Palette.Mode) {
         nav.focus(0)
         home.appearance(mode)
         refresh()
@@ -501,7 +501,7 @@ internal class LauncherPages(private val home: Home) {
         mode(modes[Math.floorMod(home.appearance.ordinal + delta, modes.size)])
     }
 
-    fun density(density: TileLayout.Density) {
+    override fun density(density: TileLayout.Density) {
         nav.focus(GRID_SIZE_INDEX)
         if (home.density == density) {
             refresh()
@@ -556,14 +556,14 @@ internal class LauncherPages(private val home: Home) {
         return true
     }
 
-    fun focus(position: Int) {
+    override fun focus(position: Int) {
         if (position in items.indices) {
             nav.focus(position)
             updateSelection()
         }
     }
 
-    fun activate(position: Int) {
+    override fun activate(position: Int) {
         if (page == Page.CONTROLS) back()
         else if (position in items.indices) {
             nav.focus(position)
@@ -628,7 +628,7 @@ internal class LauncherPages(private val home: Home) {
         } else if (content == null) {
             controls.getChildAt(0).visibility = View.GONE
             content =
-                PageView(controls.context, home, panel, artwork == null).also {
+                PageView(controls.context, this, panel, artwork == null).also {
                     controls.addView(it)
                 }
         }
@@ -639,7 +639,7 @@ internal class LauncherPages(private val home: Home) {
         if (current != null && !current.isGrid && current != Page.CONTROLS) {
             val frame = checkNotNull(content)
             if (settingsList == null) {
-                settingsList = SettingsList(controls.context, home, panel, current, frame.paint).also {
+                settingsList = SettingsList(controls.context, this, panel, current, frame.paint).also {
                     controls.addView(it)
                 }
             }
@@ -652,7 +652,7 @@ internal class LauncherPages(private val home: Home) {
             } else if (preview == null) {
                 // Cover the SurfaceView without destroying it and waiting for a new frame on Back.
                 preview =
-                    PagePreview(root.context, home, checkNotNull(heroPanel)).also {
+                    PagePreview(root.context, this, checkNotNull(heroPanel), home.heroRenderer, home.main).also {
                         root.addView(it)
                     }
             }
@@ -662,7 +662,6 @@ internal class LauncherPages(private val home: Home) {
     }
 
     companion object {
-        internal const val GRID_SIZE_INDEX = 3
         private const val STATE_PAGES = "pages.stack"
         private const val STATE_INDICES = "pages.indices"
     }

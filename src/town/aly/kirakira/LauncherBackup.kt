@@ -1,6 +1,8 @@
 package town.aly.kirakira
 
 import android.content.SharedPreferences
+import java.io.InputStream
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -67,6 +69,20 @@ internal class LauncherBackup private constructor(
                 entries.put(key, entry)
             }
             return root.put("prefs", entries).toString(2)
+        }
+
+        private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        fun export(snapshot: Map<String, *>): ByteArray {
+            val bytes = encode(snapshot).encodeToByteArray()
+            if (bytes.size > MAX_BACKUP_BYTES) throw IOException("Backup file too large")
+            return bytes
+        }
+
+        fun read(stream: InputStream): LauncherBackup {
+            val bytes = stream.readNBytes(MAX_BACKUP_BYTES + 1)
+            if (bytes.size > MAX_BACKUP_BYTES) throw IOException("Backup file too large")
+            return decode(bytes.decodeToString(throwOnInvalidSequence = true))
         }
 
         fun decode(text: String): LauncherBackup {

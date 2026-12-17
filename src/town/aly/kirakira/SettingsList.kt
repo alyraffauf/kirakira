@@ -15,12 +15,11 @@ import kotlin.math.roundToInt
 /** Android owns row selection and scrolling. The selected item also drives the other display. */
 internal class SettingsList(
     context: Context,
-    private val home: Home,
+    private val pages: PageModel,
     private val panel: PanelLayout,
     val page: Page,
     private val painter: PagePainter,
 ) : LinearLayout(context) {
-    private val pages = home.pages
     private val colors = painter.colors
     private val list = ListView(context)
     private val caption = label(36, colors.muted)
@@ -44,7 +43,7 @@ internal class SettingsList(
         caption.setPadding(0, px(10), 0, px(10))
         if (page != Page.SYSTEM) addView(caption)
         list.divider = null
-        list.selector = Panels.surface(colors.selection, px(44)).apply {
+        list.selector = PanelStyle.surface(colors.selection, px(44)).apply {
             setStroke(px(2), Palette.withAlpha(painter.colors.accent, 150))
         }
         list.adapter = rows
@@ -117,7 +116,7 @@ internal class SettingsList(
                     setColor(android.graphics.Color.WHITE)
                     setSize(px(64), px(64))
                 }, 0, px(6), 0, px(6))
-                trackDrawable = Panels.surface(colors.buttonSecondary, px(38)).apply {
+                trackDrawable = PanelStyle.surface(colors.buttonSecondary, px(38)).apply {
                     setSize(px(144), px(76))
                     setPadding(px(6), px(6), px(6), px(6))
                 }
@@ -142,11 +141,11 @@ internal class SettingsList(
         row.addView(title, LayoutParams(0, -2, 1f))
         when {
             page == Page.APPEARANCE && position == 0 ->
-                row.addView(choices("mode", listOf("System", "Light", "Dark"), home.appearance.ordinal) {
+                row.addView(choices("mode", listOf("System", "Light", "Dark"), pages.appearance.ordinal) {
                     pages.mode(Palette.Mode.entries[it])
                 })
-            page == Page.APPEARANCE && position == LauncherPages.GRID_SIZE_INDEX ->
-                row.addView(choices("grid size", TileLayout.Density.entries.map { it.label }, home.density.ordinal) {
+            page == Page.APPEARANCE && position == PageModel.GRID_SIZE_INDEX ->
+                row.addView(choices("grid size", TileLayout.Density.entries.map { it.label }, pages.density.ordinal) {
                     pages.density(TileLayout.Density.entries[it])
                 })
             else -> {
@@ -164,7 +163,7 @@ internal class SettingsList(
                     }
                 }
                 if (page.isPalette) {
-                    val active = if (page == Page.DARK) home.darkTheme else home.lightTheme
+                    val active = if (page == Page.DARK) pages.darkTheme else pages.lightTheme
                     title.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     row.addView(RadioButton(context).apply {
                         contentDescription = item.label
@@ -193,7 +192,7 @@ internal class SettingsList(
     private fun choices(name: String, labels: List<String>, active: Int, select: (Int) -> Unit): RadioGroup =
         RadioGroup(context).apply {
             orientation = HORIZONTAL
-            background = Panels.surface(colors.buttonSecondary, px(48))
+            background = PanelStyle.surface(colors.buttonSecondary, px(48))
             labels.forEachIndexed { index, label ->
                 val button = RadioButton(context).apply {
                     id = generateViewId()
@@ -205,7 +204,7 @@ internal class SettingsList(
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * panel.scale)
                     setTextColor(if (index == active) colors.canvas else colors.ink)
-                    if (index == active) background = Panels.surface(colors.accentInk, px(48))
+                    if (index == active) background = PanelStyle.surface(colors.accentInk, px(48))
                     setOnClickListener { select(index) }
                 }
                 addView(button, RadioGroup.LayoutParams(px(196), px(96)))

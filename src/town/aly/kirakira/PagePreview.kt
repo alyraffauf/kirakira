@@ -11,16 +11,17 @@ import town.aly.kirakira.Palette.Companion.withAlpha
  */
 internal class PagePreview(
     context: Context,
-    private val home: Home,
+    private val pages: PageModel,
     private val layout: PanelLayout,
+    private val renderer: java.util.concurrent.Executor,
+    private val main: android.os.Handler,
 ) : View(context) {
-    private val pages = home.pages
     private val wide = layout.wide
     private val studio = Studio(context)
-    private val paint = PagePainter(studio, home.palette)
+    private val paint = PagePainter(studio, pages.palette)
     private val statusBars =
-        mutableMapOf(home.palette.theme to StatusBar(studio, home.palette, wide))
-    private var status = statusBars.getValue(home.palette.theme)
+        mutableMapOf(pages.palette.theme to StatusBar(studio, pages.palette, wide))
+    private var status = statusBars.getValue(pages.palette.theme)
     private var samples: List<Bitmap> = emptyList()
 
     private class Materials(val colors: Palette) {
@@ -45,7 +46,7 @@ internal class PagePreview(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // Use bundled portraits even on devices with no ROMs or storage permission.
-        home.heroRenderer.execute {
+        renderer.execute {
             val glyphs = Glyphs(context)
             val portraits =
                 listOf("gba", "gbc", "n3ds").map { key ->
@@ -56,7 +57,7 @@ internal class PagePreview(
                     glyphs.portrait(canvas, key)
                     b
                 }
-            home.main.post {
+            main.post {
                 if (isAttachedToWindow) {
                     samples = portraits
                     invalidate()
@@ -83,7 +84,7 @@ internal class PagePreview(
         if (previous != null && previous !== materials && !previous.drawn) {
             previous.recycle()
         }
-        val colors = materials?.colors ?: home.palette
+        val colors = materials?.colors ?: pages.palette
         if (paint.colors !== colors) {
             paint.retheme(colors)
             status = statusBars.getOrPut(colors.theme) { StatusBar(studio, colors, wide) }
@@ -101,14 +102,14 @@ internal class PagePreview(
             return
         }
         requested = theme
-        if (theme == home.palette.theme) {
+        if (theme == pages.palette.theme) {
             display(null)
             return
         }
-        home.heroRenderer.execute {
+        renderer.execute {
             if (requested != theme) return@execute
             val materials = Materials(Palette(theme))
-            home.main.post {
+            main.post {
                 if (requested == theme && isAttachedToWindow) {
                     display(materials)
                 } else {
@@ -119,12 +120,12 @@ internal class PagePreview(
     }
 
     private fun showingGridPreview(page: Page): Boolean =
-        page == Page.APPEARANCE && pages.index == LauncherPages.GRID_SIZE_INDEX
+        page == Page.APPEARANCE && pages.index == PageModel.GRID_SIZE_INDEX
 
     private fun gridSummary(): String {
         val gp = pages.gridPanel
-        val overview = TileLayout.forPanel(gp, home.density, overview = true)
-        val games = TileLayout.forPanel(gp, home.density, overview = false)
+        val overview = TileLayout.forPanel(gp, pages.density, overview = true)
+        val games = TileLayout.forPanel(gp, pages.density, overview = false)
         val base = "${overview.columns} × ${overview.rows} Home  ·  ${games.columns} × ${games.rows} Games"
         return if (gp.docked) "$base  ·  Docked" else base
     }
@@ -132,7 +133,7 @@ internal class PagePreview(
     private fun subtitle(page: Page): String =
         when (page) {
             Page.APPEARANCE ->
-                if (showingGridPreview(page)) "${home.density.label} grid, ${gridSummary()}"
+                if (showingGridPreview(page)) "${pages.density.label} grid, ${gridSummary()}"
                 else pages.selectedTheme.shortName
             Page.LIGHT,
             Page.DARK -> pages.selectedTheme.shortName
@@ -142,20 +143,20 @@ internal class PagePreview(
                     pages.dim -> "Dims after 12 seconds"
                     else -> "Stays bright while idle"
                 }
-            Page.LIBRARY -> if (home.reading) "Scanning library…" else "Scan games and artwork"
-            Page.SCRAPER -> home.scraper.summaryStatus()
+            Page.LIBRARY -> if (pages.reading) "Scanning library…" else "Scan games and artwork"
+            Page.SCRAPER -> pages.scraperStatus()
             Page.ACHIEVEMENTS -> pages.account.ifEmpty { "Connect to RetroAchievements" }
             Page.CONTROLS -> "Controller and touch shortcuts"
             Page.ACCESS ->
                 if (ShizukuBridge.isReadyCached()) "Find games opened elsewhere and close them from Now playing"
                 else "Connect to track and close games opened outside KiraKira"
-            Page.SYSTEM -> home.updateStatus.ifEmpty { "KiraKira ${home.appVersion ?: "version unknown"}" }
+            Page.SYSTEM -> pages.updateStatus.ifEmpty { "KiraKira ${pages.appVersion ?: "version unknown"}" }
             else -> "Displays, Home app and Android settings"
         }
 
     override fun onDraw(c: Canvas) {
         val page = pages.page ?: return
-        val art = home.art
+        val art = pages.art
         val currentPreview = preview
         currentPreview?.drawn = true
         val paper = currentPreview?.paper ?: art.wallpaperForDraw(c.isHardwareAccelerated)
@@ -179,7 +180,7 @@ internal class PagePreview(
             val detail = appearance && page != Page.SETTINGS && !gridPreview
             val title =
                 when {
-                    gridPreview -> "${home.density.label} grid"
+                    gridPreview -> "${pages.density.label} grid"
                     detail -> paint.colors.theme.shortName
                     else -> section.title
                 }
@@ -194,20 +195,11 @@ internal class PagePreview(
         }
         c.restore()
         c.scale(width / layout.width, height / layout.height)
-        val count = home.achievements.total()
-        status.draw(
-            c,
-            layout.width,
-            home.networkStatus,
-            home.date,
-            home.clock,
-            home.battery,
-            if (count == 0) "" else count.toString(),
-        )
+        pages.drawStatus(status, c, layout.width)
     }
 
     private fun tile(c: Canvas, x: Float, y: Float, size: Float, active: Boolean) {
-        val art = home.art
+        val art = pages.art
         paint.tile(
             c,
             x,
@@ -251,7 +243,7 @@ internal class PagePreview(
     private fun gridPreview(c: Canvas) =
         with(paint) {
             val gp = pages.gridPanel
-            val games = TileLayout.forPanel(gp, home.density, overview = false)
+            val games = TileLayout.forPanel(gp, pages.density, overview = false)
             val frameW = if (gp.wide) 780f else 600f
             val frameH = if (gp.wide) 440f else 450f
             val left = 960f - frameW / 2f

@@ -16,7 +16,7 @@ import town.aly.kirakira.Companion as GameCompanion
 
 /** The toolbar and tray stay pinned to the display while the app drawer moves. */
 class CompanionView(private val activity: GameCompanion) : View(activity) {
-    private val home: Home
+    private val home: CompanionHost
     private val item: Entry
     val draw: Studio
     val colors: Palette

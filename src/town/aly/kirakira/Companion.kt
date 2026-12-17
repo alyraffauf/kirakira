@@ -12,7 +12,7 @@ import town.aly.kirakira.Companion as GameCompanion
 
 /** Independent task on the second display. The game keeps the primary display and controller. */
 class Companion : Activity() {
-    lateinit var home: Home
+    lateinit var home: CompanionHost
     lateinit var item: Entry
     var started = 0L
     private lateinit var root: FrameLayout
@@ -64,7 +64,7 @@ class Companion : Activity() {
         light = CompanionLight(this)
         root = FrameLayout(this)
         setContentView(root)
-        Home.immersive(window)
+        immersive(window)
         showArt()
     }
 
@@ -81,8 +81,8 @@ class Companion : Activity() {
         view = CompanionView(this)
         root.addView(view)
         view.attachBrightness(root)
-        home.gameTransition.posterFor(item)?.let {
-            openingArt = GameTransition.overlay(root, it, view.panel)
+        home.launchPoster(item)?.let {
+            openingArt = transitionOverlay(root, it, view.panel)
             // A translucent player can leave Home paused without stopping it.
             handler.postDelayed(::settleArtwork, 800L)
         }
@@ -172,7 +172,7 @@ class Companion : Activity() {
             openManualSession()
         }
         controlsChanged()
-        Home.immersive(window)
+        immersive(window)
         tick.run()
     }
 
@@ -282,14 +282,14 @@ class Companion : Activity() {
                             badgeError = null
                             if (changed) {
                                 controlsChanged()
-                                list?.setText(Panels.badgeLabels(text, view.colors))
+                                list?.setText(PanelStyle.badgeLabels(text, view.colors))
                             }
                             refresh()
                         } else if (badges.isNullOrEmpty() && text.isNotEmpty()) {
                             val changed = text != badgeError
                             badgeError = text
                             if (changed) {
-                                list?.setText(Panels.badgeLabels(text, view.colors))
+                                list?.setText(PanelStyle.badgeLabels(text, view.colors))
                             }
                             refresh()
                         }
@@ -380,7 +380,7 @@ class Companion : Activity() {
                 else -> badges
             }
         list.text =
-            displayed?.let { Panels.badgeLabels(it, view.colors) } ?: "Loading achievements…"
+            displayed?.let { PanelStyle.badgeLabels(it, view.colors) } ?: "Loading achievements…"
         scroll.addView(list)
         val margins = FrameLayout.LayoutParams(-1, -1)
         val side = ((view.panel.inset + 68) * view.panel.scale).roundToInt()
@@ -536,7 +536,7 @@ class Companion : Activity() {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     adjustViewBounds = true
                     maxHeight = px(208)
-                    background = Panels.surface(colors.tile, px(22))
+                    background = PanelStyle.surface(colors.tile, px(22))
                     clipToOutline = true
                     setImageBitmap(coverBitmap)
                     isFocusable = false
@@ -689,7 +689,7 @@ class Companion : Activity() {
         ): Button {
             val button = Button(this)
             bar.addView(button)
-            Panels.style(button, colors.buttonSecondary, colors, type, scale)
+            PanelStyle.style(button, colors.buttonSecondary, colors, type, scale)
             button.text = text
             button.contentDescription = description
             button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30f * scale)
@@ -857,7 +857,7 @@ class Companion : Activity() {
         val intent =
             Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_HOME)
-                .setClass(this, Home::class.java)
+                .setComponent(home.componentName)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent, options(Display.DEFAULT_DISPLAY))
     }
@@ -910,7 +910,7 @@ class Companion : Activity() {
                 isClickable = true
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 background =
-                    Panels.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
+                    PanelStyle.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
                 setPadding(px(44), px(38), px(44), px(38))
             }
         card.addView(
@@ -944,7 +944,7 @@ class Companion : Activity() {
         fun button(label: String, tint: Int, action: () -> Unit) {
             val button = Button(this)
             actions.addView(button)
-            Panels.style(button, tint, colors, type)
+            PanelStyle.style(button, tint, colors, type)
             button.text = label
             button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32f * scale)
             button.setPadding(px(32), px(18), px(32), px(18))
@@ -1015,7 +1015,7 @@ class Companion : Activity() {
                 isClickable = true
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 background =
-                    Panels.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
+                    PanelStyle.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
                 setPadding(px(44), px(38), px(44), px(38))
             }
         card.addView(
@@ -1046,7 +1046,7 @@ class Companion : Activity() {
         fun button(label: String, tint: Int, action: () -> Unit) {
             val button = Button(this)
             actions.addView(button)
-            Panels.style(button, tint, colors, type)
+            PanelStyle.style(button, tint, colors, type)
             button.text = label
             button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 33f * scale)
             button.setPadding(px(36), px(18), px(36), px(18))
@@ -1161,11 +1161,11 @@ class Companion : Activity() {
 
         // The activity is private and only makes sense while its launching Home still exists.
         // An intent restored after process death must never resurrect a previous game.
-        private var owner: WeakReference<Home> = WeakReference(null)
+        private var owner: WeakReference<CompanionHost> = WeakReference(null)
         private var serial = 0L
 
         fun start(
-            home: Home,
+            home: CompanionHost,
             item: Entry,
             running: String,
             lower: Display,
@@ -1204,7 +1204,7 @@ class Companion : Activity() {
         private fun options(display: Int): Bundle =
             ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle()
 
-        fun close(home: Home) {
+        fun close(home: CompanionHost) {
             if (owner.get() !== home) return
             owner.clear()
             val activeCompanion = home.companion
@@ -1215,7 +1215,7 @@ class Companion : Activity() {
             }
         }
 
-        fun detachForRecreation(home: Home) {
+        fun detachForRecreation(home: CompanionHost) {
             if (owner.get() !== home) return
             owner.clear()
             val activeCompanion = home.companion

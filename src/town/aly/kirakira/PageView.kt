@@ -11,12 +11,11 @@ import town.aly.kirakira.Palette.Companion.withAlpha
 /** The interactive display. Touch and accessibility use the same logical hit areas. */
 internal class PageView(
     context: Context,
-    private val home: Home,
+    private val pages: PageModel,
     private val panel: PanelLayout,
     private val single: Boolean,
 ) : View(context) {
-    private val pages = home.pages
-    private val colors = home.palette
+    private val colors = pages.palette
     val studio = Studio(context)
     val paint = PagePainter(studio, colors)
     private val dock = Bloom(colors, PanelLayout.BAR_HEIGHT)
@@ -62,7 +61,7 @@ internal class PageView(
         access.hover(event) || super.dispatchHoverEvent(event)
 
     private fun describe(out: CanvasAccess) {
-        if (home.panels.open()) return
+        if (pages.blocked()) return
         val page = pages.page ?: return
         for (target in targets) {
             val r = target.bounds
@@ -102,7 +101,7 @@ internal class PageView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (home.panels.open()) return true
+        if (pages.blocked()) return true
         if (pages.page == null) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> setPressedTarget(hit(event))
@@ -127,10 +126,10 @@ internal class PageView(
     private fun tileY(i: Int, count: Int) = pages.layout.y(i, count, panel) - offsetY
 
     private val confirmLabel
-        get() = home.buttons.confirm.name
+        get() = pages.buttons.confirm.name
 
     private val cancelLabel
-        get() = home.buttons.cancel.name
+        get() = pages.buttons.cancel.name
 
     private val help
         get() =
@@ -149,22 +148,22 @@ internal class PageView(
     fun info(page: Page): String? =
         when (page) {
             Page.SYSTEM ->
-                home.updateStatus.ifEmpty {
-                    val ver = home.appVersion ?: "version unknown"
+                pages.updateStatus.ifEmpty {
+                    val ver = pages.appVersion ?: "version unknown"
                     "KiraKira $ver  ·  Systematic icons by baxysquare  ·  MIT"
                 }
             Page.LIBRARY ->
                 when {
-                    home.reading -> "Scanning library…"
-                    home.screenshotFolder().isNotEmpty() ->
-                        "Screenshots: " + Screenshots.shortFolderLabel(home.screenshotFolder())
+                    pages.reading -> "Scanning library…"
+                    pages.screenshotFolder().isNotEmpty() ->
+                        "Screenshots: " + Screenshots.shortFolderLabel(pages.screenshotFolder())
                     else -> "Refresh games and ES-DE artwork"
                 }
             Page.ACCESS -> ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus())
-            Page.SCRAPER -> home.scraper.summaryStatus()
+            Page.SCRAPER -> pages.scraperStatus()
             Page.ACHIEVEMENTS -> {
                 val user = pages.account
-                val status = home.achievements.status
+                val status = pages.achievementStatus
                 when {
                     user.isEmpty() -> "Connect your account to see progress"
                     single && !status.endsWith(user) -> "$user  ·  $status"
@@ -222,7 +221,7 @@ internal class PageView(
             )
         if (page == Page.CONTROLS) {
             val text = help.joinToString(". ") { (button, title) -> "$button, $title" }
-            val swapHint = if (home.hasSecondDisplay()) "Select, swap screens. " else ""
+            val swapHint = if (pages.hasSecondDisplay()) "Select, swap screens. " else ""
             targets +=
                 Target(
                     "guide",
@@ -274,7 +273,7 @@ internal class PageView(
     override fun onDraw(canvas: Canvas) {
         val page = pages.page ?: return
         canvas.drawColor(colors.canvas)
-        studio.stretchBitmap(canvas, home.art.field, 0f, 0f, width.toFloat(), height.toFloat())
+        studio.stretchBitmap(canvas, pages.art.field, 0f, 0f, width.toFloat(), height.toFloat())
         canvas.scale(width / panel.width, height / panel.height)
         canvas.translate(offsetX, offsetY)
         header(canvas, page)
@@ -317,7 +316,7 @@ internal class PageView(
             tileY(i, count),
             pages.layout.tile * scale * pressScale,
             pages.index == i,
-            home.art,
+            pages.art,
         )
     }
 
@@ -333,7 +332,7 @@ internal class PageView(
                 } else section(c, i, count, 1f)
             }
             if (pages.index < count) {
-                selection.selected(c, base, elapsed, home.art.halo) {
+                selection.selected(c, base, elapsed, pages.art.halo) {
                     section(c, pages.index, count, it)
                 }
             }
@@ -409,7 +408,7 @@ internal class PageView(
                     pair.second,
                 )
             }
-            if (home.hasSecondDisplay()) {
+            if (pages.hasSecondDisplay()) {
                 label(c, "Select", left + 4, 653f, 42f, ink, LEFT, studio.heavy)
                 label(c, "Swap screens", left + 164, 653f, 42f, muted, LEFT)
                 label(c, "Start", 680f, 653f, 42f, ink, LEFT, studio.heavy)
