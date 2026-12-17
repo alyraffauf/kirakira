@@ -125,7 +125,9 @@ internal class EmbeddedArt(
                 misses[key] = true
                 return null
             }
-            writeAtomically(cached, pngBytes)
+            writeAtomic(cached, pngBytes)
+            pruneCache(keep = cached)
+            cached
         } catch (_: IOException) {
             null
         } catch (_: SecurityException) {
@@ -133,38 +135,6 @@ internal class EmbeddedArt(
         } catch (_: RuntimeException) {
             null
         }
-    }
-
-    private fun writeAtomically(target: File, bytes: ByteArray): File? {
-        if (!cacheDir.isDirectory && !cacheDir.mkdirs() && !cacheDir.isDirectory) return null
-        val temp = File.createTempFile("art-", ".tmp", cacheDir)
-        var moved = false
-        var written: File? = null
-        try {
-            FileOutputStream(temp).use { out ->
-                out.write(bytes)
-            }
-            if (temp.renameTo(target)) {
-                moved = true
-                written = target
-            } else if (target.isFile && target.length() > 0L) {
-                written = target
-            } else {
-                // Fallback replace when renameTo cannot overwrite an empty/stale file on some filesystems.
-                target.delete()
-                if (temp.renameTo(target)) {
-                    moved = true
-                    written = target
-                }
-            }
-        } finally {
-            if (!moved) temp.delete()
-        }
-        if (written != null) {
-            written.setLastModified(System.currentTimeMillis())
-            pruneCache(keep = written)
-        }
-        return written
     }
 
     private fun pruneCache(keep: File) {
