@@ -101,6 +101,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     private var second: Presentation? = null
     private var singleAmbient: AmbientOverlay? = null
     var companion: GameCompanion? = null
+    internal val gameTransition = GameTransition()
     private lateinit var grid: Grid
     private var hero: Hero? = null
     internal val sessionPreviewHost get() = hero?.frame
@@ -1072,7 +1073,14 @@ class Home : Activity(), DisplayManager.DisplayListener {
     override fun onResume() {
         super.onResume()
         resumed = true
-        val returningKey = sessionTracker.active?.key
+        gameTransition.cancel()
+        val session = sessionTracker.active
+        val returningKey = session?.key
+        if (session?.paused == true && browser.loaded()) {
+            val entry = browser.index[session.key]
+            val banner = companion?.takeIf { it.item.key == session.key }?.transitionBanner()
+            if (entry != null) gameTransition.returnHome(grid, hero, entry, banner ?: art.tile(entry))
+        }
         GameCompanion.close(this)
         finishActiveSession(requirePaused = true)
         if (returningKey != null && nowPlaying.markSuspended(returningKey, System.currentTimeMillis())) {
@@ -1231,6 +1239,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
 
     private fun attach() {
         if (!visible) return
+        gameTransition.cancel()
         if (::grid.isInitialized) grid.cancelGesture()
         art.finishPreview()
         second?.dismiss()
@@ -1349,6 +1358,8 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     override fun onStop() {
+        companion?.settleArtwork()
+        gameTransition.cancel()
         bumpUiInteraction()
         pad.stop()
         if (::panels.isInitialized) {
@@ -1797,6 +1808,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     }
 
     private fun failLaunch(errorMessage: String) {
+        gameTransition.cancel()
         launchingCompanion = false
         sessionTracker.cancel()
         GameCompanion.close(this)
@@ -1839,6 +1851,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun launchFresh(item: Entry) {
         if (item.folder() || launching) return
         launching = true
+        gameTransition.launch(this, grid, hero, item)
         val autoClose = item.rom != null && NowPlaying.autoClosePrevious(prefs)
         val closeCompanions = NowPlaying.closeCompanionOnQuit(prefs)
         // Serialize launches with kills/probes on processWorker so an in-flight kill never races a new launch.
@@ -1896,6 +1909,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 }
             }
         } catch (_: RejectedExecutionException) {
+            gameTransition.cancel()
             launching = false
         }
     }
@@ -1903,6 +1917,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
     fun resumeSuspended(session: SuspendedGame) {
         if (launching) return
         launching = true
+        gameTransition.launch(this, grid, hero, browser.index[session.entryKey])
         try {
             processWorker.execute {
                 val alive =
@@ -1923,6 +1938,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                             val liveEntry =
                                 if (browser.loaded()) browser.index[session.entryKey] else null
                             if (confirmedDead || resumeIntent == null) {
+                                gameTransition.cancel()
                                 nowPlaying.removeIfGeneration(session.entryKey, session.generation)
                                 changed()
                                 if (pages.showing) pages.refresh()
@@ -1950,11 +1966,13 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 }
             }
         } catch (_: RejectedExecutionException) {
+            gameTransition.cancel()
             launching = false
         }
     }
 
     private fun handleFailedResume(session: SuspendedGame, liveEntry: Entry?) {
+        gameTransition.cancel()
         nowPlaying.removeIfGeneration(session.entryKey, session.generation)
         if (launchingCompanion) {
             launchingCompanion = false
@@ -2050,7 +2068,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
                 } else {
                     Display.DEFAULT_DISPLAY
                 }
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+            val options = GameTransition.options(this, session.isRom, displayId)
             startActivity(resumeIntent, options.toBundle())
             nowPlaying.markSuspended(session.entryKey, System.currentTimeMillis())
         } catch (_: ActivityNotFoundException) {
@@ -2508,7 +2526,7 @@ class Home : Activity(), DisplayManager.DisplayListener {
             remember()
             hero?.pauseEffects()
             singleAmbient?.setActive(false)
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+            val options = GameTransition.options(this, item.rom != null, Display.DEFAULT_DISPLAY)
             startActivity(intent, options.toBundle())
             nowPlaying.recordLaunch(
                 entryKey = item.key,

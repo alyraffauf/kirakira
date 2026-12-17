@@ -114,6 +114,25 @@ class Grid internal constructor(
         setFocusableInTouchMode(true)
     }
 
+    internal fun launchOrigin(item: Entry): GameTransition.Origin? {
+        if (browser.highlighted()?.key != item.key || home.tool >= 0) return null
+        val pin = browser.inTray()
+        val cx = if (pin) tray.x(browser.quick) else x(browser.cursor)
+        val cy = if (pin) tray.y - 5f else y(browser.cursor) - tile * TileLayout.LIFT
+        val size = if (pin) 78f else tile * (1f + TileLayout.ZOOM)
+        return GameTransition.Origin(
+            (cx - logicalWidth / 2) * panel.scale,
+            (cy - logicalHeight / 2) * panel.scale,
+            size / minOf(logicalWidth, logicalHeight),
+        )
+    }
+
+    internal fun pressLaunchTile(pressed: Boolean) {
+        val scale = if (pressed && !browser.inTray()) .9f else 1f
+        focus.scaleX = scale
+        focus.scaleY = scale
+    }
+
     fun nearestShortcut(): Int =
         tray.closest(if (browser.items.isEmpty()) logicalWidth / 2 else x(browser.cursor))
 
