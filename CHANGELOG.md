@@ -1,5 +1,9 @@
 # KiraKira releases
 
+## 0.10.1
+
+- On the lower screen, the toolbar and shortcut tray now highlight your selection the same way. The selected icon lifts slightly above a soft glow and a short underline. The toolbar no longer shows a box or corner star.
+
 ## 0.10.0
 
 - **Built-in enhanced access on AYN and Retroid.** On supported firmware, KiraKira connects automatically. Check **Settings → System → Enhanced access** to see the connection. You can close a game with **X** in **Now playing** without setting up Shizuku.
