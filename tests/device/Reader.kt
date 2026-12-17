@@ -381,7 +381,7 @@ class Reader : Instrumentation() {
         if (count > 1) key(KeyEvent.KEYCODE_DPAD_DOWN)
         key(KeyEvent.KEYCODE_BUTTON_Y)
         val first = await("Resume or return to app") { it.label in listOf("Resume", "Return to app") }.label
-        find("Enhanced access")
+        find("Game management")
         key(KeyEvent.KEYCODE_BACK)
         find("Session options")
         key(KeyEvent.KEYCODE_BUTTON_Y)

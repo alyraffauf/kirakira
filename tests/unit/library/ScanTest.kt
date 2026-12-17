@@ -28,8 +28,40 @@ object ScanTest {
         check(checkNotNull(game.system).player(game) != null)
     }
 
+    private fun emptyLibraryFollowsResolvedFoldersAndScanState() {
+        val volume = Files.createTempDirectory("empty-library").toFile()
+        val browser = Browser()
+        fun scan() {
+            val roots = LibraryRoots.resolveAll(listOf(volume))
+            browser.rebuild(Library(roots, volume, Preferences.create(), ::KXmlParser, Fixtures.catalog()))
+            browser.open(Shelf.HOME)
+        }
+
+        scan()
+        check(browser.emptyLibrary(fileAccess = false, reading = false) == Browser.EmptyLibrary.ACCESS)
+        check(browser.emptyLibrary(fileAccess = true, reading = false) == Browser.EmptyLibrary.CHOOSE)
+        browser.open(Browser.ALL)
+        check(browser.emptyLibrary(true, false) == Browser.EmptyLibrary.CHOOSE)
+        browser.open(Browser.FAVORITES)
+        check(browser.emptyLibrary(true, false) == null)
+
+        val gba = volume.resolve("ROMs/roms/gba").apply { mkdirs() }
+        scan()
+        check(browser.emptyLibrary(true, false) == Browser.EmptyLibrary.RESCAN)
+        check(browser.emptyLibrary(true, true) == Browser.EmptyLibrary.SCANNING)
+        check(browser.emptyLibrary(false, false) == Browser.EmptyLibrary.ACCESS)
+
+        gba.resolve("Example.gba").createNewFile()
+        scan()
+        check(browser.emptyLibrary(true, false) == null)
+        browser.open(Browser.ALL)
+        check(browser.items.single().key == "gba/Example.gba")
+        check(browser.emptyLibrary(true, false) == null)
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        emptyLibraryFollowsResolvedFoldersAndScanState()
         matchConfiguredDirectoryByIdentity()
         val root = Files.createTempDirectory("library")
         val games = Files.createDirectories(root.resolve("roms/gba"))

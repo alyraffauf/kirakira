@@ -179,7 +179,7 @@ internal constructor(
         }
         val warning =
             when (warnings.size) {
-                2 -> "Scraper credentials expired. Please reconnect."
+                2 -> "Reconnect your artwork accounts."
                 1 -> warnings[0]
                 else -> null
             }

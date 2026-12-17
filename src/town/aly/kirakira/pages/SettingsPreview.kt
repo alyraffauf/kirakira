@@ -47,7 +47,7 @@ internal object SettingsPreview {
             when {
                 !access -> hint.ifEmpty { "Allow file access to scan ROM folders" }
                 hint.isNotEmpty() -> hint
-                games == 0 -> "Choose a ROM folder under ROM folders & setup"
+                games == 0 -> "Open ROM folders to choose where to look for games"
                 else -> "Rescan after adding games or artwork"
             },
         )

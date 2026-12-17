@@ -379,10 +379,8 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         "Rescan library",
                         action = "Rescan",
                         hint = "Look for new games and ES-DE artwork",
-                    ) {
-                        if (Environment.isExternalStorageManager()) home.scan()
-                        else home.requestFileAccess()
-                    },
+                        select = home::rescanLibrary,
+                    ),
                     PageItem(
                         "clock-counter-clockwise-bold",
                         "Sort games",
@@ -394,7 +392,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     },
                     PageItem(
                         "folder-open-fill",
-                        "ROM folders & setup",
+                        "ROM folders",
                         detail = LibraryRoots.summary(home.prefs),
                         hint = "Choose a primary ROM folder or add extra folders",
                     ) {
@@ -407,16 +405,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     ) {
                         home.panels.screenshotFolder()
                     },
-                    PageItem("download-simple-bold", "Scraper", destination = Page.SCRAPER) {
-                        enter(Page.SCRAPER)
-                    },
+                    section("download-simple-bold", Page.SCRAPER),
                 )
             Page.SCRAPER ->
                 listOf(
                     if (home.scraper.batchRunning) {
-                        PageItem("x-bold", "Cancel scraping", action = "Cancel") { home.scraper.cancelBatch() }
+                        PageItem("x-bold", "Cancel downloads", action = "Cancel") { home.scraper.cancelBatch() }
                     } else {
-                        PageItem("download-simple-bold", "Scrape missing artwork", action = "Scrape") {
+                        PageItem("download-simple-bold", "Find missing artwork", action = "Find") {
                             home.scrapeMissingArtwork()
                         }
                     },
@@ -515,7 +511,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     add(
                         PageItem(
                             "key-bold",
-                            "Enhanced access",
+                            Page.ACCESS.title,
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
                             destination = Page.ACCESS,
                             select = ::enhancedAccess,
