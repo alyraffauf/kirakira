@@ -280,6 +280,10 @@ class Reader : Instrumentation() {
                     ?.get(1)
                     ?.toIntOrNull() ?: 1
             find("Screenshot 1 of $total")
+            val shot = await("gallery image") { it.label.startsWith("Screenshot 1 of $total for ") }
+            val image = Rect().also(shot::getBoundsInScreen)
+            val dialog = Rect().also(shot.window::getBoundsInScreen)
+            check(image.height() > dialog.height() / 2) { "Swipe area $image too small for $dialog" }
             if (total > 1) {
                 key(KeyEvent.KEYCODE_DPAD_RIGHT)
                 find("Screenshot 2 of $total")
