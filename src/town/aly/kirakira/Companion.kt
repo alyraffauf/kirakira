@@ -17,6 +17,7 @@ class Companion : Activity() {
     var started = 0L
     private lateinit var root: FrameLayout
     private lateinit var view: CompanionView
+    private var openingArt: ImageView? = null
     lateinit var light: CompanionLight
     private var visible = false
     private var sleeping = false
@@ -67,9 +68,23 @@ class Companion : Activity() {
         showArt()
     }
 
+    internal fun settleArtwork() {
+        val art = openingArt ?: return
+        openingArt = null
+        art.animate().scaleX(.9f).scaleY(.9f).alpha(0f).setDuration(420L)
+            .withEndAction { root.overlay.remove(art) }
+    }
+
+    internal fun transitionBanner(): Bitmap? = view.banner ?: view.cover
+
     private fun showArt() {
         view = CompanionView(this)
         root.addView(view)
+        home.gameTransition.posterFor(item)?.let {
+            openingArt = GameTransition.overlay(root, it, view.panel)
+            // A translucent player can leave Home paused without stopping it.
+            handler.postDelayed(::settleArtwork, 800L)
+        }
         home.art.loadCompanion(item, home.browser.tray)
         if (home.palette.dark) {
             if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER) {
