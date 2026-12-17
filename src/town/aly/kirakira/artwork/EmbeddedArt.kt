@@ -4,15 +4,12 @@ import java.io.*
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import java.util.*
-import java.util.zip.CRC32
-import java.util.zip.Deflater
-import java.util.zip.DeflaterOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /**
- * Pure-Kotlin fallback artwork extractor for unscraped ROMs.
+ * Fallback artwork extractor for unscraped ROMs.
  *
  * Extracted PNGs are written strictly inside KiraKira's app-private cache directory and keyed by
  * ROM path, size, and mtime. External ES-DE/Cocoon artwork always takes precedence and ROM
@@ -21,6 +18,9 @@ import java.util.zip.ZipFile
 internal class EmbeddedArt(
     private val cacheDir: File,
     private val maxCacheBytes: Long = DEFAULT_MAX_CACHE_BYTES,
+    private val encodeIcon: (IntArray) -> ByteArray? = {
+        ImageFiles.encodeIcon(it, NDS_ICON_SIZE, NDS_UPSCALED_SIZE)
+    },
 ) {
     enum class Kind(val tag: String) {
         COVER("cover"),
@@ -114,8 +114,8 @@ internal class EmbeddedArt(
 
             val pngBytes: ByteArray? =
                 when {
-                    isNds(name) -> extractNdsIconPng(rom)
-                    isZip(name) -> extractZippedNdsIconPng(rom)
+                    isNds(name) -> extractNdsIcon(rom)?.let(encodeIcon)
+                    isZip(name) -> extractZippedNdsIcon(rom)?.let(encodeIcon)
                     isPbp(name) -> extractPbpPng(rom, kind)
                     isIso(name) -> extractIsoPng(rom, kind)
                     else -> null
@@ -177,7 +177,6 @@ internal class EmbeddedArt(
         internal const val MAX_EMBEDDED_PNG_BYTES = 4L * 1024L * 1024L
         private const val PNG_MIN_BYTES = 57L // 8 sig + 25 IHDR + 12 IDAT + 12 IEND
         private const val MAX_PNG_DIMENSION = 4096
-        private const val MAX_PNG_CHUNKS = 4096
 
         private const val NDS_HEADER_MIN = 0x6C
         private const val NDS_HEADER_READ = 0x200
@@ -187,7 +186,6 @@ internal class EmbeddedArt(
         private const val NDS_BANNER_MIN_BYTES = 0x240
         internal const val NDS_ICON_SIZE = 32
         internal const val NDS_UPSCALED_SIZE = 256
-        private const val NDS_UPSCALE_FACTOR = NDS_UPSCALED_SIZE / NDS_ICON_SIZE
         private const val MAX_NDS_ROM_BYTES = 512L * 1024L * 1024L
         private const val MAX_ZIP_NDS_READ_BYTES = 128L * 1024L * 1024L
         private const val MAX_ZIP_ENTRIES = 1024
@@ -205,9 +203,6 @@ internal class EmbeddedArt(
         private const val ISO_PVD_START_SECTOR = 16L
         private const val ISO_MAX_VOLUME_DESCRIPTORS = 16
         private const val ISO_MAX_DIR_BYTES = 1024L * 1024L
-
-        private val PNG_SIGNATURE =
-            byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
         private data class IsoEntry(val lba: Long, val size: Long)
 
@@ -277,61 +272,8 @@ internal class EmbeddedArt(
             return isValidPngPayload(bytes)
         }
 
-        internal fun isValidPngPayload(bytes: ByteArray): Boolean {
-            if (bytes.size < PNG_MIN_BYTES.toInt() || bytes.size.toLong() > MAX_EMBEDDED_PNG_BYTES) {
-                return false
-            }
-            for (i in PNG_SIGNATURE.indices) {
-                if (bytes[i] != PNG_SIGNATURE[i]) return false
-            }
-            var pos = 8
-            var chunkIndex = 0
-            var hasIdat = false
-            while (pos + 12 <= bytes.size && chunkIndex < MAX_PNG_CHUNKS) {
-                val len = be32(bytes, pos)
-                if (len < 0) return false
-                val dataStart = pos + 8
-                val nextPos = dataStart.toLong() + len.toLong() + 4L
-                if (nextPos > bytes.size.toLong()) return false
-                val type0 = bytes[pos + 4]
-                val type1 = bytes[pos + 5]
-                val type2 = bytes[pos + 6]
-                val type3 = bytes[pos + 7]
-                if (chunkIndex == 0) {
-                    if (
-                        len != 13 ||
-                            type0 != 'I'.code.toByte() ||
-                            type1 != 'H'.code.toByte() ||
-                            type2 != 'D'.code.toByte() ||
-                            type3 != 'R'.code.toByte()
-                    ) {
-                        return false
-                    }
-                    val width = be32(bytes, dataStart)
-                    val height = be32(bytes, dataStart + 4)
-                    if (width !in 1..MAX_PNG_DIMENSION || height !in 1..MAX_PNG_DIMENSION) {
-                        return false
-                    }
-                } else if (
-                    type0 == 'I'.code.toByte() &&
-                        type1 == 'D'.code.toByte() &&
-                        type2 == 'A'.code.toByte() &&
-                        type3 == 'T'.code.toByte()
-                ) {
-                    if (len > 0) hasIdat = true
-                } else if (
-                    type0 == 'I'.code.toByte() &&
-                        type1 == 'E'.code.toByte() &&
-                        type2 == 'N'.code.toByte() &&
-                        type3 == 'D'.code.toByte()
-                ) {
-                    return len == 0 && hasIdat
-                }
-                pos = nextPos.toInt()
-                chunkIndex++
-            }
-            return false
-        }
+        internal fun isValidPngPayload(bytes: ByteArray): Boolean =
+            bytes.size.toLong() <= MAX_EMBEDDED_PNG_BYTES && ImageFiles.completePng(bytes, MAX_PNG_DIMENSION)
 
         internal fun hasSafeZipCentralDirectory(zipFile: File): Boolean {
             RandomAccessFile(zipFile, "r").use { raf ->
@@ -394,7 +336,7 @@ internal class EmbeddedArt(
             }
         }
 
-        private fun extractNdsIconPng(rom: File): ByteArray? {
+        private fun extractNdsIcon(rom: File): IntArray? {
             RandomAccessFile(rom, "r").use { raf ->
                 val fileLen = raf.length()
                 if (fileLen < NDS_HEADER_MIN + NDS_BANNER_MIN_BYTES) return null
@@ -425,12 +367,11 @@ internal class EmbeddedArt(
                 val banner = ByteArray(NDS_BANNER_MIN_BYTES)
                 raf.seek(absOffset)
                 raf.readFully(banner)
-                val pixels = decodeNdsBannerIcon(banner) ?: return null
-                return encodeScaledPng(pixels, NDS_ICON_SIZE, NDS_ICON_SIZE, NDS_UPSCALE_FACTOR)
+                return decodeNdsBannerIcon(banner)
             }
         }
 
-        private fun extractZippedNdsIconPng(zipFile: File): ByteArray? {
+        private fun extractZippedNdsIcon(zipFile: File): IntArray? {
             if (!hasSafeZipCentralDirectory(zipFile)) return null
             try {
                 ZipFile(zipFile).use { zip ->
@@ -504,8 +445,7 @@ internal class EmbeddedArt(
                                 return null
                             }
                         }
-                        val pixels = decodeNdsBannerIcon(banner) ?: return null
-                        return encodeScaledPng(pixels, NDS_ICON_SIZE, NDS_ICON_SIZE, NDS_UPSCALE_FACTOR)
+                        return decodeNdsBannerIcon(banner)
                     }
                 }
             } catch (_: ZipException) {
@@ -691,77 +631,6 @@ internal class EmbeddedArt(
             return null
         }
 
-        /** Encode an ARGB pixel array into a spec-compliant RGBA PNG with nearest-neighbor scaling. */
-        internal fun encodeScaledPng(
-            pixels: IntArray,
-            width: Int,
-            height: Int,
-            scale: Int,
-        ): ByteArray {
-            val outW = width * scale
-            val outH = height * scale
-            val out = ByteArrayOutputStream(2048)
-            out.write(PNG_SIGNATURE)
-
-            val ihdr = ByteArray(13)
-            putBe32(ihdr, 0, outW)
-            putBe32(ihdr, 4, outH)
-            ihdr[8] = 8 // bit depth
-            ihdr[9] = 6 // color type: RGBA
-            ihdr[10] = 0 // compression: deflate
-            ihdr[11] = 0 // filter: adaptive
-            ihdr[12] = 0 // interlace: none
-            writePngChunk(out, "IHDR", ihdr)
-
-            val compressed = ByteArrayOutputStream(1024)
-            val deflater = Deflater(Deflater.DEFAULT_COMPRESSION)
-            try {
-                DeflaterOutputStream(compressed, deflater).use { zos ->
-                    val rowBytes = ByteArray(1 + outW * 4)
-                    rowBytes[0] = 0 // Filter type: None
-                    for (sy in 0 until height) {
-                        val srcRow = sy * width
-                        var dst = 1
-                        for (sx in 0 until width) {
-                            val argb = pixels[srcRow + sx]
-                            val r = ((argb ushr 16) and 0xFF).toByte()
-                            val g = ((argb ushr 8) and 0xFF).toByte()
-                            val b = (argb and 0xFF).toByte()
-                            val a = ((argb ushr 24) and 0xFF).toByte()
-                            for (repeat in 0 until scale) {
-                                rowBytes[dst++] = r
-                                rowBytes[dst++] = g
-                                rowBytes[dst++] = b
-                                rowBytes[dst++] = a
-                            }
-                        }
-                        for (repeat in 0 until scale) {
-                            zos.write(rowBytes)
-                        }
-                    }
-                }
-            } finally {
-                deflater.end()
-            }
-            writePngChunk(out, "IDAT", compressed.toByteArray())
-            writePngChunk(out, "IEND", ByteArray(0))
-            return out.toByteArray()
-        }
-
-        private fun writePngChunk(out: ByteArrayOutputStream, type: String, data: ByteArray) {
-            val lenBuf = ByteArray(4)
-            putBe32(lenBuf, 0, data.size)
-            out.write(lenBuf)
-            val typeBytes = type.toByteArray(Charsets.US_ASCII)
-            out.write(typeBytes)
-            out.write(data)
-            val crc = CRC32()
-            crc.update(typeBytes)
-            crc.update(data)
-            putBe32(lenBuf, 0, crc.value.toInt())
-            out.write(lenBuf)
-        }
-
         private fun readFullyBounded(input: InputStream, buf: ByteArray, off: Int, len: Int): Int {
             var total = 0
             while (total < len) {
@@ -795,18 +664,5 @@ internal class EmbeddedArt(
 
         private fun le32Unsigned(buf: ByteArray, offset: Int): Long =
             le32(buf, offset).toLong() and 0xFFFFFFFFL
-
-        private fun be32(buf: ByteArray, offset: Int): Int =
-            ((buf[offset].toInt() and 0xFF) shl 24) or
-                ((buf[offset + 1].toInt() and 0xFF) shl 16) or
-                ((buf[offset + 2].toInt() and 0xFF) shl 8) or
-                (buf[offset + 3].toInt() and 0xFF)
-
-        private fun putBe32(buf: ByteArray, offset: Int, value: Int) {
-            buf[offset] = (value ushr 24).toByte()
-            buf[offset + 1] = (value ushr 16).toByte()
-            buf[offset + 2] = (value ushr 8).toByte()
-            buf[offset + 3] = value.toByte()
-        }
     }
 }

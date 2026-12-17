@@ -256,6 +256,7 @@ object ScraperProperties {
 
                         val res =
                             Scraper.scrapeEntry(
+                                decodeImage = HostImages::mime,
                                 entry = entry,
                                 store = store,
                                 transport = transport,

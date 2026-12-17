@@ -134,7 +134,7 @@ object EmbeddedArtProperties {
                 )
                 .checkAssert { iconSeed, copier, pad ->
                     val cache = File(work, "nds-cache-${iconSeed and 0x7FFFFFFF}").apply { mkdirs() }
-                    val extractor = EmbeddedArt(cache)
+                    val extractor = EmbeddedArt(cache, encodeIcon = HostImages::encodeIcon)
                     val (bytes, expected32) = buildNdsRom(iconSeed, copier, pad)
                     val rom = File(work, "rom_${iconSeed and 0x7FFFFFFF}_${if (copier) 1 else 0}.nds")
                     rom.writeBytes(bytes)
@@ -194,7 +194,7 @@ object EmbeddedArtProperties {
                     val rom = File(work, "game_$idx.pbp")
                     rom.writeBytes(buildPbp(icon, pic))
                     try {
-                        val extractor = EmbeddedArt(cache)
+                        val extractor = EmbeddedArt(cache, encodeIcon = HostImages::encodeIcon)
                         val cover = extractor.resolve(rom, EmbeddedArt.Kind.COVER)
                         val hero = extractor.resolve(rom, EmbeddedArt.Kind.HERO)
                         if (iconKind == 1) {
@@ -235,7 +235,7 @@ object EmbeddedArtProperties {
                     val dir = Files.createTempDirectory(work.toPath(), "cache-sm").toFile()
                     val cacheDir = File(dir, "cache")
                     val maxBudget = 1200L
-                    val extractor = EmbeddedArt(cacheDir, maxCacheBytes = maxBudget)
+                    val extractor = EmbeddedArt(cacheDir, maxCacheBytes = maxBudget, encodeIcon = HostImages::encodeIcon)
                     val extCover = File(dir, "ext.png").apply { writeBytes(validPngA) }
                     val roms = Array(4) { i -> File(dir, "g$i.pbp") }
                     val entries = Array(4) { i -> Entry(pspSystem, roms[i], emptyMap()) }
