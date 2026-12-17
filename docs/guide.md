@@ -28,6 +28,11 @@ Tap a shortcut once to open it. With a controller, press **Down** from the botto
 
 Tap the gear on Home or press **Start → Settings**. Move between the six sections to preview each one on the artwork screen. Press **A** to open a section and **B** to go back. Press **Start** again to return to the library.
 
+<p align="center">
+  <img src="screenshots/thor-system.webp" width="48%" alt="System settings with Swap screens selected on the Thor.">
+  <img src="screenshots/thor-appearance.webp" width="48%" alt="Appearance settings with Dark theme selected on the Thor.">
+</p>
+
 In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System**) or set **Light** or **Dark** manually. Open **Light theme** or **Dark theme** to preview each palette. Press **A** or tap a palette to save it, or **B** to cancel. The two palettes are saved independently. Glow lifts the selected tile and underlines it in the theme color. Toggle **Seasonal effects** for subtle theme-matched Canvas particles (petals, fireflies, leaves, snow, or starlight), or enable **Video snaps** (disabled by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
 ## In-game companion
@@ -64,6 +69,10 @@ Pressing Home while playing suspends the game in **Now playing** instead of losi
 - Press **Y** on a suspended tile to **Resume**, **Launch again**, or **Close game**.
 - In **Now playing**, press **A** to resume, **X** to close, or **Y** for session options. Tap the center status pill on the upper screen to open **Now playing** by touch. The opposite screen previews the selected session. **B** returns from Options to the same row. **Close all** requires confirmation.
 
+In Details, press **Left** or **Right** to move between buttons. Press **Up** or **Down** to read the description. Closing the gallery returns focus to the button you used to open it.
+
+<img src="screenshots/thor-details-focus.webp" width="48%" alt="Screenshots selected in Details after closing the gallery on the Thor.">
+
 **Enhanced access (AYN/Retroid built-in or optional Shizuku):** Now playing and Resume work with zero extra permissions. On AYN handhelds (such as Thor and Odin) and Retroid Pocket devices (such as the Pocket Duo Lite), KiraKira automatically uses the firmware's built-in privileged service when present — **Start → Settings → System → Enhanced access** shows **Connected (AYN)** or **Connected (Retroid)** with no setup. On other devices, install and start [Shizuku](https://shizuku.rikka.app/) and grant permission there. Either route unlocks:
 
 - **One-press Quick-Kill** (`X` in Now playing, **Y → Close game**, or holding **Home** in the companion) to cleanly force-stop emulators and any lower-screen companion apps opened during that session.
@@ -88,6 +97,10 @@ At the right edge of a row, press **Right** to continue on the same row of the n
 The small badge beside a game title shows the platform of that game, including in search, personal folders and pins. The toolbar opens Settings from Home and takes you back to the library from a folder. Its other buttons open Favorites, Recently played, All games, Search and Apps or change the grid size. Home shows eight tiles on the lower screen. A folder shows ten games or eighteen in compact mode. Swap the screens for up to 36 games on the 1920 × 1080 panel.
 
 Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the upper left for Home or the upper right for settings. In Details, use left and right for actions, up and down to scroll, and B to close.
+
+Hold a tile for the touch and hold delay set in Android. In the screenshot viewer, swipe sideways to change images or tap the image to close it.
+
+<img src="screenshots/thor-gallery.webp" width="48%" alt="The screenshot viewer fills the lower display on the Thor.">
 
 ### Screen readers
 

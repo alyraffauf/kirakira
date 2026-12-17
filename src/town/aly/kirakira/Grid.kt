@@ -1245,7 +1245,7 @@ class Grid internal constructor(
                 if (heldIndex == browser.cursor) {
                     focus.invalidate()
                 }
-                if (!browser.moving()) postDelayed(hold, TouchDrag.HOLD_MS.toLong())
+                if (!browser.moving()) postDelayed(hold, TouchDrag.holdTimeout)
             }
             return true
         }

@@ -947,25 +947,17 @@ class Panels(private val home: Home) {
         lateinit var scroll: ScrollView
         lateinit var dialog: AlertDialog
         val session = home.nowPlaying.findByKey(item.key)
-        val actions = ArrayList<Button>(5)
-        var focusedIndex = 0
+        lateinit var primaryButton: Button
         val thumbViews = ArrayList<ImageView>(minOf(shots.size, MAX_STRIP_THUMBS))
-
-        fun focusAction(index: Int) {
-            if (actions.isEmpty()) return
-            focusedIndex = index.coerceIn(actions.indices)
-            actions[focusedIndex].requestFocusFromTouch()
-        }
-
         var resolvedOnSecond = false
 
         fun openViewer(startIndex: Int) {
             if (shots.isEmpty() || !dialog.isShowing) return
-            val returnIndex = actions.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 } ?: focusedIndex
+            val previous = dialog.currentFocus ?: primaryButton
             screenshotViewer(item, shots, startIndex, resolvedOnSecond) {
                 if (dialog.isShowing) {
                     dialog.window?.decorView?.post {
-                        if (dialog.isShowing) focusAction(returnIndex)
+                        if (dialog.isShowing) previous.requestFocusFromTouch()
                     }
                 }
             }
@@ -991,7 +983,6 @@ class Panels(private val home: Home) {
             btn.minHeight = maxOf(touchSize(ctx), px(118, scale))
             btn.setPadding(px(12, scale), 0, px(12, scale), 0)
             btn.setOnClickListener { onClick() }
-            actions.add(btn)
             return btn
         }
 
@@ -999,7 +990,6 @@ class Panels(private val home: Home) {
             showDialog(onDismiss = { dismissed.set(true) }) { b ->
                 val ctx = b.context
                 resolvedOnSecond = ctx.display?.displayId != home.display.displayId
-                actions.clear()
                 thumbViews.clear()
                 val scale = panelScale(ctx)
                 val root = column(ctx)
@@ -1191,7 +1181,7 @@ class Panels(private val home: Home) {
                     setPadding(px(14, scale), px(22, scale), px(14, scale), px(12, scale))
                 }
                 val primary = if (session != null) "Resume" else "Play"
-                bar.addView(
+                primaryButton =
                     actionButton(ctx, primary, colors.buttonPrimary, scale) {
                         dialog.dismiss()
                         if (session != null) {
@@ -1202,7 +1192,7 @@ class Panels(private val home: Home) {
                             home.message("Library refreshed. Choose the game again.")
                         }
                     }
-                )
+                bar.addView(primaryButton)
                 if (shots.isNotEmpty()) {
                     val label = if (shots.size == 1) "Screenshot" else "Screenshots"
                     bar.addView(
@@ -1273,40 +1263,22 @@ class Panels(private val home: Home) {
                 }
             }
         }
-        for (i in actions.indices) {
-            actions[i].setOnFocusChangeListener { _, hasFocus ->
-                if (hasFocus) focusedIndex = i
-            }
-        }
-        actions.first().post { if (dialog.isShowing) focusAction(0) }
-        val scrollStep = px(180, scale)
+        primaryButton.post { if (dialog.isShowing) primaryButton.requestFocusFromTouch() }
         dialog.setOnKeyListener { _, code, event ->
             when {
                 code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    // Stick and hat events forwarded by Pad bypass Android's focus traversal.
+                    // Forwarded stick events skip ViewRoot's directional focus search.
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        val currentIdx =
-                            actions.indexOfFirst { it.hasFocus() }.takeIf { it >= 0 }
-                                ?: focusedIndex
-                        val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
-                        focusAction(currentIdx + step)
+                        val direction = if (code == KeyEvent.KEYCODE_DPAD_LEFT) View.FOCUS_LEFT else View.FOCUS_RIGHT
+                        val current = dialog.currentFocus ?: primaryButton
+                        current.focusSearch(direction)?.requestFocusFromTouch()
                     }
                     true
                 }
                 code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (event.action == KeyEvent.ACTION_DOWN) {
-                        val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
-                        if (ValueAnimator.areAnimatorsEnabled()) {
-                            scroll.smoothScrollBy(0, dy)
-                        } else {
-                            scroll.scrollBy(0, dy)
-                        }
-                    }
-                    true
-                }
-                home.isConfirm(code) -> {
-                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        actions.getOrNull(focusedIndex)?.performClick()
+                        scroll.isSmoothScrollingEnabled = ValueAnimator.areAnimatorsEnabled()
+                        scroll.arrowScroll(if (code == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN)
                     }
                     true
                 }
@@ -1394,10 +1366,13 @@ class Panels(private val home: Home) {
                 },
             ) { b ->
                 val ctx = b.context
-                val scale = uiScale(ctx)
+                val scale = panelScale(ctx)
                 val root =
                     column(ctx).apply {
                         setPadding(px(28, scale), px(22, scale), px(28, scale), px(20, scale))
+                        // AlertDialog measures custom content at wrap_content. Give the swipe
+                        // surface the available height even for a small handheld screenshot.
+                        minimumHeight = (hostMetrics(ctx).second * .94f).toInt()
                         accessibilityPaneTitle = "Screenshot viewer, ${item.title}"
                     }
 
@@ -1487,30 +1462,47 @@ class Panels(private val home: Home) {
                     ),
                 )
 
-                var downX = 0f
-                var downY = 0f
-                val swipeThreshold = px(72, scale).toFloat()
-                val tapSlop = px(24, scale).toFloat()
-                stage.setOnTouchListener { _, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downX = event.x
-                            downY = event.y
-                            true
+                val gestures =
+                    GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+                        private var advanced = false
+                        private val slop = ViewConfiguration.get(ctx).scaledPagingTouchSlop
+
+                        override fun onDown(e: MotionEvent): Boolean {
+                            advanced = false
+                            return true
                         }
-                        MotionEvent.ACTION_UP -> {
-                            val dx = event.x - downX
-                            val dy = event.y - downY
-                            if (shots.size > 1 && abs(dx) >= swipeThreshold && abs(dx) > abs(dy) * 1.2f) {
-                                step(if (dx < 0f) 1 else -1)
-                            } else if (abs(dx) < tapSlop && abs(dy) < tapSlop) {
-                                dialog.dismiss()
-                            }
-                            true
+
+                        override fun onScroll(
+                            first: MotionEvent?,
+                            last: MotionEvent,
+                            distanceX: Float,
+                            distanceY: Float,
+                        ): Boolean {
+                            if (first == null || advanced || shots.size < 2) return false
+                            val dx = last.x - first.x
+                            if (abs(dx) <= maxOf(slop.toFloat(), abs(last.y - first.y))) return false
+                            advanced = true
+                            step(if (dx < 0f) 1 else -1)
+                            return true
                         }
-                        else -> true
-                    }
-                }
+
+                        override fun onSingleTapUp(e: MotionEvent): Boolean {
+                            dialog.dismiss()
+                            return true
+                        }
+
+                        override fun onFling(
+                            first: MotionEvent?,
+                            last: MotionEvent,
+                            velocityX: Float,
+                            velocityY: Float,
+                        ): Boolean {
+                            if (advanced || shots.size < 2 || abs(velocityX) <= abs(velocityY)) return false
+                            step(if (velocityX < 0f) 1 else -1)
+                            return true
+                        }
+                    })
+                stage.setOnTouchListener { _, event -> gestures.onTouchEvent(event) }
 
                 if (shots.size > 1) {
                     val navSize = px(82, scale)
@@ -1598,7 +1590,7 @@ class Panels(private val home: Home) {
                 b.setView(root)
             }
 
-        val scale = uiScale(dialog.context)
+        val scale = panelScale(dialog.context)
         val (metricsW, metricsH) = hostMetrics(dialog.context)
         dialog.window?.let { window ->
             window.setLayout((metricsW * 0.96f).toInt(), (metricsH * 0.94f).toInt())
