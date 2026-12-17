@@ -13,7 +13,7 @@ Browse your library on the lower display while the upper display shows folder ca
   <a href="https://github.com/alyraffauf/kirakira/releases/latest/download/kirakira.apk"><img src="docs/install/download.svg" width="184" alt="Download the latest stable APK"></a>
 </p>
 
-<p align="center"><em>All screenshots show both displays of a Retroid Pocket Duo Lite at native proportions. <a href="docs/screenshots/library.webp">See inside a game folder.</a></em></p>
+<p align="center"><em>Home on the Retroid Pocket Duo Lite. <a href="docs/screenshots/library.webp">See a game folder on the AYN Thor.</a> Each screenshot preserves both displays’ native proportions.</em></p>
 
 <p align="center">
   <a href="#in-game-companion">Companion</a> ·
@@ -37,17 +37,24 @@ Browse your library on the lower display while the upper display shows folder ca
 While you play on the upper screen, the [companion](docs/guide.md#in-game-companion) keeps your session timer, RetroAchievements progress, and pinned shortcuts within reach. Tap **Apps** or swipe up to open the app drawer without covering the game.
 
 <p align="center">
-  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Mario Kart: Super Circuit at the starting line above the companion’s game artwork, session timer, and pinned shortcuts."></a>
-  <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country 2 on the upper screen with the companion’s app drawer open below."></a>
+  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Donkey Kong Country on the AYN Thor with game artwork, a session timer, and pinned shortcuts below."></a>
+  <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country continues on the Thor’s upper screen with the companion’s app drawer open below."></a>
+</p>
+
+Press **Home** to suspend a game. Select its tile with the green dot and press **A** to resume, or tap the game’s name at the top of the screen to open [Now playing](docs/guide.md#now-playing-and-quick-kill).
+
+<p align="center">
+  <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="The Thor’s SNES folder with a green dot on Donkey Kong Country and a prompt to press A to resume."></a>
+  <a href="docs/screenshots/now-playing.webp"><img src="docs/screenshots/now-playing.webp" width="48%" alt="Now playing on the Thor with Donkey Kong Country selected and controls to resume or close it."></a>
 </p>
 
 ## Settings
 
-Tap the gear on Home or press **Start → Settings**. Move between tiles to preview each section on the upper display. In **Appearance**, highlight a palette to try it, then press **A** to apply it or **B** to go back.
+Tap the gear on Home or press **Start → Settings**. Move between tiles to preview each section on the upper display. In **Appearance**, open **Light theme** or **Dark theme** and highlight a palette to try it. Press **A** to apply it or **B** to go back.
 
 <p align="center">
-  <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the lower screen with an Appearance preview above."></a>
-  <a href="docs/screenshots/appearance.webp"><img src="docs/screenshots/appearance.webp" width="48%" alt="The dark theme list below and a preview of Haru Night on the upper screen."></a>
+  <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the Thor’s lower screen with an Appearance preview above."></a>
+  <a href="docs/screenshots/appearance.webp"><img src="docs/screenshots/appearance.webp" width="48%" alt="Appearance on the Thor with Dark theme selected and a Haru Night preview above."></a>
 </p>
 
 ## Themes
@@ -56,15 +63,15 @@ Pick **System**, **Light**, or **Dark** under **Settings → Appearance**. Choos
 
 <p align="center">
   <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Haru Day with a pink toolbar and dock below the Game Boy gallery."></a>
-  <a href="docs/screenshots/theme-natsu-day.webp"><img src="docs/screenshots/theme-natsu-day.webp" width="48%" alt="Natsu Day with a blue glow around the selected Nintendo 3DS game and its artwork above."></a>
+  <a href="docs/screenshots/theme-natsu-day.webp"><img src="docs/screenshots/theme-natsu-day.webp" width="48%" alt="Natsu Day with a blue glow around Mario Kart: Super Circuit in the Game Boy Advance folder."></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/theme-aki-night.webp"><img src="docs/screenshots/theme-aki-night.webp" width="48%" alt="Aki Night with amber status pills and a golden glow around Game Boy Advance."></a>
+  <a href="docs/screenshots/theme-aki-night.webp"><img src="docs/screenshots/theme-aki-night.webp" width="48%" alt="Aki Night with amber status pills and a golden glow around NiGHTS into Dreams in the Sega Saturn folder."></a>
   <a href="docs/screenshots/theme-fuyu-night.webp"><img src="docs/screenshots/theme-fuyu-night.webp" width="48%" alt="Fuyu Night with an indigo toolbar and a lavender glow around SNES."></a>
 </p>
 
-<p align="center"><em>Haru Day and Natsu Day above, Aki Night and Fuyu Night below.</em></p>
+<p align="center"><em>The top row shows Haru Day and Natsu Day on the Duo Lite. The bottom row shows Aki Night and Fuyu Night on the Thor.</em></p>
 
 ## Install
 
