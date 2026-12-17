@@ -51,6 +51,13 @@ class Achievements(
 
     fun total(): Int = if (account.username().isEmpty()) 0 else earned.getInt("total", 0)
 
+    internal fun savedTotal(): Int? =
+        if (earned.contains("total") && username().isNotEmpty()) total() else null
+
+    internal fun recentUnlocks(): List<String> =
+        if (username().isEmpty()) emptyList()
+        else listOfNotNull(earned.getString("recent/0", null), earned.getString("recent/1", null))
+
     data class Score(
         val earned: Int,
         val total: Int,
@@ -64,6 +71,7 @@ class Achievements(
         val awarded: Int,
         val hardcore: Int = 0,
         val award: String = "",
+        val lastUnlock: String? = null,
     )
 
     internal data class SyncPlan(val syncProgress: Boolean, val matchLibrary: Boolean)
@@ -284,6 +292,10 @@ class Achievements(
             updates.putInt("game/$gameId", detail.awarded)
             if (detail.hardcore > 0) updates.putInt("hc/$gameId", detail.hardcore)
             if (detail.award.isNotEmpty()) updates.putString("award/$gameId", detail.award)
+        }
+        // Completion pages arrive newest first. Keep only the two latest games in this account's cache.
+        seen.values.asSequence().mapNotNull { it.lastUnlock }.take(2).forEachIndexed { i, unlock ->
+            updates.putString("recent/$i", unlock)
         }
         updates.putInt("total", totalAwarded)
         updates.putInt("played", seen.size)
@@ -872,6 +884,8 @@ class Achievements(
             }
         }
 
+        private val unlockDate = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
         internal fun collectCompletionDetails(
             games: JSONArray,
             seen: MutableMap<Int, GameProgress>,
@@ -887,7 +901,13 @@ class Achievements(
                     } else {
                         ""
                     }
-                seen[id] = GameProgress(maxOf(awarded, hardcore), hardcore, award)
+                val count = maxOf(awarded, hardcore)
+                val title = if (row.isNull("Title")) "" else row.optString("Title").trim()
+                val date = row.optString("MostRecentAwardedDate").substringBefore('T')
+                val unlock =
+                    if (count > 0 && title.isNotEmpty() && unlockDate.matches(date)) "$date  ·  $title"
+                    else null
+                seen[id] = GameProgress(count, hardcore, award, unlock)
             }
         }
 

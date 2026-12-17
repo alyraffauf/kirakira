@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
@@ -73,6 +74,78 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override fun screenshotFolder() = home.screenshotFolder()
     override fun blocked() = home.panels.open()
     override fun hasSecondDisplay() = home.hasSecondDisplay()
+
+    override fun previewInfo(): PreviewInfo? {
+        val hero = heroPanel ?: return null
+        val item = items.getOrNull(index)
+        val hint = item?.hint.orEmpty()
+        val section = previewPage
+        val browser = home.browser
+        return when (section) {
+            Page.LIBRARY ->
+                SettingsPreview.library(
+                    browser.scanSummary(), reading,
+                    Environment.isExternalStorageManager(), LibraryRoots.summary(home.prefs),
+                    screenshotFolder(), browser.sortOrder.label, hint,
+                )
+            Page.SCRAPER ->
+                PreviewInfo(
+                    "Game artwork",
+                    listOf(
+                        "SteamGridDB" to if (home.scraper.hasSteamGridDb()) "Connected" else "Not connected",
+                        "ScreenScraper" to if (home.scraper.hasScreenScraper()) "Connected" else "Not connected",
+                        "Network" to home.networkStatus.description,
+                    ),
+                    hint.ifEmpty { scraperStatus() },
+                )
+            Page.ACHIEVEMENTS ->
+                SettingsPreview.achievements(
+                    account, home.achievements.savedTotal(), home.achievements.recentUnlocks(),
+                    achievementStatus, home.networkStatus, hint,
+                )
+            Page.COMPANION ->
+                SettingsPreview.companion(
+                    companionEnabled, dim, CompanionLight.linked(home),
+                    Settings.System.canWrite(home), hint,
+                )
+            Page.ACCESS -> {
+                val status = ShizukuBridge.cachedStatus()
+                val ready = status == ShizukuBridge.Status.READY
+                fun capability(enabled: Boolean) = when {
+                    !enabled -> "Off"
+                    !ready -> "On  ·  Needs access"
+                    else -> "On"
+                }
+                PreviewInfo(
+                    ShizukuBridge.statusLabel(status),
+                    listOf(
+                        "Games opened elsewhere" to if (ready) "Track and close" else "Needs access",
+                        "Close companion apps" to capability(NowPlaying.closeCompanionOnQuit(home.prefs)),
+                        "Auto-close games" to capability(NowPlaying.autoClosePrevious(home.prefs)),
+                        "Now playing" to home.nowPlaying.count().toString(),
+                    ),
+                    hint.ifEmpty { "Manage games from Now playing" },
+                )
+            }
+            Page.SYSTEM -> {
+                val grid = gridPanel
+                PreviewInfo(
+                    Build.MODEL,
+                    listOf(
+                        "Software" to "Android ${Build.VERSION.RELEASE}  ·  KiraKira ${appVersion ?: "version unknown"}",
+                        "Upper display" to display(if (home.isSwapped) grid else hero, home.isSwapped),
+                        "Lower display" to display(if (home.isSwapped) hero else grid, !home.isSwapped),
+                        "Controller" to "${buttons.confirm} to select  ·  ${buttons.cancel} to go back",
+                    ),
+                    hint.ifEmpty { updateStatus.ifEmpty { "Check for a newer version of KiraKira" } },
+                )
+            }
+            else -> null
+        }
+    }
+
+    private fun display(panel: PanelLayout, grid: Boolean) =
+        "${panel.widthPx} × ${panel.heightPx}  ·  " + if (grid) "Grid" else "Artwork"
 
     override fun drawStatus(status: StatusBar, c: android.graphics.Canvas, width: Float) {
         val count = home.achievements.total()
@@ -216,7 +289,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     val dual = home.hasSecondDisplay()
                     val seasonal = AmbientParticles.isEnabled(home.prefs)
                     add(
-                        PageItem("sparkle-duotone", "Seasonal effects", seasonal) {
+                        PageItem("sparkle-duotone", "Seasonal effects", seasonal, visual = PreviewVisual.SEASON) {
                             AmbientParticles.setEnabled(home.prefs, !seasonal)
                             home.refreshVisualEffects()
                             refresh()
@@ -225,7 +298,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     if (dual) {
                         val videos = VideoSnap.isEnabled(home.prefs)
                         add(
-                            PageItem("monitor-play-duotone", "Video snaps", videos) {
+                            PageItem("monitor-play-duotone", "Video snaps", videos, visual = PreviewVisual.VIDEO) {
                                 VideoSnap.setEnabled(home.prefs, !videos)
                                 home.refreshVisualEffects()
                                 refresh()
@@ -239,6 +312,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             "grid-four-fill",
                             lowerLabel,
                             detail = if (hasLower) "Custom" else "Default",
+                            visual = PreviewVisual.LOWER,
                         ) {
                             if (hasLower) {
                                 home.panels.wallpaperOptions(
@@ -257,6 +331,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                                 "monitor-play-duotone",
                                 "Upper screen wallpaper",
                                 detail = if (hasUpper) "Custom" else "Default",
+                                visual = PreviewVisual.UPPER,
                             ) {
                                 if (hasUpper) {
                                     home.panels.wallpaperOptions(
@@ -271,7 +346,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     }
                     if (home.hasAnyCustomWallpaper()) {
                         add(
-                            PageItem("arrows-clockwise", "Reset wallpapers") {
+                            PageItem("arrows-clockwise", "Reset wallpapers", visual = PreviewVisual.RESET) {
                                 home.resetWallpapers()
                             }
                         )
@@ -291,10 +366,20 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 }
             Page.COMPANION ->
                 listOf(
-                    PageItem("monitor-play-duotone", "Show companion", companionEnabled) {
+                    PageItem(
+                        "monitor-play-duotone",
+                        "Show companion",
+                        companionEnabled,
+                        hint = "Show game controls on the lower screen during play",
+                    ) {
                         toggle("companion", companionEnabled)
                     },
-                    PageItem("moon-stars-duotone", "Dim when idle", dim) {
+                    PageItem(
+                        "moon-stars-duotone",
+                        "Dim when idle",
+                        dim,
+                        hint = "Dimming leaves the game screen brightness unchanged",
+                    ) {
                         toggle(CompanionLight.DIM, dim)
                     },
                     PageItem("link-bold", "Link brightness", CompanionLight.linked(home)) {
@@ -304,7 +389,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 )
             Page.LIBRARY ->
                 listOf(
-                    PageItem("arrows-clockwise", "Rescan library") {
+                    PageItem("arrows-clockwise", "Rescan library", hint = "Look for new games and ES-DE artwork") {
                         if (Environment.isExternalStorageManager()) home.scan()
                         else home.requestFileAccess()
                     },
@@ -312,6 +397,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         "clock-counter-clockwise-bold",
                         "Sort games",
                         value = home.browser.sortOrder.label,
+                        hint = "Use left or right to change the order within systems",
                     ) {
                         home.toggleSortOrder()
                     },
@@ -319,10 +405,15 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         "folder-open-fill",
                         "ROM folders & setup",
                         detail = LibraryRoots.summary(home.prefs),
+                        hint = "Choose a primary ROM folder or add extra folders",
                     ) {
                         home.openLibrarySetup()
                     },
-                    PageItem("folder-open", "Screenshots folder") {
+                    PageItem(
+                        "folder-open",
+                        "Screenshots folder",
+                        hint = "Choose where KiraKira looks for screenshots",
+                    ) {
                         home.panels.screenshotFolder()
                     },
                     PageItem("sparkle-duotone", "Scraper", destination = Page.SCRAPER) {
@@ -342,12 +433,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "check-fat-duotone",
                             "SteamGridDB  ·  Connected",
+                            hint = "Manage your SteamGridDB connection",
                             select = home.panels::steamGridDbManage,
                         )
                     } else {
                         PageItem(
                             "link-bold",
                             "Connect SteamGridDB",
+                            hint = "Connect SteamGridDB to download missing artwork",
                             select = home.panels::steamGridDbSignin,
                         )
                     },
@@ -355,12 +448,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "check-fat-duotone",
                             "ScreenScraper  ·  ${home.scraper.screenScraperUsername()}",
+                            hint = "Manage your ScreenScraper connection",
                             select = home.panels::screenScraperManage,
                         )
                     } else {
                         PageItem(
                             "link-bold",
                             "Connect ScreenScraper",
+                            hint = "Connect ScreenScraper to download missing artwork",
                             select = home.panels::screenScraperSignin,
                         )
                     },
@@ -376,13 +471,28 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             home.achievements.refresh(true)
                             refresh()
                         },
-                        PageItem("pencil-simple", "Change account", select = home.panels::signin),
-                        PageItem("minus-circle", "Disconnect", select = home.panels::disconnect),
+                        PageItem(
+                            "pencil-simple",
+                            "Change account",
+                            hint = "Sign in with another RetroAchievements account",
+                            select = home.panels::signin,
+                        ),
+                        PageItem(
+                            "minus-circle",
+                            "Disconnect",
+                            hint = "Remove the account and its saved progress from this device",
+                            select = home.panels::disconnect,
+                        ),
                     )
             Page.SYSTEM ->
                 buildList {
                     if (home.hasSecondDisplay()) {
-                        add(PageItem("swap", "Swap screens", select = home::swap))
+                        add(PageItem(
+                            "swap",
+                            "Swap screens",
+                            hint = "Exchange the grid and artwork displays",
+                            select = home::swap,
+                        ))
                     }
                     if (home.hasPhysicalSecondDisplay()) {
                         add(
@@ -390,13 +500,19 @@ internal class LauncherPages(private val home: Home) : PageModel {
                                 "monitor-play-duotone",
                                 "Use second screen",
                                 !home.singleScreen,
+                                hint = "Turn off the second display to use the grid alone",
                             ) {
                                 home.setSingleScreen(!home.singleScreen)
                             }
                         )
                     }
                     add(
-                        PageItem("swap", "Swap A / B buttons", home.swapAB) {
+                        PageItem(
+                            "swap",
+                            "Swap A / B buttons",
+                            home.swapAB,
+                            hint = "Switch the select and back buttons",
+                        ) {
                             home.setSwapAB(!home.swapAB)
                         }
                     )
@@ -405,11 +521,22 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             "sparkle-duotone",
                             "Enhanced access",
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
+                            destination = Page.ACCESS,
                             select = ::enhancedAccess,
                         )
                     )
-                    add(PageItem("folder-open", "Export backup", select = home::exportBackup))
-                    add(PageItem("folder-open-fill", "Import backup", select = home::importBackup))
+                    add(PageItem(
+                        "folder-open",
+                        "Export backup",
+                        hint = "Save the Home layout and settings to a file",
+                        select = home::exportBackup,
+                    ))
+                    add(PageItem(
+                        "folder-open-fill",
+                        "Import backup",
+                        hint = "Restore the Home layout and settings from a file",
+                        select = home::importBackup,
+                    ))
                     add(
                         PageItem(
                             "arrows-clockwise",
@@ -418,12 +545,20 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         )
                     )
                     add(
-                        PageItem("house-simple", "Choose Home app") {
+                        PageItem(
+                            "house-simple",
+                            "Choose Home app",
+                            hint = "Set the launcher Android opens when you press Home",
+                        ) {
                             androidSettings(Settings.ACTION_HOME_SETTINGS)
                         }
                     )
                     add(
-                        PageItem("sliders-horizontal", "Android settings") {
+                        PageItem(
+                            "sliders-horizontal",
+                            "Android settings",
+                            hint = "Open this device’s Android settings",
+                        ) {
                             androidSettings(Settings.ACTION_SETTINGS)
                         }
                     )
@@ -433,24 +568,54 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     when (ShizukuBridge.cachedStatus()) {
                         ShizukuBridge.Status.READY -> Unit
                         ShizukuBridge.Status.PERMISSION_REQUIRED ->
-                            add(PageItem("link-bold", "Grant Shizuku access", select = home.games::requestShizukuPermission))
+                            add(PageItem(
+                                "link-bold",
+                                "Grant Shizuku access",
+                                hint = "Approve KiraKira’s request in Shizuku",
+                                select = home.games::requestShizukuPermission,
+                            ))
                         ShizukuBridge.Status.NOT_RUNNING ->
-                            add(PageItem("arrows-clockwise", "Open Shizuku", select = home.games::openShizukuManager))
+                            add(PageItem(
+                                "arrows-clockwise",
+                                "Open Shizuku",
+                                hint = "Start the service in Shizuku",
+                                select = home.games::openShizukuManager,
+                            ))
                         ShizukuBridge.Status.NOT_INSTALLED ->
-                            add(PageItem("sparkle-duotone", "How to connect", select = home.panels::aboutAccess))
+                            add(PageItem(
+                                "sparkle-duotone",
+                                "How to connect",
+                                hint = "Learn how to set up Shizuku",
+                                select = home.panels::aboutAccess,
+                            ))
                     }
                     val closeApps = NowPlaying.closeCompanionOnQuit(home.prefs)
                     val autoClose = NowPlaying.autoClosePrevious(home.prefs)
-                    add(PageItem("monitor-play-duotone", "Close companion apps on quit", closeApps) {
+                    add(PageItem(
+                        "monitor-play-duotone",
+                        "Close companion apps on quit",
+                        closeApps,
+                        hint = "Choose what happens to companion apps when you quit a game",
+                    ) {
                         NowPlaying.setCloseCompanionOnQuit(home.prefs, !closeApps)
                         refresh()
                     })
-                    add(PageItem("swap", "Auto-close previous game", autoClose) {
+                    add(PageItem(
+                        "swap",
+                        "Auto-close previous game",
+                        autoClose,
+                        hint = "Choose what happens when you start another game",
+                    ) {
                         NowPlaying.setAutoClosePrevious(home.prefs, !autoClose)
                         refresh()
                     })
                     if (!home.nowPlaying.isEmpty()) {
-                        add(PageItem("game-controller", "Now playing", detail = home.nowPlaying.count().toString()) {
+                        add(PageItem(
+                            "game-controller",
+                            "Now playing",
+                            detail = home.nowPlaying.count().toString(),
+                            hint = "Return to a game or remove it from Now playing",
+                        ) {
                             leave(home.panels::nowPlaying)
                         })
                     }
@@ -576,7 +741,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
         preview?.update()
     }
 
+    fun connectionChanged() {
+        if (preview != null && (previewPage == Page.ACHIEVEMENTS || previewPage == Page.SCRAPER)) {
+            preview?.update()
+        }
+    }
+
     fun controlsChanged() {
+        preview?.syncEffects()
         content?.accessibilityNodeProvider?.changed()
         settingsList?.importantForAccessibility =
             if (home.panels.open()) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -605,7 +777,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
             settingsList?.status(content?.info(section))
             content?.invalidate()
         }
-        if (preview != null && previewPage == section) preview?.update()
+        if (preview != null && previewPage == section) {
+            preview?.update()
+        }
     }
 
     fun invalidate() {
