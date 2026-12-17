@@ -37,27 +37,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
         private set
 
     override val action
-        get() =
-            when (page) {
-                Page.CONTROLS -> "Done"
-                Page.COMPANION -> "Toggle"
-                Page.LIBRARY ->
-                    when {
-                        items.getOrNull(index)?.toggle != null -> "Toggle"
-                        items.getOrNull(index)?.value != null -> "Change"
-                        items.getOrNull(index)?.destination != null -> "Open"
-                        index == 0 -> "Rescan"
-                        else -> "Open"
-                    }
-                Page.SCRAPER ->
-                    if (home.scraper.batchRunning && index == 0) "Cancel" else "Select"
-                Page.ACHIEVEMENTS -> if (account.isEmpty()) "Connect" else "Select"
-                Page.LIGHT,
-                Page.DARK -> "Select"
-                Page.APPEARANCE ->
-                    if (items.getOrNull(index)?.toggle != null) "Toggle" else "Select"
-                else -> if (items.getOrNull(index)?.toggle != null) "Toggle" else "Open"
-            }
+        get() = if (page == Page.CONTROLS) "Done" else items.getOrNull(index)?.action ?: "Open"
 
     override val palette get() = home.palette
     override val art get() = home.art
@@ -282,10 +262,10 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 }
             Page.APPEARANCE ->
                 buildList {
-                    add(PageItem("circle-half-duotone", "Mode") { cycleMode(1) })
+                    add(PageItem("circle-half-duotone", "Mode", action = "Change") { cycleMode(1) })
                     add(palette("sun-duotone", Page.LIGHT, home.lightTheme))
                     add(palette("moon-stars-duotone", Page.DARK, home.darkTheme))
-                    add(PageItem("grid-four-fill", "Grid size") { cycleDensity(1) })
+                    add(PageItem("grid-four-fill", "Grid size", action = "Change") { cycleDensity(1) })
                     val dual = home.hasSecondDisplay()
                     val seasonal = AmbientParticles.isEnabled(home.prefs)
                     add(
@@ -346,9 +326,13 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     }
                     if (home.hasAnyCustomWallpaper()) {
                         add(
-                            PageItem("arrows-clockwise", "Reset wallpapers", visual = PreviewVisual.RESET) {
-                                home.resetWallpapers()
-                            }
+                            PageItem(
+                                "arrows-clockwise",
+                                "Reset wallpapers",
+                                action = "Reset",
+                                visual = PreviewVisual.RESET,
+                                select = home.panels::confirmResetWallpapers,
+                            )
                         )
                     }
                 }
@@ -359,6 +343,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         if (theme.dark) "moon-stars-duotone" else "sun-duotone",
                         theme.label,
                         theme = theme,
+                        action = "Select",
                     ) {
                         home.selectTheme(theme)
                         back()
@@ -389,7 +374,12 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 )
             Page.LIBRARY ->
                 listOf(
-                    PageItem("arrows-clockwise", "Rescan library", hint = "Look for new games and ES-DE artwork") {
+                    PageItem(
+                        "arrows-clockwise",
+                        "Rescan library",
+                        action = "Rescan",
+                        hint = "Look for new games and ES-DE artwork",
+                    ) {
                         if (Environment.isExternalStorageManager()) home.scan()
                         else home.requestFileAccess()
                     },
@@ -397,6 +387,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         "clock-counter-clockwise-bold",
                         "Sort games",
                         value = home.browser.sortOrder.label,
+                        action = "Change",
                         hint = "Use left or right to change the order within systems",
                     ) {
                         home.toggleSortOrder()
@@ -423,9 +414,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
             Page.SCRAPER ->
                 listOf(
                     if (home.scraper.batchRunning) {
-                        PageItem("x-bold", "Cancel scraping") { home.scraper.cancelBatch() }
+                        PageItem("x-bold", "Cancel scraping", action = "Cancel") { home.scraper.cancelBatch() }
                     } else {
-                        PageItem("arrows-clockwise", "Scrape missing artwork") {
+                        PageItem("arrows-clockwise", "Scrape missing artwork", action = "Scrape") {
                             home.scrapeMissingArtwork()
                         }
                     },
@@ -440,6 +431,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "link-bold",
                             "Connect SteamGridDB",
+                            action = "Connect",
                             hint = "Connect SteamGridDB to download missing artwork",
                             select = home.panels::steamGridDbSignin,
                         )
@@ -455,6 +447,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "link-bold",
                             "Connect ScreenScraper",
+                            action = "Connect",
                             hint = "Connect ScreenScraper to download missing artwork",
                             select = home.panels::screenScraperSignin,
                         )
@@ -463,23 +456,25 @@ internal class LauncherPages(private val home: Home) : PageModel {
             Page.ACHIEVEMENTS ->
                 if (account.isEmpty())
                     listOf(
-                        PageItem("trophy-fill", "RetroAchievements", select = home.panels::signin)
+                        PageItem("trophy-fill", "RetroAchievements", action = "Connect", select = home.panels::signin)
                     )
                 else
                     listOf(
-                        PageItem("arrows-clockwise", "Sync achievements") {
+                        PageItem("arrows-clockwise", "Sync achievements", action = "Sync") {
                             home.achievements.refresh(true)
                             refresh()
                         },
                         PageItem(
                             "pencil-simple",
                             "Change account",
+                            action = "Change",
                             hint = "Sign in with another RetroAchievements account",
                             select = home.panels::signin,
                         ),
                         PageItem(
                             "minus-circle",
                             "Disconnect",
+                            action = "Disconnect",
                             hint = "Remove the account and its saved progress from this device",
                             select = home.panels::disconnect,
                         ),
@@ -490,6 +485,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         add(PageItem(
                             "swap",
                             "Swap screens",
+                            action = "Swap",
                             hint = "Exchange the grid and artwork displays",
                             select = home::swap,
                         ))
@@ -528,12 +524,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     add(PageItem(
                         "folder-open",
                         "Export backup",
+                        action = "Export",
                         hint = "Save the Home layout and settings to a file",
                         select = home::exportBackup,
                     ))
                     add(PageItem(
                         "folder-open-fill",
                         "Import backup",
+                        action = "Import",
                         hint = "Restore the Home layout and settings from a file",
                         select = home::importBackup,
                     ))
@@ -541,6 +539,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "arrows-clockwise",
                             "Check for updates",
+                            action = "Check",
                             select = home::checkForUpdates,
                         )
                     )
@@ -548,6 +547,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "house-simple",
                             "Choose Home app",
+                            navigates = true,
                             hint = "Set the launcher Android opens when you press Home",
                         ) {
                             androidSettings(Settings.ACTION_HOME_SETTINGS)
@@ -557,6 +557,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         PageItem(
                             "sliders-horizontal",
                             "Android settings",
+                            navigates = true,
                             hint = "Open this device’s Android settings",
                         ) {
                             androidSettings(Settings.ACTION_SETTINGS)
@@ -571,6 +572,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             add(PageItem(
                                 "link-bold",
                                 "Grant Shizuku access",
+                                action = "Grant",
                                 hint = "Approve KiraKira’s request in Shizuku",
                                 select = home.games::requestShizukuPermission,
                             ))
@@ -578,6 +580,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             add(PageItem(
                                 "arrows-clockwise",
                                 "Open Shizuku",
+                                navigates = true,
                                 hint = "Start the service in Shizuku",
                                 select = home.games::openShizukuManager,
                             ))
@@ -638,7 +641,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
         if (page == Page.DARK) Palette.Theme.darkThemes() else Palette.Theme.lightThemes()
 
     private fun palette(icon: String, page: Page, selected: Palette.Theme) =
-        PageItem(icon, page.title, theme = selected) { enter(page, themes(page).indexOf(selected)) }
+        PageItem(icon, page.title, theme = selected, destination = page) {
+            enter(page, themes(page).indexOf(selected))
+        }
 
     private fun androidSettings(action: String) {
         try {
@@ -731,7 +736,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override fun activate(position: Int) {
         if (page == Page.CONTROLS) back()
         else if (position in items.indices) {
-            nav.focus(position)
+            if (position != index) focus(position)
             items[position].select()
         }
     }

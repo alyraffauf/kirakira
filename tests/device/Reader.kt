@@ -38,6 +38,8 @@ class Reader : Instrumentation() {
                 "details" -> checkDetails()
                 "options" -> checkOptions()
                 "sessions" -> checkSessions()
+                "settings" -> checkSettingsActions()
+                "swap" -> checkSwapScreens()
                 "empty-tray" -> checkEmptyTray()
                 else -> checkHome()
             }
@@ -148,6 +150,57 @@ class Reader : Instrumentation() {
         find("Back to Settings").act()
         find("Back to Home").act()
         find("Settings")
+    }
+
+    private fun checkSwapScreens() {
+        val settings = find("Settings")
+        val original = settings.window.displayId
+        settings.act()
+        find("System").act()
+        val swap = await("swap hint") { it.label == "A, Swap screens" || it.label == "B, Swap screens" }
+        swap.act()
+        await("swap hint on the other screen") {
+            it.label == swap.label && it.window?.displayId != original
+        }
+        find("Back to Settings").act()
+        find("Back to Home").act()
+        check(find("Settings").window.displayId != original) { "Grid did not follow the swap" }
+    }
+
+    private fun checkSettingsActions() {
+        fun hint(action: String) = await(action) { it.label == "A, $action" || it.label == "B, $action" }
+
+        find("Settings").act()
+        val system = find("System")
+        val dual = nodes.any { it.label == "Companion" }
+        system.act()
+        hint(if (dual) "Swap screens" else "Toggle Swap A / B buttons")
+        repeat(if (dual) 6 else 4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        hint("Check for updates")
+        find("Back to Settings").act()
+
+        fun wallpapers(): AccessibilityNodeInfo {
+            find("Appearance").act()
+            await("theme picker") { it.label.endsWith(", Open Light theme") || it.label.endsWith(", Open Dark theme") }
+            repeat(if (dual) 7 else 5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            if (dual) {
+                find("Lower screen wallpaper, Custom")
+                find("Upper screen wallpaper, Custom")
+            } else {
+                find("Home wallpaper, Custom")
+            }
+            return hint("Reset wallpapers")
+        }
+
+        wallpapers().act()
+        find("Reset wallpapers?")
+        await("Cancel focused") { it.label == "Cancel" && it.isFocused }.act()
+        hint("Reset wallpapers")
+        // Reopen the page so both rows read the saved wallpapers again.
+        find("Back to Settings").act()
+        wallpapers()
+        find("Back to Settings").act()
+        find("Back to Home").act()
     }
 
     private fun checkMenu() {
