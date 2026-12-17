@@ -80,6 +80,7 @@ class Companion : Activity() {
     private fun showArt() {
         view = CompanionView(this)
         root.addView(view)
+        view.attachBrightness(root)
         home.gameTransition.posterFor(item)?.let {
             openingArt = GameTransition.overlay(root, it, view.panel)
             // A translucent player can leave Home paused without stopping it.

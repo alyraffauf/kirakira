@@ -44,6 +44,8 @@ The companion starts dim. Touching it restores brightness and performs the actio
 
 Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. KiraKira remembers whether you linked the screens.
 
+<img src="screenshots/thor-brightness.webp" width="48%" alt="The Thor brightness slider with only the lower screen selected.">
+
 Use **Start → Settings → Companion** to change **Dim when idle** or **Link brightness**. Linking needs Android's **Modify system settings** access. KiraKira only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
 
 DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, turn off **Start → Settings → Companion → Show companion**.
