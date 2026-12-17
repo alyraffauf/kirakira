@@ -192,7 +192,7 @@ internal class GameSessions(private val home: Home) {
         resumeIntent: Intent,
     ) {
         try {
-            val second = home.secondContext()
+            val second = home.secondaryDisplay()
             val nowUptime = SystemClock.uptimeMillis()
             val nowWall = System.currentTimeMillis()
             val useCompanion =
@@ -214,7 +214,7 @@ internal class GameSessions(private val home: Home) {
                         home,
                         companionEntry,
                         session.packageName,
-                        second.display,
+                        second,
                         nowUptime,
                         trackerId,
                     )
@@ -684,7 +684,7 @@ internal class GameSessions(private val home: Home) {
             val component =
                 intent.component
                     ?: throw IllegalArgumentException("Could not resolve launch component")
-            val second = home.secondContext()
+            val second = home.secondaryDisplay()
             val player = component.packageName
             val playerLabel =
                 if (item.app == null) Players.playerName(home, item, home.prefs) else item.title
@@ -698,7 +698,7 @@ internal class GameSessions(private val home: Home) {
             if (useCompanion) {
                 launchingCompanion = true
                 val started =
-                    GameCompanion.start(home, item, player, second.display, nowUptime, trackerId)
+                    GameCompanion.start(home, item, player, second, nowUptime, trackerId)
                 if (!started) {
                     launchingCompanion = false
                     home.sessionTracker.setCompanionManaged(trackerId, false)

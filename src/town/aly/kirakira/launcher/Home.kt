@@ -310,6 +310,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     fun secondContext(): Context? = second?.context
 
+    internal fun secondaryDisplay(): Display? = second?.display
+
     fun setSingleScreen(enabled: Boolean) {
         if (singleScreen == enabled) return
         singleScreen = enabled
