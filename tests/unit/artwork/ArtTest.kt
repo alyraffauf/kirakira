@@ -9,8 +9,23 @@ object ArtTest {
         return e
     }
 
+    private fun customArtSurvivesScrapeAndRestoresEligibleFallbacks() {
+        val entry = game("Curated")
+        val curatedHero = entry.hero
+        val customCover = File("custom-cover.png")
+        val customHero = File("custom-hero.png")
+        val cover = File("downloaded-cover.png")
+        val logo = File("logo.png")
+        entry.overrideArtwork(customCover, customHero)
+        check(entry.mergeArtwork(cover, File("downloaded-hero.png"), logo) { it == null })
+        check(entry.cover == customCover && entry.hero == customHero)
+        entry.overrideArtwork(null, null)
+        check(entry.cover == cover && entry.hero == curatedHero && entry.logo == logo)
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        customArtSurvivesScrapeAndRestoresEligibleFallbacks()
         val b = Browser()
         val id = b.shelf.create("Favorites")
         val first = game("A")

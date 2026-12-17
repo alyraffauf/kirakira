@@ -21,23 +21,34 @@ class Entry {
         private set
     var cover: File? = null
     var hero: File? = null
-    internal var originalsCaptured = false
+    private var originalsCaptured = false
     var originalCover: File? = null
+        private set
     var originalHero: File? = null
+        private set
     var originalAmbient: File? = null
+        private set
     var ambient: File? = null
+        private set
     var logo: File? = null
+        private set
     var manual: File? = null
     var video: File? = null
-    val previews: MutableList<File> = ArrayList(4)
-    val previewFallbacks: MutableList<File?> = ArrayList(4)
+        private set
+    private val mutablePreviews = ArrayList<File>(4)
+    val previews: List<File> get() = mutablePreviews
+    private val mutablePreviewFallbacks = ArrayList<File?>(4)
+    val previewFallbacks: List<File?> get() = mutablePreviewFallbacks
     val screenshots: MutableList<File> = ArrayList()
     var favorite = false
     var hideLogo = false
+        private set
     var count = 0
     var lastPlayed = 0L
     var playtime = 0L
+        private set
     var playCount = 0
+        private set
 
     fun playableSystem(): Platform? = system?.takeIf { it.hasPlayers() }
 
@@ -102,15 +113,15 @@ class Entry {
         originalHero = fallback
         ambient = wash
         originalAmbient = originalWash
-        previews.clear()
-        previewFallbacks.clear()
+        mutablePreviews.clear()
+        mutablePreviewFallbacks.clear()
     }
 
     fun hasPreview(file: File) = file == hero || file in previews
 
     fun addPreview(file: File, fallback: File?) {
-        previews.add(file)
-        previewFallbacks.add(fallback)
+        mutablePreviews.add(file)
+        mutablePreviewFallbacks.add(fallback)
     }
 
     fun previewAt(index: Int) = previews[index]

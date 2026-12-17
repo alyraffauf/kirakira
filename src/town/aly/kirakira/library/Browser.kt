@@ -121,6 +121,7 @@ class Browser {
     var shelf: Shelf = Shelf()
     var tab: String = Shelf.HOME
     var query = ""
+        private set
     var cursor = 0
     var sortOrder: SortOrder = SortOrder.TITLE
     internal var layout =
