@@ -9,16 +9,15 @@
           android_sdk.accept_license = true;
         };
       };
-      android = pkgs.androidenv.composeAndroidPackages {
+      sdk = options: (pkgs.androidenv.composeAndroidPackages ({
         platformVersions = [ "35" ];
         buildToolsVersions = [ "35.0.0" ];
         cmakeVersions = [ ];
-      };
-    in
-    {
-      devShells.default = pkgs.mkShell {
+      } // options)).androidsdk;
+      abi = if pkgs.stdenv.hostPlatform.isDarwin then "arm64-v8a" else "x86_64";
+      mkShell = android: pkgs.mkShell {
         packages = with pkgs; [
-          android.androidsdk
+          android
           jdk21
           actionlint
           bash
@@ -31,8 +30,17 @@
           shellcheck
           zip
         ];
-        ANDROID_HOME = "${android.androidsdk}/libexec/android-sdk";
+        ANDROID_HOME = "${android}/libexec/android-sdk";
         JAVA_HOME = pkgs.jdk21.home;
       };
+    in
+    {
+      devShells.default = mkShell (sdk { });
+      devShells.emulator = mkShell (sdk {
+        includeEmulator = true;
+        includeSystemImages = true;
+        systemImageTypes = [ "default" ];
+        abiVersions = [ abi ];
+      });
     };
 }

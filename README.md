@@ -179,6 +179,10 @@ Run `./test.sh` for host tests. To replay a property failure, run the command pr
 
 Use `./art/render.sh` with resvg 0.50 or 0.51 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
 
+### Live emulator testing
+
+Run `nix develop .#emulator -c ./tests/device/emulator.sh` to build and install the current checkout on a fresh dual-screen Android 35 emulator and test swapping displays. The emulator shell adds a native system image and requires hardware virtualization. The [android-emulator skill](.agents/skills/android-emulator/SKILL.md) covers interactive ADB sessions, screenshots, and first-run testing.
+
 ### Screen reader and controller checks
 
 Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily. The Home and companion checks need at least two pages of apps.
