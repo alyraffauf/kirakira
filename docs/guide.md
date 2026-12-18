@@ -39,7 +39,7 @@ In **Appearance**, use **Left / Right** on **Mode** to follow Android (**System*
 
 Enable **Video snaps** (off by default) to play muted ES-DE video clips from `ES-DE/downloaded_media/<system>/videos/` on the upper display after idling on a game.
 
-**UI sounds** and **Haptic feedback** play chimes and vibrations for focus changes, grid edges, page turns, folders, favorites, and game launches. Both follow Android's silent, vibrate, and touch-feedback settings. Turn on **Ambient music** to play background music matched to your theme, or open **Music track** to choose an audio file. Ambient music is off by default and fades out for video snaps, game launches, and sleep.
+**UI sounds** and **Haptic feedback** play chimes and vibrations for focus changes, grid edges, page turns, folders, favorites, and game launches. Both follow Android's silent, vibrate, and touch-feedback settings. **Ambient music** is on by default and plays background music matched to your theme, or you can open **Music track** to choose an audio file. Turn off **Ambient music** for a quiet Home screen. Music fades out for video snaps, game launches, and sleep.
 
 A chevron marks a row that opens another screen. The hint at the bottom shows the confirm button and its action, such as **Swap** or **Check**. By default, **A** confirms and **B** goes back. With **Swap A / B buttons** enabled, **B** confirms and **A** goes back.
 

@@ -240,7 +240,9 @@ object SoundscapeTest {
 
     private fun verifyBgmLifecycleFadesAndCustomFiles(work: File) {
         val prefs = Preferences.create()
-        check(!AmbientBgm.isEnabled(prefs)) { "Ambient Home BGM must be opt-in (off by default)" }
+        check(AmbientBgm.isEnabled(prefs)) { "Ambient Home BGM must be on by default" }
+        AmbientBgm.setEnabled(prefs, false)
+        check(!AmbientBgm.isEnabled(prefs))
         AmbientBgm.setEnabled(prefs, true)
         check(AmbientBgm.isEnabled(prefs))
         check(!Home.isExcludedBackupPref(AmbientBgm.PREF_ENABLED))
@@ -378,7 +380,7 @@ object SoundscapeTest {
         val source = Preferences.create()
         Soundscape.setSfxEnabled(source, false)
         Haptics.setEnabled(source, false)
-        AmbientBgm.setEnabled(source, true)
+        AmbientBgm.setEnabled(source, false)
         source
             .edit()
             .putString(AmbientBgm.PREF_CUSTOM_PATH, "/storage/emulated/0/Music/menu.ogg")
@@ -391,7 +393,7 @@ object SoundscapeTest {
 
         check(!Soundscape.isSfxEnabled(target))
         check(!Haptics.isEnabled(target))
-        check(AmbientBgm.isEnabled(target))
+        check(!AmbientBgm.isEnabled(target))
         check(target.getString(AmbientBgm.PREF_CUSTOM_PATH, null) == "/storage/emulated/0/Music/menu.ogg")
         check(AmbientBgm.customLabel(target) == "Menu Theme")
 

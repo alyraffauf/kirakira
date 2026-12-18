@@ -65,9 +65,9 @@ object AmbientBgm {
 
     fun isEnabled(prefs: SharedPreferences): Boolean =
         try {
-            prefs.getBoolean(PREF_ENABLED, false)
+            prefs.getBoolean(PREF_ENABLED, true)
         } catch (_: ClassCastException) {
-            false
+            true
         }
 
     fun setEnabled(prefs: SharedPreferences, enabled: Boolean) {
