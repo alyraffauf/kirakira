@@ -259,13 +259,17 @@ internal class PageView(
         }
         if (!page.isGrid) return
         for ((i, item) in pages.items.withIndex()) {
-            val rect = if (page == Page.MENU && i == count) {
-                RectF(418f, footerY - 74, 862f, footerY + 74)
-            } else {
-                val x = tileX(i, count)
-                val y = tileY(i, count)
-                val r = pages.layout.tile * .61f
-                RectF(x - r, y - r, x + r, y + r)
+            val rect = when {
+                page == Page.MENU && i == count ->
+                    RectF(244f, footerY - 74, 678f, footerY + 74)
+                page == Page.MENU && i == count + 1 ->
+                    RectF(682f, footerY - 74, 1036f, footerY + 74)
+                else -> {
+                    val x = tileX(i, count)
+                    val y = tileY(i, count)
+                    val r = pages.layout.tile * .61f
+                    RectF(x - r, y - r, x + r, y + r)
+                }
             }
             targets += Target(
                 item.label, item.label, rect,
@@ -344,15 +348,24 @@ internal class PageView(
                 }
             }
             if (page == Page.MENU) {
-                dock.draw(c, 640f, footerY, 405f)
+                dock.draw(c, 640f, footerY, 792f)
                 if (pressed?.index == count) {
-                    c.drawRoundRect(440f, footerY - 54, 840f, footerY + 54, 54f, 54f, pressFill)
+                    c.drawRoundRect(252f, footerY - 50, 672f, footerY + 50, 50f, 50f, pressFill)
                 } else if (pages.index == count) {
-                    c.drawRoundRect(440f, footerY - 54, 840f, footerY + 54, 54f, 54f, focus)
-                    tick(c, 640f, footerY + 54, 60f)
+                    c.drawRoundRect(252f, footerY - 50, 672f, footerY + 50, 50f, 50f, focus)
+                    tick(c, 462f, footerY + 50, 60f)
                 }
-                icon(c, "gear-six-fill", 519f, footerY, 58f, muted)
-                label(c, "Settings", 683f, footerY, 46f)
+                if (pressed?.index == count + 1) {
+                    c.drawRoundRect(688f, footerY - 50, 1028f, footerY + 50, 50f, 50f, pressFill)
+                } else if (pages.index == count + 1) {
+                    c.drawRoundRect(688f, footerY - 50, 1028f, footerY + 50, 50f, 50f, focus)
+                    tick(c, 858f, footerY + 50, 60f)
+                }
+                icon(c, "sliders-horizontal", 316f, footerY, 52f, highlight)
+                label(c, "Quick controls", 364f, footerY, 42f, ink, LEFT)
+                studio.box(c, 679f, footerY - 28, 681f, footerY + 28, 1f, colors.hairline)
+                icon(c, "gear-six-fill", 748f, footerY, 52f, muted)
+                label(c, "Settings", 796f, footerY, 42f, ink, LEFT)
             }
         }
 

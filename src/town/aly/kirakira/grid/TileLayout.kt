@@ -140,10 +140,8 @@ private constructor(
         // Menus have no pager. Keep every action above the dock on narrow Large grids.
         fun forMenu(panel: PanelLayout, density: Density, tiles: Int): TileLayout {
             val preferred = forPanel(panel, density, overview = true)
-            if (tiles <= preferred.capacity()) return preferred
-            val medium = forPanel(panel, Density.MEDIUM, overview = true)
-            return if (tiles <= medium.capacity()) medium
-            else forPanel(panel, Density.COMPACT, overview = true)
+            return if (tiles <= preferred.capacity()) preferred
+            else forPanel(panel, Density.MEDIUM, overview = true)
         }
 
         fun forPanel(panel: PanelLayout, density: Density, overview: Boolean): TileLayout =
