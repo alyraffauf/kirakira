@@ -43,6 +43,7 @@ internal class LauncherBackup private constructor(
                 NowPlaying.PREF_CLOSE_COMPANION_ON_QUIT, VideoSnap.PREF_ENABLED,
                 AmbientParticles.PREF_ENABLED -> Kind.BOOLEAN
                 "appearance", "lightTheme", "darkTheme", "sortOrder", "homeFocus",
+                ButtonStyle.PREF_KEY,
                 LibraryRoots.PREF_PRIMARY, LibraryRoots.PREF_EXTRA, Screenshots.PREF_DIR,
                 TileLayout.Density.PREF_KEY, ActivityLog.LOG_KEY -> Kind.STRING
                 else -> when {

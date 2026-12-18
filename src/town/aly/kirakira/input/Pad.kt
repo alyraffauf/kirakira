@@ -64,6 +64,9 @@ internal class TriggerPress {
 class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
     private var held = 0
     private var generation = 0
+    private var rightHeld = 0
+    private var rightGeneration = 0
+    private var rightStepCallback: ((Int) -> Unit)? = null
     private var triggerHeld = 0
     private val leftTrigger = TriggerPress()
     private val rightTrigger = TriggerPress()
@@ -79,6 +82,18 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
                 }
             }
         }
+    private val rightRepeat: Runnable =
+        object : Runnable {
+            override fun run() {
+                if (rightHeld == 0) return
+                val gen = rightGeneration
+                rightStepCallback?.invoke(rightHeld)
+                if (rightHeld != 0 && rightGeneration == gen) {
+                    handler.removeCallbacks(this)
+                    handler.postDelayed(this, 125L)
+                }
+            }
+        }
 
     private fun stopStick() {
         generation++
@@ -86,8 +101,15 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
         handler.removeCallbacks(repeat)
     }
 
+    private fun stopRightStick() {
+        rightGeneration++
+        rightHeld = 0
+        handler.removeCallbacks(rightRepeat)
+    }
+
     fun stop() {
         stopStick()
+        stopRightStick()
         triggerHeld = 0
         leftTrigger.reset()
         rightTrigger.reset()
@@ -139,6 +161,31 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
         }
     }
 
+    fun rightStick(event: MotionEvent, onStep: (Int) -> Unit) {
+        rightStepCallback = onStep
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) {
+            stopRightStick()
+            return
+        }
+        for (i in 0..event.historySize) {
+            val z = axis(event, MotionEvent.AXIS_Z, i)
+            val rz = axis(event, MotionEvent.AXIS_RZ, i)
+            val rx = if (abs(z) >= 0.05f || abs(rz) >= 0.05f) z else axis(event, MotionEvent.AXIS_RX, i)
+            val ry = if (abs(z) >= 0.05f || abs(rz) >= 0.05f) rz else axis(event, MotionEvent.AXIS_RY, i)
+            val next = rightStickDirection(rx, ry, rightHeld)
+            if (next == rightHeld) continue
+            stopRightStick()
+            if (next == 0) continue
+            rightHeld = next
+            val gen = rightGeneration
+            onStep(next)
+            if (rightHeld != 0 && rightGeneration == gen) {
+                handler.removeCallbacks(rightRepeat)
+                handler.postDelayed(rightRepeat, 320L)
+            }
+        }
+    }
+
     fun motion(e: MotionEvent) {
         if (e.actionMasked != MotionEvent.ACTION_MOVE) {
             stop()
@@ -180,6 +227,17 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
             if (!hat && maxOf(abs(x), abs(y)) < threshold) return 0
             if (abs(x) > abs(y)) return if (x > 0) KEYCODE_DPAD_RIGHT else KEYCODE_DPAD_LEFT
             return if (y > 0) KEYCODE_DPAD_DOWN else KEYCODE_DPAD_UP
+        }
+
+        fun rightStickDirection(rx: Float, ry: Float, held: Int): Int {
+            if (!rx.isFinite() || !ry.isFinite()) return 0
+            val threshold = if (held == 0) .66f else .44f
+            if (maxOf(abs(rx), abs(ry)) < threshold) return 0
+            return if (abs(rx) >= abs(ry)) {
+                if (rx > 0f) 1 else -1
+            } else {
+                if (ry > 0f) 1 else -1
+            }
         }
 
         fun triggerDirection(left: Float, right: Float, active: Int): Int {

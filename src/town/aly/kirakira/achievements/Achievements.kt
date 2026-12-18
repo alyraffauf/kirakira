@@ -95,6 +95,21 @@ class Achievements(
         )
     }
 
+    fun hasMatchedSet(e: Entry?): Boolean {
+        if (e?.rom == null || account.username().isEmpty()) return false
+        return ids.getInt(e.key, 0) != 0
+    }
+
+    fun matchedKeySnapshot(): Set<String> {
+        if (account.username().isEmpty()) return emptySet()
+        val matched = HashSet<String>()
+        for ((key, value) in ids.all) {
+            if (key == "fingerprint" || key == "matchTime" || key.startsWith("total/")) continue
+            if (((value as? Number)?.toInt() ?: 0) != 0) matched.add(key)
+        }
+        return matched
+    }
+
     fun progress(e: Entry?): String {
         val score = score(e) ?: return ""
         return formatProgress(score)

@@ -74,6 +74,19 @@ class Grid internal constructor(
     private var cachedTitleFitted = 0f
     private var cachedBadgeWidth = 0f
     private var cachedTitleX = 0f
+    private var quickJumpIndex: QuickJumpIndex? = null
+    private var quickJumpBucket = -1
+    private var quickJumpFadeStart = 0L
+    private val quickJumpBar = Bloom(home.palette, 58f)
+    private val hideQuickJump = Runnable {
+        if (quickJumpIndex == null) return@Runnable
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            quickJumpFadeStart = SystemClock.uptimeMillis()
+            postInvalidateOnAnimation()
+        } else {
+            clearQuickJump()
+        }
+    }
     private var focusTight = false
     private val tightenFocus = Runnable {
         if (focusTight && width > 0 && height > 0) {
@@ -191,6 +204,7 @@ class Grid internal constructor(
         oldStart = browser.start()
         oldTab = browser.tab
         if (folder || initial) {
+            clearQuickJump()
             setAccessibilityPaneTitle(browser.title())
         }
         describeFocus()
@@ -224,6 +238,16 @@ class Grid internal constructor(
         c.scale(width / logicalWidth, height / logicalHeight)
         drawGrid(c)
         c.restoreToCount(save)
+    }
+
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c)
+        if (quickJumpIndex != null) {
+            val save = c.save()
+            c.scale(width / logicalWidth, height / logicalHeight)
+            drawQuickJumpHud(c)
+            c.restoreToCount(save)
+        }
     }
 
     private fun drawGrid(c: Canvas) {
@@ -304,6 +328,136 @@ class Grid internal constructor(
         footer(c)
     }
 
+    internal fun showQuickJump(index: QuickJumpIndex, bucket: Int) {
+        quickJumpIndex = index
+        quickJumpBucket = bucket
+        quickJumpFadeStart = 0L
+        removeCallbacks(hideQuickJump)
+        postDelayed(hideQuickJump, QUICK_JUMP_SHOW_MS)
+        invalidate()
+    }
+
+    internal fun clearQuickJump() {
+        removeCallbacks(hideQuickJump)
+        if (quickJumpIndex != null || quickJumpBucket >= 0) {
+            quickJumpIndex = null
+            quickJumpBucket = -1
+            quickJumpFadeStart = 0L
+            invalidate()
+        }
+    }
+
+    private fun quickJumpBarWidth(): Float = minOf(logicalWidth - 72f, 1140f)
+
+    private fun quickJumpBucketAt(x: Float, y: Float): Int {
+        if (quickJumpIndex == null) return -1
+        val cy = 176f
+        if (abs(y - cy) > 40f) return -1
+        val barW = quickJumpBarWidth()
+        val left = (logicalWidth - barW) * .5f + 22f
+        val usableW = barW - 44f
+        if (x < left - 16f || x > left + usableW + 16f) return -1
+        val ratio = ((x - left) / usableW).coerceIn(0f, 0.9999f)
+        return (ratio * QuickJump.BUCKETS.size).toInt().coerceIn(0, QuickJump.BUCKETS.lastIndex)
+    }
+
+    private fun drawQuickJumpHud(c: Canvas) {
+        val index = quickJumpIndex ?: return
+        val bucket = quickJumpBucket
+        if (bucket !in QuickJump.BUCKETS.indices) return
+        var alpha = 1f
+        if (quickJumpFadeStart > 0L) {
+            val t = Motion.progress(drawingTime - quickJumpFadeStart, QUICK_JUMP_FADE_MS)
+            alpha = 1f - t
+            if (alpha <= 0f) {
+                quickJumpIndex = null
+                quickJumpBucket = -1
+                quickJumpFadeStart = 0L
+                return
+            }
+            postInvalidateOnAnimation()
+        }
+        val barW = quickJumpBarWidth()
+        val barY = 176f
+        val save =
+            if (alpha < 0.999f) {
+                c.saveLayerAlpha(
+                    0f,
+                    barY - 40f,
+                    logicalWidth,
+                    barY + 116f,
+                    (alpha * 255f).toInt().coerceIn(0, 255),
+                )
+            } else {
+                c.save()
+            }
+        quickJumpBar.draw(c, logicalWidth * .5f, barY, barW)
+        val innerLeft = (logicalWidth - barW) * .5f + 22f
+        val step = (barW - 44f) / QuickJump.BUCKETS.size
+        var activeX = logicalWidth * .5f
+        for (i in QuickJump.BUCKETS.indices) {
+            val cx = innerLeft + (i + .5f) * step
+            val isSelected = i == bucket
+            val populated = index.hasBucket(i)
+            if (isSelected) {
+                activeX = cx
+                val pillHalfW = maxOf(19f, step * .54f)
+                draw.jellyPill(
+                    c,
+                    cx - pillHalfW,
+                    barY - 20f,
+                    cx + pillHalfW,
+                    barY + 20f,
+                    colors.accent,
+                    colors.accentGlow,
+                )
+            }
+            val textColor =
+                when {
+                    isSelected -> WHITE
+                    populated -> colors.ink
+                    else -> Palette.withAlpha(colors.muted, 96)
+                }
+            draw.label(
+                c,
+                QuickJump.BUCKETS[i],
+                cx,
+                barY + 9f,
+                if (isSelected) 27f else 22f,
+                textColor,
+                if (isSelected) draw.heavy else draw.bold,
+                CENTER,
+            )
+        }
+        val count = index.countForBucket(bucket)
+        val badgeText =
+            "${QuickJump.BUCKETS[bucket]}  ·  $count " + if (count == 1) "title" else "titles"
+        val badgeW = draw.measure(badgeText, 24f, draw.bold) + 42f
+        val badgeY = barY + 56f
+        val badgeX = activeX.coerceIn(badgeW * .5f + 24f, logicalWidth - badgeW * .5f - 24f)
+        draw.box(
+            c,
+            badgeX - badgeW * .5f,
+            badgeY - 21f,
+            badgeX + badgeW * .5f,
+            badgeY + 21f,
+            21f,
+            colors.color(0xecf7fbff.toInt(), 0xe8151a24.toInt()),
+        )
+        draw.edge(
+            c,
+            badgeX - badgeW * .5f,
+            badgeY - 21f,
+            badgeX + badgeW * .5f,
+            badgeY + 21f,
+            21f,
+            Palette.withAlpha(colors.accent, 140),
+            1.8f,
+        )
+        draw.label(c, badgeText, badgeX, badgeY + 8.5f, 24f, colors.ink, draw.bold, CENTER)
+        c.restoreToCount(save)
+    }
+
     private fun drawEmpty(c: Canvas) {
         val state = home.emptyLibrary()
         val x = emptyButton.centerX()
@@ -317,7 +471,7 @@ class Grid internal constructor(
         c.drawRoundRect(emptyButton, 54f, 54f, draw.fill(if (focused) colors.selection else colors.panel))
         if (focused) {
             c.drawRoundRect(emptyButton, 54f, 54f, draw.stroke(colors.accent, 5f))
-            key(c, x, y, home.buttons.confirm.name, state.label)
+            key(c, x, y, PromptButton.CONFIRM, state.label)
         } else {
             draw.center(c, state.label, x, y + 10, 30f, colors.ink)
         }
@@ -843,9 +997,9 @@ class Grid internal constructor(
                     "add",
                     "Shortcut options",
                     logicalWidth / 2 - 68,
-                    logicalHeight - 133,
+                    logicalHeight - 134,
                     logicalWidth / 2 + 68,
-                    logicalHeight,
+                    logicalHeight - 48,
                     home.panels::organize,
                 )
                 .selected(home.emptyTrayFocused)
@@ -920,42 +1074,85 @@ class Grid internal constructor(
         }
     }
 
+    private fun promptState(): ButtonPrompts.GridState {
+        val highlighted = browser.highlighted()
+        val emptyState = if (highlighted == null && !browser.inTray()) home.emptyLibrary() else null
+        return ButtonPrompts.GridState(
+            loaded = browser.loaded(),
+            overview = browser.overview(),
+            moving = browser.moving(),
+            inToolbar = home.tool >= 0,
+            inTray = browser.inTray(),
+            emptyTrayFocused = home.emptyTrayFocused,
+            hasSelection = highlighted != null,
+            isFolder = highlighted?.folder() == true,
+            isRom = highlighted?.rom != null,
+            isSuspended =
+                highlighted != null &&
+                    !highlighted.folder() &&
+                    home.nowPlaying.isSuspended(highlighted.key),
+            pages = browser.pages(),
+            hasSecondDisplay = home.hasSecondDisplay(),
+            canQuickJump = QuickJump.isAvailable(browser),
+            emptyActionLabel = emptyState?.takeIf { it.hint != null }?.label,
+        )
+    }
+
+    private fun drawPromptBar(c: Canvas) {
+        if (home.panels.open()) return
+        val prompts = ButtonPrompts.forGrid(promptState())
+        if (prompts.isEmpty()) return
+        PromptBarRenderer.drawBar(
+            c = c,
+            draw = draw,
+            colors = colors,
+            items = prompts,
+            style = home.buttonStyle,
+            buttons = home.buttons,
+            centerX = logicalWidth * .5f,
+            centerY = logicalHeight - 23f,
+            maxWidth = logicalWidth - 64f,
+            textSize = if (wide) 22.5f else 20.5f,
+            showBackdrop = true,
+        )
+    }
+
     private fun footer(c: Canvas) {
         if (home.tool >= 0) {
             draw.center(
                 c,
                 toolLabel(home.tool),
                 logicalWidth / 2,
-                logicalHeight - 58,
-                44f,
+                logicalHeight - 78,
+                42f,
                 colors.ink,
             )
+            drawPromptBar(c)
             return
         }
         if (browser.inTray()) {
             tray.render(c, barProgress(trayStarted), prevQuick, heldShortcut, home.emptyTrayFocused)
+            drawPromptBar(c)
             return
         }
-        val cy = logicalHeight - 72
         if (browser.moving()) {
-            key(c, logicalWidth / 2 - 118, cy, home.buttons.cancel.name, "Cancel")
-            key(c, logicalWidth / 2 + 118, cy, home.buttons.confirm.name, "Place")
-        } else {
-            tray.render(c, 1f, -1, heldShortcut, home.emptyTrayFocused)
+            val cy = logicalHeight - 72
+            key(c, logicalWidth / 2 - 126, cy, PromptButton.CANCEL, "Cancel")
+            key(c, logicalWidth / 2 + 126, cy, PromptButton.CONFIRM, "Place")
+            return
         }
+        tray.render(c, 1f, -1, heldShortcut, home.emptyTrayFocused)
+        drawPromptBar(c)
     }
 
-    private fun key(c: Canvas, x: Float, y: Float, key: String, title: String) {
-        val color = colors.ink
-        val l = x - (draw.measure(title, 30f, draw.regular) + 55) / 2
-        c.drawCircle(
-            l + 20,
-            y,
-            19f,
-            draw.fill(colors.color(0xff63718a.toInt(), 0xff435367.toInt())),
-        )
-        draw.center(c, key, l + 20, y + 9, 25f, WHITE)
-        draw.label(c, title, l + 54, y + 10, 30f, color, draw.regular, LEFT)
+    private fun key(c: Canvas, x: Float, y: Float, button: PromptButton, title: String) {
+        val token = home.buttonStyle.token(button, home.buttons)
+        val radius = 19f
+        val capW = PromptBarRenderer.measureCapWidth(draw, token, radius)
+        val total = capW + 16f + draw.measure(title, 30f, draw.bold)
+        val left = x - total * .5f
+        PromptBarRenderer.drawCap(c, draw, colors, token, left + capW * .5f, y, radius, home.buttonStyle)
+        draw.label(c, title, left + capW + 16f, y + 10, 30f, colors.ink, draw.bold, LEFT)
     }
 
     private fun indexAt(x: Float, y: Float): Int {
@@ -1048,6 +1245,7 @@ class Grid internal constructor(
     }
 
     override fun onDetachedFromWindow() {
+        clearQuickJump()
         cancelEdgeTurn()
         removeCallbacks(hold)
         super.onDetachedFromWindow()
@@ -1194,6 +1392,11 @@ class Grid internal constructor(
         val y = event.y * logicalHeight / height
         if (touch.down) {
             clearPress()
+            val hudBucket = quickJumpBucketAt(x, y)
+            if (hudBucket >= 0) {
+                home.quickJumpToBucket(hudBucket)
+                return true
+            }
             caughtPage = pager?.grab() == true
             caughtPull = pull.grab()
             if (caughtPage || caughtPull) return true
@@ -1271,6 +1474,8 @@ class Grid internal constructor(
 
     companion object {
         internal const val EDGE_TURN_MS = 450L
+        private const val QUICK_JUMP_SHOW_MS = 1400L
+        private const val QUICK_JUMP_FADE_MS = 220
 
         internal fun edgeZone(width: Float): Float = minOf(width * 0.09f, 150f)
 

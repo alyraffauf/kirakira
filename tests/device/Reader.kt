@@ -175,7 +175,7 @@ class Reader : Instrumentation() {
         val dual = nodes.any { it.label == "Companion" }
         system.act()
         hint(if (dual) "Swap screens" else "Toggle Swap A / B buttons")
-        repeat(if (dual) 6 else 4) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(if (dual) 7 else 5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         hint("Check for updates")
         find("Back to Settings").act()
 
