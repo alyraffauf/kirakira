@@ -33,6 +33,8 @@ internal interface PageModel {
     val achievementStatus: String
     val companionEnabled: Boolean
     val dim: Boolean
+    val customBgmLabel: String?
+        get() = null
     fun previewInfo(): PreviewInfo?
     fun scraperStatus(): String
     fun screenshotFolder(): String

@@ -51,7 +51,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override val appVersion get() = home.appVersion
     override val achievementStatus get() = home.achievements.status
     override fun scraperStatus() = home.scraper.summaryStatus()
-    override fun screenshotFolder() = home.screenshotFolder()
+    override fun screenshotFolder() = home.docs.screenshotFolder()
     override fun blocked() = home.panels.open()
     override fun hasSecondDisplay() = home.hasSecondDisplay()
 
@@ -147,6 +147,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override val dim
         get() = home.prefs.getBoolean(CompanionLight.DIM, true)
 
+    override val customBgmLabel
+        get() = AmbientBgm.customLabel(home.prefs)
+
     override val account
         get() = home.achievements.username()
 
@@ -199,6 +202,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
         home.bumpUiInteraction()
         home.pad.stop()
         if (!showing) home.leaveGrid()
+        home.soundConfirm()
         nav.push(next, start)
         refresh()
     }
@@ -206,13 +210,15 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override fun back() {
         home.bumpUiInteraction()
         home.pad.stop()
+        home.soundBack()
         nav.back()
         refresh()
     }
 
-    private fun leave(action: () -> Unit = {}) {
+    private fun leave(silent: Boolean = false, action: () -> Unit = {}) {
         home.bumpUiInteraction()
         home.pad.stop()
+        if (!silent) home.soundBack()
         nav.close()
         refresh()
         action()
@@ -226,25 +232,25 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     if (runningCount > 0) {
                         val label =
                             if (runningCount == 1) "Now playing" else "Now playing ($runningCount)"
-                        add(PageItem("monitor-play-duotone", label) { leave(home.panels::nowPlaying) })
+                        add(PageItem("monitor-play-duotone", label) { leave(true, home.panels::nowPlaying) })
                     }
-                    add(PageItem("heart-fill", "Favorites") { leave { home.tab(Browser.FAVORITES) } })
+                    add(PageItem("heart-fill", "Favorites") { leave(true) { home.tab(Browser.FAVORITES) } })
                     add(
                         PageItem("clock-counter-clockwise-bold", "Recent") {
-                            leave { home.tab(Browser.RECENT) }
+                            leave(true) { home.tab(Browser.RECENT) }
                         }
                     )
                     add(
                         PageItem("game-controller-fill", "All games") {
-                            leave { home.tab(Browser.ALL) }
+                            leave(true) { home.tab(Browser.ALL) }
                         }
                     )
-                    add(PageItem("magnifying-glass-bold", "Search") { leave(home.panels::search) })
-                    add(PageItem("squares-four-fill", "Apps") { leave { home.tab(Browser.APPS) } })
-                    add(PageItem("timer-duotone", "Activity log") { leave(home.panels::activityLog) })
+                    add(PageItem("magnifying-glass-bold", "Search") { leave(true, home.panels::search) })
+                    add(PageItem("squares-four-fill", "Apps") { leave(true) { home.tab(Browser.APPS) } })
+                    add(PageItem("timer-duotone", "Activity log") { leave(true, home.panels::activityLog) })
                     add(
                         PageItem("folder-simple-plus", "New folder") {
-                            leave { home.panels.nameFolder(null, null) }
+                            leave(true) { home.panels.nameFolder(null, null) }
                         }
                     )
                     add(section("gear-six-fill", Page.SETTINGS))
@@ -285,8 +291,47 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             }
                         )
                     }
+                    val sfx = Soundscape.isSfxEnabled(home.prefs)
+                    add(
+                        PageItem("speaker-high-duotone", "UI sounds", sfx, visual = PreviewVisual.UI_SOUNDS) {
+                            val next = !sfx
+                            Soundscape.setSfxEnabled(home.prefs, next)
+                            home.soundscape.onSfxPreferenceChanged(next)
+                            refresh()
+                        }
+                    )
+                    val haptics = Haptics.isEnabled(home.prefs)
+                    add(
+                        PageItem("vibrate-duotone", "Haptic feedback", haptics, visual = PreviewVisual.HAPTICS) {
+                            Haptics.setEnabled(home.prefs, !haptics)
+                            refresh()
+                        }
+                    )
+                    val bgm = AmbientBgm.isEnabled(home.prefs)
+                    add(
+                        PageItem("music-notes-duotone", "Ambient music", bgm, visual = PreviewVisual.BGM) {
+                            AmbientBgm.setEnabled(home.prefs, !bgm)
+                            home.syncSoundscape()
+                            refresh()
+                        }
+                    )
+                    val customTrack = AmbientBgm.customLabel(home.prefs)
+                    add(
+                        PageItem(
+                            "music-note-bold",
+                            "Music track",
+                            detail = customTrack ?: "Theme",
+                            visual = PreviewVisual.BGM_TRACK,
+                        ) {
+                            if (customTrack != null) {
+                                home.panels.bgmTrackOptions()
+                            } else {
+                                home.docs.pickCustomBgm()
+                            }
+                        }
+                    )
                     val lowerLabel = if (dual) "Lower screen wallpaper" else "Home wallpaper"
-                    val hasLower = home.hasCustomWallpaper(CustomArt.WallpaperSlot.LOWER)
+                    val hasLower = home.docs.hasCustomWallpaper(CustomArt.WallpaperSlot.LOWER)
                     add(
                         PageItem(
                             "grid-four-fill",
@@ -300,12 +345,12 @@ internal class LauncherPages(private val home: Home) : PageModel {
                                     lowerLabel,
                                 )
                             } else {
-                                home.pickWallpaper(CustomArt.WallpaperSlot.LOWER)
+                                home.docs.pickWallpaper(CustomArt.WallpaperSlot.LOWER)
                             }
                         }
                     )
                     if (dual) {
-                        val hasUpper = home.hasCustomWallpaper(CustomArt.WallpaperSlot.UPPER)
+                        val hasUpper = home.docs.hasCustomWallpaper(CustomArt.WallpaperSlot.UPPER)
                         add(
                             PageItem(
                                 "monitor-play-duotone",
@@ -319,12 +364,12 @@ internal class LauncherPages(private val home: Home) : PageModel {
                                         "Upper screen wallpaper",
                                     )
                                 } else {
-                                    home.pickWallpaper(CustomArt.WallpaperSlot.UPPER)
+                                    home.docs.pickWallpaper(CustomArt.WallpaperSlot.UPPER)
                                 }
                             }
                         )
                     }
-                    if (home.hasAnyCustomWallpaper()) {
+                    if (home.docs.hasAnyCustomWallpaper()) {
                         add(
                             PageItem(
                                 "arrows-clockwise",
@@ -346,7 +391,10 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         action = "Select",
                     ) {
                         home.selectTheme(theme)
-                        back()
+                        home.bumpUiInteraction()
+                        home.pad.stop()
+                        nav.back()
+                        refresh()
                     }
                 }
             Page.COMPANION ->
@@ -396,7 +444,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         detail = LibraryRoots.summary(home.prefs),
                         hint = "Choose a primary ROM folder or add extra folders",
                     ) {
-                        home.openLibrarySetup()
+                        home.docs.openLibrarySetup()
                     },
                     PageItem(
                         "folder-open",
@@ -522,14 +570,14 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         "Export backup",
                         action = "Export",
                         hint = "Save the Home layout and settings to a file",
-                        select = home::exportBackup,
+                        select = home.docs::exportBackup,
                     ))
                     add(PageItem(
                         "folder-open-fill",
                         "Import backup",
                         action = "Import",
                         hint = "Restore the Home layout and settings from a file",
-                        select = home::importBackup,
+                        select = home.docs::importBackup,
                     ))
                     add(
                         PageItem(
@@ -615,7 +663,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             detail = home.nowPlaying.count().toString(),
                             hint = "Return to a game or remove it from Now playing",
                         ) {
-                            leave(home.panels::nowPlaying)
+                            leave(true, home.panels::nowPlaying)
                         })
                     }
                 }
@@ -658,7 +706,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
 
     override fun mode(mode: Palette.Mode) {
         nav.focus(0)
+        val changed = home.appearance != mode
         home.appearance(mode)
+        if (changed) home.soundscape.toggle(true)
         refresh()
     }
 
@@ -673,6 +723,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
             refresh()
         } else {
             home.setDensity(density)
+            home.soundscape.toggle(true)
         }
     }
 
@@ -684,7 +735,8 @@ internal class LauncherPages(private val home: Home) : PageModel {
         when {
             home.isCancel(code) -> back()
             code == KEYCODE_BUTTON_START || code == KEYCODE_MENU -> leave()
-            code == KEYCODE_BUTTON_SELECT -> if (home.hasSecondDisplay()) home.swap()
+            code == KEYCODE_BUTTON_SELECT ->
+                if (home.hasSecondDisplay()) home.swap() else home.soundBump()
             home.isConfirm(code) -> activate(index)
             code == KEYCODE_DPAD_LEFT ||
                 code == KEYCODE_DPAD_RIGHT ||
@@ -704,7 +756,13 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     }
                 val list = settingsList
                 if (list != null && (dy != 0 || page?.isPalette == true)) {
+                    val before = index
                     list.move(if (dx + dy < 0) KEYCODE_DPAD_UP else KEYCODE_DPAD_DOWN)
+                    if (index != before) {
+                        home.soundFocus(if (dx + dy < 0) -1 else 1)
+                    } else {
+                        home.soundBump()
+                    }
                 } else if (page == Page.APPEARANCE && index == 0 && dx != 0) {
                     cycleMode(dx)
                 } else if (page == Page.APPEARANCE && index == GRID_SIZE_INDEX && dx != 0) {
@@ -714,7 +772,12 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 } else {
                     val previous = index
                     nav.move(dx, if (page?.isPalette == true) dx + dy else dy, items.size, layout)
-                    if (previous != index) updateSelection()
+                    if (previous != index) {
+                        home.soundFocus(dx + dy)
+                        updateSelection()
+                    } else {
+                        home.soundBump()
+                    }
                 }
             }
             else -> return false
@@ -733,13 +796,27 @@ internal class LauncherPages(private val home: Home) : PageModel {
         if (page == Page.CONTROLS) back()
         else if (position in items.indices) {
             if (position != index) focus(position)
-            items[position].select()
+            val item = items[position]
+            when {
+                item.destination != null -> item.select()
+                item.toggle != null -> {
+                    val next = !item.toggle
+                    item.select()
+                    home.soundscape.toggle(next)
+                }
+                item.action == "Change" -> item.select()
+                else -> {
+                    home.soundConfirm()
+                    item.select()
+                }
+            }
         }
     }
 
     private fun updateSelection() {
         content?.update()
         preview?.update()
+        home.syncSoundscape()
     }
 
     fun connectionChanged() {

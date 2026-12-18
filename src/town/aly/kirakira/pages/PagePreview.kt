@@ -187,6 +187,27 @@ internal class PagePreview(
                 title = "Restore both backgrounds"
                 caption = "Remove custom wallpapers and use the current theme"
             }
+            visual == PreviewVisual.UI_SOUNDS ||
+                visual == PreviewVisual.HAPTICS ||
+                visual == PreviewVisual.BGM ||
+                visual == PreviewVisual.BGM_TRACK -> {
+                val am = context.getSystemService(android.media.AudioManager::class.java)
+                val ringerMuted =
+                    am != null && am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+                val customTrack =
+                    if (visual == PreviewVisual.BGM_TRACK) item?.detail?.takeIf { it != "Theme" }
+                    else pages.customBgmLabel
+                val (headline, sub) =
+                    SettingsPreview.appearanceAudio(
+                        checkNotNull(visual),
+                        enabled,
+                        theme,
+                        customTrack,
+                        ringerMuted,
+                    )
+                title = headline
+                caption = sub
+            }
             visual != null -> {
                 title = if (visual == PreviewVisual.LOWER) "Lower screen" else "Upper screen"
                 caption = "${item?.detail} wallpaper"

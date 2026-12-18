@@ -79,6 +79,7 @@ class AppDrawer(
     }
 
     private fun turn(direction: Int) {
+        activity.home.performHaptic(HapticCue.PAGE, view)
         pages.settle(direction, android.os.SystemClock.uptimeMillis())
         pageChanged()
     }
@@ -229,6 +230,9 @@ class AppDrawer(
             pressed = null
         }
         if (page != pages.page() || selected != pages.selectedPage) {
+            if (selected != pages.selectedPage) {
+                activity.home.performHaptic(HapticCue.PAGE, view)
+            }
             pageChanged()
         } else {
             view.invalidate()

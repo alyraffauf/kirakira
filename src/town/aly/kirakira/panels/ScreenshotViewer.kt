@@ -67,8 +67,17 @@ internal fun PanelWindow.screenshotViewer(
     var loadForCurrent: (() -> Unit)? = null
 
     fun step(delta: Int) {
-        if (shots.size <= 1) return
+        if (shots.size <= 1) {
+            host.soundBump()
+            return
+        }
+        val prev = index
         index = Screenshots.stepIndex(index, delta, shots.size)
+        if (index != prev) {
+            host.soundPage(delta)
+        } else {
+            host.soundBump()
+        }
         loadForCurrent?.invoke()
     }
 

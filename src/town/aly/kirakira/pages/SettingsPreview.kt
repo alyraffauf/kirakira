@@ -1,6 +1,16 @@
 package town.aly.kirakira
 
-internal enum class PreviewVisual { SEASON, VIDEO, LOWER, UPPER, RESET }
+internal enum class PreviewVisual {
+    SEASON,
+    VIDEO,
+    UI_SOUNDS,
+    HAPTICS,
+    BGM,
+    BGM_TRACK,
+    LOWER,
+    UPPER,
+    RESET,
+}
 
 /** One snapshot drives the drawing and its spoken description. */
 internal data class PreviewInfo(
@@ -94,4 +104,43 @@ internal object SettingsPreview {
                 else -> "Adjust the companion without changing the game screen"
             },
         )
+
+    fun appearanceAudio(
+        visual: PreviewVisual,
+        enabled: Boolean,
+        theme: Palette.Theme,
+        customTrack: String?,
+        ringerMuted: Boolean,
+    ): Pair<String, String> =
+        when (visual) {
+            PreviewVisual.UI_SOUNDS ->
+                when {
+                    !enabled -> "UI sounds off" to "Silent navigation across Home and menus"
+                    ringerMuted -> "UI sounds on" to "Muted while Android is on silent or vibrate"
+                    else -> "UI sounds on" to "Console chimes for focus, pages, folders and launches"
+                }
+            PreviewVisual.HAPTICS ->
+                if (enabled) {
+                    "Haptic feedback on" to "Tactile micro-ticks on steps, switches and edges"
+                } else {
+                    "Haptic feedback off" to "Disable launcher vibration"
+                }
+            PreviewVisual.BGM ->
+                when {
+                    !enabled -> "Ambient music off" to "Play gentle background music on Home"
+                    ringerMuted ->
+                        "Ambient music on" to "Muted while Android is on silent or vibrate"
+                    customTrack != null -> "Ambient music on" to "Playing $customTrack on Home"
+                    else ->
+                        "Ambient music on" to "${theme.shortName}  ·  ${SoundSynth.themeMood(theme)}"
+                }
+            PreviewVisual.BGM_TRACK ->
+                if (customTrack != null) {
+                    customTrack to "Custom Home music  ·  Select to change or use theme music"
+                } else {
+                    SoundSynth.themeMood(theme) to
+                        "Matched to ${theme.shortName}  ·  Select to choose an audio file"
+                }
+            else -> theme.shortName to ""
+        }
 }

@@ -56,7 +56,10 @@ class Hero internal constructor(
         val marginPx = Math.round((if (wide) 32f else 26f) * panel.scale)
         val topPx = Math.round((panel.statusHeight + 2f) * panel.scale)
         val cornerPx = (if (wide) 64f else 50f) * panel.scale
-        videoSnap = VideoSnapPlayer(context, cornerPx) { syncAmbient() }
+        videoSnap = VideoSnapPlayer(context, cornerPx) {
+            syncAmbient()
+            home.syncSoundscape()
+        }
         val videoLp =
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -192,6 +195,8 @@ class Hero internal constructor(
         pauseEffects()
         super.onDetachedFromWindow()
     }
+
+    fun isVideoSnapPlaying(): Boolean = videoSnap.isPlaying()
 
     fun pauseEffects() {
         videoSnap.stop()
@@ -724,7 +729,7 @@ class Hero internal constructor(
                 item.hero != null ||
                     home.art.hasBackdrop(item)
             if (hasHero && item.logo != null) {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                home.soundscape.longPress(this)
                 home.toggleLogo()
             }
         }
@@ -838,7 +843,9 @@ class Hero internal constructor(
             pager.dragBy(touch.stepX)
             if (touch.ended) {
                 val target = pager.finish(touch.cancelled, touch.speedX, touch.time)
-                if (target != (if (tray) b.quick else b.cursor)) {
+                val current = if (tray) b.quick else b.cursor
+                if (target != current) {
+                    home.soundscape.focus(target - current, this)
                     committing = true
                     if (tray) {
                         home.focusTray(target)

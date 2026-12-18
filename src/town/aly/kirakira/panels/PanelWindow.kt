@@ -156,6 +156,7 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 }
                 b.setCustomTitle(header).setAdapter(adapter) { _, i ->
                     if (i in options.indices) {
+                        host.soundConfirm()
                         host.main.post { options[i].action() }
                     }
                 }
@@ -184,17 +185,21 @@ abstract class PanelWindow(internal val host: CompanionHost) {
             "link-break-bold",
             "x-bold" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
             "trophy",
+            "speaker-high-duotone",
             "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
             "key-bold",
+            "music-notes-duotone",
             "timer-duotone" -> colors.accentInk
             "folder-open",
             "folder-simple-plus",
+            "music-note-bold",
             "push-pin",
             "download-simple-bold",
             "arrows-clockwise",
             "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
             "squares-four",
             "monitor-play-duotone",
+            "vibrate-duotone",
             "image-square-bold",
             "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
             "game-controller",

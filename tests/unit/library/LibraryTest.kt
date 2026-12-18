@@ -407,6 +407,7 @@ object LibraryTest {
             listOf(
                 "house-simple", "gear-six-fill", "wifi-high-bold", "plus-bold", "grid-four-fill",
                 "squares-four-fill", "arrows-out-simple-bold", "download-simple-bold", "image-square-bold", "key-bold",
+                "speaker-high-duotone", "vibrate-duotone", "music-notes-duotone", "music-note-bold",
             )) {
             check(icons.contains(required), "Glyph audit did not discover $required")
         }

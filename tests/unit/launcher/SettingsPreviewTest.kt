@@ -42,5 +42,33 @@ object SettingsPreviewTest {
         check("Modify system settings" in unlinked && "Companion only" in unlinked)
         val linked = SettingsPreview.companion(true, true, true, true, "").describe()
         check("Both screens" in linked && "Dim the companion" in linked)
+
+        val sfxMuted =
+            SettingsPreview.appearanceAudio(
+                PreviewVisual.UI_SOUNDS,
+                enabled = true,
+                theme = Palette.Theme.MADOROMI_HARU_DAY,
+                customTrack = null,
+                ringerMuted = true,
+            )
+        check(sfxMuted.first == "UI sounds on" && "silent or vibrate" in sfxMuted.second)
+        val bgmTheme =
+            SettingsPreview.appearanceAudio(
+                PreviewVisual.BGM,
+                enabled = true,
+                theme = Palette.Theme.MADOROMI_FUYU_NIGHT,
+                customTrack = null,
+                ringerMuted = false,
+            )
+        check(bgmTheme.first == "Ambient music on" && "Winter chimes" in bgmTheme.second)
+        val bgmCustom =
+            SettingsPreview.appearanceAudio(
+                PreviewVisual.BGM_TRACK,
+                enabled = true,
+                theme = Palette.Theme.KIRAKIRA_DARK,
+                customTrack = "Menu Loop",
+                ringerMuted = false,
+            )
+        check(bgmCustom.first == "Menu Loop" && "Custom Home music" in bgmCustom.second)
     }
 }

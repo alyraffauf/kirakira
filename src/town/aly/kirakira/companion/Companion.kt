@@ -767,11 +767,17 @@ class Companion : Activity() {
     private fun stepManualPage(delta: Int) {
         val session = manualSession ?: return
         val count = session.pageCount
-        if (count <= 1) return
+        if (count <= 1) {
+            home.performHaptic(HapticCue.BUMP, manualPageView)
+            return
+        }
         val before = session.currentPage
         val target = session.step(delta, manualViewportWidth())
         if (target != before) {
+            home.performHaptic(HapticCue.PAGE, manualPageView)
             updateManualControls(target, count)
+        } else {
+            home.performHaptic(HapticCue.BUMP, manualPageView)
         }
     }
 

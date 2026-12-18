@@ -62,7 +62,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (down === Target.HOME && !activity.sleeping() && !activity.promptOpen() && drawer == null) {
             homeLongPressed = true
             down = Target.NONE
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            home.performHaptic(HapticCue.LONG_PRESS, this)
             activity.askQuitGame()
         }
     }
@@ -74,7 +74,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             } == true
         if (!pinHoldable && drawer?.hasHoldablePress() != true) return@Runnable
         holdCued = true
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        home.performHaptic(HapticCue.LONG_PRESS, this)
     }
 
     internal enum class Target {
@@ -652,7 +652,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (drag.held()) {
             if (!entry.folder()) {
                 if (!cued) {
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    home.performHaptic(HapticCue.LONG_PRESS, this)
                 }
                 activity.askFavorite(entry)
             }
@@ -662,6 +662,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     private fun open(entry: Entry) {
+        home.performHaptic(HapticCue.CONFIRM, this)
         if (drawer != null) {
             closeDrawer()
         }
@@ -700,6 +701,16 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         removeCallbacks(hideSlider)
         // Accessibility actions bypass the activity's touch dispatcher.
         activity.light.touch(true)
+        if (target !== Target.NONE) {
+            val cue =
+                when (target) {
+                    Target.CLOSE -> HapticCue.BACK
+                    Target.LINK, Target.TAB_INFO, Target.TAB_MANUAL, Target.SUN, Target.MOON ->
+                        HapticCue.TOGGLE
+                    else -> HapticCue.CONFIRM
+                }
+            home.performHaptic(cue, this)
+        }
         when (target) {
             Target.WAKE,
             Target.MOON -> {

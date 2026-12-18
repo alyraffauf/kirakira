@@ -4,16 +4,14 @@ import android.app.*
 import android.content.*
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.net.*
 import android.os.*
-import android.os.storage.StorageManager
-import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.*
 import android.view.KeyEvent.*
 import android.widget.Toast
 import java.io.File
-import java.io.IOException
 import java.util.*
 import java.util.concurrent.*
 import kotlin.math.abs
@@ -56,6 +54,61 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     lateinit var appearance: Palette.Mode
     var lightTheme: Palette.Theme = Palette.Theme.KIRAKIRA_LIGHT
     internal val pages = LauncherPages(this)
+    internal val docs =
+        HomeDocuments(
+            activity = this,
+            prefsProvider = { prefs },
+            loader = loader,
+            main = main,
+            callbacks =
+                object : HomeDocuments.Callbacks {
+                    override val isVisible: Boolean
+                        get() = visible
+
+                    override val interactionToken: Long
+                        get() = uiInteractionToken
+
+                    override fun message(text: String) = this@Home.message(text)
+
+                    override fun reloadWallpapersAndPages() {
+                        art.reloadWallpapers()
+                        pages.refresh()
+                    }
+
+                    override fun customArtworkChanged(key: String) = onCustomArtworkChanged(key)
+
+                    override fun screenshotFolderChanged(rescan: Boolean) {
+                        pages.statusChanged(Page.LIBRARY)
+                        if (rescan) scan()
+                    }
+
+                    override fun romFoldersChanged(rescan: Boolean) {
+                        pages.statusChanged(Page.LIBRARY)
+                        if (pages.showing) pages.refresh()
+                        if (rescan) scan()
+                    }
+
+                    override fun showLibrarySetup(detected: List<LibraryRoots.DetectedRoot>) =
+                        panels.librarySetup(detected)
+
+                    override fun customBgmChanged(imported: Boolean) {
+                        soundscape.invalidateCustomBgm()
+                        syncSoundscape()
+                        pages.refresh()
+                        if (imported) {
+                            val label = AmbientBgm.customLabel(prefs) ?: "Custom"
+                            message("Home music: $label")
+                        }
+                    }
+
+                    override fun exportSnapshot(): Map<String, *> {
+                        ShelfStore.save(prefs, browser.shelf)
+                        return HashMap(prefs.all)
+                    }
+
+                    override fun backupRestored(backup: LauncherBackup) = onBackupRestored(backup)
+                },
+        )
     lateinit var scraper: Scraper
     lateinit var panels: Panels
     var subtitle = ""
@@ -87,14 +140,89 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     private var singleAmbient: AmbientOverlay? = null
     internal val games = GameSessions(this)
     private val gameTransition = GameTransition()
+    internal lateinit var soundscape: SoundscapeController
+    private var launchingGame = false
 
-    internal fun beginLaunch(item: Entry?) = gameTransition.launch(art, grid, hero, item)
-    internal fun cancelLaunch() = gameTransition.cancel()
+    private fun activeView(): View? = if (::grid.isInitialized) grid else null
+
+    override fun performHaptic(cue: HapticCue, view: View?) {
+        if (::soundscape.isInitialized) soundscape.hapticOnly(cue, view ?: activeView())
+    }
+
+    override fun soundFocus(direction: Int, view: View?) {
+        if (::soundscape.isInitialized && visible) {
+            soundscape.focus(direction, view ?: activeView())
+        }
+    }
+
+    override fun soundBump(view: View?) {
+        if (::soundscape.isInitialized && visible) {
+            soundscape.bump(view ?: activeView())
+        }
+    }
+
+    override fun soundPage(direction: Int, view: View?) {
+        if (::soundscape.isInitialized && visible) {
+            soundscape.page(direction, view ?: activeView())
+        }
+    }
+
+    override fun soundConfirm(view: View?) {
+        if (::soundscape.isInitialized && visible) {
+            soundscape.confirm(view ?: activeView())
+        }
+    }
+
+    override fun soundBack(view: View?) {
+        if (::soundscape.isInitialized && visible) {
+            soundscape.back(view ?: activeView())
+        }
+    }
+
+    private fun activeBgmTheme(): Palette.Theme =
+        if (
+            pages.showing &&
+                (pages.page == Page.APPEARANCE || pages.page?.isPalette == true)
+        ) {
+            pages.selectedTheme
+        } else if (hasPalette()) {
+            palette.theme
+        } else {
+            activeTheme()
+        }
+
+    internal fun syncSoundscape(forceRelease: Boolean = false) {
+        if (!::soundscape.isInitialized) return
+        soundscape.syncBgm(
+            theme = activeBgmTheme(),
+            foreground = isActiveForeground(),
+            launchingGame = launchingGame,
+            videoSnapPlaying = hero?.isVideoSnapPlaying() == true,
+            forceRelease = forceRelease,
+        )
+    }
+
+    internal fun beginLaunch(item: Entry?) {
+        launchingGame = true
+        if (::soundscape.isInitialized) {
+            soundscape.gameLaunch(activeView())
+        }
+        syncSoundscape()
+        gameTransition.launch(art, grid, hero, item)
+    }
+
+    internal fun cancelLaunch() {
+        launchingGame = false
+        gameTransition.cancel()
+        syncSoundscape()
+    }
 
     internal fun beforeGameStart() {
+        launchingGame = true
         remember()
         hero?.pauseEffects()
         singleAmbient?.setActive(false)
+        syncSoundscape()
     }
 
     internal fun entryEdited(item: Entry) {
@@ -130,7 +258,6 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
     private var restoredTab: String? = null
     private var restoredFocus: String? = null
-    private var pendingArtKey: String? = null
     private var attachedSecondaryId = Display.INVALID_DISPLAY
     private var attachedSecondaryWidth = 0
     private var attachedSecondaryHeight = 0
@@ -250,6 +377,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             )
         }
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        soundscape = SoundscapeController(this, prefs)
         nowPlaying = NowPlayingStore(prefs, NowPlaying.readBootCount(this))
         libraryObserver.register(this)
         ShizukuBridge.addListener(shizukuListener)
@@ -266,7 +395,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (state != null) {
             restoredTab = state.getString(STATE_TAB)
             restoredFocus = state.getString(STATE_FOCUS)
-            pendingArtKey = state.getString(STATE_PENDING_ART_KEY)
+            docs.restoreState(state)
             pages.restoreState(state)
             restoreSession(state)
         }
@@ -282,7 +411,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         outState.putString(STATE_TAB, browser.tab)
         outState.putString(STATE_FOCUS, browser.selected()?.key.orEmpty())
         outState.putString(STATE_QUERY, browser.query)
-        pendingArtKey?.let { outState.putString(STATE_PENDING_ART_KEY, it) }
+        docs.saveState(outState)
         pages.saveState(outState)
         saveSession(outState)
     }
@@ -323,7 +452,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     fun toggleSortOrder(delta: Int = 1) {
         val orders = Browser.SortOrder.entries
         val next = orders[Math.floorMod(browser.sortOrder.ordinal + delta, orders.size)]
+        val changed = browser.sortOrder != next
         setSortOrder(next)
+        if (changed && ::soundscape.isInitialized && visible) soundscape.toggle(true, activeView())
     }
 
     internal val buttons
@@ -397,177 +528,12 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     @Suppress("DEPRECATION")
-    fun exportBackup() {
-        val intent =
-            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "kirakira-backup.json")
-            }
-        try {
-            startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
-        } catch (_: ActivityNotFoundException) {
-            message("No file picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked file export.")
-        }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        docs.handleResult(requestCode, resultCode, data)
     }
 
-    @Suppress("DEPRECATION")
-    fun importBackup() {
-        val intent =
-            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/json"
-            }
-        try {
-            startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
-        } catch (_: ActivityNotFoundException) {
-            message("No file picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked file import.")
-        }
-    }
-
-    fun hasCustomWallpaper(slot: CustomArt.WallpaperSlot): Boolean =
-        CustomArt.hasWallpaper(slot, prefs, CustomArt.dir(this))
-
-    fun hasAnyCustomWallpaper(): Boolean =
-        CustomArt.hasAnyWallpaper(prefs, CustomArt.dir(this))
-
-    fun hasCustomArtwork(item: Entry): Boolean =
-        CustomArt.hasCustomArt(item.key, prefs, CustomArt.dir(this))
-
-    @Suppress("DEPRECATION")
-    private fun launchImagePicker(requestCode: Int) {
-        val intent =
-            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-            }
-        try {
-            startActivityForResult(intent, requestCode)
-        } catch (_: ActivityNotFoundException) {
-            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
-                pendingArtKey = null
-            }
-            message("No image picker is available on this device.")
-        } catch (_: SecurityException) {
-            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
-                pendingArtKey = null
-            }
-            message("Android blocked image selection.")
-        }
-    }
-
-    fun pickWallpaper(slot: CustomArt.WallpaperSlot) {
-        val code =
-            when (slot) {
-                CustomArt.WallpaperSlot.LOWER -> REQUEST_WALLPAPER_LOWER
-                CustomArt.WallpaperSlot.UPPER -> REQUEST_WALLPAPER_UPPER
-            }
-        launchImagePicker(code)
-    }
-
-    fun clearWallpaper(slot: CustomArt.WallpaperSlot) {
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            CustomArt.clearWallpaper(slot, prefs, dir)
-            main.post {
-                if (isDestroyed()) return@post
-                art.reloadWallpapers()
-                pages.refresh()
-                message("Wallpaper cleared.")
-            }
-        }
-    }
-
-    fun resetWallpapers() {
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            CustomArt.clearAllWallpapers(prefs, dir)
-            main.post {
-                if (isDestroyed()) return@post
-                art.reloadWallpapers()
-                pages.refresh()
-                message("Wallpapers reset.")
-            }
-        }
-    }
-
-    fun pickCustomArtwork(item: Entry, kind: CustomArt.Kind) {
-        pendingArtKey = item.key
-        val code =
-            when (kind) {
-                CustomArt.Kind.COVER -> REQUEST_CUSTOM_COVER
-                CustomArt.Kind.HERO -> REQUEST_CUSTOM_HERO
-            }
-        launchImagePicker(code)
-    }
-
-    fun restoreCustomArtwork(item: Entry) {
-        val key = item.key
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            CustomArt.restoreEntryArt(key, prefs, dir)
-            CustomArt.pruneOrphans(prefs, dir)
-            main.post {
-                if (isDestroyed()) return@post
-                applyCustomArtworkChange(key)
-                message("Original artwork restored.")
-            }
-        }
-    }
-
-    private fun importWallpaper(uri: Uri, slot: CustomArt.WallpaperSlot) {
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            val saved =
-                try {
-                    CustomArt.saveWallpaper(contentResolver, uri, slot, prefs, dir)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            main.post {
-                if (isDestroyed()) return@post
-                if (!saved) {
-                    message("Could not load that image.")
-                    return@post
-                }
-                art.reloadWallpapers()
-                pages.refresh()
-                message("Wallpaper updated.")
-            }
-        }
-    }
-
-    private fun importEntryArt(uri: Uri, key: String, kind: CustomArt.Kind) {
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            val saved =
-                try {
-                    CustomArt.saveEntryArt(contentResolver, uri, key, kind, prefs, dir)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            main.post {
-                if (isDestroyed()) return@post
-                if (!saved) {
-                    message("Could not load that image.")
-                    return@post
-                }
-                applyCustomArtworkChange(key)
-                message(
-                    if (kind == CustomArt.Kind.COVER) "Custom cover updated."
-                    else "Background updated."
-                )
-            }
-        }
-    }
-
-    private fun applyCustomArtworkChange(key: String) {
+    internal fun onCustomArtworkChanged(key: String) {
         if (reading || refreshingApps) {
             pendingEdits.add(key)
         }
@@ -579,254 +545,16 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         companion?.refreshLibrary()
     }
 
-    fun screenshotFolder(): String = prefs.getString(Screenshots.PREF_DIR, "").orEmpty().trim()
-
-    fun defaultScreenshotFolder(): File =
-        File(Environment.getExternalStorageDirectory(), "Pictures/Screenshots")
-
-    @Suppress("DEPRECATION")
-    fun pickScreenshotFolder() {
-        val intent =
-            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        try {
-            startActivityForResult(intent, REQUEST_SCREENSHOT_FOLDER)
-        } catch (_: ActivityNotFoundException) {
-            message("No folder picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked folder selection.")
-        }
-    }
-
-    fun setScreenshotFolder(path: String?) {
-        val trimmed = path?.trim().orEmpty()
-        if (trimmed.isEmpty()) {
-            prefs.edit().remove(Screenshots.PREF_DIR).apply()
-            pages.statusChanged(Page.LIBRARY)
-            message("Screenshots folder cleared.")
-            if (Environment.isExternalStorageManager()) scan()
-            return
-        }
-        val dir = File(trimmed)
-        if (!dir.isDirectory) {
-            message("Folder not found: $trimmed")
-            return
-        }
-        prefs.edit().putString(Screenshots.PREF_DIR, dir.absolutePath).apply()
-        pages.statusChanged(Page.LIBRARY)
-        message("Screenshots folder set to ${Screenshots.shortFolderLabel(dir.absolutePath)}.")
-        if (Environment.isExternalStorageManager()) scan()
-    }
-
-    @Suppress("DEPRECATION")
-    fun pickPrimaryRomFolder() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        try {
-            startActivityForResult(intent, REQUEST_PRIMARY_ROM_FOLDER)
-        } catch (_: ActivityNotFoundException) {
-            message("No folder picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked folder selection.")
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    fun pickExtraRomFolder() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        try {
-            startActivityForResult(intent, REQUEST_EXTRA_ROM_FOLDER)
-        } catch (_: ActivityNotFoundException) {
-            message("No folder picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked folder selection.")
-        }
-    }
-
-    fun openLibrarySetup() {
-        val originToken = uiInteractionToken
-        try {
-            loader.execute {
-                val detected = LibraryRoots.detectCandidates(LibraryRoots.storageVolumes(this))
-                main.post {
-                    if (isDestroyed() || !visible || uiInteractionToken != originToken) return@post
-                    panels.librarySetup(detected)
-                }
-            }
-        } catch (_: RejectedExecutionException) {}
-    }
-
-    fun setPrimaryRomFolder(path: String?) {
-        val trimmed = path?.trim().orEmpty()
-        if (trimmed.isEmpty()) {
-            LibraryRoots.setPrimary(prefs, null)
-            RomProvider.clearCache()
-            pages.statusChanged(Page.LIBRARY)
-            if (pages.showing) pages.refresh()
-            message("Primary ROM folder reset to Auto.")
-            if (Environment.isExternalStorageManager()) scan()
-            return
-        }
-        val dir = File(trimmed)
-        if (!dir.isDirectory) {
-            message("Folder not found: $trimmed")
-            return
-        }
-        LibraryRoots.setPrimary(prefs, dir.absolutePath)
-        RomProvider.clearCache()
-        LibraryRoots.markSetupSeen(prefs)
-        pages.statusChanged(Page.LIBRARY)
-        if (pages.showing) pages.refresh()
-        message("Primary ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}")
-        if (Environment.isExternalStorageManager()) scan()
-    }
-
-    fun addExtraRomFolder(path: String) {
-        val dir = File(path.trim())
-        if (!dir.isDirectory) {
-            message("Folder not found: $path")
-            return
-        }
-        if (LibraryRoots.addExtra(prefs, dir.absolutePath)) {
-            RomProvider.clearCache()
-            LibraryRoots.markSetupSeen(prefs)
-            pages.statusChanged(Page.LIBRARY)
-            if (pages.showing) pages.refresh()
-            message("Added ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}")
-            if (Environment.isExternalStorageManager()) scan()
-        } else {
-            message("That ROM folder is already added.")
-        }
-    }
-
-    fun removeExtraRomFolder(path: String) {
-        if (LibraryRoots.removeExtra(prefs, path)) {
-            RomProvider.clearCache()
-            pages.statusChanged(Page.LIBRARY)
-            if (pages.showing) pages.refresh()
-            message("Removed ROM folder.")
-            if (Environment.isExternalStorageManager()) scan()
-        }
-    }
-
-    private fun resolvePickedFolder(uri: Uri): File? {
-        if (uri.authority != "com.android.externalstorage.documents") return null
-        val docId =
-            try {
-                DocumentsContract.getTreeDocumentId(uri)
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        val volumes =
-            getSystemService(StorageManager::class.java)
-                ?.storageVolumes
-                .orEmpty()
-                .mapNotNull { volume ->
-                    val uuid = volume.uuid
-                    val dir = volume.directory
-                    if (uuid != null && dir != null) uuid to dir else null
-                }
-                .toMap()
-        return Screenshots.resolveTreeDocumentId(
-            docId,
-            volumes,
-            Environment.getExternalStorageDirectory(),
-        )
-    }
-
-    private fun applyScreenshotTreeUri(uri: Uri) {
-        val resolved = resolvePickedFolder(uri)
-        if (resolved != null) {
-            setScreenshotFolder(resolved.absolutePath)
-        } else {
-            message("Could not resolve that folder. Enter its path manually.")
-        }
-    }
-
-    private fun applyRomTreeUri(uri: Uri, extra: Boolean) {
-        val resolved = resolvePickedFolder(uri)
-        if (resolved != null) {
-            if (extra) addExtraRomFolder(resolved.absolutePath)
-            else setPrimaryRomFolder(resolved.absolutePath)
-        } else {
-            message("Could not resolve that folder.")
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val uri = if (resultCode == RESULT_OK) data?.data else null
-        if (uri == null) {
-            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
-                pendingArtKey = null
-            }
-            return
-        }
-        when (requestCode) {
-            REQUEST_EXPORT_BACKUP -> writeBackup(uri)
-            REQUEST_IMPORT_BACKUP -> readBackup(uri)
-            REQUEST_WALLPAPER_LOWER -> importWallpaper(uri, CustomArt.WallpaperSlot.LOWER)
-            REQUEST_WALLPAPER_UPPER -> importWallpaper(uri, CustomArt.WallpaperSlot.UPPER)
-            REQUEST_CUSTOM_COVER -> {
-                val key = pendingArtKey
-                pendingArtKey = null
-                if (key != null) importEntryArt(uri, key, CustomArt.Kind.COVER)
-            }
-            REQUEST_CUSTOM_HERO -> {
-                val key = pendingArtKey
-                pendingArtKey = null
-                if (key != null) importEntryArt(uri, key, CustomArt.Kind.HERO)
-            }
-            REQUEST_SCREENSHOT_FOLDER -> applyScreenshotTreeUri(uri)
-            REQUEST_PRIMARY_ROM_FOLDER -> applyRomTreeUri(uri, extra = false)
-            REQUEST_EXTRA_ROM_FOLDER -> applyRomTreeUri(uri, extra = true)
-        }
-    }
-
-    private fun writeBackup(uri: Uri) {
-        ShelfStore.save(prefs, browser.shelf)
-        val snapshot = HashMap(prefs.all)
-        loader.execute {
-            try {
-                val bytes = LauncherBackup.export(snapshot)
-                val out =
-                    contentResolver.openOutputStream(uri)
-                        ?: throw IOException("Could not open destination file")
-                out.use { it.write(bytes) }
-                main.post {
-                    if (!isDestroyed()) message("Backup exported.")
-                }
-            } catch (_: Exception) {
-                main.post {
-                    if (!isDestroyed()) message("Could not export backup.")
-                }
-            }
-        }
-    }
-
-    private fun readBackup(uri: Uri) {
-        loader.execute {
-            try {
-                val input =
-                    contentResolver.openInputStream(uri)
-                        ?: throw IOException("Could not open backup file")
-                val backup = input.use(LauncherBackup::read)
-                main.post {
-                    if (isDestroyed()) return@post
-                    backup.restore(prefs)
-                    restoreSettings(browser.query)
-                    prepareUi()
-                    if (visible) attach()
-                    scan()
-                    message("Backup imported.")
-                }
-            } catch (_: Exception) {
-                main.post {
-                    if (!isDestroyed()) message("Could not read backup file.")
-                }
-            }
-        }
+    internal fun onBackupRestored(backup: LauncherBackup) {
+        backup.restore(prefs)
+        restoreSettings(browser.query)
+        soundscape.onSfxPreferenceChanged(Soundscape.isSfxEnabled(prefs))
+        soundscape.invalidateCustomBgm()
+        prepareUi()
+        if (visible) attach()
+        syncSoundscape()
+        scan()
+        message("Backup imported.")
     }
 
     private fun night(): Boolean = appearance.night(resources.configuration.uiMode)
@@ -895,6 +623,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (visible) {
             attach()
         }
+        syncSoundscape()
     }
 
     override fun onConfigurationChanged(change: Configuration) {
@@ -931,6 +660,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     override fun onStart() {
         super.onStart()
+        soundscape.onStart()
         games.onStart()
         refreshAppearance()
         visible = true
@@ -955,6 +685,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     override fun onResume() {
         super.onResume()
         resumed = true
+        launchingGame = false
         gameTransition.cancel()
         val session = sessionTracker.active
         val returningKey = session?.key
@@ -973,6 +704,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
         hero?.syncEffects()
         syncSingleAmbient()
+        syncSoundscape()
         games.probeRunningGames()
         games.probeSystemGames()
     }
@@ -982,6 +714,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         games.onPause()
         hero?.pauseEffects()
         singleAmbient?.setActive(false)
+        syncSoundscape()
         sessionTracker.markHomePaused()
         super.onPause()
     }
@@ -1138,7 +871,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                         !panels.open()
                 ) {
                     LibraryRoots.markSetupSeen(prefs)
-                    openLibrarySetup()
+                    docs.openLibrarySetup()
                 } else if (library.warnings.isNotEmpty()) {
                     message(library.warnings[0])
                 }
@@ -1317,6 +1050,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         hero?.pauseEffects()
         singleAmbient?.setActive(false)
         visible = false
+        launchingGame = false
+        soundscape.onStop()
         remember()
         main.removeCallbacks(tick)
         main.removeCallbacks(warmFolder)
@@ -1360,16 +1095,21 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         loader.shutdown()
         achievements.close()
         if (::scraper.isInitialized) scraper.close()
+        if (::soundscape.isInitialized) soundscape.close()
         art.close()
         heroRenderer.shutdown()
         super.onDestroy()
     }
 
     fun swap() {
-        if (!hasSecondDisplay()) return
+        if (!hasSecondDisplay()) {
+            soundBump()
+            return
+        }
         tool = -1
         swapped = !swapped
         prefs.edit().putBoolean("swap", swapped).apply()
+        soundscape.toggle(swapped, activeView())
         attach()
     }
 
@@ -1514,6 +1254,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     fun refreshVisualEffects() {
         hero?.syncEffects()
         syncSingleAmbient()
+        syncSoundscape()
     }
 
     fun toolbar(index: Int) {
@@ -1552,12 +1293,30 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                     back()
                 }
             }
-            1 -> tab(Browser.FAVORITES)
-            2 -> tab(Browser.RECENT)
-            3 -> tab(Browser.ALL)
-            4 -> panels.search()
-            5 -> tab(Browser.APPS)
-            6 -> setDensity(density.next(), announce = true)
+            1 -> {
+                soundConfirm()
+                tab(Browser.FAVORITES)
+            }
+            2 -> {
+                soundConfirm()
+                tab(Browser.RECENT)
+            }
+            3 -> {
+                soundConfirm()
+                tab(Browser.ALL)
+            }
+            4 -> {
+                soundConfirm()
+                panels.search()
+            }
+            5 -> {
+                soundConfirm()
+                tab(Browser.APPS)
+            }
+            6 -> {
+                setDensity(density.next(), announce = true)
+                soundscape.toggle(true, activeView())
+            }
         }
     }
 
@@ -1586,9 +1345,13 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     fun drop(commit: Boolean) {
+        val wasMoving = browser.moving()
         browser.finishMove(commit)
         if (commit) {
             ShelfStore.save(prefs, browser.shelf)
+        }
+        if (wasMoving) {
+            if (commit) soundConfirm() else soundBack()
         }
         changed()
         refreshLibraryChanges()
@@ -1599,6 +1362,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             emptyTrayFocused = false
             browser.go(index)
             focusTray(-1)
+            soundFocus()
             return
         }
         if (index < 0 || index >= browser.items.size) return
@@ -1608,8 +1372,10 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         } else if (browser.cursor == index) {
             launch()
         } else {
+            val dir = index - browser.cursor
             browser.go(index)
             changed()
+            soundFocus(dir)
         }
     }
 
@@ -1625,9 +1391,13 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (tool >= 0) {
             toolbar(-1)
         }
-        if (browser.pages() == 1) return
+        if (browser.pages() <= 1) {
+            soundBump()
+            return
+        }
         browser.page(direction)
         changed()
+        soundPage(direction)
     }
 
     fun move(delta: Int) {
@@ -1636,37 +1406,51 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             if (delta < -1) {
                 emptyTrayFocused = false
                 changed()
+                soundFocus(-1)
+            } else {
+                soundBump()
             }
             return
         }
         if (browser.inTray()) {
             if (delta < -1) {
                 focusTray(-1)
-            } else if (abs(delta) == 1) {
+                soundFocus(-1)
+            } else if (abs(delta) == 1 && browser.tray.size > 1) {
                 focusTray(Math.floorMod(browser.quick + delta, browser.tray.size))
+                soundFocus(delta)
+            } else {
+                soundBump()
             }
             return
         }
         if (tool >= 0) {
             if (delta > 1) {
                 toolbar(-1)
+                soundFocus(1)
             } else if (abs(delta) == 1) {
                 toolbar(Math.floorMod(tool + delta, 7))
+                soundFocus(delta)
+            } else {
+                soundBump()
             }
             return
         }
         if (delta < -1 && browser.cursor - browser.start() < browser.columns && !browser.moving()) {
             toolbar(grid.nearestTool())
+            soundFocus(-1)
             return
         }
         if (delta > 1 && browser.bottomRow() && !browser.moving()) {
             if (browser.hasShortcuts()) {
                 focusTray(grid.nearestShortcut())
+                soundFocus(1)
                 return
             } else if (browser.selected() != null) {
                 tool = -1
                 emptyTrayFocused = true
                 changed()
+                soundFocus(1)
                 return
             }
         }
@@ -1679,6 +1463,10 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 grid.turnDirection = delta
             }
             changed()
+            val dir = if (delta < 0) -1 else 1
+            if (tab != browser.tab) soundPage(dir) else soundFocus(dir)
+        } else {
+            soundBump()
         }
     }
 
@@ -1690,14 +1478,17 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (emptyTrayFocused) {
             emptyTrayFocused = false
             changed()
+            soundBack()
             return
         }
         if (browser.inTray()) {
             focusTray(-1)
+            soundBack()
             return
         }
         if (tool >= 0) {
             toolbar(-1)
+            soundBack()
             return
         }
         if (browser.moving()) {
@@ -1710,8 +1501,12 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             browser.open(Shelf.HOME)
             browser.focus(previous)
             changed()
+            soundBack()
         } else if (!isTaskRoot() || !isHome()) {
+            soundBack()
             finish()
+        } else {
+            soundBump()
         }
     }
 
@@ -1736,6 +1531,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         val item = browser.find(target.key)
         if (item == null || item.folder()) return
         Library.setFavorite(item, prefs, !item.favorite)
+        if (::soundscape.isInitialized) {
+            soundscape.favorite(item.favorite, playSound = visible, view = activeView())
+        }
         browser.refreshFoldersFor(item)
         entryEdited(item)
         browser.refreshCollection(Browser.FAVORITES)
@@ -1760,19 +1558,31 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
         if (browser.empty() && !browser.inTray()) {
             when (emptyLibrary()) {
-                Browser.EmptyLibrary.SCANNING -> Unit
-                Browser.EmptyLibrary.ACCESS -> requestFileAccess()
-                Browser.EmptyLibrary.CHOOSE ->
-                    if (Environment.isExternalStorageManager()) pickPrimaryRomFolder()
+                Browser.EmptyLibrary.SCANNING -> soundBump()
+                Browser.EmptyLibrary.ACCESS -> {
+                    soundConfirm()
+                    requestFileAccess()
+                }
+                Browser.EmptyLibrary.CHOOSE -> {
+                    soundConfirm()
+                    if (Environment.isExternalStorageManager()) docs.pickPrimaryRomFolder()
                     else requestFileAccess()
-                Browser.EmptyLibrary.RESCAN -> rescanLibrary()
+                }
+                Browser.EmptyLibrary.RESCAN -> {
+                    soundConfirm()
+                    rescanLibrary()
+                }
                 null -> pages.menu()
             }
             return
         }
         val item = browser.highlighted()
-        if (item == null) return
+        if (item == null) {
+            soundBump()
+            return
+        }
         if (item.folder()) {
+            soundscape.folderOpen(activeView())
             tab(item.key)
             return
         }
@@ -1804,11 +1614,15 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             toolbar(-1)
         }
         val item = browser.highlighted()
-        if (item == null) return
-        if (browser.moving()) return
+        if (item == null || browser.moving()) {
+            soundBump()
+            return
+        }
         if (item.rom != null) {
+            soundConfirm()
             panels.details(item)
         } else if (item.app != null) {
+            soundConfirm()
             try {
                 startActivity(
                     Intent(
@@ -1822,6 +1636,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 openFallbackSettings("Android blocked access to app settings.")
             }
         } else {
+            soundscape.folderOpen(activeView())
             tab(item.key)
         }
     }
@@ -1955,10 +1770,21 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             }
             code == KEYCODE_BUTTON_Y -> panels.organize()
             code == KEYCODE_BUTTON_START || code == KEYCODE_MENU -> pages.menu()
-            code == KEYCODE_BUTTON_SELECT -> if (hasSecondDisplay()) swap()
-            code == KEYCODE_BUTTON_THUMBL -> tab(Browser.APPS)
+            code == KEYCODE_BUTTON_SELECT -> swap()
+            code == KEYCODE_BUTTON_THUMBL ->
+                if (!browser.moving()) {
+                    soundConfirm()
+                    tab(Browser.APPS)
+                } else {
+                    soundBump()
+                }
             code == KEYCODE_BUTTON_THUMBR || code == KEYCODE_SEARCH ->
-                if (!browser.moving()) panels.search()
+                if (!browser.moving()) {
+                    soundConfirm()
+                    panels.search()
+                } else {
+                    soundBump()
+                }
             else -> {
                 return super.dispatchKeyEvent(event)
             }
@@ -1983,16 +1809,6 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         private const val STATE_TAB = "home.tab"
         private const val STATE_FOCUS = "home.focus"
         private const val STATE_QUERY = "home.query"
-        private const val STATE_PENDING_ART_KEY = "home.pendingArtKey"
-        private const val REQUEST_EXPORT_BACKUP = 1001
-        private const val REQUEST_IMPORT_BACKUP = 1002
-        private const val REQUEST_SCREENSHOT_FOLDER = 1003
-        private const val REQUEST_WALLPAPER_LOWER = 1004
-        private const val REQUEST_WALLPAPER_UPPER = 1005
-        private const val REQUEST_CUSTOM_COVER = 1006
-        private const val REQUEST_CUSTOM_HERO = 1007
-        private const val REQUEST_PRIMARY_ROM_FOLDER = 1008
-        private const val REQUEST_EXTRA_ROM_FOLDER = 1009
 
         internal fun isExcludedBackupPref(key: String): Boolean = LauncherBackup.excludes(key)
     }
