@@ -112,28 +112,18 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     lateinit var scraper: Scraper
     lateinit var panels: Panels
     var subtitle = ""
-    var clock = ""
-    var date = ""
     var progress = ""
-    var battery = 0
-    internal var networkStatus = NetworkStatus.Offline
-        private set
-    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
-    private var defaultNetwork: Network? = null
-    private val networkCallback =
-        object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (!visible) return
-                defaultNetwork = network
-                setConnection(NetworkStatus.from(caps))
-            }
-
-            override fun onLost(network: Network) {
-                if (!visible || network != defaultNetwork) return
-                defaultNetwork = null
-                setConnection(NetworkStatus.Offline)
-            }
-        }
+    internal lateinit var hardware: HomeControls
+    val clock: String
+        get() = if (::hardware.isInitialized) hardware.clock else ""
+    val date: String
+        get() = if (::hardware.isInitialized) hardware.date else ""
+    val battery: Int
+        get() = hardwareStatus.battery
+    internal val hardwareStatus: HardwareStatus
+        get() = if (::hardware.isInitialized) hardware.status else HardwareStatus()
+    internal val networkStatus: NetworkStatus
+        get() = if (::hardware.isInitialized) hardware.network else NetworkStatus.Offline
 
     private lateinit var displays: DisplayManager
     private var second: Presentation? = null
@@ -310,6 +300,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             if (visible) {
                 pages.statusChanged(Page.SYSTEM)
                 if (pages.showing) pages.refresh()
+                if (::panels.isInitialized) panels.hardwareChanged()
                 games.probeRunningGames()
                 games.probeSystemGames()
             }
@@ -382,6 +373,12 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         prefs = getSharedPreferences("kirakira", MODE_PRIVATE)
         volumeControlStream = AudioManager.STREAM_MUSIC
         soundscape = SoundscapeController(this, prefs)
+        hardware = HomeControls(
+            this, main, loader, { visible }, ::isDestroyed,
+            { ::panels.isInitialized && panels.isQuickControlsOpen() },
+            { listOfNotNull(window, second?.window) }, ::message,
+            ::onHardwareChanged, ::onConnectionChanged,
+        )
         nowPlaying = NowPlayingStore(prefs, NowPlaying.readBootCount(this))
         libraryObserver.register(this)
         ShizukuBridge.addListener(shizukuListener)
@@ -486,7 +483,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             message("Checking for updates…")
             return
         }
-        if (connectivity.activeNetwork == null) {
+        if (!hardware.hasActiveNetwork()) {
             val offline = "You’re offline. Connect to the internet to check for updates."
             updateStatus = offline
             pages.statusChanged(Page.SYSTEM)
@@ -681,8 +678,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         games.onStart()
         refreshAppearance()
         visible = true
+        hardware.start()
         displays.registerDisplayListener(this, main)
-        connectivity.registerDefaultNetworkCallback(networkCallback, main)
         attach()
         tick.run()
         if (
@@ -979,6 +976,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 browser.resize(gridPanel, density)
                 val (controls, artwork) = pages.attach(grid, preview)
                 checkNotNull(artwork)
+                hardware.attachHud(controls, palette, gridPanel)
                 setContentView(if (swapped) controls else artwork)
                 presentation.setContentView(if (swapped) artwork else controls)
                 presentation.show()
@@ -996,6 +994,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             val overlay = AmbientOverlay(this, palette, gridPanel.width, gridPanel.height, count = 14)
             singleAmbient = overlay
             controls.addView(overlay)
+            hardware.attachHud(controls, palette, gridPanel)
             setContentView(controls)
             syncSingleAmbient()
         } else {
@@ -1007,6 +1006,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         attachedSecondaryWidth = attachedDisplay?.mode?.physicalWidth ?: 0
         attachedSecondaryHeight = attachedDisplay?.mode?.physicalHeight ?: 0
         immersive(window)
+        hardware.syncWindowBrightness()
         art.prepare(grid.panel, hero?.panel, swapped = swapped)
         changed()
     }
@@ -1066,6 +1066,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         grid.cancelGesture()
         hero?.pauseEffects()
         singleAmbient?.setActive(false)
+        hardware.stop()
         visible = false
         launchingGame = false
         soundscape.onStop()
@@ -1074,7 +1075,6 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         main.removeCallbacks(warmFolder)
         main.removeCallbacks(displaySync)
         displays.unregisterDisplayListener(this)
-        connectivity.unregisterNetworkCallback(networkCallback)
         second?.dismiss()
         second = null
         attachedSecondaryId = Display.INVALID_DISPLAY
@@ -1131,26 +1131,17 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     private fun updateStatus() {
-        val now = Date()
-        clock = android.text.format.DateFormat.getTimeFormat(this).format(now)
-        val pattern =
-            android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEMMMd")
-        date = android.text.format.DateFormat.format(pattern, now).toString()
-        battery =
-            maxOf(
-                0,
-                getSystemService(BatteryManager::class.java)
-                    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
-            )
-        // Seed the first frame and refresh signal readings on devices that coalesce changes.
-        defaultNetwork = connectivity.activeNetwork
-        networkStatus = NetworkStatus.from(connectivity.getNetworkCapabilities(defaultNetwork))
+        hardware.refresh()
     }
 
-    private fun setConnection(status: NetworkStatus) {
-        if (networkStatus == status) return
-        networkStatus = status
+    private fun onHardwareChanged() {
+        if (::panels.isInitialized) panels.hardwareChanged()
+        if (visible) redrawStatus()
+    }
+
+    private fun onConnectionChanged() {
         pages.connectionChanged()
+        if (::panels.isInitialized) panels.connectionChanged()
         redrawStatus()
     }
 
@@ -1788,8 +1779,10 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
-        if (code == KEYCODE_VOLUME_UP || code == KEYCODE_VOLUME_DOWN || code == KEYCODE_VOLUME_MUTE)
+        if (code == KEYCODE_VOLUME_UP || code == KEYCODE_VOLUME_DOWN || code == KEYCODE_VOLUME_MUTE) {
+            if (hardware.handleVolumeKey(code, event.action)) return true
             return super.dispatchKeyEvent(event)
+        }
         if (panels.open()) return panels.forward(event)
         if (event.action != KeyEvent.ACTION_DOWN || !browser.loaded()) return true
         if (
@@ -1800,6 +1793,10 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         )
             return true
         lastMove = event.eventTime
+        if (code == KEYCODE_SETTINGS || code == KEYCODE_GUIDE) {
+            panels.quickControls()
+            return true
+        }
         if (pages.showing) {
             return pages.key(code) || super.dispatchKeyEvent(event)
         }

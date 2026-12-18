@@ -235,7 +235,7 @@ object CompanionTest {
         check(CompanionView.headerTarget(leftX, 64f, false, false) === CompanionView.Target.HOME)
         check(CompanionView.headerTarget(rightX, 64f, false, false) === CompanionView.Target.MOON)
         check(CompanionView.headerTarget(rightX, 64f, true, false) === CompanionView.Target.CLOSE)
-        check(CompanionView.headerTarget(685f, 64f, false, false) === CompanionView.Target.NONE)
+        check(CompanionView.headerTarget(685f, 64f, false, false) === CompanionView.Target.QUICK)
         check(CompanionView.headerTarget(685f, 64f, false, true) === CompanionView.Target.NONE)
         check(CompanionView.headerTarget(leftX, 300f, false, false) === CompanionView.Target.NONE)
         check(CompanionView.headerTarget(rightX, 300f, false, false) === CompanionView.Target.NONE)
@@ -287,7 +287,28 @@ object CompanionTest {
         check(CompanionView.headerTarget(911f, 64f, false, false) === CompanionView.Target.INFO)
         check(CompanionView.headerTarget(912f, 64f, false, false) === CompanionView.Target.SUN)
         check(CompanionView.headerTarget(990f, 64f, false, false) === CompanionView.Target.SUN)
-        check(CompanionView.headerTarget(771f, 64f, false, false) === CompanionView.Target.NONE)
+        check(CompanionView.headerTarget(771f, 64f, false, false) === CompanionView.Target.QUICK)
+        check(CompanionView.headerTarget(478f, 64f, false, false) === CompanionView.Target.QUICK)
+        check(CompanionView.headerTarget(477f, 64f, false, false) === CompanionView.Target.APPS)
+        // Quick Controls overlay hit testing: only Close is active.
+        check(
+            CompanionView.headerTarget(
+                x = 1180f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                quickOpen = true,
+            ) === CompanionView.Target.CLOSE
+        )
+        check(
+            CompanionView.headerTarget(
+                x = 640f,
+                y = 64f,
+                badgesOpen = false,
+                sliderOpen = false,
+                quickOpen = true,
+            ) === CompanionView.Target.NONE
+        )
         // When brightness slider is open, 842f is part of the slider instead of INFO.
         check(CompanionView.headerTarget(842f, 64f, false, true) === CompanionView.Target.NONE)
         check(CompanionView.headerTarget(990f, 64f, false, true) === CompanionView.Target.SUN)
@@ -391,8 +412,27 @@ object CompanionTest {
                 panelHeight = 960f,
             )
         assertValidNodes(normal, 960f)
-        check(normal.map { it.key } == listOf("home", "apps", "info", "sun", "moon"))
+        check(normal.map { it.key } == listOf("home", "apps", "quick", "info", "sun", "moon"))
         check(normal.first { it.key == "info" }.label == "Game info and manual")
+
+        val quickNodes =
+            CompanionView.headerControls(
+                sleeping = false,
+                badgesOpen = false,
+                infoOpen = false,
+                infoTab = CompanionManual.Tab.INFO,
+                hasManual = true,
+                sliderOpen = false,
+                linkedBrightness = true,
+                itemTitle = "Chrono Trigger",
+                infoButtonLabel = "Game info and manual",
+                panelHeight = 960f,
+                quickOpen = true,
+            )
+        assertValidNodes(quickNodes, 960f)
+        check(quickNodes.map { it.key } == listOf("quickTitle", "closeQuick"))
+        check(quickNodes.first { it.key == "quickTitle" }.heading)
+        check(quickNodes.first { it.key == "closeQuick" }.label == "Close quick controls")
 
         val slider =
             CompanionView.headerControls(
@@ -488,6 +528,7 @@ object CompanionTest {
         check(Companion.isReading(badgesOpen = false, infoOpen = true, drawerOpen = false, promptOpen = false))
         check(Companion.isReading(badgesOpen = false, infoOpen = false, drawerOpen = true, promptOpen = false))
         check(Companion.isReading(badgesOpen = false, infoOpen = false, drawerOpen = false, promptOpen = true))
+        check(Companion.isReading(badgesOpen = false, infoOpen = false, drawerOpen = false, promptOpen = false, quickOpen = true))
 
         // While reading game info/manual, ScreenLevels stays at full active level instead of dimming.
         val levels = ScreenLevels(0.6f, true, true)

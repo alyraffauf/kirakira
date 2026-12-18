@@ -878,7 +878,10 @@ class Grid internal constructor(
                 val control =
                     out.add(key, name, left, 0f, right, 132f, { home.shortcut(index) })
                         .selected(home.tool == i)
-                if (index == 0) control.extra("Menu", home.pages::menu)
+                if (index == 0) {
+                    control.extra("Menu", home.pages::menu)
+                    control.extra("Quick controls", home.panels::quickControls)
+                }
             }
         }
         val start = browser.start()

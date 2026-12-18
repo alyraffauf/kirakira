@@ -84,7 +84,7 @@ class Hero internal constructor(
         val paper: Bitmap?,
         val progress: String,
         val earned: Int,
-        val battery: Int,
+        val hardware: HardwareStatus,
         val clock: String,
         val date: String,
         val network: NetworkStatus,
@@ -109,7 +109,7 @@ class Hero internal constructor(
             paper = home.art.wallpaper,
             progress = home.progress,
             earned = home.achievements.total(),
-            battery = home.battery,
+            hardware = home.hardwareStatus,
             clock = home.clock,
             date = home.date,
             network = home.networkStatus,
@@ -541,11 +541,12 @@ class Hero internal constructor(
             data.network,
             data.date,
             data.clock,
-            data.battery,
+            data.hardware.battery,
             trophies,
             if (wide) data.collection else "",
             if (wide) data.nowPlaying else "",
             shortcuts = true,
+            hardware = data.hardware,
         )
     }
 
@@ -604,11 +605,7 @@ class Hero internal constructor(
             else ""
         }
 
-        private fun activeNowPlayingPillLayout(): Pair<String, StatusBar.NowPlayingPillLayout>? {
-            if (!wide) return null
-            val collection = currentCollectionLabel()
-            val pill = NowPlaying.formatStatusPill(home.nowPlaying.sessions())
-            if (!StatusBar.showsNowPlayingPill(collection, pill)) return null
+        private fun measureStatusLayout(): StatusBar.Layout {
             val earned = if (home.progress.isEmpty()) home.achievements.total() else 0
             val trophies =
                 when {
@@ -616,18 +613,28 @@ class Hero internal constructor(
                     earned > 0 -> earned.toString()
                     else -> ""
                 }
-            val layout =
-                StatusBar.measure(
-                    draw = painter,
-                    width = w,
-                    wide = wide,
-                    network = home.networkStatus,
-                    date = home.date,
-                    clock = home.clock,
-                    trophies = trophies,
-                    shortcuts = true,
-                ).nowPlaying(painter.measure(pill, 36f, painter.bold)) ?: return null
-            return pill to layout
+            return StatusBar.measure(
+                draw = painter,
+                width = w,
+                wide = wide,
+                network = home.networkStatus,
+                date = home.date,
+                clock = home.clock,
+                trophies = trophies,
+                shortcuts = true,
+                hardware = home.hardwareStatus,
+            )
+        }
+
+        private fun activeNowPlayingPillLayout(
+            layout: StatusBar.Layout = measureStatusLayout(),
+        ): Pair<String, StatusBar.NowPlayingPillLayout>? {
+            if (!wide) return null
+            val collection = currentCollectionLabel()
+            val pill = NowPlaying.formatStatusPill(home.nowPlaying.sessions())
+            if (!StatusBar.showsNowPlayingPill(collection, pill)) return null
+            val bounds = layout.nowPlaying(painter.measure(pill, 36f, painter.bold)) ?: return null
+            return pill to bounds
         }
 
         private fun describe(out: CanvasAccess) {
@@ -635,19 +642,22 @@ class Hero internal constructor(
             if (home.pages.showing || home.panels.open() || !b.loaded() || b.moving()) return
             val top = panel.statusHeight
             val total = if (home.progress.isEmpty()) home.achievements.total() else 0
-            val pillMatch = activeNowPlayingPillLayout()
+            val statusLayout = measureStatusLayout()
+            val pillMatch = activeNowPlayingPillLayout(statusLayout)
+            val rightStart = pillMatch?.second?.right ?: (w / 2)
+            val leftEnd = pillMatch?.second?.left ?: (w / 2)
+            out.add(
+                    "home",
+                    StatusBar.homeLabel(home.networkStatus, home.progress, total),
+                    0f,
+                    0f,
+                    leftEnd,
+                    top,
+                    { home.tab(Shelf.HOME) },
+                )
+                .extra("Menu", home.pages::menu)
             if (pillMatch != null) {
                 val (nowPlayingPill, pillBounds) = pillMatch
-                out.add(
-                        "home",
-                        StatusBar.homeLabel(home.networkStatus, home.progress, total),
-                        0f,
-                        0f,
-                        pillBounds.left,
-                        top,
-                        { home.tab(Shelf.HOME) },
-                    )
-                    .extra("Menu", home.pages::menu)
                 out.add(
                     "nowPlaying",
                     "Now playing, $nowPlayingPill",
@@ -657,36 +667,25 @@ class Hero internal constructor(
                     top,
                     home.panels::nowPlaying,
                 )
-                out.add(
-                    "settings",
-                    StatusBar.settingsLabel(home.date, home.clock, home.battery),
-                    pillBounds.right,
-                    0f,
-                    w,
-                    top,
-                    home.pages::settings,
-                )
-            } else {
-                out.add(
-                        "home",
-                        StatusBar.homeLabel(home.networkStatus, home.progress, total),
-                        0f,
-                        0f,
-                        w / 2,
-                        top,
-                        { home.tab(Shelf.HOME) },
-                    )
-                    .extra("Menu", home.pages::menu)
-                out.add(
-                    "settings",
-                    StatusBar.settingsLabel(home.date, home.clock, home.battery),
-                    w / 2,
-                    0f,
-                    w,
-                    top,
-                    home.pages::settings,
-                )
             }
+            out.add(
+                "quickControls",
+                StatusBar.quickControlsLabel(home.date, home.clock, home.hardwareStatus),
+                rightStart,
+                0f,
+                statusLayout.end,
+                top,
+                home.panels::quickControls,
+            )
+            out.add(
+                "settings",
+                "Open settings",
+                statusLayout.end,
+                0f,
+                w,
+                top,
+                home.pages::settings,
+            )
             val item = b.highlighted()
             if (item == null) {
                 out.add("empty", b.title(), 0f, top, w, h, null)
@@ -921,12 +920,14 @@ class Hero internal constructor(
             } else if (touch.ended && !touch.cancelled) {
                 // Status controls work even when the collection is empty or its artwork is loading.
                 if (touch.startY < panel.statusHeight) {
-                    val pillBounds = activeNowPlayingPillLayout()?.second
+                    val statusLayout = measureStatusLayout()
+                    val pillBounds = activeNowPlayingPillLayout(statusLayout)?.second
                     when {
                         pillBounds != null && touch.startX in pillBounds.left..pillBounds.right ->
                             home.panels.nowPlaying()
                         touch.startX < w / 2 -> home.tab(Shelf.HOME)
-                        else -> home.pages.settings()
+                        touch.startX >= statusLayout.end -> home.pages.settings()
+                        else -> home.panels.quickControls()
                     }
                 } else if (visible != null && visible === home.browser.highlighted()) {
                     home.details()
