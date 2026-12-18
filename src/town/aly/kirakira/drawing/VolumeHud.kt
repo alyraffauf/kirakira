@@ -24,8 +24,15 @@ internal class VolumeHud(
 
     private val hide = Runnable {
         visibleHud = false
+        contentDescription = null
         visibility = GONE
         invalidate()
+    }
+
+    private val announce = Runnable {
+        if (visibleHud) {
+            contentDescription = announcement(percent, muted)
+        }
     }
 
     init {
@@ -33,7 +40,9 @@ internal class VolumeHud(
         isClickable = false
         isFocusable = false
         isFocusableInTouchMode = false
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        isScreenReaderFocusable = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
     fun show(hardware: HardwareStatus) {
@@ -42,14 +51,18 @@ internal class VolumeHud(
         visibleHud = true
         visibility = VISIBLE
         removeCallbacks(hide)
+        removeCallbacks(announce)
         postDelayed(hide, HIDE_DELAY_MS)
+        postDelayed(announce, ANNOUNCE_DELAY_MS)
         invalidate()
     }
 
     fun dismiss() {
         removeCallbacks(hide)
+        removeCallbacks(announce)
         if (visibleHud) {
             visibleHud = false
+            contentDescription = null
             visibility = GONE
             invalidate()
         }
@@ -57,6 +70,7 @@ internal class VolumeHud(
 
     override fun onDetachedFromWindow() {
         removeCallbacks(hide)
+        removeCallbacks(announce)
         super.onDetachedFromWindow()
     }
 
@@ -120,5 +134,9 @@ internal class VolumeHud(
 
     companion object {
         private const val HIDE_DELAY_MS = 1800L
+        private const val ANNOUNCE_DELAY_MS = 250L
+
+        internal fun announcement(percent: Int, muted: Boolean): String =
+            if (muted) "Media volume muted" else "Media volume ${percent.coerceIn(0, 100)}%"
     }
 }

@@ -60,6 +60,24 @@ object QuickControlsAndStatusTest {
         )
         check(
             HardwareStatus.parseBatteryIntent(
+                level = -1,
+                scale = -1,
+                status = BatteryManager.BATTERY_STATUS_UNKNOWN,
+                plugged = 0,
+                fallbackLevel = Int.MIN_VALUE,
+            ) == (HardwareStatus.UNKNOWN_BATTERY to false)
+        )
+        check(
+            HardwareStatus.parseBatteryIntent(
+                level = 0,
+                scale = 100,
+                status = BatteryManager.BATTERY_STATUS_DISCHARGING,
+                plugged = 0,
+                fallbackLevel = HardwareStatus.UNKNOWN_BATTERY,
+            ) == (0 to false)
+        )
+        check(
+            HardwareStatus.parseBatteryIntent(
                 level = 250,
                 scale = 100,
                 status = BatteryManager.BATTERY_STATUS_CHARGING,
@@ -218,6 +236,34 @@ object QuickControlsAndStatusTest {
         check(companionLabel.startsWith("Quick controls, 10:15, battery 64 percent, charging"))
         check("muted" in companionLabel)
         check("Bluetooth audio AirPods connected" in companionLabel)
+
+        // Unknown battery omits percentage; valid 0% battery still formats explicitly.
+        val unknownHw = HardwareStatus(battery = HardwareStatus.UNKNOWN_BATTERY, charging = false)
+        check(!unknownHw.hasBattery)
+        check(StatusBar.statusDetails("Fri, Dec 18", "10:15", unknownHw.battery, unknownHw) == "Fri, Dec 18, 10:15")
+        check(CompanionView.formatStatus("10:15", unknownHw.battery) == "10:15")
+        check(CompanionView.formatQuickControlsAccessibility("10:15", unknownHw) == "Quick controls, 10:15")
+        check(QuickControls.batterySummary(unknownHw) == "")
+        check(QuickControls.batterySummary(unknownHw.copy(charging = true)) == "Charging")
+
+        val zeroHw = HardwareStatus(battery = 0, charging = false)
+        check(zeroHw.hasBattery)
+        check(
+            StatusBar.statusDetails("Fri, Dec 18", "10:15", zeroHw.battery, zeroHw) ==
+                "Fri, Dec 18, 10:15, battery 0 percent"
+        )
+        check(CompanionView.formatStatus("10:15", zeroHw.battery) == "10:15  ·  0%")
+        check(QuickControls.batterySummary(zeroHw) == "Battery 0%")
+
+        // CanvasAccess supports multiple extra actions without clobbering earlier ones.
+        check(CanvasAccess.extraActionIndex(CanvasAccess.EXTRA_BASE, 2) == 0)
+        check(CanvasAccess.extraActionIndex(CanvasAccess.EXTRA_BASE + 1, 2) == 1)
+        check(CanvasAccess.extraActionIndex(CanvasAccess.EXTRA_BASE + 2, 2) == -1)
+        check(CanvasAccess.extraActionIndex(CanvasAccess.EXTRA_BASE - 1, 2) == -1)
+
+        // Volume HUD live-region announcements.
+        check(VolumeHud.announcement(40, false) == "Media volume 40%")
+        check(VolumeHud.announcement(0, true) == "Media volume muted")
     }
 
     private fun verifyQuickControlsCapabilitiesAndFormatting() {
@@ -305,6 +351,22 @@ object QuickControlsAndStatusTest {
         check(QuickControls.volumeReadout(HardwareStatus(volume = 15, maxVolume = 15, muted = false)) == "100%")
         check(QuickControls.batterySummary(HardwareStatus(battery = 92, charging = true)) == "Battery 92% · Charging")
         check(QuickControls.batterySummary(HardwareStatus(battery = 92, charging = false)) == "Battery 92%")
+
+        // Wired external controller must not mark Bluetooth active or label Bluetooth with controller name.
+        val wiredControllerHw =
+            HardwareStatus(
+                battery = 75,
+                bluetoothAudio = false,
+                externalControllers = 1,
+                controllerName = "USB Gamepad",
+            )
+        check(wiredControllerHw.bluetoothSummary() == "Open settings")
+        check(wiredControllerHw.controllerSummary() == "USB Gamepad")
+        val btTileWired = QuickControls.tileSpec(QuickControls.Action.BLUETOOTH, singleHome.copy(hardware = wiredControllerHw))
+        check(!btTileWired.active && btTileWired.subtitle == "Open settings")
+        val btAudioHw = wiredControllerHw.copy(bluetoothAudio = true, bluetoothDeviceName = "Buds")
+        val btTileAudio = QuickControls.tileSpec(QuickControls.Action.BLUETOOTH, singleHome.copy(hardware = btAudioHw))
+        check(btTileAudio.active && btTileAudio.subtitle == "Buds")
 
         // 2D focus movement across slider rows (1 col) and action tile rows (2 cols, odd tail).
         val rows = intArrayOf(1, 1, 2, 1)

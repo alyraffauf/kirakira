@@ -36,6 +36,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
     private var switcher: AlertDialog? = null
     private var refreshSwitcher: (() -> Unit)? = null
     private var quickDialog: AlertDialog? = null
+    private var quickCloseKeyDown = false
     private var refreshQuick: (() -> Unit)? = null
 
     fun sessionsChanged() {
@@ -163,8 +164,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
             dialog === quickDialog &&
                 (code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_GUIDE)
         ) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                dialog.dismiss()
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) quickCloseKeyDown = true
+                KeyEvent.ACTION_UP -> {
+                    val shouldDismiss = quickCloseKeyDown
+                    quickCloseKeyDown = false
+                    if (shouldDismiss) dialog.dismiss()
+                }
             }
             return true
         }
@@ -1545,7 +1551,9 @@ class Panels(private val home: Home) : PanelWindow(home) {
         }
         home.hardware.dismissHud()
         home.hardware.refresh()
+        quickCloseKeyDown = false
         var brightnessPercent = home.hardware.currentBrightnessPercent()
+        var queuedBrightness = -1
         lateinit var sheet: QuickControlsSheet
         lateinit var dialog: AlertDialog
 
@@ -1568,22 +1576,32 @@ class Panels(private val home: Home) : PanelWindow(home) {
             object : ContentObserver(home.main) {
                 override fun onChange(selfChange: Boolean) {
                     if (quickDialog !== dialog || !dialog.isShowing) return
-                    brightnessPercent = home.hardware.currentBrightnessPercent()
+                    if (queuedBrightness < 0) {
+                        brightnessPercent = home.hardware.currentBrightnessPercent()
+                    }
                     sheet.update(snapshot())
                 }
             }
 
-        val pendingBrightness = Runnable { home.hardware.applyBrightnessPercent(brightnessPercent) }
+        val pendingBrightness = Runnable {
+            val target = queuedBrightness
+            queuedBrightness = -1
+            if (target >= 0) {
+                home.hardware.applyBrightnessPercent(target)
+            }
+        }
 
         dialog =
             showDialog(
                 onDismiss = {
+                    queuedBrightness = -1
                     home.main.removeCallbacks(pendingBrightness)
                     try {
                         home.contentResolver.unregisterContentObserver(brightnessObserver)
                     } catch (_: RuntimeException) {}
                     if (quickDialog === dialog) {
                         quickDialog = null
+                        quickCloseKeyDown = false
                         refreshQuick = null
                     }
                 },
@@ -1617,26 +1635,33 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                 }
 
                                 override fun onBrightnessPercent(percent: Int, finished: Boolean) {
-                                    brightnessPercent = percent.coerceIn(ScreenLevels.MIN_PERCENT, 100)
+                                    val clamped = percent.coerceIn(ScreenLevels.MIN_PERCENT, 100)
+                                    brightnessPercent = clamped
                                     home.main.removeCallbacks(pendingBrightness)
                                     if (finished) {
-                                        home.hardware.applyBrightnessPercent(brightnessPercent)
+                                        queuedBrightness = -1
+                                        home.hardware.applyBrightnessPercent(clamped)
                                     } else {
+                                        queuedBrightness = clamped
                                         home.main.postDelayed(pendingBrightness, 50L)
                                     }
                                     sheet.update(snapshot())
                                 }
 
                                 override fun onBrightnessStep(deltaSteps: Int) {
-                                    brightnessPercent = QuickControls.stepBrightness(brightnessPercent, deltaSteps)
+                                    val next = QuickControls.stepBrightness(brightnessPercent, deltaSteps)
+                                    brightnessPercent = next
+                                    queuedBrightness = -1
                                     home.main.removeCallbacks(pendingBrightness)
-                                    home.hardware.applyBrightnessPercent(brightnessPercent)
+                                    home.hardware.applyBrightnessPercent(next)
                                     sheet.update(snapshot())
                                 }
 
                                 override fun onToggleBrightnessLink() {
                                     CompanionLight.toggle(home)
-                                    brightnessPercent = home.hardware.currentBrightnessPercent()
+                                    if (queuedBrightness < 0) {
+                                        brightnessPercent = home.hardware.currentBrightnessPercent()
+                                    }
                                     sheet.update(snapshot())
                                 }
 
@@ -1676,7 +1701,9 @@ class Panels(private val home: Home) : PanelWindow(home) {
         quickDialog = dialog
         refreshQuick = {
             if (dialog.isShowing) {
-                brightnessPercent = home.hardware.currentBrightnessPercent()
+                if (queuedBrightness < 0) {
+                    brightnessPercent = home.hardware.currentBrightnessPercent()
+                }
                 sheet.update(snapshot())
             }
         }

@@ -1258,6 +1258,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         attachedSecondaryWidth = attachedDisplay?.mode?.physicalWidth ?: 0
         attachedSecondaryHeight = attachedDisplay?.mode?.physicalHeight ?: 0
         immersive(window)
+        hardware.syncWindowBrightness()
         art.prepare(grid.panel, hero?.panel, swapped = swapped)
         changed()
     }

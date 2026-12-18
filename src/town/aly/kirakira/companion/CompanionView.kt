@@ -266,12 +266,13 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun currentHardware(): HardwareStatus {
         val hw = activity.hardwareStatus
-        if (hw.battery in 0..100 && (hw.battery > 0 || hw.charging || hw.muted)) return hw
+        if (hw.hasBattery) return hw
         val level =
             try {
-                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    ?: HardwareStatus.UNKNOWN_BATTERY
             } catch (_: RuntimeException) {
-                -1
+                HardwareStatus.UNKNOWN_BATTERY
             }
         return if (level in 0..100) hw.copy(battery = level) else hw
     }

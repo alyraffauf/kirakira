@@ -5,6 +5,8 @@ import android.content.*
 import android.graphics.*
 import android.media.AudioManager
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.*
 import android.provider.Settings
 import android.view.*
@@ -36,6 +38,9 @@ class Companion : Activity() {
     private var infoOverlay: FrameLayout? = null
     private var quickOverlay: FrameLayout? = null
     private var quickSheet: QuickControlsSheet? = null
+    private var quickNetwork: NetworkStatus = NetworkStatus.Offline
+    private var quickDefaultNetwork: Network? = null
+    private var quickNetworkRegistered = false
     private var infoTab: CompanionManual.Tab = CompanionManual.Tab.INFO
     private var manualSession: ManualSession? = null
     private var manualPageView: ManualPageView? = null
@@ -48,6 +53,28 @@ class Companion : Activity() {
     internal lateinit var hardwareMonitor: HardwareStatusMonitor
     internal var hardwareStatus = HardwareStatus()
         private set
+
+    private val quickNetworkCallback =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(net: Network, caps: NetworkCapabilities) {
+                if (quickOverlay == null) return
+                quickDefaultNetwork = net
+                val next = NetworkStatus.from(caps)
+                if (next != quickNetwork) {
+                    quickNetwork = next
+                    refreshQuickControls()
+                }
+            }
+
+            override fun onLost(net: Network) {
+                if (quickOverlay == null || net != quickDefaultNetwork) return
+                quickDefaultNetwork = null
+                if (quickNetwork != NetworkStatus.Offline) {
+                    quickNetwork = NetworkStatus.Offline
+                    refreshQuickControls()
+                }
+            }
+        }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -174,6 +201,9 @@ class Companion : Activity() {
         }
         visible = true
         hardwareStatus = hardwareMonitor.start()
+        if (quickOverlay != null) {
+            startQuickNetworkMonitor()
+        }
         light.start()
         if (
             infoOverlay != null &&
@@ -229,6 +259,7 @@ class Companion : Activity() {
         if (::hardwareMonitor.isInitialized) {
             hardwareMonitor.stop()
         }
+        stopQuickNetworkMonitor()
         if (::light.isInitialized) {
             light.stop()
         }
@@ -528,6 +559,7 @@ class Companion : Activity() {
 
     fun closeQuickControls() {
         val overlay = quickOverlay ?: return
+        stopQuickNetworkMonitor()
         root.removeView(overlay)
         quickOverlay = null
         quickSheet = null
@@ -536,11 +568,38 @@ class Companion : Activity() {
         if (visible) light.touch(true)
     }
 
+    private fun startQuickNetworkMonitor() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        try {
+            val active = cm?.activeNetwork
+            quickDefaultNetwork = active
+            quickNetwork = NetworkStatus.from(cm?.getNetworkCapabilities(active))
+            if (!quickNetworkRegistered && cm != null) {
+                cm.registerDefaultNetworkCallback(quickNetworkCallback, handler)
+                quickNetworkRegistered = true
+            }
+        } catch (_: RuntimeException) {
+            quickDefaultNetwork = null
+            quickNetwork = NetworkStatus.Offline
+        }
+    }
+
+    private fun stopQuickNetworkMonitor() {
+        if (!quickNetworkRegistered) return
+        quickNetworkRegistered = false
+        quickDefaultNetwork = null
+        try {
+            getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(quickNetworkCallback)
+        } catch (_: RuntimeException) {}
+    }
+
     private fun openQuickControls() {
         closeBadges()
         closeInfo()
         view.closeDrawerImmediate()
         hardwareStatus = hardwareMonitor.refresh()
+        startQuickNetworkMonitor()
         val container =
             FrameLayout(this).apply {
                 isClickable = true
@@ -558,18 +617,11 @@ class Companion : Activity() {
     }
 
     private fun quickControlsState(): QuickControls.State {
-        val network =
-            try {
-                val cm = getSystemService(ConnectivityManager::class.java)
-                NetworkStatus.from(cm?.getNetworkCapabilities(cm.activeNetwork))
-            } catch (_: RuntimeException) {
-                NetworkStatus.Offline
-            }
         val levelPercent =
             (light.levels.level() * 100f).roundToInt().coerceIn(ScreenLevels.MIN_PERCENT, 100)
         return QuickControls.State(
             hardware = hardwareStatus,
-            network = network,
+            network = quickNetwork,
             brightnessPercent = levelPercent,
             linkedBrightness = light.levels.linked(),
             canWriteBrightness = Settings.System.canWrite(this),

@@ -96,7 +96,7 @@ internal object QuickControls {
                     action = action,
                     title = "Bluetooth",
                     subtitle = state.hardware.bluetoothSummary(),
-                    active = state.hardware.bluetoothAudio || state.hardware.hasExternalController,
+                    active = state.hardware.bluetoothAudio,
                 )
             Action.SWAP_SCREENS ->
                 TileSpec(
@@ -226,8 +226,12 @@ internal object QuickControls {
     }
 
     internal fun batterySummary(hardware: HardwareStatus): String =
-        if (hardware.charging) "Battery ${hardware.battery}% · Charging"
-        else "Battery ${hardware.battery}%"
+        when {
+            hardware.hasBattery && hardware.charging -> "Battery ${hardware.battery}% · Charging"
+            hardware.hasBattery -> "Battery ${hardware.battery}%"
+            hardware.charging -> "Charging"
+            else -> ""
+        }
 
     /** Deterministic 2D focus step across slider rows (size 1) and action tile rows (size 1..2). */
     internal fun moveFocus(
@@ -288,9 +292,11 @@ internal class QuickControlsSheet(
     private lateinit var brightnessValue: TextView
     private lateinit var brightnessBar: SeekBar
     private lateinit var linkButton: Button
+    private lateinit var actionGridHost: LinearLayout
     private val tileViews = LinkedHashMap<QuickControls.Action, TileHolder>()
     private val focusRows = ArrayList<List<View>>()
     private val tileActionsByView = HashMap<View, QuickControls.Action>()
+    private var currentActions: List<QuickControls.Action> = emptyList()
     private var focusRow = 0
     private var focusCol = 0
     private var draggingVolume = false
@@ -373,8 +379,7 @@ internal class QuickControlsSheet(
         focusCol = nextCol
         val target = focusRows[nextRow][nextCol]
         target.requestFocusFromTouch()
-        scrollView.requestChildRectangleOnScreen(
-            target,
+        target.requestRectangleOnScreen(
             android.graphics.Rect(0, 0, target.width, target.height),
             false,
         )
@@ -439,15 +444,14 @@ internal class QuickControlsSheet(
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) },
         )
 
-        focusRows.clear()
-        tileActionsByView.clear()
-        focusRows.add(listOf(volumeCard))
-        focusRows.add(listOf(brightnessCard))
-
-        val actions = QuickControls.availableActions(initial)
-        val grid = buildActionGrid(actions, initial)
+        actionGridHost =
+            LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                isFocusable = false
+            }
+        rebuildActionGrid(QuickControls.availableActions(initial), initial)
         body.addView(
-            grid,
+            actionGridHost,
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) },
         )
 
@@ -656,16 +660,22 @@ internal class QuickControlsSheet(
             }
         }
 
-    private fun buildActionGrid(
+    private fun rebuildActionGrid(
         actions: List<QuickControls.Action>,
         state: QuickControls.State,
-    ): LinearLayout {
+    ) {
+        val hadFocus = focusableForController && scrollView.findFocus() != null
+        val previousFocusedView = if (hadFocus) currentFocusedView() else null
+        val previousAction = previousFocusedView?.let(tileActionsByView::get)
+
+        actionGridHost.removeAllViews()
         tileViews.clear()
-        val column =
-            LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                isFocusable = false
-            }
+        tileActionsByView.clear()
+        focusRows.clear()
+        focusRows.add(listOf(volumeCard))
+        focusRows.add(listOf(brightnessCard))
+        currentActions = actions
+
         var i = 0
         while (i < actions.size) {
             val row =
@@ -698,10 +708,37 @@ internal class QuickControlsSheet(
                 LinearLayout.LayoutParams(-1, -2).apply {
                     if (i > 0) topMargin = px(14)
                 }
-            column.addView(row, rowLp)
+            actionGridHost.addView(row, rowLp)
             i += 2
         }
-        return column
+
+        if (hadFocus && focusRows.isNotEmpty()) {
+            val restored =
+                previousAction?.let { action ->
+                    val targetView = tileViews[action]?.container
+                    findFocusPosition(targetView)
+                }
+            if (restored != null) {
+                focusRow = restored.first
+                focusCol = restored.second
+            } else {
+                focusRow = focusRow.coerceIn(0, focusRows.lastIndex)
+                focusCol = focusCol.coerceIn(0, focusRows[focusRow].lastIndex)
+            }
+            focusRows[focusRow][focusCol].requestFocusFromTouch()
+        } else if (focusRows.isNotEmpty()) {
+            focusRow = focusRow.coerceIn(0, focusRows.lastIndex)
+            focusCol = focusCol.coerceIn(0, focusRows[focusRow].lastIndex)
+        }
+    }
+
+    private fun findFocusPosition(view: View?): Pair<Int, Int>? {
+        if (view == null) return null
+        for (r in focusRows.indices) {
+            val c = focusRows[r].indexOf(view)
+            if (c >= 0) return r to c
+        }
+        return null
     }
 
     private fun buildTile(action: QuickControls.Action, spec: QuickControls.TileSpec): TileHolder {
@@ -876,11 +913,17 @@ internal class QuickControlsSheet(
 
     fun update(state: QuickControls.State) {
         currentState = state
-        batteryChip.text = QuickControls.batterySummary(state.hardware)
-        batteryChip.setTextColor(
-            if (state.hardware.charging) colors.color(0xff008f54.toInt(), 0xff36e89b.toInt())
-            else colors.ink
-        )
+        val batteryText = QuickControls.batterySummary(state.hardware)
+        if (batteryText.isEmpty()) {
+            batteryChip.visibility = View.GONE
+        } else {
+            batteryChip.text = batteryText
+            batteryChip.visibility = View.VISIBLE
+            batteryChip.setTextColor(
+                if (state.hardware.charging) colors.color(0xff008f54.toInt(), 0xff36e89b.toInt())
+                else colors.ink
+            )
+        }
         val details = buildList {
             if (state.hardware.bluetoothAudio) {
                 add(
@@ -943,6 +986,10 @@ internal class QuickControlsSheet(
         brightnessCard.contentDescription =
             "Brightness, $brightText, $scopeLabel. Use left or right to adjust"
 
+        val nextActions = QuickControls.availableActions(state)
+        if (nextActions != currentActions) {
+            rebuildActionGrid(nextActions, state)
+        }
         for ((action, holder) in tileViews) {
             val spec = QuickControls.tileSpec(action, state)
             holder.title.text = spec.title

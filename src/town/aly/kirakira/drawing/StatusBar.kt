@@ -92,17 +92,19 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         draw.box(c, x, y - 19, x + 67, y + 19, 13f, Palette.withAlpha(ink, 19))
         draw.edge(c, x, y - 19, x + 67, y + 19, 13f, colors.muted, 3.4f)
         draw.box(c, x + 72, y - 7, x + 79, y + 7, 3f, colors.muted)
-        val charge = maxOf(6f, minOf(level, 100) * .53f)
-        val tint =
-            when {
-                hardware.charging -> colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())
-                level < 15 -> 0xffff5a72.toInt()
-                level < 30 -> colors.starGold
-                else -> colors.accentInk
+        if (level in 0..100) {
+            val charge = maxOf(6f, minOf(level, 100) * .53f)
+            val tint =
+                when {
+                    hardware.charging -> colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())
+                    level < 15 -> 0xffff5a72.toInt()
+                    level < 30 -> colors.starGold
+                    else -> colors.accentInk
+                }
+            draw.box(c, x + 7, y - 12, x + 7 + charge, y + 12, 7f, tint)
+            if (charge > 14 && !hardware.charging) {
+                draw.box(c, x + 11, y - 9, x + charge + 2, y - 4, 3f, 0x88ffffff.toInt())
             }
-        draw.box(c, x + 7, y - 12, x + 7 + charge, y + 12, 7f, tint)
-        if (charge > 14 && !hardware.charging) {
-            draw.box(c, x + 11, y - 9, x + charge + 2, y - 4, 3f, 0x88ffffff.toInt())
         }
         if (hardware.charging) {
             drawChargingBolt(c, x + 33.5f, y, 1f, colors, draw, iconPath)
@@ -391,7 +393,8 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
             battery: Int,
             hardware: HardwareStatus = HardwareStatus(battery = battery),
         ): String = buildString {
-            append("$date, $clock, battery $battery percent")
+            append("$date, $clock")
+            if (battery in 0..100) append(", battery $battery percent")
             if (hardware.charging) append(", charging")
             for (desc in hardware.badgeDescriptions()) {
                 append(", ").append(desc)

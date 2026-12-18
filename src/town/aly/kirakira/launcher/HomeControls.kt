@@ -5,7 +5,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
-import android.provider.Settings
 import android.view.KeyEvent
 import android.view.KeyEvent.*
 import android.view.Window
@@ -43,6 +42,8 @@ internal class HomeControls(
     private var volumeHud: VolumeHud? = null
     private var brightnessOverride = -1
     private var handledVolumeKey = false
+    @Volatile private var foregroundSession = 0
+    private var pendingScreenshot: Runnable? = null
 
     private val networkCallback =
         object : ConnectivityManager.NetworkCallback() {
@@ -68,6 +69,9 @@ internal class HomeControls(
     }
 
     fun stop() {
+        foregroundSession++
+        pendingScreenshot?.let(main::removeCallbacks)
+        pendingScreenshot = null
         volumeHud?.dismiss()
         volumeHud = null
         monitor.stop()
@@ -84,7 +88,7 @@ internal class HomeControls(
         date = android.text.format.DateFormat.format(pattern, now).toString()
         status = monitor.refresh()
         defaultNetwork = connectivity.activeNetwork
-        network = NetworkStatus.from(connectivity.getNetworkCapabilities(defaultNetwork))
+        setConnection(NetworkStatus.from(connectivity.getNetworkCapabilities(defaultNetwork)))
         return status
     }
 
@@ -125,11 +129,17 @@ internal class HomeControls(
     }
 
     fun currentBrightnessPercent(): Int =
-        if (Settings.System.canWrite(context) || brightnessOverride < 0) {
-            QuickControls.readPrimaryBrightnessPercent(context.contentResolver)
-        } else {
+        if (brightnessOverride >= 0) {
             brightnessOverride
+        } else {
+            QuickControls.readPrimaryBrightnessPercent(context.contentResolver)
         }
+
+    fun syncWindowBrightness() {
+        if (brightnessOverride >= 0) {
+            applyWindowBrightness(brightnessOverride / 100f)
+        }
+    }
 
     fun applyBrightnessPercent(percent: Int) {
         val clamped = percent.coerceIn(ScreenLevels.MIN_PERCENT, 100)
@@ -193,24 +203,31 @@ internal class HomeControls(
         if (!ShizukuBridge.isReadyCached()) return
         when (action) {
             QuickControls.Action.SCREENSHOT -> {
-                main.postDelayed(
-                    {
-                        if (isDestroyed()) return@postDelayed
-                        try {
-                            loader.execute {
-                                val ok = ShizukuBridge.takeScreenshot()
-                                if (!ok) {
-                                    main.post {
-                                        if (!isDestroyed()) {
-                                            showMessage("Could not capture screenshot.")
-                                        }
+                pendingScreenshot?.let(main::removeCallbacks)
+                val session = foregroundSession
+                val task = Runnable {
+                    pendingScreenshot = null
+                    if (session != foregroundSession || !isVisible() || isDestroyed()) {
+                        return@Runnable
+                    }
+                    try {
+                        loader.execute {
+                            if (session != foregroundSession || !isVisible() || isDestroyed()) {
+                                return@execute
+                            }
+                            val ok = ShizukuBridge.takeScreenshot()
+                            if (!ok) {
+                                main.post {
+                                    if (!isDestroyed()) {
+                                        showMessage("Could not capture screenshot.")
                                     }
                                 }
                             }
-                        } catch (_: RejectedExecutionException) {}
-                    },
-                    250L,
-                )
+                        }
+                    } catch (_: RejectedExecutionException) {}
+                }
+                pendingScreenshot = task
+                main.postDelayed(task, 250L)
             }
             QuickControls.Action.SLEEP -> {
                 try {

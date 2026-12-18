@@ -12,6 +12,7 @@ import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Handler
 import android.view.InputDevice
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -19,7 +20,7 @@ import kotlin.math.roundToInt
  * Only distinct state transitions request a redraw, keeping idle rendering at zero frames.
  */
 internal data class HardwareStatus(
-    val battery: Int = 0,
+    val battery: Int = UNKNOWN_BATTERY,
     val charging: Boolean = false,
     val volume: Int = 0,
     val maxVolume: Int = DEFAULT_MAX_VOLUME,
@@ -31,6 +32,9 @@ internal data class HardwareStatus(
     val controllerCharging: Boolean = false,
     val controllerName: String = "",
 ) {
+    val hasBattery: Boolean
+        get() = battery in 0..100
+
     val volumePercent: Int
         get() = percentFromVolume(volume, maxVolume, muted)
 
@@ -47,7 +51,6 @@ internal data class HardwareStatus(
         when {
             bluetoothAudio && bluetoothDeviceName.isNotEmpty() -> bluetoothDeviceName
             bluetoothAudio -> "Audio connected"
-            hasExternalController && controllerName.isNotEmpty() -> controllerName
             else -> "Open settings"
         }
 
@@ -101,13 +104,15 @@ internal data class HardwareStatus(
             scale: Int,
             status: Int,
             plugged: Int,
-            fallbackLevel: Int = 0,
+            fallbackLevel: Int = UNKNOWN_BATTERY,
         ): Pair<Int, Boolean> {
             val pct =
                 if (level >= 0 && scale > 0) {
                     ((level * 100f) / scale).roundToInt().coerceIn(0, 100)
+                } else if (fallbackLevel in 0..100) {
+                    fallbackLevel
                 } else {
-                    fallbackLevel.coerceIn(0, 100)
+                    UNKNOWN_BATTERY
                 }
             val charging =
                 status == BatteryManager.BATTERY_STATUS_CHARGING ||
@@ -313,12 +318,15 @@ internal class HardwareStatusMonitor(
     }
 
     private fun readBattery(intent: Intent?): Pair<Int, Boolean> {
-        val fallback =
+        val rawFallback =
             try {
-                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 0
+                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    ?: HardwareStatus.UNKNOWN_BATTERY
             } catch (_: RuntimeException) {
-                0
+                HardwareStatus.UNKNOWN_BATTERY
             }
+        val fallback =
+            if (rawFallback in 0..100) rawFallback else HardwareStatus.UNKNOWN_BATTERY
         if (intent == null) {
             val charging =
                 try {
@@ -326,7 +334,7 @@ internal class HardwareStatusMonitor(
                 } catch (_: RuntimeException) {
                     false
                 }
-            return fallback.coerceIn(0, 100) to charging
+            return fallback to charging
         }
         return HardwareStatus.parseBatteryIntent(
             level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
@@ -443,13 +451,11 @@ internal class HardwareStatusMonitor(
         if (delta == 0) return true
         val am = audioManager ?: return false
         return try {
-            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-            val currentVol = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
-            val target = HardwareStatus.stepVolume(currentVol, max, delta)
-            if (delta > 0 && am.isStreamMute(AudioManager.STREAM_MUSIC)) {
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            val direction =
+                if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+            repeat(abs(delta)) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
             }
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
             refresh()
             true
         } catch (_: SecurityException) {
