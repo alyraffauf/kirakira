@@ -88,8 +88,8 @@ object PageNavigationTest {
         )
         for (panel in panels) {
             for (density in TileLayout.Density.entries) {
-                // Settings has 5 or 6 tiles depending on the display. Menu has 7 or 8.
-                for (count in 5..8) {
+                // Settings has 5 or 6 tiles depending on the display. Menu has 8 or 9.
+                for (count in 5..9) {
                     val layout = TileLayout.forMenu(panel, density, count)
                     check(layout.capacity() >= count)
                     val radius = layout.tile * .61f
