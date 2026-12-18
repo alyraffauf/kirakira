@@ -1,6 +1,5 @@
 package town.aly.kirakira
 
-import android.app.*
 import android.content.*
 import android.graphics.*
 import android.graphics.drawable.StateListDrawable
@@ -25,7 +24,7 @@ internal fun PanelWindow.screenshotViewer(
     var index = initialIndex.coerceIn(shots.indices)
     val closed = AtomicBoolean(false)
     val generation = AtomicInteger(0)
-    lateinit var dialog: AlertDialog
+    lateinit var dialog: ConsoleSheet
     lateinit var captionView: TextView
     lateinit var counterView: TextView
     lateinit var stageImage: ImageView
@@ -73,7 +72,8 @@ internal fun PanelWindow.screenshotViewer(
     }
 
     dialog =
-        showDialog(
+        showSheet(
+            style = SheetStyle.VIEWER,
             onSecond = onSecond,
             stackOnTop = true,
             onDismiss = {
@@ -81,15 +81,11 @@ internal fun PanelWindow.screenshotViewer(
                 generation.incrementAndGet()
                 onClosed()
             },
-        ) { b ->
-            val ctx = b.context
+        ) { ctx, sheet ->
             val scale = panelScale(ctx)
             val root =
                 column(ctx).apply {
-                    setPadding(px(28, scale), px(22, scale), px(28, scale), px(20, scale))
-                    // AlertDialog measures custom content at wrap_content. Give the swipe
-                    // surface the available height even for a small handheld screenshot.
-                    minimumHeight = (hostMetrics(ctx).second * .94f).toInt()
+                    setPadding(px(28, scale), px(22, scale), px(28, scale), px(18, scale))
                     accessibilityPaneTitle = "Screenshot viewer, ${item.title}"
                 }
 
@@ -141,7 +137,7 @@ internal fun PanelWindow.screenshotViewer(
                     0x52ffffff,
                     "Close screenshot viewer",
                 ) {
-                    dialog.dismiss()
+                    sheet.dismiss()
                 }
             topBar.addView(closeBtn, LinearLayout.LayoutParams(closeSize, closeSize))
             root.addView(
@@ -204,7 +200,7 @@ internal fun PanelWindow.screenshotViewer(
                     }
 
                     override fun onSingleTapUp(e: MotionEvent): Boolean {
-                        dialog.dismiss()
+                        sheet.dismiss()
                         return true
                     }
 
@@ -272,7 +268,7 @@ internal fun PanelWindow.screenshotViewer(
                 LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
-                    setPadding(0, px(14, scale), 0, px(2, scale))
+                    setPadding(0, px(12, scale), 0, px(2, scale))
                 }
             if (shots.size in 2..12) {
                 val dotSize = px(12, scale)
@@ -288,14 +284,18 @@ internal fun PanelWindow.screenshotViewer(
                     dotViews.add(dot)
                 }
             }
-            val cancelLabel = buttons.cancel.name
-            val hint =
-                if (shots.size > 1) "◀ ▶  Switch    ·    $cancelLabel  Close"
-                else "$cancelLabel  Close"
-            bottomBar.addView(
-                text(hint, px(26, scale), viewerMuted, type.bold, ctx).apply {
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val viewerPalette = Palette(Palette.Theme.KIRAKIRA_DARK)
+            val prompts =
+                PromptBarView(ctx, viewerPalette, type, scale, showBackdrop = false).apply {
+                    setPrompts(ButtonPrompts.forScreenshotViewer(shots.size > 1), buttonStyle, buttons)
                 }
+            bottomBar.addView(
+                prompts,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f,
+                ),
             )
             root.addView(
                 bottomBar,
@@ -304,19 +304,11 @@ internal fun PanelWindow.screenshotViewer(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            b.setView(root)
+            root
         }
 
     val scale = panelScale(dialog.context)
     val (metricsW, metricsH) = hostMetrics(dialog.context)
-    dialog.window?.let { window ->
-        window.setLayout((metricsW * 0.96f).toInt(), (metricsH * 0.94f).toInt())
-        val frame = surface(0xf50c0f16.toInt(), px(34, scale))
-        frame.setStroke(px(2, scale), 0x38ffffff)
-        window.setBackgroundDrawable(frame)
-        window.setDimAmount(0.84f)
-    }
-
     val maxDecode = maxOf(metricsW, metricsH).coerceIn(1024, 1920)
     loadForCurrent = {
         val reqIndex = index

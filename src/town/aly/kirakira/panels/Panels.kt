@@ -1,7 +1,6 @@
 package town.aly.kirakira
 
 import android.animation.ValueAnimator
-import android.app.*
 import android.content.*
 import android.database.ContentObserver
 import android.graphics.*
@@ -14,12 +13,13 @@ import android.view.*
 import android.widget.*
 import java.io.File
 import java.util.*
-import town.aly.kirakira.PanelStyle.decorate
+import town.aly.kirakira.PanelStyle.listSelector
 import town.aly.kirakira.PanelStyle.style
 import town.aly.kirakira.PanelStyle.surface
 
 class Panels(private val home: Home) : PanelWindow(home) {
     override val buttons get() = home.buttons
+    override val buttonStyle get() = home.buttonStyle
 
     override fun play(item: Entry, session: SuspendedGame?) {
         when {
@@ -29,13 +29,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
         }
     }
 
-    // WindowManager.LayoutParams.TYPE_PRESENTATION is hidden; dialogs shown with the
+    // WindowManager.LayoutParams.TYPE_PRESENTATION is hidden; sheets shown with the
     // Presentation's window context must use its matching window type.
     private val WINDOW_TYPE_PRESENTATION = 2037
-    private val stack = ArrayDeque<AlertDialog>()
-    private var switcher: AlertDialog? = null
+    private val stack = SheetStack<ConsoleSheet>()
+    private var switcher: ConsoleSheet? = null
     private var refreshSwitcher: (() -> Unit)? = null
-    private var quickDialog: AlertDialog? = null
+    private var quickDialog: ConsoleSheet? = null
     private var quickCloseKeyDown = false
     private var refreshQuick: (() -> Unit)? = null
 
@@ -53,49 +53,47 @@ class Panels(private val home: Home) : PanelWindow(home) {
 
     fun isQuickControlsOpen(): Boolean = quickDialog?.isShowing == true
 
-    fun open(): Boolean = stack.any { it.isShowing }
+    fun open(): Boolean = stack.all().any { it.isShowing }
 
     fun dismiss() {
-        val active = stack.toList()
-        stack.clear()
-        for (dialog in active.asReversed()) {
-            dialog.dismiss()
+        for (sheet in stack.clear()) {
+            sheet.dismiss()
         }
     }
 
-    fun forward(event: KeyEvent): Boolean = stack.lastOrNull()?.dispatchKeyEvent(event) == true
+    fun forward(event: KeyEvent): Boolean = stack.top()?.dispatchKeyEvent(event) == true
 
-    private fun dialogTheme(): Int =
-        if (colors.dark) android.R.style.Theme_Material_Dialog_Alert
-        else android.R.style.Theme_Material_Light_Dialog_Alert
-
-    private fun builder(ctx: Context): AlertDialog.Builder = AlertDialog.Builder(ctx, dialogTheme())
-
-    override fun showDialog(
+    override fun showSheet(
+        style: SheetStyle,
         onSecond: Boolean?,
         stackOnTop: Boolean,
         onDismiss: (() -> Unit)?,
-        build: (AlertDialog.Builder) -> Unit,
-    ): AlertDialog {
+        build: (Context, ConsoleSheet) -> View,
+    ): ConsoleSheet {
         home.bumpUiInteraction()
         home.pad.stop()
         if (home.tool >= 0) {
             home.toolbar(-1)
         }
-        if (!stackOnTop) {
-            dismiss()
-        }
         val secondary = onSecond ?: (home.hasSecondDisplay() && !home.isSwapped)
         val ctx = if (secondary) home.secondContext() ?: home else home
-        val b = builder(ctx)
-        build(b)
-        val dialog = b.create()
-        if (ctx !== home) {
-            dialog.window?.setType(WINDOW_TYPE_PRESENTATION)
+        val scale = panelScale(ctx)
+        val sheet =
+            ConsoleSheet(
+                context = ctx,
+                style = style,
+                colors = colors,
+                scale = scale,
+                presentationType = if (ctx !== home) WINDOW_TYPE_PRESENTATION else 0,
+            )
+        val content = build(ctx, sheet)
+        sheet.setSheetContent(content)
+        val toDismiss = stack.push(sheet, stackOnTop)
+        for (old in toDismiss) {
+            old.dismiss()
         }
-        stack.addLast(dialog)
-        dialog.setOnDismissListener {
-            val removed = stack.remove(dialog)
+        sheet.setOnDismissListener {
+            val removed = stack.remove(sheet)
             onDismiss?.invoke()
             if (removed) {
                 home.pad.stop()
@@ -106,20 +104,22 @@ class Panels(private val home: Home) : PanelWindow(home) {
             }
         }
         try {
-            dialog.show()
+            sheet.show()
         } catch (e: WindowManager.BadTokenException) {
-            stack.remove(dialog)
+            stack.remove(sheet)
             if (ctx === home) throw e
-            return showDialog(
+            return showSheet(
+                style = style,
                 onSecond = false,
                 stackOnTop = stackOnTop,
                 onDismiss = onDismiss,
                 build = build,
             )
         } catch (e: IllegalArgumentException) {
-            stack.remove(dialog)
+            stack.remove(sheet)
             if (ctx === home) throw e
-            return showDialog(
+            return showSheet(
+                style = style,
                 onSecond = false,
                 stackOnTop = stackOnTop,
                 onDismiss = onDismiss,
@@ -127,7 +127,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             )
         }
         // Intercept joystick and hat-axis motion at the window level before ListView consumes it.
-        dialog.window?.let { window ->
+        sheet.window?.let { window ->
             val base = window.callback
             if (base != null) {
                 window.callback =
@@ -146,14 +146,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
             }
         }
         home.controlsChanged()
-        decorate(dialog, colors, type, uiScale(dialog.context))
-        dialog.setOnKeyListener { _, code, event -> handle(dialog, code, event) }
-        return dialog
+        sheet.setOnKeyListener { _, code, event -> handle(sheet, code, event) }
+        return sheet
     }
 
-    override fun handle(dialog: AlertDialog, code: Int, event: KeyEvent): Boolean {
+    override fun handle(sheet: ConsoleSheet, code: Int, event: KeyEvent): Boolean {
         if (
-            dialog === quickDialog &&
+            sheet === quickDialog &&
                 (code == KeyEvent.KEYCODE_VOLUME_UP ||
                     code == KeyEvent.KEYCODE_VOLUME_DOWN ||
                     code == KeyEvent.KEYCODE_VOLUME_MUTE)
@@ -161,7 +160,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             return home.hardware.handleVolumeKey(code, event.action)
         }
         if (
-            dialog === quickDialog &&
+            sheet === quickDialog &&
                 (code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_GUIDE)
         ) {
             when (event.action) {
@@ -169,7 +168,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 KeyEvent.ACTION_UP -> {
                     val shouldDismiss = quickCloseKeyDown
                     quickCloseKeyDown = false
-                    if (shouldDismiss) dialog.dismiss()
+                    if (shouldDismiss) sheet.dismiss()
                 }
             }
             return true
@@ -183,7 +182,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER).also {
                     it.source = InputDevice.SOURCE_DPAD
                 }
-            return dialog.dispatchKeyEvent(mapped)
+            return sheet.dispatchKeyEvent(mapped)
         }
         if (
             home.isCancel(code) &&
@@ -191,35 +190,114 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 code != KeyEvent.KEYCODE_ESCAPE
         ) {
             if (event.action == KeyEvent.ACTION_UP) {
-                dialog.dismiss()
+                sheet.dismiss()
             }
             return true
         }
         return false
     }
 
-    fun permission() {
-        showDialog { b ->
-            b.setTitle("Open your library")
-                .setMessage(
-                    "Allow file access to read your games and ES-DE artwork. KiraKira" +
-                        " keeps your favorites and play history separately."
-                )
-                .setPositiveButton("File access") { _, _ ->
-                    try {
-                        home.startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                Uri.parse("package:" + home.packageName),
-                            )
-                        )
-                    } catch (_: ActivityNotFoundException) {
-                        fallbackSettings("This device doesn’t provide that settings screen.")
-                    } catch (_: SecurityException) {
-                        fallbackSettings("Android blocked access to this setting.")
+    private fun formSheet(
+        title: String,
+        positiveLabel: String,
+        secure: Boolean = false,
+        scrollable: Boolean = false,
+        buildFields: (Context, Float, LinearLayout) -> Pair<EditText, EditText>,
+        onSubmit: (ConsoleSheet) -> Unit,
+    ): ConsoleSheet {
+        lateinit var firstFocus: EditText
+        lateinit var lastField: EditText
+        lateinit var okButton: Button
+        val sheet =
+            showSheet(style = SheetStyle.MODAL_SHEET) { ctx, dialog ->
+                val scale = panelScale(ctx)
+                val root = column(ctx).apply { accessibilityPaneTitle = title }
+                val header =
+                    text(title, panelText(ctx, 48, scale), colors.ink, type.heavy, ctx).apply {
+                        isAccessibilityHeading = true
+                        setPadding(px(38, scale), px(28, scale), px(38, scale), px(18, scale))
                     }
+                root.addView(header)
+                root.addView(sheetDivider(ctx, scale))
+
+                val fields =
+                    column(ctx).apply {
+                        setPadding(px(38, scale), px(20, scale), px(38, scale), px(18, scale))
+                    }
+                val (focusTarget, submitField) = buildFields(ctx, scale, fields)
+                firstFocus = focusTarget
+                lastField = submitField
+                if (scrollable) {
+                    val scroll =
+                        ScrollView(ctx).apply {
+                            addView(fields)
+                            isFocusable = false
+                            setDefaultFocusHighlightEnabled(false)
+                        }
+                    root.addView(
+                        scroll,
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                    )
+                } else {
+                    root.addView(fields)
                 }
-                .setNegativeButton("Later", null)
+                root.addView(sheetDivider(ctx, scale))
+
+                val bar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                        setPadding(px(28, scale), px(16, scale), px(28, scale), px(10, scale))
+                    }
+                bar.addView(sheetButton(ctx, "Cancel", colors.buttonSecondary, scale) { dialog.dismiss() })
+                okButton =
+                    sheetButton(ctx, positiveLabel, colors.buttonPrimary, scale) {
+                        if (dialog.isShowing) onSubmit(dialog)
+                    }
+                bar.addView(okButton)
+                root.addView(bar)
+                root.addView(
+                    promptFooter(ctx, ButtonPrompts.forOptions(), scale),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                root
+            }
+        if (secure) {
+            sheet.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        lastField.setOnEditorActionListener { _, _, _ ->
+            okButton.performClick()
+            true
+        }
+        firstFocus.requestFocus()
+        sheet.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        return sheet
+    }
+
+    fun permission() {
+        confirmSheet(
+            title = "Open your library",
+            message =
+                "Allow file access to read your games and ES-DE artwork. KiraKira" +
+                    " keeps your favorites and play history separately.",
+            positiveLabel = "File access",
+            negativeLabel = "Later",
+        ) {
+            try {
+                home.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + home.packageName),
+                    )
+                )
+            } catch (_: ActivityNotFoundException) {
+                fallbackSettings("This device doesn’t provide that settings screen.")
+            } catch (_: SecurityException) {
+                fallbackSettings("Android blocked access to this setting.")
+            }
         }
     }
 
@@ -427,14 +505,14 @@ class Panels(private val home: Home) : PanelWindow(home) {
     }
 
     fun confirmResetWallpapers() {
-        val dialog = showDialog { b ->
-            b.setTitle("Reset wallpapers?")
-                .setMessage("This removes custom wallpapers from both screens and restores the defaults.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Reset") { _, _ -> home.resetWallpapers() }
-        }
-        val cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
-        cancel.post { if (dialog.isShowing) cancel.requestFocusFromTouch() }
+        confirmSheet(
+            title = "Reset wallpapers?",
+            message = "This removes custom wallpapers from both screens and restores the defaults.",
+            positiveLabel = "Reset",
+            negativeLabel = "Cancel",
+            focusNegative = true,
+            onPositive = home::resetWallpapers,
+        )
     }
 
     fun wallpaperOptions(slot: CustomArt.WallpaperSlot, title: String) {
@@ -621,98 +699,81 @@ class Panels(private val home: Home) : PanelWindow(home) {
     fun nameFolder(folder: Entry?, first: Entry?) {
         if (home.browser.moving()) return
         lateinit var field: EditText
-        val dialog =
-            showDialog { b ->
-                field = input("Folder name", b.context)
-                field.setFilters(arrayOf(android.text.InputFilter.LengthFilter(30)))
+        formSheet(
+            title = if (folder == null) "New folder" else "Rename folder",
+            positiveLabel = if (folder == null) "Create" else "Save",
+            buildFields = { ctx, _, container ->
+                field = input("Folder name", ctx)
+                field.filters = arrayOf(android.text.InputFilter.LengthFilter(30))
                 if (folder != null) {
                     field.setText(folder.title)
                 }
                 field.selectAll()
-                b.setTitle(if (folder == null) "New folder" else "Rename folder")
-                    .setView(field)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton(if (folder == null) "Create" else "Save", null)
-            }
-        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        ok.setOnClickListener {
-            val value = field.text.toString().trim()
-            if (!dialog.isShowing) return@setOnClickListener
-            if (value.isEmpty()) {
-                field.setError("Enter a name")
-                return@setOnClickListener
-            }
-            dialog.dismiss()
-            val shelf = home.browser.shelf
-            val id = if (folder == null) shelf.create(value) else folder.key
-            shelf.names.put(id, value)
-            if (first != null) {
-                shelf.add(id, first.key)
-                home.updateShelf(home.browser.tab, first.key)
-                home.message("Added to $value")
-            } else {
-                home.updateShelf(Shelf.HOME, id)
-            }
-        }
-        field.setOnEditorActionListener { _, _, _ ->
-            ok.performClick()
-            true
-        }
-        field.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                container.addView(field)
+                field to field
+            },
+            onSubmit = { dialog ->
+                val value = field.text.toString().trim()
+                if (value.isEmpty()) {
+                    field.error = "Enter a name"
+                    return@formSheet
+                }
+                dialog.dismiss()
+                val shelf = home.browser.shelf
+                val id = if (folder == null) shelf.create(value) else folder.key
+                shelf.names[id] = value
+                if (first != null) {
+                    shelf.add(id, first.key)
+                    home.updateShelf(home.browser.tab, first.key)
+                    home.message("Added to $value")
+                } else {
+                    home.updateShelf(Shelf.HOME, id)
+                }
+            },
+        )
     }
 
     private fun confirmDelete(folder: Entry) {
-        val dialog =
-            showDialog { b ->
-                b.setTitle("Delete " + folder.title + "?")
-                    .setMessage(
-                        "Only the folder and its shortcuts will be removed. Games," +
-                            " apps and saves stay where they are."
-                    )
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Delete folder") { _, _ ->
-                        home.browser.deleteFolder(folder)
-                        home.updateShelf(Shelf.HOME, "")
-                    }
-            }
-        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+        confirmSheet(
+            title = "Delete ${folder.title}?",
+            message =
+                "Only the folder and its shortcuts will be removed. Games," +
+                    " apps and saves stay where they are.",
+            positiveLabel = "Delete folder",
+            negativeLabel = "Cancel",
+            focusNegative = true,
+        ) {
+            home.browser.deleteFolder(folder)
+            home.updateShelf(Shelf.HOME, "")
+        }
     }
 
     private fun input(hint: String, ctx: Context): EditText {
-        val scale = uiScale(ctx)
+        val scale = panelScale(ctx)
         val field = EditText(ctx)
-        field.setHint(hint)
+        field.hint = hint
         field.setHintTextColor(colors.muted)
         field.setSingleLine()
-        field.setPadding(px(54, scale), px(26, scale), px(54, scale), px(26, scale))
+        field.background =
+            surface(colors.tile, px(22, scale)).apply {
+                setStroke(px(2, scale), this@Panels.colors.hairline)
+            }
+        field.setPadding(px(26, scale), px(20, scale), px(26, scale), px(20, scale))
         field.setTextColor(colors.ink)
         field.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34f, scale))
         field.typeface = type.bold
+        field.layoutParams =
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = px(14, scale)
+            }
         return field
     }
 
     fun search() {
-        lateinit var query: EditText
-        val dialog =
-            showDialog { b ->
-                query = input("Game title", b.context)
-                query.setText(home.browser.query)
-                query.selectAll()
-                b.setTitle("Search all systems")
-                    .setView(query)
-                    .setPositiveButton("Search") { _, _ ->
-                        home.browser.search(query.text.toString())
-                        home.changed()
-                    }
-                    .setNegativeButton("Cancel", null)
-            }
-        query.setOnEditorActionListener { _, _, _ ->
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-            true
-        }
-        query.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        searchSheet(home::changed)
     }
 
     fun screenshotFolder() {
@@ -743,49 +804,44 @@ class Panels(private val home: Home) : PanelWindow(home) {
 
     private fun enterScreenshotFolder() {
         lateinit var field: EditText
-        val dialog =
-            showDialog { b ->
-                field = input("/storage/emulated/0/Pictures/Screenshots", b.context)
+        formSheet(
+            title = "Screenshots folder path",
+            positiveLabel = "Save",
+            buildFields = { ctx, _, container ->
+                field = input("/storage/emulated/0/Pictures/Screenshots", ctx)
                 val initial =
                     home.screenshotFolder().ifEmpty { home.defaultScreenshotFolder().absolutePath }
                 field.setText(initial)
                 field.selectAll()
-                b.setTitle("Screenshots folder path")
-                    .setView(field)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Save", null)
-            }
-        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        ok.setOnClickListener {
-            if (!dialog.isShowing) return@setOnClickListener
-            val value = field.text.toString().trim()
-            if (value.isNotEmpty() && !File(value).isDirectory) {
-                field.error = "Folder does not exist"
-                return@setOnClickListener
-            }
-            dialog.dismiss()
-            home.setScreenshotFolder(value.ifEmpty { null })
-        }
-        field.setOnEditorActionListener { _, _, _ ->
-            ok.performClick()
-            true
-        }
-        field.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                container.addView(field)
+                field to field
+            },
+            onSubmit = { dialog ->
+                val value = field.text.toString().trim()
+                if (value.isNotEmpty() && !File(value).isDirectory) {
+                    field.error = "Folder does not exist"
+                    return@formSheet
+                }
+                dialog.dismiss()
+                home.setScreenshotFolder(value.ifEmpty { null })
+            },
+        )
     }
 
     fun updateAvailable(current: UpdateCheck.SemVer, release: UpdateCheck.Release) {
         lateinit var scroll: ScrollView
-        val dialog =
-            showDialog { b ->
-                val ctx = b.context
+        val actions = ArrayList<Button>(3)
+        var initialButton: Button? = null
+        val sheet =
+            showSheet(style = SheetStyle.FULL_SHEET) { ctx, dialog ->
                 val scale = uiScale(ctx)
-                val root = column(ctx)
-                root.setPadding(px(42, scale), px(34, scale), px(42, scale), px(16, scale))
-
+                val root = column(ctx).apply { accessibilityPaneTitle = "Update available" }
+                val top = column(ctx).apply {
+                    setPadding(px(42, scale), px(30, scale), px(42, scale), px(16, scale))
+                }
                 val heading = text("Update available", px(48, scale), colors.ink, type.heavy, ctx)
                 heading.isAccessibilityHeading = true
-                root.addView(heading)
+                top.addView(heading)
 
                 val versions =
                     text(
@@ -797,11 +853,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     )
                 versions.contentDescription =
                     "Current version $current, new version ${release.version}"
-                versions.setPadding(0, px(8, scale), 0, px(18, scale))
-                root.addView(versions)
+                versions.setPadding(0, px(8, scale), 0, px(8, scale))
+                top.addView(versions)
+                root.addView(top)
+                root.addView(sheetDivider(ctx, scale))
 
                 val notesColumn = column(ctx)
-                notesColumn.setPadding(0, 0, px(12, scale), px(8, scale))
+                notesColumn.setPadding(px(42, scale), px(18, scale), px(42, scale), px(18, scale))
                 if (release.apkUrl == null) {
                     val fallback =
                         text(
@@ -832,42 +890,67 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 scroll.isVerticalScrollBarEnabled = true
                 root.addView(
                     scroll,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+                )
+                root.addView(sheetDivider(ctx, scale))
+
+                val bar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                        setPadding(px(28, scale), px(16, scale), px(28, scale), px(8, scale))
+                    }
+                actions.clear()
+                if (release.apkUrl != null) {
+                    val pageBtn =
+                        sheetButton(ctx, "Release page", colors.buttonSecondary, scale) {
+                            dialog.dismiss()
+                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                        }
+                    bar.addView(pageBtn)
+                    actions.add(pageBtn)
+                }
+                val laterBtn = sheetButton(ctx, "Later", colors.buttonSecondary, scale) { dialog.dismiss() }
+                bar.addView(laterBtn)
+                actions.add(laterBtn)
+
+                val primaryBtn =
+                    if (release.apkUrl != null) {
+                        sheetButton(ctx, "Download APK", colors.buttonPrimary, scale) {
+                            dialog.dismiss()
+                            openReleaseUrl(release.apkUrl, release.tagName, allowDownloadHost = true)
+                        }
+                    } else {
+                        sheetButton(ctx, "Release page", colors.buttonPrimary, scale) {
+                            dialog.dismiss()
+                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
+                        }
+                    }
+                bar.addView(primaryBtn)
+                actions.add(primaryBtn)
+                initialButton = primaryBtn
+                root.addView(bar)
+                root.addView(
+                    promptFooter(
+                        ctx,
+                        listOf(
+                            PromptItem(PromptButton.CONFIRM, "Select"),
+                            PromptItem(PromptButton.DPAD_UD, "Scroll"),
+                            PromptItem(PromptButton.CANCEL, "Close"),
+                        ),
+                        scale,
+                    ),
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
-                        1f,
                     ),
                 )
-
-                b.setView(root).setNegativeButton("Later", null)
-                if (release.apkUrl != null) {
-                    b.setPositiveButton("Download APK") { _, _ ->
-                        openReleaseUrl(release.apkUrl, release.tagName, allowDownloadHost = true)
-                    }
-                        .setNeutralButton("Release page") { _, _ ->
-                            openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
-                        }
-                } else {
-                    b.setPositiveButton("Release page") { _, _ ->
-                        openReleaseUrl(release.htmlUrl, release.tagName, allowDownloadHost = false)
-                    }
-                }
+                root
             }
-        val scale = uiScale(dialog.context)
-        boundWindow(dialog, px(1400, scale))
-        val actions =
-            listOfNotNull(
-                dialog.getButton(DialogInterface.BUTTON_NEUTRAL),
-                dialog.getButton(DialogInterface.BUTTON_NEGATIVE),
-                dialog.getButton(DialogInterface.BUTTON_POSITIVE),
-            ).filter { it.visibility == View.VISIBLE }
-        val initial =
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.takeIf {
-                it.visibility == View.VISIBLE
-            } ?: actions.firstOrNull()
-        initial?.post { if (dialog.isShowing) initial.requestFocusFromTouch() }
+        val scale = uiScale(sheet.context)
+        initialButton?.post { if (sheet.isShowing) initialButton?.requestFocusFromTouch() }
         val scrollStep = px(180, scale)
-        dialog.setOnKeyListener { _, code, event ->
+        sheet.setOnKeyListener { _, code, event ->
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
@@ -890,7 +973,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     }
                     true
                 }
-                else -> handle(dialog, code, event)
+                else -> handle(sheet, code, event)
             }
         }
     }
@@ -913,102 +996,77 @@ class Panels(private val home: Home) : PanelWindow(home) {
     }
 
     fun disconnect() {
-        showDialog { b ->
-            b.setTitle("Disconnect RetroAchievements?")
-                .setMessage("Remove the account from KiraKira on this device.")
-                .setPositiveButton("Disconnect") { _, _ -> home.achievements.disconnect() }
-                .setNegativeButton("Cancel", null)
-        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+        confirmSheet(
+            title = "Disconnect RetroAchievements?",
+            message = "Remove the account from KiraKira on this device.",
+            positiveLabel = "Disconnect",
+            negativeLabel = "Cancel",
+            focusNegative = true,
+            onPositive = home.achievements::disconnect,
+        )
     }
 
     fun signin() {
         lateinit var user: EditText
         lateinit var key: EditText
-        val dialog =
-            showDialog { b ->
-                val ctx = b.context
-                val fields = LinearLayout(ctx)
-                fields.orientation = LinearLayout.VERTICAL
+        formSheet(
+            title = "RetroAchievements",
+            positiveLabel = "Connect",
+            secure = true,
+            buildFields = { ctx, _, container ->
                 user = input("Username", ctx)
                 key = input("Web API key", ctx)
-                key.setInputType(
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                )
+                key.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 user.setText(home.achievements.username())
-                fields.addView(user)
-                fields.addView(key)
-                b.setTitle("RetroAchievements")
-                    .setView(fields)
-                    .setPositiveButton("Connect", null)
-                    .setNegativeButton("Cancel", null)
-            }
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        ok.setOnClickListener {
-            if (!dialog.isShowing) return@setOnClickListener
-            val username = user.text.toString().trim()
-            val apiKey = key.text.toString().trim()
-            user.error = null
-            key.error = null
-            if (username.isEmpty()) {
-                user.error = "Enter a username"
-                user.requestFocus()
-                return@setOnClickListener
-            }
-            if (apiKey.isEmpty()) {
-                key.error = "Enter a Web API key"
-                key.requestFocus()
-                return@setOnClickListener
-            }
-            dialog.dismiss()
-            home.achievements.connect(username, apiKey)
-        }
-        key.setOnEditorActionListener { _, _, _ ->
-            ok.performClick()
-            true
-        }
-        val firstEmpty = if (user.text.isNullOrBlank()) user else key
-        firstEmpty.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                container.addView(user)
+                container.addView(key)
+                (if (user.text.isNullOrBlank()) user else key) to key
+            },
+            onSubmit = { dialog ->
+                val username = user.text.toString().trim()
+                val apiKey = key.text.toString().trim()
+                user.error = null
+                key.error = null
+                if (username.isEmpty()) {
+                    user.error = "Enter a username"
+                    user.requestFocus()
+                    return@formSheet
+                }
+                if (apiKey.isEmpty()) {
+                    key.error = "Enter a Web API key"
+                    key.requestFocus()
+                    return@formSheet
+                }
+                dialog.dismiss()
+                home.achievements.connect(username, apiKey)
+            },
+        )
     }
 
     fun steamGridDbSignin() {
         lateinit var key: EditText
-        val dialog =
-            showDialog { b ->
-                val ctx = b.context
-                val fields = LinearLayout(ctx)
-                fields.orientation = LinearLayout.VERTICAL
+        formSheet(
+            title = "SteamGridDB",
+            positiveLabel = "Connect",
+            secure = true,
+            buildFields = { ctx, _, container ->
                 key = input("SteamGridDB API key", ctx)
-                key.setInputType(
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                )
-                fields.addView(key)
-                b.setTitle("SteamGridDB")
-                    .setView(fields)
-                    .setPositiveButton("Connect", null)
-                    .setNegativeButton("Cancel", null)
-            }
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        ok.setOnClickListener {
-            if (!dialog.isShowing) return@setOnClickListener
-            val apiKey = key.text.toString().trim()
-            key.error = null
-            if (apiKey.isEmpty()) {
-                key.error = "Enter an API key"
-                key.requestFocus()
-                return@setOnClickListener
-            }
-            dialog.dismiss()
-            home.scraper.connectSteamGridDb(apiKey)
-        }
-        key.setOnEditorActionListener { _, _, _ ->
-            ok.performClick()
-            true
-        }
-        key.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                key.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                container.addView(key)
+                key to key
+            },
+            onSubmit = { dialog ->
+                val apiKey = key.text.toString().trim()
+                key.error = null
+                if (apiKey.isEmpty()) {
+                    key.error = "Enter an API key"
+                    key.requestFocus()
+                    return@formSheet
+                }
+                dialog.dismiss()
+                home.scraper.connectSteamGridDb(apiKey)
+            },
+        )
     }
 
     fun steamGridDbManage() {
@@ -1020,14 +1078,14 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     "link-break-bold",
                     "Disconnect SteamGridDB",
                     action = {
-                        showDialog { b ->
-                            b.setTitle("Disconnect SteamGridDB?")
-                                .setMessage("Remove the SteamGridDB API key from this device.")
-                                .setPositiveButton("Disconnect") { _, _ ->
-                                    home.scraper.disconnectSteamGridDb()
-                                }
-                                .setNegativeButton("Cancel", null)
-                        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                        confirmSheet(
+                            title = "Disconnect SteamGridDB?",
+                            message = "Remove the SteamGridDB API key from this device.",
+                            positiveLabel = "Disconnect",
+                            negativeLabel = "Cancel",
+                            focusNegative = true,
+                            onPositive = home.scraper::disconnectSteamGridDb,
+                        )
                     },
                 ),
             ),
@@ -1039,76 +1097,59 @@ class Panels(private val home: Home) : PanelWindow(home) {
         lateinit var pass: EditText
         lateinit var devId: EditText
         lateinit var devPass: EditText
-        val dialog =
-            showDialog { b ->
-                val ctx = b.context
-                val fields = LinearLayout(ctx)
-                fields.orientation = LinearLayout.VERTICAL
+        formSheet(
+            title = "ScreenScraper",
+            positiveLabel = "Connect",
+            secure = true,
+            scrollable = true,
+            buildFields = { ctx, _, container ->
                 user = input("Username", ctx)
                 pass = input("Password", ctx)
-                pass.setInputType(
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                )
+                pass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 devId = input("Developer ID", ctx)
                 devPass = input("Developer password", ctx)
-                devPass.setInputType(
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                )
+                devPass.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 user.setText(home.scraper.screenScraperUsername())
                 devId.setText(home.scraper.screenScraperDevId())
-                fields.addView(user)
-                fields.addView(pass)
-                fields.addView(devId)
-                fields.addView(devPass)
-                val scroll = ScrollView(ctx)
-                scroll.addView(fields)
-                b.setTitle("ScreenScraper")
-                    .setView(scroll)
-                    .setPositiveButton("Connect", null)
-                    .setNegativeButton("Cancel", null)
-            }
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val ok = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        ok.setOnClickListener {
-            if (!dialog.isShowing) return@setOnClickListener
-            val username = user.text.toString().trim()
-            val password = pass.text.toString().trim()
-            val dev = devId.text.toString().trim()
-            val devPassword = devPass.text.toString().trim()
-            user.error = null
-            pass.error = null
-            devId.error = null
-            devPass.error = null
-            if (username.isEmpty()) {
-                user.error = "Enter a username"
-                user.requestFocus()
-                return@setOnClickListener
-            }
-            if (password.isEmpty()) {
-                pass.error = "Enter a password"
-                pass.requestFocus()
-                return@setOnClickListener
-            }
-            if (dev.isEmpty()) {
-                devId.error = "Enter a developer ID"
-                devId.requestFocus()
-                return@setOnClickListener
-            }
-            if (devPassword.isEmpty()) {
-                devPass.error = "Enter a developer password"
-                devPass.requestFocus()
-                return@setOnClickListener
-            }
-            dialog.dismiss()
-            home.scraper.connectScreenScraper(username, password, dev, devPassword)
-        }
-        devPass.setOnEditorActionListener { _, _, _ ->
-            ok.performClick()
-            true
-        }
-        val firstEmpty = if (user.text.isNullOrBlank()) user else pass
-        firstEmpty.requestFocus()
-        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                container.addView(user)
+                container.addView(pass)
+                container.addView(devId)
+                container.addView(devPass)
+                (if (user.text.isNullOrBlank()) user else pass) to devPass
+            },
+            onSubmit = { dialog ->
+                val username = user.text.toString().trim()
+                val password = pass.text.toString().trim()
+                val dev = devId.text.toString().trim()
+                val devPassword = devPass.text.toString().trim()
+                user.error = null
+                pass.error = null
+                devId.error = null
+                devPass.error = null
+                if (username.isEmpty()) {
+                    user.error = "Enter a username"
+                    user.requestFocus()
+                    return@formSheet
+                }
+                if (password.isEmpty()) {
+                    pass.error = "Enter a password"
+                    pass.requestFocus()
+                    return@formSheet
+                }
+                if (dev.isEmpty()) {
+                    devId.error = "Enter a developer ID"
+                    devId.requestFocus()
+                    return@formSheet
+                }
+                if (devPassword.isEmpty()) {
+                    devPass.error = "Enter a developer password"
+                    devPass.requestFocus()
+                    return@formSheet
+                }
+                dialog.dismiss()
+                home.scraper.connectScreenScraper(username, password, dev, devPassword)
+            },
+        )
     }
 
     fun screenScraperManage() {
@@ -1120,14 +1161,14 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     "link-break-bold",
                     "Disconnect ScreenScraper",
                     action = {
-                        showDialog { b ->
-                            b.setTitle("Disconnect ScreenScraper?")
-                                .setMessage("Remove the ScreenScraper account from this device.")
-                                .setPositiveButton("Disconnect") { _, _ ->
-                                    home.scraper.disconnectScreenScraper()
-                                }
-                                .setNegativeButton("Cancel", null)
-                        }.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus()
+                        confirmSheet(
+                            title = "Disconnect ScreenScraper?",
+                            message = "Remove the ScreenScraper account from this device.",
+                            positiveLabel = "Disconnect",
+                            negativeLabel = "Cancel",
+                            focusNegative = true,
+                            onPositive = home.scraper::disconnectScreenScraper,
+                        )
                     },
                 ),
             ),
@@ -1152,18 +1193,20 @@ class Panels(private val home: Home) : PanelWindow(home) {
         val enhanced = ShizukuBridge.isReadyCached()
         val nowWall = System.currentTimeMillis()
         var selected = initialSelection.coerceIn(sessions.indices)
-        lateinit var dialog: AlertDialog
+        lateinit var dialog: ConsoleSheet
         lateinit var adapter: ArrayAdapter<SuspendedGame>
         lateinit var listView: ListView
+        lateinit var promptFooterBar: PromptBarView
 
-        lateinit var hint: TextView
         val preview = home.sessionPreviewHost?.let { SessionPreview(::loadBackdrop, it, colors, type) }
         val icons = mutableMapOf<String, Bitmap>()
         fun updateSelection() {
             val current = sessions[selected]
-            val action = if (current.isRom) "Resume" else "Return to app"
-            val close = if (enhanced) "Close" else "Manage"
-            hint.text = "${home.buttons.confirm}  $action     X  $close     ${home.buttons.cancel}  Back"
+            promptFooterBar.setPrompts(
+                ButtonPrompts.forNowPlaying(current.isRom, enhanced),
+                buttonStyle,
+                buttons,
+            )
             preview?.show(current, icons[current.entryKey])
         }
 
@@ -1182,42 +1225,47 @@ class Panels(private val home: Home) : PanelWindow(home) {
         }
 
         dialog =
-            showDialog(onDismiss = {
-                preview?.remove()
-                if (switcher === dialog) {
-                    switcher = null
-                    refreshSwitcher = null
-                }
-            }) { b ->
-                val ctx = b.context
+            showSheet(
+                style = SheetStyle.SLIDE_OVER,
+                onDismiss = {
+                    preview?.remove()
+                    if (switcher === dialog) {
+                        switcher = null
+                        refreshSwitcher = null
+                    }
+                },
+            ) { ctx, sheet ->
                 val scale = panelScale(ctx)
-                val root = column(ctx)
+                val root = column(ctx).apply { accessibilityPaneTitle = "Now playing" }
                 val header =
                     LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(px(36, scale), px(24, scale), px(30, scale), px(12, scale))
+                        setPadding(px(36, scale), px(24, scale), px(28, scale), px(16, scale))
                     }
                 val heading =
                     text(
                         if (sessions.size == 1) "Now playing" else "Now playing  ·  ${sessions.size}",
-                        panelText(ctx, 54, scale),
+                        panelText(ctx, 52, scale),
                         colors.ink,
                         type.heavy,
                         ctx,
                     )
                 heading.isAccessibilityHeading = true
                 header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-                val optionsButton = Button(ctx).apply {
-                    text = "Y   Options"
-                    contentDescription = "Session options"
-                    isFocusable = false
-                    style(this, colors.buttonSecondary, colors, type, scale)
-                    minHeight = touchSize(ctx)
-                    setOnClickListener { options(selected) }
-                }
+                val yToken = buttonStyle.token(PromptButton.Y, buttons).text
+                val optionsButton =
+                    Button(ctx).apply {
+                        text = "$yToken   Options"
+                        contentDescription = "Session options"
+                        isFocusable = false
+                        style(this, colors.buttonSecondary, colors, type, scale)
+                        minHeight = touchSize(ctx)
+                        setOnClickListener { options(selected) }
+                    }
                 header.addView(optionsButton)
                 root.addView(header)
+                root.addView(sheetDivider(ctx, scale))
 
                 val list = ListView(ctx)
                 listView = list
@@ -1320,12 +1368,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         }
                     }
                 list.adapter = adapter
-                list.selector = surface(colors.selection, px(30, scale))
+                list.selector = listSelector(colors, px(30, scale), px(2, scale))
                 list.divider = null
-                list.setPadding(px(10, scale), px(4, scale), px(10, scale), px(8, scale))
+                list.setPadding(px(12, scale), px(8, scale), px(12, scale), px(8, scale))
+                list.clipToPadding = false
                 list.setOnItemClickListener { _, _, position, _ ->
                     if (position in sessions.indices) {
-                        dialog.dismiss()
+                        sheet.dismiss()
                         home.games.resumeSuspended(sessions[position])
                     }
                 }
@@ -1343,16 +1392,22 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         1f,
                     ),
                 )
-
-                hint = text("", panelText(ctx, 34, scale), colors.muted, type.bold, ctx).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(px(12, scale), px(26, scale), px(12, scale), px(22, scale))
-                }
-                root.addView(hint)
-                b.setView(root)
+                root.addView(sheetDivider(ctx, scale))
+                promptFooterBar =
+                    promptFooter(
+                        ctx,
+                        ButtonPrompts.forNowPlaying(sessions[selected].isRom, enhanced),
+                        scale,
+                    )
+                root.addView(
+                    promptFooterBar,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                root
             }
-        val scale = panelScale(dialog.context)
-        boundWindow(dialog, px(1220, scale))
         for (session in sessions) {
             val entry = if (home.browser.loaded()) home.browser.find(session.entryKey) else null
             val tile = entry?.let(home.art::tile)
@@ -1361,9 +1416,10 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 continue
             }
             home.loader.execute {
-                val image = entry?.let { ImageFiles.decode(home.art.coverFile(it), 384) }
-                    ?: Artwork.appIcon(home, session.packageName)
-                    ?: return@execute
+                val image =
+                    entry?.let { ImageFiles.decode(home.art.coverFile(it), 384) }
+                        ?: Artwork.appIcon(home, session.packageName)
+                        ?: return@execute
                 home.main.post {
                     if (dialog.isShowing) {
                         icons[session.entryKey] = image
@@ -1383,21 +1439,29 @@ class Panels(private val home: Home) : PanelWindow(home) {
             }
         }
         updateSelection()
-        listView.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>, row: View?, position: Int, id: Long) {
-                if (position in sessions.indices && position != selected) {
-                    selected = position
-                    updateSelection()
+        listView.onItemSelectedListener =
+            object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>, row: View?, position: Int, id: Long) {
+                    if (position in sessions.indices && position != selected) {
+                        selected = position
+                        updateSelection()
+                    }
                 }
-            }
 
-            override fun onNothingSelected(parent: AdapterView<*>) = Unit
-        }
+                override fun onNothingSelected(parent: AdapterView<*>) = Unit
+            }
         listView.requestFocusFromTouch()
         listView.setSelection(selected)
+        listView.post {
+            if (dialog.isShowing) {
+                listView.requestFocusFromTouch()
+                listView.setSelection(selected)
+            }
+        }
         dialog.setOnKeyListener { _, code, event ->
             when (code) {
-                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y -> {
+                KeyEvent.KEYCODE_BUTTON_X,
+                KeyEvent.KEYCODE_BUTTON_Y -> {
                     val position = listView.selectedItemPosition
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && position in sessions.indices) {
                         if (code == KeyEvent.KEYCODE_BUTTON_X) close(position) else options(position)
@@ -1409,58 +1473,71 @@ class Panels(private val home: Home) : PanelWindow(home) {
         }
     }
 
-    private fun nowPlayingItemOptions(session: SuspendedGame, parent: AlertDialog, close: () -> Unit) {
+    private fun nowPlayingItemOptions(session: SuspendedGame, parent: ConsoleSheet, close: () -> Unit) {
         val enhanced = ShizukuBridge.isReadyCached()
         val liveEntry = if (home.browser.loaded()) home.browser.find(session.entryKey) else null
         val options = buildList {
-            add(Choice("game-controller", if (session.isRom) "Resume" else "Return to app", {
-                parent.dismiss()
-                home.games.resumeSuspended(session)
-            }))
-            if (liveEntry != null && session.isRom) {
-                add(Choice("arrows-clockwise", "Launch again", {
+            add(
+                Choice("game-controller", if (session.isRom) "Resume" else "Return to app", {
                     parent.dismiss()
-                    home.games.launchFresh(liveEntry)
-                }))
+                    home.games.resumeSuspended(session)
+                })
+            )
+            if (liveEntry != null && session.isRom) {
+                add(
+                    Choice("arrows-clockwise", "Launch again", {
+                        parent.dismiss()
+                        home.games.launchFresh(liveEntry)
+                    })
+                )
             }
             if (enhanced) {
                 add(Choice("x-bold", closeLabel(session), close))
             } else {
-                add(Choice("sliders-horizontal", "App info (Force stop)", {
-                    parent.dismiss()
-                    home.openAppSettingsForPackage(session.packageName)
-                }))
-                add(Choice("minus-circle", "Dismiss from Now playing", {
-                    parent.dismiss()
-                    home.games.dismissSuspended(session.entryKey)
-                }))
+                add(
+                    Choice("sliders-horizontal", "App info (Force stop)", {
+                        parent.dismiss()
+                        home.openAppSettingsForPackage(session.packageName)
+                    })
+                )
+                add(
+                    Choice("minus-circle", "Dismiss from Now playing", {
+                        parent.dismiss()
+                        home.games.dismissSuspended(session.entryKey)
+                    })
+                )
             }
-            add(Choice("key-bold", Page.ACCESS.title, {
-                parent.dismiss()
-                home.pages.enhancedAccess()
-            }))
+            add(
+                Choice("key-bold", Page.ACCESS.title, {
+                    parent.dismiss()
+                    home.pages.enhancedAccess()
+                })
+            )
             val snapshot = home.nowPlaying.sessions()
             if (snapshot.size > 1) {
                 val action = if (enhanced) "Close all" else "Clear all"
-                add(Choice("trash", action, {
-                    val warning = if (enhanced) "Unsaved progress may be lost." else "Apps will keep running."
-                    val companions = if (enhanced && NowPlaying.closeCompanionOnQuit(home.prefs)) {
-                        snapshot.flatMap { it.companionPackages }.distinct().size
-                    } else 0
-                    val extra = if (companions > 0) " Includes companion apps ($companions)." else ""
-                    choices(
-                        "$action ${snapshot.size} sessions?",
-                        listOf(
-                            Choice("arrow-left-bold", "Cancel", {}),
-                            Choice("trash", action, {
-                                parent.dismiss()
-                                home.games.quickKillAll(snapshot, enhanced)
-                            }),
-                        ),
-                        stackOnTop = true,
-                        description = warning + extra,
-                    )
-                }))
+                add(
+                    Choice("trash", action, {
+                        val warning = if (enhanced) "Unsaved progress may be lost." else "Apps will keep running."
+                        val companions =
+                            if (enhanced && NowPlaying.closeCompanionOnQuit(home.prefs)) {
+                                snapshot.flatMap { it.companionPackages }.distinct().size
+                            } else 0
+                        val extra = if (companions > 0) " Includes companion apps ($companions)." else ""
+                        choices(
+                            "$action ${snapshot.size} sessions?",
+                            listOf(
+                                Choice("arrow-left-bold", "Cancel", {}),
+                                Choice("trash", action, {
+                                    parent.dismiss()
+                                    home.games.quickKillAll(snapshot, enhanced)
+                                }),
+                            ),
+                            stackOnTop = true,
+                            description = warning + extra,
+                        )
+                    })
+                )
             }
         }
         choices(session.title, options, stackOnTop = true)
@@ -1483,16 +1560,15 @@ class Panels(private val home: Home) : PanelWindow(home) {
     }
 
     fun aboutAccess() {
-        showDialog { b ->
-            b.setTitle(Page.ACCESS.title)
-                .setMessage(
-                    "Resume works without setup. Game management also lets you close games and " +
-                        "find emulators opened outside KiraKira.\n\n" +
-                        "Compatible AYN and Retroid handhelds connect automatically. On other devices, " +
-                        "install and start Shizuku, then grant KiraKira permission."
-                )
-                .setPositiveButton("Done", null)
-        }
+        confirmSheet(
+            title = Page.ACCESS.title,
+            message =
+                "Resume works without setup. Game management also lets you close games and " +
+                    "find emulators opened outside KiraKira.\n\n" +
+                    "Compatible AYN and Retroid handhelds connect automatically. On other devices, " +
+                    "install and start Shizuku, then grant KiraKira permission.",
+            positiveLabel = "Done",
+        )
     }
 
     fun librarySetup(detected: List<LibraryRoots.DetectedRoot> = emptyList()) {
@@ -1555,7 +1631,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
         var brightnessPercent = home.hardware.currentBrightnessPercent()
         var queuedBrightness = -1
         lateinit var sheet: QuickControlsSheet
-        lateinit var dialog: AlertDialog
+        lateinit var dialog: ConsoleSheet
 
         fun snapshot(): QuickControls.State =
             QuickControls.State(
@@ -1592,7 +1668,8 @@ class Panels(private val home: Home) : PanelWindow(home) {
         }
 
         dialog =
-            showDialog(
+            showSheet(
+                style = SheetStyle.SLIDE_OVER,
                 onDismiss = {
                     queuedBrightness = -1
                     home.main.removeCallbacks(pendingBrightness)
@@ -1605,8 +1682,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         refreshQuick = null
                     }
                 },
-            ) { b ->
-                val ctx = b.context
+            ) { ctx, hostSheet ->
                 val scale = panelScale(ctx)
                 sheet =
                     QuickControlsSheet(
@@ -1668,26 +1744,26 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                 override fun onAction(action: QuickControls.Action) {
                                     when (action) {
                                         QuickControls.Action.WIFI -> {
-                                            dialog.dismiss()
+                                            hostSheet.dismiss()
                                             QuickControls.openWifiPanel(home, home::message)
                                         }
                                         QuickControls.Action.BLUETOOTH -> {
-                                            dialog.dismiss()
+                                            hostSheet.dismiss()
                                             QuickControls.openBluetoothSettings(home, home::message)
                                         }
                                         QuickControls.Action.SWAP_SCREENS -> {
-                                            dialog.dismiss()
+                                            hostSheet.dismiss()
                                             home.swap()
                                             home.main.post(::quickControls)
                                         }
                                         QuickControls.Action.DUAL_SCREEN -> {
-                                            dialog.dismiss()
+                                            hostSheet.dismiss()
                                             home.setSingleScreen(!home.singleScreen)
                                             home.main.post(::quickControls)
                                         }
                                         QuickControls.Action.SCREENSHOT,
                                         QuickControls.Action.SLEEP -> {
-                                            dialog.dismiss()
+                                            hostSheet.dismiss()
                                             home.hardware.runPrivilegedAction(action)
                                         }
                                         QuickControls.Action.BLANK_LOWER -> Unit
@@ -1695,7 +1771,31 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                 }
                             },
                     )
-                b.setView(sheet.build(snapshot()))
+                val root = column(ctx).apply { accessibilityPaneTitle = "Quick controls" }
+                root.addView(
+                    sheet.build(snapshot()),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+                root.addView(sheetDivider(ctx, scale))
+                root.addView(
+                    promptFooter(
+                        ctx,
+                        listOf(
+                            PromptItem(PromptButton.CONFIRM, "Toggle / Open"),
+                            PromptItem(PromptButton.CANCEL, "Close"),
+                        ),
+                        scale,
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                root
             }
 
         quickDialog = dialog
@@ -1714,8 +1814,6 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 brightnessObserver,
             )
         } catch (_: RuntimeException) {}
-        val scale = panelScale(dialog.context)
-        boundWindow(dialog, px(1080, scale))
         dialog.setOnKeyListener { _, code, event ->
             sheet.handleControllerKey(code, event) || handle(dialog, code, event)
         }

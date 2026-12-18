@@ -1,23 +1,20 @@
 package town.aly.kirakira
 
 import android.animation.ValueAnimator
-import android.app.*
-import android.content.*
-import android.graphics.*
 import android.text.TextUtils
 import android.view.*
 import android.widget.*
-import java.util.*
 import town.aly.kirakira.PanelStyle.surface
 
 internal fun PanelWindow.activityLog() {
     val summary = ActivityLog.summarize(host.prefs, host.browser.index)
     val nowMs = System.currentTimeMillis()
     lateinit var scroll: ScrollView
-    val dialog =
-        showDialog { b ->
-            val ctx = b.context
+    lateinit var closeButton: Button
+    val sheet =
+        showSheet(style = SheetStyle.FULL_SHEET) { ctx, dialog ->
             val scale = uiScale(ctx)
+            val root = column(ctx).apply { accessibilityPaneTitle = "Activity log" }
 
             val heading = text("Activity log", px(43, scale), colors.ink, type.heavy, ctx)
             heading.isAccessibilityHeading = true
@@ -29,9 +26,11 @@ internal fun PanelWindow.activityLog() {
                 null,
             )
             heading.compoundDrawablePadding = px(20, scale)
+            root.addView(heading)
+            root.addView(sheetDivider(ctx, scale))
 
             val body = column(ctx)
-            body.setPadding(px(32, scale), px(6, scale), px(32, scale), px(20, scale))
+            body.setPadding(px(32, scale), px(16, scale), px(32, scale), px(20, scale))
 
             // Summary totals strip: Total time · Games played · Sessions
             val statsRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
@@ -57,11 +56,11 @@ internal fun PanelWindow.activityLog() {
                     )
                 v.gravity = Gravity.CENTER
                 v.maxLines = 1
-                v.ellipsize = android.text.TextUtils.TruncateAt.END
+                v.ellipsize = TextUtils.TruncateAt.END
                 val c = text(caption, px(26, scale), colors.muted, type.bold, ctx)
                 c.gravity = Gravity.CENTER
                 c.maxLines = 1
-                c.ellipsize = android.text.TextUtils.TruncateAt.END
+                c.ellipsize = TextUtils.TruncateAt.END
                 c.setPadding(0, px(6, scale), 0, 0)
                 card.addView(v)
                 card.addView(c)
@@ -127,12 +126,12 @@ internal fun PanelWindow.activityLog() {
                 val leftCol = column(ctx)
                 val titleView = text(primary, px(31, scale), colors.ink, type.bold, ctx)
                 titleView.maxLines = 1
-                titleView.ellipsize = android.text.TextUtils.TruncateAt.END
+                titleView.ellipsize = TextUtils.TruncateAt.END
                 leftCol.addView(titleView)
                 if (secondary.isNotEmpty()) {
                     val subView = text(secondary, px(25, scale), colors.muted, type.regular, ctx)
                     subView.maxLines = 1
-                    subView.ellipsize = android.text.TextUtils.TruncateAt.END
+                    subView.ellipsize = TextUtils.TruncateAt.END
                     subView.setPadding(0, px(4, scale), 0, 0)
                     leftCol.addView(subView)
                 }
@@ -265,26 +264,34 @@ internal fun PanelWindow.activityLog() {
             scroll = ScrollView(ctx)
             scroll.addView(body)
             scroll.setDefaultFocusHighlightEnabled(false)
-            scroll.setFocusable(false)
-            scroll.setVerticalScrollBarEnabled(true)
+            scroll.isFocusable = false
+            scroll.isVerticalScrollBarEnabled = true
+            root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(sheetDivider(ctx, scale))
 
-            b.setCustomTitle(heading)
-                .setView(scroll)
-                .setPositiveButton("Close", null)
+            val bar =
+                LinearLayout(ctx).apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    setPadding(px(26, scale), px(14, scale), px(26, scale), px(6, scale))
+                }
+            closeButton = sheetButton(ctx, "Close", colors.buttonPrimary, scale) { dialog.dismiss() }
+            bar.addView(closeButton)
+            root.addView(bar)
+            root.addView(
+                promptFooter(ctx, ButtonPrompts.forActivityLog(), scale),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            root
         }
 
-    val scale = uiScale(dialog.context)
-    val hasActivity = summary.mostPlayed.isNotEmpty() || summary.recentSessions.isNotEmpty()
-    boundWindow(
-        dialog,
-        px(1480, scale),
-        if (hasActivity) px(920, scale) else ViewGroup.LayoutParams.WRAP_CONTENT,
-    )
-    val closeButton = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-    closeButton?.post { if (dialog.isShowing) closeButton.requestFocusFromTouch() }
+    val scale = uiScale(sheet.context)
+    closeButton.post { if (sheet.isShowing) closeButton.requestFocusFromTouch() }
     val scrollStep = px(180, scale)
     val pageStep = px(480, scale)
-    dialog.setOnKeyListener { _, code, event ->
+    sheet.setOnKeyListener { _, code, event ->
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -318,7 +325,7 @@ internal fun PanelWindow.activityLog() {
                 }
                 true
             }
-            else -> handle(dialog, code, event)
+            else -> handle(sheet, code, event)
         }
     }
 }

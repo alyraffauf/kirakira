@@ -78,6 +78,7 @@ class Browser {
 
     fun restore(prefs: android.content.SharedPreferences, search: String = query) {
         query = search
+        searchFilter = SearchFilter(query = search.trim { Character.isWhitespace(it) })
         sortOrder = SortOrder.entries.firstOrNull {
             it.name == prefs.getString("sortOrder", SortOrder.TITLE.name)
         } ?: SortOrder.TITLE
@@ -140,6 +141,9 @@ class Browser {
     var tab: String = Shelf.HOME
     var query = ""
         private set
+    internal var searchFilter: SearchFilter = SearchFilter()
+        private set
+    private var achievementMatcher: (Entry) -> Boolean = { false }
     var cursor = 0
     var sortOrder: SortOrder = SortOrder.TITLE
     internal var layout =
@@ -190,7 +194,12 @@ class Browser {
             ALL -> "All games"
             RECENT -> "Recently played"
             FAVORITES -> "Favorites"
-            SEARCH -> "“" + query + "”"
+            SEARCH ->
+                if (searchFilter.activeChipCount > 0) {
+                    searchFilter.summaryTitle { folder -> index[folder]?.title ?: folder }
+                } else {
+                    "“" + query + "”"
+                }
             else -> (if (isFolder()) index.getValue(tab).title else "Games")
         }
     }
@@ -374,25 +383,9 @@ class Browser {
                 items.sortByDescending { it.lastPlayed }
             }
             SEARCH -> {
-                val term = foldSearch(query)
-                for (e in library.games) {
-                    if (foldSearch(e.title).contains(term)) {
-                        items.add(e)
-                    }
-                }
-                for (e in library.apps) {
-                    if (foldSearch(e.title).contains(term)) {
-                        items.add(e)
-                    }
-                }
-                for (id in shelf.names.keys) {
-                    if (shelf.custom(id)) {
-                        val folder = index[id]
-                        if (folder != null && foldSearch(folder.title).contains(term)) {
-                            items.add(folder)
-                        }
-                    }
-                }
+                items.addAll(
+                    LibraryFilter.filter(library, shelf, index, searchFilter, achievementMatcher)
+                )
             }
             else -> {
                 if (isFolder()) {
@@ -422,8 +415,19 @@ class Browser {
     }
 
     fun search(text: String) {
-        query = text.trim { Character.isWhitespace(it) }
-        open(if (query.isEmpty()) ALL else SEARCH)
+        val cleaned = text.trim { Character.isWhitespace(it) }
+        applySearch(SearchFilter(query = cleaned))
+    }
+
+    internal fun applySearch(
+        filter: SearchFilter,
+        hasAchievements: (Entry) -> Boolean = achievementMatcher,
+    ) {
+        val cleaned = filter.copy(query = filter.trimmedQuery)
+        searchFilter = cleaned
+        query = cleaned.query
+        achievementMatcher = hasAchievements
+        open(if (!cleaned.isActive) ALL else SEARCH)
         cursor = 0
     }
 

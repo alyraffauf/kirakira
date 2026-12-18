@@ -46,6 +46,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override val lightTheme get() = home.lightTheme
     override val darkTheme get() = home.darkTheme
     override val buttons get() = home.buttons
+    override val buttonStyle get() = home.buttonStyle
     override val reading get() = home.reading
     override val updateStatus get() = home.updateStatus
     override val appVersion get() = home.appVersion
@@ -115,7 +116,8 @@ internal class LauncherPages(private val home: Home) : PageModel {
                         "Software" to "Android ${Build.VERSION.RELEASE}  ·  KiraKira ${appVersion ?: "version unknown"}",
                         "Upper display" to display(if (home.isSwapped) grid else hero, home.isSwapped),
                         "Lower display" to display(if (home.isSwapped) hero else grid, !home.isSwapped),
-                        "Controller" to "${buttons.confirm} to select  ·  ${buttons.cancel} to go back",
+                        "Controller" to
+                            "${buttonStyle.label}  ·  ${buttonStyle.confirmText(buttons)} select  ·  ${buttonStyle.cancelText(buttons)} back",
                     ),
                     hint.ifEmpty { updateStatus.ifEmpty { "Check for a newer version of KiraKira" } },
                 )
@@ -516,6 +518,17 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     )
                     add(
                         PageItem(
+                            "game-controller",
+                            "Button style",
+                            value = home.buttonStyle.label,
+                            action = "Change",
+                            hint = "Use left or right to choose Nintendo, Xbox, or PlayStation glyphs",
+                        ) {
+                            home.cycleButtonStyle(1)
+                        }
+                    )
+                    add(
+                        PageItem(
                             "key-bold",
                             Page.ACCESS.title,
                             detail = ShizukuBridge.statusLabel(ShizukuBridge.cachedStatus()),
@@ -717,6 +730,8 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     cycleDensity(dx)
                 } else if (page == Page.LIBRARY && items.getOrNull(index)?.value != null && dx != 0) {
                     home.toggleSortOrder(dx)
+                } else if (page == Page.SYSTEM && items.getOrNull(index)?.label == "Button style" && dx != 0) {
+                    home.cycleButtonStyle(dx)
                 } else {
                     val previous = index
                     nav.move(dx, if (page?.isPalette == true) dx + dy else dy, items.size, layout)
