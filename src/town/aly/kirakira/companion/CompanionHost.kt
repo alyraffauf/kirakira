@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -70,6 +71,12 @@ abstract class CompanionHost : Activity() {
 
     internal abstract fun launchPoster(item: Entry): Bitmap?
     internal abstract fun onSessionRecorded(session: ActivityLog.Session)
+    internal open fun performHaptic(cue: HapticCue, view: View? = null) = Unit
+    internal open fun soundFocus(direction: Int = 0, view: View? = null) = Unit
+    internal open fun soundBump(view: View? = null) = Unit
+    internal open fun soundPage(direction: Int = 0, view: View? = null) = Unit
+    internal open fun soundConfirm(view: View? = null) = Unit
+    internal open fun soundBack(view: View? = null) = Unit
     abstract fun star(target: Entry)
     abstract fun openAppSettingsForPackage(packageName: String)
     abstract fun message(text: String)

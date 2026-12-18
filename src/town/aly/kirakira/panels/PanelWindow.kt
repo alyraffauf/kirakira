@@ -155,6 +155,7 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 if (negativeLabel != null) {
                     val neg =
                         sheetButton(ctx, negativeLabel, colors.buttonSecondary, scale) {
+                            host.soundBack()
                             dialog.dismiss()
                         }
                     bar.addView(neg)
@@ -163,6 +164,7 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 }
                 val pos =
                     sheetButton(ctx, positiveLabel, colors.buttonPrimary, scale) {
+                        host.soundConfirm()
                         dialog.dismiss()
                         onPositive()
                     }
@@ -188,7 +190,13 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     val current = actionButtons.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
                     val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
-                    actionButtons[(current + step).coerceIn(actionButtons.indices)].requestFocusFromTouch()
+                    val next = (current + step).coerceIn(actionButtons.indices)
+                    if (next != current) {
+                        actionButtons[next].requestFocusFromTouch()
+                        host.soundFocus(step)
+                    } else {
+                        host.soundBump()
+                    }
                 }
                 true
             } else {
@@ -285,6 +293,7 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 list.setPadding(px(12, scale), 0, px(12, scale), 0)
                 list.setOnItemClickListener { _, _, i, _ ->
                     if (i in options.indices) {
+                        host.soundConfirm()
                         dialog.dismiss()
                         host.main.post { options[i].action() }
                     }
@@ -337,17 +346,21 @@ abstract class PanelWindow(internal val host: CompanionHost) {
             "link-break-bold",
             "x-bold" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
             "trophy",
+            "speaker-high-duotone",
             "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
             "key-bold",
+            "music-notes-duotone",
             "timer-duotone" -> colors.accentInk
             "folder-open",
             "folder-simple-plus",
+            "music-note-bold",
             "push-pin",
             "download-simple-bold",
             "arrows-clockwise",
             "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
             "squares-four",
             "monitor-play-duotone",
+            "vibrate-duotone",
             "image-square-bold",
             "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
             "game-controller",
@@ -392,6 +405,26 @@ abstract class PanelWindow(internal val host: CompanionHost) {
         while (current != null) {
             if (current is ScrollView) return current
             current = current.parent
+        }
+        return null
+    }
+
+    internal fun findAnyScrollView(view: View?): ScrollView? {
+        if (view is ScrollView && view.isShown) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findAnyScrollView(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    internal fun findListView(view: View?): ListView? {
+        if (view is ListView && view.isShown) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findListView(view.getChildAt(i))?.let { return it }
+            }
         }
         return null
     }

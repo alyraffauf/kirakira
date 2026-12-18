@@ -41,11 +41,14 @@ internal class LauncherBackup private constructor(
                 "swap", "swapAB", "singleScreen", "companion", "linkBrightness", CompanionLight.DIM,
                 TileLayout.Density.LEGACY_PREF_KEY, NowPlaying.PREF_AUTO_CLOSE_PREVIOUS,
                 NowPlaying.PREF_CLOSE_COMPANION_ON_QUIT, VideoSnap.PREF_ENABLED,
-                AmbientParticles.PREF_ENABLED -> Kind.BOOLEAN
+                AmbientParticles.PREF_ENABLED, Soundscape.PREF_SFX_ENABLED,
+                Haptics.PREF_ENABLED, AmbientBgm.PREF_ENABLED -> Kind.BOOLEAN
                 "appearance", "lightTheme", "darkTheme", "sortOrder", "homeFocus",
                 ButtonStyle.PREF_KEY,
                 LibraryRoots.PREF_PRIMARY, LibraryRoots.PREF_EXTRA, Screenshots.PREF_DIR,
-                TileLayout.Density.PREF_KEY, ActivityLog.LOG_KEY -> Kind.STRING
+                TileLayout.Density.PREF_KEY, ActivityLog.LOG_KEY,
+                AmbientBgm.PREF_CUSTOM_PATH, AmbientBgm.PREF_CUSTOM_LABEL,
+                AmbientBgm.PREF_CUSTOM_SHA256 -> Kind.STRING
                 else -> when {
                     key.startsWith("star/") || key.startsWith("dual/") ||
                         key.startsWith("hideLogo/") -> Kind.BOOLEAN
@@ -130,6 +133,13 @@ internal class LauncherBackup private constructor(
                 ActivityLog.LOG_KEY -> {
                     if (JSONArray(value).length() != ActivityLog.parseSessions(value).size) {
                         throw JSONException("Invalid session history")
+                    }
+                }
+                AmbientBgm.PREF_CUSTOM_PATH,
+                AmbientBgm.PREF_CUSTOM_LABEL,
+                AmbientBgm.PREF_CUSTOM_SHA256 -> {
+                    if (!AmbientBgm.isValidBackupString(key, value)) {
+                        throw JSONException("Invalid ambient music setting")
                     }
                 }
             }

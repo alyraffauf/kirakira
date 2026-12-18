@@ -182,7 +182,7 @@ class Reader : Instrumentation() {
         fun wallpapers(): AccessibilityNodeInfo {
             find("Appearance").act()
             await("theme picker") { it.label.endsWith(", Open Light theme") || it.label.endsWith(", Open Dark theme") }
-            repeat(if (dual) 7 else 5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+            repeat(if (dual) 11 else 9) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
             if (dual) {
                 find("Lower screen wallpaper, Custom")
                 find("Upper screen wallpaper, Custom")

@@ -96,20 +96,24 @@ internal class PagePainter(private val draw: Studio, colors: Palette) {
     fun tone(glyph: String): Int =
         when (glyph) {
             "sparkle-duotone",
+            "music-notes-duotone",
             "key-bold",
             "timer-duotone" -> accent
             "monitor-play-duotone",
             "moon-stars-duotone",
+            "vibrate-duotone",
             "squares-four-fill",
             "swap" -> colors.toolbar[5]
             "folder-open",
             "folder-open-fill",
             "folder-simple-plus",
+            "music-note-bold",
             "download-simple-bold",
             "arrows-clockwise",
             "magnifying-glass-bold" -> colors.toolbar[4]
             "trophy-fill",
             "sun-duotone",
+            "speaker-high-duotone",
             "clock-counter-clockwise-bold" -> colors.toolbar[2]
             "arrows-out-simple-bold" -> colors.toolbar[6]
             "game-controller-fill",

@@ -1290,6 +1290,7 @@ class Grid internal constructor(
         val index = heldIndex
         clearPress()
         if (shortcut >= 0 && home.tool < 0) {
+            home.soundscape.longPress(this)
             home.focusTray(shortcut)
             home.panels.organize()
             return
@@ -1298,7 +1299,7 @@ class Grid internal constructor(
         home.tool = -1
         browser.focusTray(-1)
         browser.go(index)
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        home.soundscape.longPress(this)
         if (browser.sortable() && browser.items.size > 1) {
             dragging = true
             dragMoved = false
@@ -1327,6 +1328,8 @@ class Grid internal constructor(
                 committing = true
                 home.page(step)
                 committing = false
+            } else if (!touch.cancelled && browser.pages() <= 1 && abs(touch.dx) > 72f) {
+                home.soundscape.bump(this)
             }
         }
         invalidate()
@@ -1361,6 +1364,7 @@ class Grid internal constructor(
     private fun reorder(x: Float, y: Float) {
         val index = indexAt(x, y)
         if (!touch.cancelled && index >= 0 && index != browser.cursor) {
+            home.soundscape.focus(index - browser.cursor, this)
             dragMoved = true
             browser.go(index)
             home.changed()

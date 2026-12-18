@@ -61,7 +61,50 @@ class Panels(private val home: Home) : PanelWindow(home) {
         }
     }
 
-    fun forward(event: KeyEvent): Boolean = stack.top()?.dispatchKeyEvent(event) == true
+    fun forward(event: KeyEvent): Boolean {
+        val dialog = stack.top() ?: return false
+        val code = event.keyCode
+        val directional =
+            event.action == KeyEvent.ACTION_DOWN &&
+                (code == KeyEvent.KEYCODE_DPAD_UP ||
+                    code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT)
+        if (!directional) return dialog.dispatchKeyEvent(event)
+        val list = findListView(dialog.window?.decorView)
+        val beforeItem = list?.selectedItemPosition ?: -1
+        val beforeFocus = dialog.currentFocus
+        val scroller =
+            findScrollView(beforeFocus)
+                ?: findAnyScrollView(dialog.window?.decorView)
+        val beforeScroll = scroller?.scrollY ?: 0
+        val verticalDir =
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> -1
+                KeyEvent.KEYCODE_DPAD_DOWN -> 1
+                else -> 0
+            }
+        val couldScrollVertically =
+            verticalDir != 0 && scroller?.canScrollVertically(verticalDir) == true
+        val handled = dialog.dispatchKeyEvent(event)
+        val afterItem = list?.selectedItemPosition ?: -1
+        val afterFocus = dialog.currentFocus
+        val afterScroll = scroller?.scrollY ?: 0
+        if (
+            afterItem != beforeItem ||
+                afterFocus !== beforeFocus ||
+                afterScroll != beforeScroll ||
+                (handled && couldScrollVertically)
+        ) {
+            val dir =
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP) -1
+                else 1
+            home.soundFocus(dir)
+        } else if (list != null || beforeFocus is Button) {
+            home.soundBump()
+        }
+        return handled
+    }
 
     override fun showSheet(
         style: SheetStyle,
@@ -190,6 +233,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 code != KeyEvent.KEYCODE_ESCAPE
         ) {
             if (event.action == KeyEvent.ACTION_UP) {
+                home.soundBack()
                 sheet.dismiss()
             }
             return true
@@ -249,10 +293,18 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         gravity = Gravity.END or Gravity.CENTER_VERTICAL
                         setPadding(px(28, scale), px(16, scale), px(28, scale), px(10, scale))
                     }
-                bar.addView(sheetButton(ctx, "Cancel", colors.buttonSecondary, scale) { dialog.dismiss() })
+                bar.addView(
+                    sheetButton(ctx, "Cancel", colors.buttonSecondary, scale) {
+                        home.soundBack()
+                        dialog.dismiss()
+                    }
+                )
                 okButton =
                     sheetButton(ctx, positiveLabel, colors.buttonPrimary, scale) {
-                        if (dialog.isShowing) onSubmit(dialog)
+                        if (dialog.isShowing) {
+                            home.soundConfirm()
+                            onSubmit(dialog)
+                        }
                     }
                 bar.addView(okButton)
                 root.addView(bar)
@@ -374,6 +426,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             home.pages.menu()
             return
         }
+        home.soundConfirm()
         val shelf = b.shelf
         val actions = mutableListOf<Choice>()
         val suspended = if (!item.folder()) home.nowPlaying.findByKey(item.key) else null
@@ -511,7 +564,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             positiveLabel = "Reset",
             negativeLabel = "Cancel",
             focusNegative = true,
-            onPositive = home::resetWallpapers,
+            onPositive = home.docs::resetWallpapers,
         )
     }
 
@@ -519,8 +572,20 @@ class Panels(private val home: Home) : PanelWindow(home) {
         choices(
             title,
             listOf(
-                Choice("folder-open", "Choose image", action = { home.pickWallpaper(slot) }),
-                Choice("trash", "Clear wallpaper", action = { home.clearWallpaper(slot) }),
+                Choice("folder-open", "Choose image", action = { home.docs.pickWallpaper(slot) }),
+                Choice("trash", "Clear wallpaper", action = { home.docs.clearWallpaper(slot) }),
+            ),
+        )
+    }
+
+    fun bgmTrackOptions() {
+        val current = AmbientBgm.customLabel(home.prefs)
+        val title = if (current != null) "Music track  ·  $current" else "Music track"
+        choices(
+            title,
+            listOf(
+                Choice("folder-open", "Choose audio file", action = home.docs::pickCustomBgm),
+                Choice("music-notes-duotone", "Use theme music", action = home.docs::clearCustomBgm),
             ),
         )
     }
@@ -529,16 +594,16 @@ class Panels(private val home: Home) : PanelWindow(home) {
         val options =
             mutableListOf(
                 Choice("squares-four", "Set custom cover", action = {
-                    home.pickCustomArtwork(item, CustomArt.Kind.COVER)
+                    home.docs.pickCustomArtwork(item, CustomArt.Kind.COVER)
                 }),
                 Choice("monitor-play-duotone", "Set game background", action = {
-                    home.pickCustomArtwork(item, CustomArt.Kind.HERO)
+                    home.docs.pickCustomArtwork(item, CustomArt.Kind.HERO)
                 }),
             )
-        if (home.hasCustomArtwork(item)) {
+        if (home.docs.hasCustomArtwork(item)) {
             options.add(
                 Choice("arrows-clockwise", "Restore original artwork", action = {
-                    home.restoreCustomArtwork(item)
+                    home.docs.restoreCustomArtwork(item)
                 })
             )
         }
@@ -777,25 +842,25 @@ class Panels(private val home: Home) : PanelWindow(home) {
     }
 
     fun screenshotFolder() {
-        val currentPath = home.screenshotFolder()
-        val defaultDir = home.defaultScreenshotFolder()
+        val currentPath = home.docs.screenshotFolder()
+        val defaultDir = home.docs.defaultScreenshotFolder()
         val title =
             if (currentPath.isEmpty()) "Screenshots folder"
             else "Screenshots: " + Screenshots.shortFolderLabel(currentPath)
         val options = mutableListOf<Choice>()
-        options.add(Choice("folder-open", "Choose folder…", home::pickScreenshotFolder))
+        options.add(Choice("folder-open", "Choose folder…", home.docs::pickScreenshotFolder))
         options.add(Choice("pencil-simple", "Enter folder path…", ::enterScreenshotFolder))
         if (!currentPath.equals(defaultDir.absolutePath, ignoreCase = true)) {
             options.add(
                 Choice("squares-four", "Use Pictures/Screenshots", action = {
-                    home.setScreenshotFolder(defaultDir.absolutePath)
+                    home.docs.setScreenshotFolder(defaultDir.absolutePath)
                 })
             )
         }
         if (currentPath.isNotEmpty()) {
             options.add(
                 Choice("trash", "Clear screenshots folder", action = {
-                    home.setScreenshotFolder(null)
+                    home.docs.setScreenshotFolder(null)
                 })
             )
         }
@@ -810,7 +875,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             buildFields = { ctx, _, container ->
                 field = input("/storage/emulated/0/Pictures/Screenshots", ctx)
                 val initial =
-                    home.screenshotFolder().ifEmpty { home.defaultScreenshotFolder().absolutePath }
+                    home.docs.screenshotFolder().ifEmpty { home.docs.defaultScreenshotFolder().absolutePath }
                 field.setText(initial)
                 field.selectAll()
                 container.addView(field)
@@ -823,7 +888,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     return@formSheet
                 }
                 dialog.dismiss()
-                home.setScreenshotFolder(value.ifEmpty { null })
+                home.docs.setScreenshotFolder(value.ifEmpty { null })
             },
         )
     }
@@ -1579,26 +1644,26 @@ class Panels(private val home: Home) : PanelWindow(home) {
             if (primary != null) "Primary ROM folder: ${Screenshots.shortFolderLabel(primary)}"
             else "Primary ROM folder: Auto-detect"
         options.add(
-            Choice("folder-open-fill", primaryLabel, { home.pickPrimaryRomFolder() }, active = true)
+            Choice("folder-open-fill", primaryLabel, { home.docs.pickPrimaryRomFolder() }, active = true)
         )
         if (primary != null) {
             options.add(
                 Choice("arrows-clockwise", "Reset primary to Auto-detect", {
-                    home.setPrimaryRomFolder(null)
-                    home.openLibrarySetup()
+                    home.docs.setPrimaryRomFolder(null)
+                    home.docs.openLibrarySetup()
                 })
             )
         }
         options.add(
             Choice("folder-simple-plus", "Add extra ROM folder (SD / internal)", {
-                home.pickExtraRomFolder()
+                home.docs.pickExtraRomFolder()
             })
         )
         for (extra in extras) {
             options.add(
                 Choice("minus-circle", "Remove extra: ${Screenshots.shortFolderLabel(extra)}", {
-                    home.removeExtraRomFolder(extra)
-                    home.openLibrarySetup()
+                    home.docs.removeExtraRomFolder(extra)
+                    home.docs.openLibrarySetup()
                 })
             )
         }
@@ -1609,8 +1674,8 @@ class Panels(private val home: Home) : PanelWindow(home) {
             if (alreadyPrimary || alreadyExtra) continue
             options.add(
                 Choice("folder-open", "Use detected: ${candidate.label}", {
-                    if (primary == null) home.setPrimaryRomFolder(path)
-                    else home.addExtraRomFolder(path)
+                    if (primary == null) home.docs.setPrimaryRomFolder(path)
+                    else home.docs.addExtraRomFolder(path)
                 })
             )
         }

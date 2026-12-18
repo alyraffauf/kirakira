@@ -642,6 +642,19 @@ object Screenshots {
         documentId: String?,
         volumeDirs: Map<String, File>,
         primaryRoot: File?,
+    ): File? = resolveDocumentPath(documentId, volumeDirs, primaryRoot, requireDirectory = true)
+
+    fun resolveFileDocumentId(
+        documentId: String?,
+        volumeDirs: Map<String, File>,
+        primaryRoot: File?,
+    ): File? = resolveDocumentPath(documentId, volumeDirs, primaryRoot, requireDirectory = false)
+
+    private fun resolveDocumentPath(
+        documentId: String?,
+        volumeDirs: Map<String, File>,
+        primaryRoot: File?,
+        requireDirectory: Boolean,
     ): File? {
         if (documentId.isNullOrBlank()) return null
         val colon = documentId.indexOf(':')
@@ -657,11 +670,13 @@ object Screenshots {
                     .firstOrNull { it.key.equals(volumeId, ignoreCase = true) }
                     ?.value
             } ?: return null
+        if (!requireDirectory && relative.isEmpty()) return null
         val target = if (relative.isEmpty()) base else File(base, relative)
         return try {
             val baseCanon = base.canonicalFile.toPath()
             val targetCanon = target.canonicalFile.toPath()
-            if (targetCanon.startsWith(baseCanon) && target.isDirectory) target else null
+            val kindMatches = if (requireDirectory) target.isDirectory else target.isFile
+            if (targetCanon.startsWith(baseCanon) && kindMatches) target else null
         } catch (_: IOException) {
             null
         }
