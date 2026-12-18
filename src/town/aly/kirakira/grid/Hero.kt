@@ -8,8 +8,13 @@ import android.os.SystemClock
 import android.view.*
 import android.widget.FrameLayout
 
-internal class ResumeHint(session: SuspendedGame, buttons: ControllerButtons) {
-    val button = buttons.confirm.name
+internal class ResumeHint(
+    session: SuspendedGame,
+    buttons: ControllerButtons,
+    val style: ButtonStyle = ButtonStyle.NINTENDO,
+) {
+    val token = style.token(PromptButton.CONFIRM, buttons)
+    val button = token.spoken
     val action = if (session.isRom) "Resume" else "Return to app"
 }
 
@@ -87,7 +92,7 @@ class Hero internal constructor(
     private fun resumeHint(item: Entry?): ResumeHint? {
         if (item == null || item.folder()) return null
         val session = home.nowPlaying.findByKey(item.key) ?: return null
-        return ResumeHint(session, home.buttons)
+        return ResumeHint(session, home.buttons, home.buttonStyle)
     }
 
     // Keep the artwork and labels in one snapshot, never a new title over the previous game.
@@ -478,7 +483,8 @@ class Hero internal constructor(
         if (hint != null) {
             val size = if (wide) 34f else 30f
             val keyRadius = size * .62f
-            val keySpace = keyRadius * 2 + 14f
+            val capW = PromptBarRenderer.measureCapWidth(draw, hint.token, keyRadius)
+            val keySpace = capW + 14f
             val textW = draw.measure(hint.action, size, draw.bold)
             val pillHalf = (textW + keySpace) * .5f + 22f
             val pillMid = h - if (wide) 68f else 60f
@@ -503,9 +509,16 @@ class Hero internal constructor(
                 2.2f,
             )
             val startX = w / 2 - (textW + keySpace) / 2
-            val keyX = startX + keyRadius
-            c.drawCircle(keyX, pillMid, keyRadius, draw.fill(colors.ink))
-            draw.center(c, hint.button, keyX, pillMid + size * .28f, size * .8f, colors.canvas)
+            PromptBarRenderer.drawCap(
+                c,
+                draw,
+                colors,
+                hint.token,
+                startX + capW * .5f,
+                pillMid,
+                keyRadius,
+                hint.style,
+            )
             draw.label(c, hint.action, startX + keySpace, pillMid + size * .35f, size, colors.ink, draw.bold, LEFT)
         }
     }

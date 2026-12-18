@@ -6,8 +6,6 @@ import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.net.*
 import android.os.*
-import android.os.storage.StorageManager
-import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.*
 import android.view.KeyEvent.*
@@ -117,6 +115,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         private set
     var swapAB = false
         private set
+    internal var buttonStyle: ButtonStyle = ButtonStyle.NINTENDO
+        private set
     var emptyTrayFocused: Boolean = false
     internal var visible = false
         private set
@@ -220,6 +220,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         density = TileLayout.Density.read(prefs)
         singleScreen = prefs.getBoolean("singleScreen", false)
         swapAB = prefs.getBoolean("swapAB", false)
+        buttonStyle = ButtonStyle.read(prefs)
         browser.restore(prefs, query)
         appearance =
             Palette.Mode.entries.firstOrNull {
@@ -308,8 +309,22 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (swapAB == enabled) return
         swapAB = enabled
         prefs.edit().putBoolean("swapAB", enabled).apply()
+        if (::grid.isInitialized) grid.invalidate()
         hero?.bind()
         pages.refresh()
+    }
+
+    internal fun setButtonStyle(next: ButtonStyle) {
+        if (buttonStyle == next) return
+        buttonStyle = next
+        ButtonStyle.write(prefs, next)
+        if (::grid.isInitialized) grid.invalidate()
+        hero?.bind()
+        pages.refresh()
+    }
+
+    internal fun cycleButtonStyle(delta: Int = 1) {
+        setButtonStyle(buttonStyle.next(delta))
     }
 
     fun setSortOrder(next: Browser.SortOrder) {
@@ -397,6 +412,24 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     @Suppress("DEPRECATION")
+    private fun startPicker(
+        intent: Intent,
+        requestCode: Int,
+        missingMessage: String,
+        blockedMessage: String,
+        onError: (() -> Unit)? = null,
+    ) {
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (_: ActivityNotFoundException) {
+            onError?.invoke()
+            message(missingMessage)
+        } catch (_: SecurityException) {
+            onError?.invoke()
+            message(blockedMessage)
+        }
+    }
+
     fun exportBackup() {
         val intent =
             Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -404,29 +437,26 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 type = "application/json"
                 putExtra(Intent.EXTRA_TITLE, "kirakira-backup.json")
             }
-        try {
-            startActivityForResult(intent, REQUEST_EXPORT_BACKUP)
-        } catch (_: ActivityNotFoundException) {
-            message("No file picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked file export.")
-        }
+        startPicker(
+            intent,
+            REQUEST_EXPORT_BACKUP,
+            "No file picker is available on this device.",
+            "Android blocked file export.",
+        )
     }
 
-    @Suppress("DEPRECATION")
     fun importBackup() {
         val intent =
             Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
             }
-        try {
-            startActivityForResult(intent, REQUEST_IMPORT_BACKUP)
-        } catch (_: ActivityNotFoundException) {
-            message("No file picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked file import.")
-        }
+        startPicker(
+            intent,
+            REQUEST_IMPORT_BACKUP,
+            "No file picker is available on this device.",
+            "Android blocked file import.",
+        )
     }
 
     fun hasCustomWallpaper(slot: CustomArt.WallpaperSlot): Boolean =
@@ -438,25 +468,21 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     fun hasCustomArtwork(item: Entry): Boolean =
         CustomArt.hasCustomArt(item.key, prefs, CustomArt.dir(this))
 
-    @Suppress("DEPRECATION")
     private fun launchImagePicker(requestCode: Int) {
         val intent =
             Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "image/*"
             }
-        try {
-            startActivityForResult(intent, requestCode)
-        } catch (_: ActivityNotFoundException) {
+        startPicker(
+            intent,
+            requestCode,
+            "No image picker is available on this device.",
+            "Android blocked image selection.",
+        ) {
             if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
                 pendingArtKey = null
             }
-            message("No image picker is available on this device.")
-        } catch (_: SecurityException) {
-            if (requestCode == REQUEST_CUSTOM_COVER || requestCode == REQUEST_CUSTOM_HERO) {
-                pendingArtKey = null
-            }
-            message("Android blocked image selection.")
         }
     }
 
@@ -469,40 +495,34 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         launchImagePicker(code)
     }
 
-    fun clearWallpaper(slot: CustomArt.WallpaperSlot) {
+    private fun updateWallpapers(feedback: String, work: (File) -> Boolean) {
         val dir = CustomArt.dir(this)
         loader.execute {
-            CustomArt.clearWallpaper(slot, prefs, dir)
+            val ok = try { work(dir) } catch (_: Exception) { false }
             main.post {
                 if (isDestroyed()) return@post
+                if (!ok) {
+                    message("Could not load that image.")
+                    return@post
+                }
                 art.reloadWallpapers()
                 pages.refresh()
-                message("Wallpaper cleared.")
+                message(feedback)
             }
         }
     }
 
-    fun resetWallpapers() {
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            CustomArt.clearAllWallpapers(prefs, dir)
-            main.post {
-                if (isDestroyed()) return@post
-                art.reloadWallpapers()
-                pages.refresh()
-                message("Wallpapers reset.")
-            }
-        }
-    }
+    fun clearWallpaper(slot: CustomArt.WallpaperSlot) =
+        updateWallpapers("Wallpaper cleared.") { CustomArt.clearWallpaper(slot, prefs, it); true }
+
+    fun resetWallpapers() =
+        updateWallpapers("Wallpapers reset.") { CustomArt.clearAllWallpapers(prefs, it); true }
 
     fun pickCustomArtwork(item: Entry, kind: CustomArt.Kind) {
         pendingArtKey = item.key
-        val code =
-            when (kind) {
-                CustomArt.Kind.COVER -> REQUEST_CUSTOM_COVER
-                CustomArt.Kind.HERO -> REQUEST_CUSTOM_HERO
-            }
-        launchImagePicker(code)
+        launchImagePicker(
+            if (kind == CustomArt.Kind.COVER) REQUEST_CUSTOM_COVER else REQUEST_CUSTOM_HERO
+        )
     }
 
     fun restoreCustomArtwork(item: Entry) {
@@ -519,28 +539,11 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
     }
 
-    private fun importWallpaper(uri: Uri, slot: CustomArt.WallpaperSlot) {
-        val dir = CustomArt.dir(this)
-        loader.execute {
-            val saved =
-                try {
-                    CustomArt.saveWallpaper(contentResolver, uri, slot, prefs, dir)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
-            main.post {
-                if (isDestroyed()) return@post
-                if (!saved) {
-                    message("Could not load that image.")
-                    return@post
-                }
-                art.reloadWallpapers()
-                pages.refresh()
-                message("Wallpaper updated.")
-            }
+    private fun importWallpaper(uri: Uri, slot: CustomArt.WallpaperSlot) =
+        updateWallpapers("Wallpaper updated.") {
+            CustomArt.saveWallpaper(contentResolver, uri, slot, prefs, it)
+            true
         }
-    }
 
     private fun importEntryArt(uri: Uri, key: String, kind: CustomArt.Kind) {
         val dir = CustomArt.dir(this)
@@ -584,19 +587,17 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     fun defaultScreenshotFolder(): File =
         File(Environment.getExternalStorageDirectory(), "Pictures/Screenshots")
 
-    @Suppress("DEPRECATION")
     fun pickScreenshotFolder() {
         val intent =
             Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-        try {
-            startActivityForResult(intent, REQUEST_SCREENSHOT_FOLDER)
-        } catch (_: ActivityNotFoundException) {
-            message("No folder picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked folder selection.")
-        }
+        startPicker(
+            intent,
+            REQUEST_SCREENSHOT_FOLDER,
+            "No folder picker is available on this device.",
+            "Android blocked folder selection.",
+        )
     }
 
     fun setScreenshotFolder(path: String?) {
@@ -619,28 +620,22 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (Environment.isExternalStorageManager()) scan()
     }
 
-    @Suppress("DEPRECATION")
     fun pickPrimaryRomFolder() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        try {
-            startActivityForResult(intent, REQUEST_PRIMARY_ROM_FOLDER)
-        } catch (_: ActivityNotFoundException) {
-            message("No folder picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked folder selection.")
-        }
+        startPicker(
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),
+            REQUEST_PRIMARY_ROM_FOLDER,
+            "No folder picker is available on this device.",
+            "Android blocked folder selection.",
+        )
     }
 
-    @Suppress("DEPRECATION")
     fun pickExtraRomFolder() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        try {
-            startActivityForResult(intent, REQUEST_EXTRA_ROM_FOLDER)
-        } catch (_: ActivityNotFoundException) {
-            message("No folder picker is available on this device.")
-        } catch (_: SecurityException) {
-            message("Android blocked folder selection.")
-        }
+        startPicker(
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),
+            REQUEST_EXTRA_ROM_FOLDER,
+            "No folder picker is available on this device.",
+            "Android blocked folder selection.",
+        )
     }
 
     fun openLibrarySetup() {
@@ -656,15 +651,20 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         } catch (_: RejectedExecutionException) {}
     }
 
+    private fun notifyRomFoldersChanged(feedback: String, markSeen: Boolean = false) {
+        RomProvider.clearCache()
+        if (markSeen) LibraryRoots.markSetupSeen(prefs)
+        pages.statusChanged(Page.LIBRARY)
+        if (pages.showing) pages.refresh()
+        message(feedback)
+        if (Environment.isExternalStorageManager()) scan()
+    }
+
     fun setPrimaryRomFolder(path: String?) {
         val trimmed = path?.trim().orEmpty()
         if (trimmed.isEmpty()) {
             LibraryRoots.setPrimary(prefs, null)
-            RomProvider.clearCache()
-            pages.statusChanged(Page.LIBRARY)
-            if (pages.showing) pages.refresh()
-            message("Primary ROM folder reset to Auto.")
-            if (Environment.isExternalStorageManager()) scan()
+            notifyRomFoldersChanged("Primary ROM folder reset to Auto.")
             return
         }
         val dir = File(trimmed)
@@ -673,12 +673,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return
         }
         LibraryRoots.setPrimary(prefs, dir.absolutePath)
-        RomProvider.clearCache()
-        LibraryRoots.markSetupSeen(prefs)
-        pages.statusChanged(Page.LIBRARY)
-        if (pages.showing) pages.refresh()
-        message("Primary ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}")
-        if (Environment.isExternalStorageManager()) scan()
+        notifyRomFoldersChanged("Primary ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}", markSeen = true)
     }
 
     fun addExtraRomFolder(path: String) {
@@ -688,12 +683,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return
         }
         if (LibraryRoots.addExtra(prefs, dir.absolutePath)) {
-            RomProvider.clearCache()
-            LibraryRoots.markSetupSeen(prefs)
-            pages.statusChanged(Page.LIBRARY)
-            if (pages.showing) pages.refresh()
-            message("Added ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}")
-            if (Environment.isExternalStorageManager()) scan()
+            notifyRomFoldersChanged("Added ROM folder: ${Screenshots.shortFolderLabel(dir.absolutePath)}", markSeen = true)
         } else {
             message("That ROM folder is already added.")
         }
@@ -701,41 +691,12 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     fun removeExtraRomFolder(path: String) {
         if (LibraryRoots.removeExtra(prefs, path)) {
-            RomProvider.clearCache()
-            pages.statusChanged(Page.LIBRARY)
-            if (pages.showing) pages.refresh()
-            message("Removed ROM folder.")
-            if (Environment.isExternalStorageManager()) scan()
+            notifyRomFoldersChanged("Removed ROM folder.")
         }
     }
 
-    private fun resolvePickedFolder(uri: Uri): File? {
-        if (uri.authority != "com.android.externalstorage.documents") return null
-        val docId =
-            try {
-                DocumentsContract.getTreeDocumentId(uri)
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        val volumes =
-            getSystemService(StorageManager::class.java)
-                ?.storageVolumes
-                .orEmpty()
-                .mapNotNull { volume ->
-                    val uuid = volume.uuid
-                    val dir = volume.directory
-                    if (uuid != null && dir != null) uuid to dir else null
-                }
-                .toMap()
-        return Screenshots.resolveTreeDocumentId(
-            docId,
-            volumes,
-            Environment.getExternalStorageDirectory(),
-        )
-    }
-
     private fun applyScreenshotTreeUri(uri: Uri) {
-        val resolved = resolvePickedFolder(uri)
+        val resolved = Screenshots.resolvePickedFolder(this, uri)
         if (resolved != null) {
             setScreenshotFolder(resolved.absolutePath)
         } else {
@@ -744,7 +705,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     private fun applyRomTreeUri(uri: Uri, extra: Boolean) {
-        val resolved = resolvePickedFolder(uri)
+        val resolved = Screenshots.resolvePickedFolder(this, uri)
         if (resolved != null) {
             if (extra) addExtraRomFolder(resolved.absolutePath)
             else setPrimaryRomFolder(resolved.absolutePath)
@@ -1494,6 +1455,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     fun controlsChanged() {
         if (!visible) return
         if (panels.open()) grid.cancelGesture()
+        grid.invalidate()
         grid.getAccessibilityNodeProvider().changed()
         pages.controlsChanged()
         hero?.controlsChanged()
@@ -1611,6 +1573,34 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             browser.go(index)
             changed()
         }
+    }
+
+    private fun applyQuickJump(index: QuickJumpIndex, result: QuickJump.StepResult, forward: Boolean) {
+        bumpUiInteraction()
+        if (emptyTrayFocused) emptyTrayFocused = false
+        if (browser.inTray()) browser.focusTray(-1)
+        if (tool >= 0) toolbar(-1)
+        val before = browser.cursor
+        browser.go(result.itemIndex)
+        if (before != browser.cursor) {
+            grid.turnDirection = if (forward) 1 else -1
+            changed()
+        }
+        grid.showQuickJump(index, result.bucket)
+    }
+
+    internal fun quickJumpStep(delta: Int) {
+        if (!QuickJump.isAvailable(browser)) return
+        val index = QuickJumpIndex.build(browser.items)
+        val result = index.stepFromItem(browser.selected(), delta) ?: return
+        applyQuickJump(index, result, forward = delta >= 0)
+    }
+
+    internal fun quickJumpToBucket(bucket: Int) {
+        if (!QuickJump.isAvailable(browser)) return
+        val index = QuickJumpIndex.build(browser.items)
+        val result = index.jumpToBucket(bucket) ?: return
+        applyQuickJump(index, result, forward = result.itemIndex >= browser.cursor)
     }
 
     fun page(direction: Int) {
@@ -1809,18 +1799,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (item.rom != null) {
             panels.details(item)
         } else if (item.app != null) {
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + item.app.packageName),
-                    )
-                )
-            } catch (_: ActivityNotFoundException) {
-                openFallbackSettings("Could not open app settings.")
-            } catch (_: SecurityException) {
-                openFallbackSettings("Android blocked access to app settings.")
-            }
+            openAppSettingsForPackage(item.app.packageName)
         } else {
             tab(item.key)
         }
@@ -1960,6 +1939,14 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             code == KEYCODE_BUTTON_THUMBR || code == KEYCODE_SEARCH ->
                 if (!browser.moving()) panels.search()
             else -> {
+                val quickBucket =
+                    if (tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
+                        QuickJump.bucketForKeyCode(code)
+                    } else -1
+                if (quickBucket >= 0) {
+                    quickJumpToBucket(quickBucket)
+                    return true
+                }
                 return super.dispatchKeyEvent(event)
             }
         }
@@ -1974,6 +1961,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return super.dispatchGenericMotionEvent(event)
         if (!panels.open() && !pages.showing && browser.loaded()) {
             pad.trigger(event) { page(it) }
+            if (tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
+                pad.rightStick(event) { quickJumpStep(it) }
+            }
         }
         pad.motion(event)
         return true

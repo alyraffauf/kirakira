@@ -612,6 +612,32 @@ object Screenshots {
      * (e.g. "primary:Pictures/Screenshots" or "ABCD-1234:RetroArch/screenshots")
      * to an on-disk directory, rejecting path traversal.
      */
+    fun resolvePickedFolder(context: android.content.Context, uri: android.net.Uri): File? {
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val docId =
+            try {
+                android.provider.DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        val volumes =
+            context
+                .getSystemService(android.os.storage.StorageManager::class.java)
+                ?.storageVolumes
+                .orEmpty()
+                .mapNotNull { volume ->
+                    val uuid = volume.uuid
+                    val dir = volume.directory
+                    if (uuid != null && dir != null) uuid to dir else null
+                }
+                .toMap()
+        return resolveTreeDocumentId(
+            docId,
+            volumes,
+            android.os.Environment.getExternalStorageDirectory(),
+        )
+    }
+
     fun resolveTreeDocumentId(
         documentId: String?,
         volumeDirs: Map<String, File>,

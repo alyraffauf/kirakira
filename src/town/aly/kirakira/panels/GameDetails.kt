@@ -1,7 +1,6 @@
 package town.aly.kirakira
 
 import android.animation.ValueAnimator
-import android.app.*
 import android.content.*
 import android.graphics.*
 import android.text.TextUtils
@@ -22,7 +21,7 @@ internal fun PanelWindow.details(item: Entry) {
     val shots = item.screenshotSnapshot()
     val dismissed = AtomicBoolean(false)
     lateinit var scroll: ScrollView
-    lateinit var dialog: AlertDialog
+    lateinit var dialog: ConsoleSheet
     val session = host.nowPlaying.findByKey(item.key)
     lateinit var primaryButton: Button
     val thumbViews = ArrayList<ImageView>(minOf(shots.size, MAX_STRIP_THUMBS))
@@ -57,28 +56,31 @@ internal fun PanelWindow.details(item: Entry) {
         btn.layoutParams = LinearLayout.LayoutParams(0, -2, weight)
         style(btn, tint, colors, type, scale)
         btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 40, scale).toFloat())
-        btn.minHeight = maxOf(touchSize(ctx), px(118, scale))
+        btn.minHeight = maxOf(touchSize(ctx), px(112, scale))
         btn.setPadding(px(12, scale), 0, px(12, scale), 0)
         btn.setOnClickListener { onClick() }
         return btn
     }
 
     dialog =
-        showDialog(onDismiss = { dismissed.set(true) }) { b ->
-            val ctx = b.context
+        showSheet(style = SheetStyle.FULL_SHEET, onDismiss = { dismissed.set(true) }) { ctx, sheet ->
             resolvedOnSecond = ctx.display?.displayId != host.display.displayId
             thumbViews.clear()
             val scale = panelScale(ctx)
-            val root = column(ctx)
+            val root = column(ctx).apply { accessibilityPaneTitle = item.title }
             val copy = column(ctx)
             val inset = px(38, scale)
-            copy.setPadding(inset, px(28, scale), inset, px(24, scale))
+            copy.setPadding(inset, px(28, scale), inset, px(22, scale))
+
             val card = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
-            val coverSize = px(248, scale)
+            val coverSize = px(244, scale)
             val image = ImageView(ctx)
             image.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             image.scaleType = ImageView.ScaleType.FIT_CENTER
-            image.background = surface(colors.tile, px(26, scale))
+            image.background =
+                surface(colors.tile, px(28, scale)).apply {
+                    setStroke(px(2, scale), this@details.colors.hairline)
+                }
             image.clipToOutline = true
             image.setImageBitmap(host.art.tile(item))
             card.addView(image, coverSize, coverSize)
@@ -99,28 +101,63 @@ internal fun PanelWindow.details(item: Entry) {
             }
             val heading = column(ctx)
             heading.setPadding(inset, 0, 0, 0)
-            val accent = if (session != null) iconColor("game-controller") else colors.accentInk
-            val status = if (session != null) "●  Suspended  ·  " else ""
-            heading.addView(text(status + system.title, panelText(ctx, 33, scale), accent, type.bold, ctx))
+
+            val badgeRow =
+                LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            val pillColors = type.systemPillColors(system.folder, colors.dark)
+            val systemPill =
+                text(system.title, panelText(ctx, 29, scale), pillColors[2], type.heavy, ctx).apply {
+                    background =
+                        surface(pillColors[0], px(999, scale)).apply {
+                            setStroke(px(2, scale), pillColors[1])
+                        }
+                    setPadding(px(20, scale), px(6, scale), px(20, scale), px(6, scale))
+                }
+            badgeRow.addView(systemPill)
+            if (session != null) {
+                val livePill =
+                    text("●  Suspended", panelText(ctx, 29, scale), iconColor("game-controller"), type.heavy, ctx).apply {
+                        background =
+                            surface(colors.buttonSecondary, px(999, scale)).apply {
+                                setStroke(px(2, scale), Palette.withAlpha(iconColor("game-controller"), 140))
+                            }
+                        setPadding(px(18, scale), px(6, scale), px(18, scale), px(6, scale))
+                    }
+                badgeRow.addView(
+                    livePill,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = px(12, scale) },
+                )
+            }
+            heading.addView(badgeRow)
             heading.addView(
-                text(item.title, panelText(ctx, 56, scale), colors.ink, type.heavy, ctx).apply {
+                text(item.title, panelText(ctx, 54, scale), colors.ink, type.heavy, ctx).apply {
                     isAccessibilityHeading = true
-                    setPadding(0, px(6, scale), 0, px(10, scale))
+                    setPadding(0, px(10, scale), 0, px(8, scale))
                 }
             )
-            val playerLabel = session?.playerName?.takeIf { it.isNotBlank() }
-                ?: Players.playerName(host, item, host.prefs)
-            heading.addView(text(playerLabel, panelText(ctx, 35, scale), colors.muted, type.bold, ctx))
+            val playerLabel =
+                session?.playerName?.takeIf { it.isNotBlank() }
+                    ?: Players.playerName(host, item, host.prefs)
+            heading.addView(text(playerLabel, panelText(ctx, 34, scale), colors.muted, type.bold, ctx))
+            val playtimeMs = PlaySession.playtime(item, host.prefs)
+            val playCount = PlaySession.playCount(item, host.prefs)
+            val playSummary = PlaySession.formatPlayStats(playtimeMs, playCount)
+            if (playSummary.isNotEmpty()) {
+                heading.addView(text(playSummary, panelText(ctx, 31, scale), colors.muted, type.regular, ctx))
+            }
             card.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
             copy.addView(card)
-            val data = StringJoiner("    ")
-            if (!item.year().isEmpty()) {
-                data.add(item.year())
-            }
-            if (!item.field("genre").isEmpty()) {
-                data.add(item.field("genre"))
-            }
-            if (!item.field("players").isEmpty()) {
+
+            val data = StringJoiner("    ·    ")
+            if (item.year().isNotEmpty()) data.add(item.year())
+            if (item.field("genre").isNotEmpty()) data.add(item.field("genre"))
+            if (item.field("players").isNotEmpty()) {
                 val players = item.field("players")
                 data.add(players + if (players == "1") " player" else " players")
             }
@@ -130,42 +167,36 @@ internal fun PanelWindow.details(item: Entry) {
                     data.add("★ " + Math.round(rating * 100) + "%")
                 }
             } catch (_: NumberFormatException) {}
-            val playtimeMs = PlaySession.playtime(item, host.prefs)
-            val playCount = PlaySession.playCount(item, host.prefs)
-            val playSummary = PlaySession.formatPlayStats(playtimeMs, playCount)
-            if (playSummary.isNotEmpty()) {
-                heading.addView(text(playSummary, panelText(ctx, 32, scale), colors.muted, type.regular, ctx))
-            }
             if (data.length() > 0) {
                 copy.addView(
-                    text(data.toString(), panelText(ctx, 33, scale), colors.muted, type.bold, ctx).apply {
-                        setPadding(0, px(28, scale), 0, px(22, scale))
+                    text(data.toString(), panelText(ctx, 32, scale), colors.muted, type.bold, ctx).apply {
+                        setPadding(0, px(24, scale), 0, px(18, scale))
                     }
                 )
             }
             if (item.field("desc").isNotEmpty()) {
-                val body = text(item.field("desc"), panelText(ctx, 38, scale), colors.ink, type.regular, ctx)
-                body.setPadding(0, px(12, scale), 0, px(24, scale))
+                val body = text(item.field("desc"), panelText(ctx, 37, scale), colors.ink, type.regular, ctx)
+                body.setPadding(0, px(10, scale), 0, px(22, scale))
                 copy.addView(body)
             }
             val developer = item.field("developer")
             val publisher = item.field("publisher")
             if (developer.isNotEmpty()) {
                 copy.addView(
-                    text("Developed by " + developer, panelText(ctx, 32, scale), colors.muted, type.bold, ctx)
+                    text("Developed by $developer", panelText(ctx, 31, scale), colors.muted, type.bold, ctx)
                 )
             }
             if (publisher.isNotEmpty() && publisher != developer) {
                 copy.addView(
-                    text("Published by " + publisher, panelText(ctx, 32, scale), colors.muted, type.bold, ctx)
+                    text("Published by $publisher", panelText(ctx, 31, scale), colors.muted, type.bold, ctx)
                 )
             }
             if (shots.isNotEmpty()) {
                 val headerText =
                     if (shots.size == 1) "Screenshot" else "Screenshots  ·  ${shots.size}"
                 val stripHeader =
-                    text(headerText, panelText(ctx, 34, scale), colors.muted, type.bold, ctx).apply {
-                        setPadding(0, px(26, scale), 0, px(12, scale))
+                    text(headerText, panelText(ctx, 33, scale), colors.muted, type.bold, ctx).apply {
+                        setPadding(0, px(24, scale), 0, px(12, scale))
                         isAccessibilityHeading = true
                     }
                 copy.addView(stripHeader)
@@ -244,23 +275,26 @@ internal fun PanelWindow.details(item: Entry) {
                     ),
                 )
             }
+
             scroll = ScrollView(ctx)
             scroll.addView(copy)
             scroll.isVerticalFadingEdgeEnabled = true
             scroll.setFadingEdgeLength(px(38, scale))
             scroll.setDefaultFocusHighlightEnabled(false)
-            scroll.setFocusable(false)
-            scroll.setVerticalScrollBarEnabled(true)
+            scroll.isFocusable = false
+            scroll.isVerticalScrollBarEnabled = true
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            root.addView(View(ctx).apply { setBackgroundColor(colors.hairline) }, -1, px(2, scale))
-            val bar = LinearLayout(ctx).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(14, scale), px(22, scale), px(14, scale), px(12, scale))
-            }
+            root.addView(sheetDivider(ctx, scale))
+
+            val bar =
+                LinearLayout(ctx).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(px(20, scale), px(18, scale), px(20, scale), px(8, scale))
+                }
             val primary = if (session != null) "Resume" else "Play"
             primaryButton =
                 actionButton(ctx, primary, colors.buttonPrimary, scale) {
-                    dialog.dismiss()
+                    sheet.dismiss()
                     play(item, session)
                 }
             bar.addView(primaryButton)
@@ -284,24 +318,30 @@ internal fun PanelWindow.details(item: Entry) {
                     add(PanelWindow.Choice("trophy", "Achievements  $progress", { badges(item, progress) }))
                 }
                 if (system.hasPlayers()) {
-                    add(PanelWindow.Choice("game-controller", "Change emulator", {
-                        chooseGameEmulator(item) { details(item) }
-                    }))
+                    add(
+                        PanelWindow.Choice("game-controller", "Change emulator", {
+                            chooseGameEmulator(item) { details(item) }
+                        })
+                    )
                 }
                 if (session != null) {
                     if (isEmpty()) add(PanelWindow.Choice("arrow-left-bold", "Back", {}))
-                    add(PanelWindow.Choice("x-bold", closeLabel(session), {
-                        dialog.dismiss()
-                        host.quickKill(session)
-                    }))
+                    add(
+                        PanelWindow.Choice("x-bold", closeLabel(session), {
+                            sheet.dismiss()
+                            host.quickKill(session)
+                        })
+                    )
                 }
             }
             if (extras.isNotEmpty()) {
-                bar.addView(actionButton(ctx, "Options", colors.buttonSecondary, scale) {
-                    choices(item.title, extras, stackOnTop = true)
-                })
+                bar.addView(
+                    actionButton(ctx, "Options", colors.buttonSecondary, scale) {
+                        choices(item.title, extras, stackOnTop = true)
+                    }
+                )
             }
-            bar.addView(actionButton(ctx, "Back", colors.buttonSecondary, scale) { dialog.dismiss() })
+            bar.addView(actionButton(ctx, "Back", colors.buttonSecondary, scale) { sheet.dismiss() })
             root.addView(
                 bar,
                 LinearLayout.LayoutParams(
@@ -309,10 +349,24 @@ internal fun PanelWindow.details(item: Entry) {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            b.setView(root)
+            root.addView(
+                promptFooter(
+                    ctx,
+                    ButtonPrompts.forDetails(
+                        isSuspended = session != null,
+                        hasEmulatorOption = system.hasPlayers(),
+                    ),
+                    scale,
+                ),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            root
         }
+
     val scale = panelScale(dialog.context)
-    boundWindow(dialog, px(1500, scale), px(980, scale))
     if (thumbViews.isNotEmpty()) {
         val thumbMax = px(320, scale).coerceIn(192, 360)
         host.loader.execute {
@@ -369,39 +423,84 @@ internal fun PanelWindow.details(item: Entry) {
 }
 
 private fun PanelWindow.badges(game: Entry, progress: String) {
-    val list =
-        showDialog(stackOnTop = true) { b ->
-            b.setTitle(game.title + "    " + progress)
-                .setMessage("Getting achievements…")
-                .setPositiveButton("Done", null)
+    lateinit var messageView: TextView
+    lateinit var scroll: ScrollView
+    lateinit var doneButton: Button
+    val sheet =
+        showSheet(style = SheetStyle.FULL_SHEET, stackOnTop = true) { ctx, dialog ->
+            val scale = panelScale(ctx)
+            val root = column(ctx).apply { accessibilityPaneTitle = "${game.title} achievements" }
+            val header =
+                text("${game.title}    $progress", panelText(ctx, 46, scale), colors.ink, type.heavy, ctx).apply {
+                    isAccessibilityHeading = true
+                    setPadding(px(36, scale), px(26, scale), px(36, scale), px(18, scale))
+                }
+            root.addView(header)
+            root.addView(sheetDivider(ctx, scale))
+
+            messageView =
+                text("Getting achievements…", panelText(ctx, 35, scale), colors.ink, type.regular, ctx).apply {
+                    setPadding(px(36, scale), px(22, scale), px(36, scale), px(22, scale))
+                }
+            scroll =
+                ScrollView(ctx).apply {
+                    addView(messageView)
+                    isFocusable = false
+                    setDefaultFocusHighlightEnabled(false)
+                    isVerticalScrollBarEnabled = true
+                }
+            root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            root.addView(sheetDivider(ctx, scale))
+
+            val bar =
+                LinearLayout(ctx).apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    setPadding(px(26, scale), px(16, scale), px(26, scale), px(8, scale))
+                }
+            doneButton = sheetButton(ctx, "Done", colors.buttonPrimary, scale) { dialog.dismiss() }
+            bar.addView(doneButton)
+            root.addView(bar)
+            root.addView(
+                promptFooter(
+                    ctx,
+                    listOf(
+                        PromptItem(PromptButton.DPAD_UD, "Scroll"),
+                        PromptItem(PromptButton.CANCEL, "Close"),
+                    ),
+                    scale,
+                ),
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            root
         }
-    val scale = uiScale(list.context)
-    boundWindow(list, px(1440, scale), px(932, scale))
+    val scale = panelScale(sheet.context)
     val scrollStep = px(180, scale)
-    list.setOnKeyListener { _, code, event ->
+    doneButton.post { if (sheet.isShowing) doneButton.requestFocusFromTouch() }
+    sheet.setOnKeyListener { _, code, event ->
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP,
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    val scroller =
-                        findScrollView(list.findViewById<TextView>(android.R.id.message))
                     val dy = if (code == KeyEvent.KEYCODE_DPAD_UP) -scrollStep else scrollStep
                     if (ValueAnimator.areAnimatorsEnabled()) {
-                        scroller?.smoothScrollBy(0, dy)
+                        scroll.smoothScrollBy(0, dy)
                     } else {
-                        scroller?.scrollBy(0, dy)
+                        scroll.scrollBy(0, dy)
                     }
                 }
                 true
             }
-            else -> handle(list, code, event)
+            else -> handle(sheet, code, event)
         }
     }
     host.achievements.list(
         game,
         { rows ->
-            if (!list.isShowing) return@list
-            list.setMessage(badgeLabels(rows, colors))
+            if (!sheet.isShowing) return@list
+            messageView.text = badgeLabels(rows, colors)
         },
     )
 }

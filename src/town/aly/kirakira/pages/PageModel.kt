@@ -26,6 +26,7 @@ internal interface PageModel {
     val lightTheme: Palette.Theme
     val darkTheme: Palette.Theme
     val buttons: ControllerButtons
+    val buttonStyle: ButtonStyle
     val reading: Boolean
     val updateStatus: String
     val appVersion: String?
