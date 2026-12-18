@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.animation.ValueAnimator
 import android.content.*
+import android.database.ContentObserver
 import android.graphics.*
 import android.net.Uri
 import android.provider.Settings
@@ -34,10 +35,23 @@ class Panels(private val home: Home) : PanelWindow(home) {
     private val stack = SheetStack<ConsoleSheet>()
     private var switcher: ConsoleSheet? = null
     private var refreshSwitcher: (() -> Unit)? = null
+    private var quickDialog: ConsoleSheet? = null
+    private var quickCloseKeyDown = false
+    private var refreshQuick: (() -> Unit)? = null
 
     fun sessionsChanged() {
         refreshSwitcher?.invoke()
     }
+
+    fun hardwareChanged() {
+        refreshQuick?.invoke()
+    }
+
+    fun connectionChanged() {
+        refreshQuick?.invoke()
+    }
+
+    fun isQuickControlsOpen(): Boolean = quickDialog?.isShowing == true
 
     fun open(): Boolean = stack.all().any { it.isShowing }
 
@@ -137,6 +151,28 @@ class Panels(private val home: Home) : PanelWindow(home) {
     }
 
     override fun handle(sheet: ConsoleSheet, code: Int, event: KeyEvent): Boolean {
+        if (
+            sheet === quickDialog &&
+                (code == KeyEvent.KEYCODE_VOLUME_UP ||
+                    code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                    code == KeyEvent.KEYCODE_VOLUME_MUTE)
+        ) {
+            return home.hardware.handleVolumeKey(code, event.action)
+        }
+        if (
+            sheet === quickDialog &&
+                (code == KeyEvent.KEYCODE_SETTINGS || code == KeyEvent.KEYCODE_GUIDE)
+        ) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) quickCloseKeyDown = true
+                KeyEvent.ACTION_UP -> {
+                    val shouldDismiss = quickCloseKeyDown
+                    quickCloseKeyDown = false
+                    if (shouldDismiss) sheet.dismiss()
+                }
+            }
+            return true
+        }
         if (
             home.isConfirm(code) &&
                 code != KeyEvent.KEYCODE_DPAD_CENTER &&
@@ -1582,5 +1618,207 @@ class Panels(private val home: Home) : PanelWindow(home) {
             Choice("arrows-clockwise", "Rescan library", home::rescanLibrary)
         )
         choices("ROM folders", options)
+    }
+
+    fun quickControls() {
+        if (isQuickControlsOpen()) {
+            quickDialog?.dismiss()
+            return
+        }
+        home.hardware.dismissHud()
+        home.hardware.refresh()
+        quickCloseKeyDown = false
+        var brightnessPercent = home.hardware.currentBrightnessPercent()
+        var queuedBrightness = -1
+        lateinit var sheet: QuickControlsSheet
+        lateinit var dialog: ConsoleSheet
+
+        fun snapshot(): QuickControls.State =
+            QuickControls.State(
+                hardware = home.hardwareStatus,
+                network = home.networkStatus,
+                brightnessPercent = brightnessPercent,
+                linkedBrightness = CompanionLight.linked(home),
+                canWriteBrightness = Settings.System.canWrite(home),
+                hasSecondDisplay = home.hasSecondDisplay(),
+                hasPhysicalSecondDisplay = home.hasPhysicalSecondDisplay(),
+                singleScreen = home.singleScreen,
+                swapped = home.isSwapped,
+                enhancedAccess = ShizukuBridge.isReadyCached(),
+                inCompanion = false,
+            )
+
+        val brightnessObserver =
+            object : ContentObserver(home.main) {
+                override fun onChange(selfChange: Boolean) {
+                    if (quickDialog !== dialog || !dialog.isShowing) return
+                    if (queuedBrightness < 0) {
+                        brightnessPercent = home.hardware.currentBrightnessPercent()
+                    }
+                    sheet.update(snapshot())
+                }
+            }
+
+        val pendingBrightness = Runnable {
+            val target = queuedBrightness
+            queuedBrightness = -1
+            if (target >= 0) {
+                home.hardware.applyBrightnessPercent(target)
+            }
+        }
+
+        dialog =
+            showSheet(
+                style = SheetStyle.SLIDE_OVER,
+                onDismiss = {
+                    queuedBrightness = -1
+                    home.main.removeCallbacks(pendingBrightness)
+                    try {
+                        home.contentResolver.unregisterContentObserver(brightnessObserver)
+                    } catch (_: RuntimeException) {}
+                    if (quickDialog === dialog) {
+                        quickDialog = null
+                        quickCloseKeyDown = false
+                        refreshQuick = null
+                    }
+                },
+            ) { ctx, hostSheet ->
+                val scale = panelScale(ctx)
+                sheet =
+                    QuickControlsSheet(
+                        ctx = ctx,
+                        hostContext = home,
+                        colors = colors,
+                        type = type,
+                        scale = scale,
+                        focusableForController = true,
+                        buttons = home.buttons,
+                        callbacks =
+                            object : QuickControlsSheet.Callbacks {
+                                override fun onVolumePercent(percent: Int) {
+                                    home.hardware.setVolumePercent(percent)
+                                    sheet.update(snapshot())
+                                }
+
+                                override fun onVolumeStep(delta: Int) {
+                                    home.hardware.stepVolume(delta)
+                                    sheet.update(snapshot())
+                                }
+
+                                override fun onToggleMute() {
+                                    home.hardware.toggleMute()
+                                    sheet.update(snapshot())
+                                }
+
+                                override fun onBrightnessPercent(percent: Int, finished: Boolean) {
+                                    val clamped = percent.coerceIn(ScreenLevels.MIN_PERCENT, 100)
+                                    brightnessPercent = clamped
+                                    home.main.removeCallbacks(pendingBrightness)
+                                    if (finished) {
+                                        queuedBrightness = -1
+                                        home.hardware.applyBrightnessPercent(clamped)
+                                    } else {
+                                        queuedBrightness = clamped
+                                        home.main.postDelayed(pendingBrightness, 50L)
+                                    }
+                                    sheet.update(snapshot())
+                                }
+
+                                override fun onBrightnessStep(deltaSteps: Int) {
+                                    val next = QuickControls.stepBrightness(brightnessPercent, deltaSteps)
+                                    brightnessPercent = next
+                                    queuedBrightness = -1
+                                    home.main.removeCallbacks(pendingBrightness)
+                                    home.hardware.applyBrightnessPercent(next)
+                                    sheet.update(snapshot())
+                                }
+
+                                override fun onToggleBrightnessLink() {
+                                    CompanionLight.toggle(home)
+                                    if (queuedBrightness < 0) {
+                                        brightnessPercent = home.hardware.currentBrightnessPercent()
+                                    }
+                                    sheet.update(snapshot())
+                                }
+
+                                override fun onAction(action: QuickControls.Action) {
+                                    when (action) {
+                                        QuickControls.Action.WIFI -> {
+                                            hostSheet.dismiss()
+                                            QuickControls.openWifiPanel(home, home::message)
+                                        }
+                                        QuickControls.Action.BLUETOOTH -> {
+                                            hostSheet.dismiss()
+                                            QuickControls.openBluetoothSettings(home, home::message)
+                                        }
+                                        QuickControls.Action.SWAP_SCREENS -> {
+                                            hostSheet.dismiss()
+                                            home.swap()
+                                            home.main.post(::quickControls)
+                                        }
+                                        QuickControls.Action.DUAL_SCREEN -> {
+                                            hostSheet.dismiss()
+                                            home.setSingleScreen(!home.singleScreen)
+                                            home.main.post(::quickControls)
+                                        }
+                                        QuickControls.Action.SCREENSHOT,
+                                        QuickControls.Action.SLEEP -> {
+                                            hostSheet.dismiss()
+                                            home.hardware.runPrivilegedAction(action)
+                                        }
+                                        QuickControls.Action.BLANK_LOWER -> Unit
+                                    }
+                                }
+                            },
+                    )
+                val root = column(ctx).apply { accessibilityPaneTitle = "Quick controls" }
+                root.addView(
+                    sheet.build(snapshot()),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+                root.addView(sheetDivider(ctx, scale))
+                root.addView(
+                    promptFooter(
+                        ctx,
+                        listOf(
+                            PromptItem(PromptButton.CONFIRM, "Toggle / Open"),
+                            PromptItem(PromptButton.CANCEL, "Close"),
+                        ),
+                        scale,
+                    ),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                root
+            }
+
+        quickDialog = dialog
+        refreshQuick = {
+            if (dialog.isShowing) {
+                if (queuedBrightness < 0) {
+                    brightnessPercent = home.hardware.currentBrightnessPercent()
+                }
+                sheet.update(snapshot())
+            }
+        }
+        try {
+            home.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
+                false,
+                brightnessObserver,
+            )
+        } catch (_: RuntimeException) {}
+        dialog.setOnKeyListener { _, code, event ->
+            sheet.handleControllerKey(code, event) || handle(dialog, code, event)
+        }
+        sheet.initialFocusView.post {
+            if (dialog.isShowing) sheet.focusInitial()
+        }
     }
 }

@@ -3,10 +3,16 @@ package town.aly.kirakira
 import android.app.*
 import android.content.*
 import android.graphics.*
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.*
+import android.provider.Settings
 import android.view.*
 import android.widget.*
 import java.lang.ref.WeakReference
+import java.util.concurrent.RejectedExecutionException
 import kotlin.math.roundToInt
 import town.aly.kirakira.Companion as GameCompanion
 
@@ -30,6 +36,11 @@ class Companion : Activity() {
     private var trackerId = 0L
     private var suppressFinishOnDestroy = false
     private var infoOverlay: FrameLayout? = null
+    private var quickOverlay: FrameLayout? = null
+    private var quickSheet: QuickControlsSheet? = null
+    private var quickNetwork: NetworkStatus = NetworkStatus.Offline
+    private var quickDefaultNetwork: Network? = null
+    private var quickNetworkRegistered = false
     private var infoTab: CompanionManual.Tab = CompanionManual.Tab.INFO
     private var manualSession: ManualSession? = null
     private var manualPageView: ManualPageView? = null
@@ -39,6 +50,31 @@ class Companion : Activity() {
     private var manualZoomButton: Button? = null
     private var manualPageLabel: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
+    internal lateinit var hardwareMonitor: HardwareStatusMonitor
+    internal var hardwareStatus = HardwareStatus()
+        private set
+
+    private val quickNetworkCallback =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(net: Network, caps: NetworkCapabilities) {
+                if (quickOverlay == null) return
+                quickDefaultNetwork = net
+                val next = NetworkStatus.from(caps)
+                if (next != quickNetwork) {
+                    quickNetwork = next
+                    refreshQuickControls()
+                }
+            }
+
+            override fun onLost(net: Network) {
+                if (quickOverlay == null || net != quickDefaultNetwork) return
+                quickDefaultNetwork = null
+                if (quickNetwork != NetworkStatus.Offline) {
+                    quickNetwork = NetworkStatus.Offline
+                    refreshQuickControls()
+                }
+            }
+        }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -61,6 +97,8 @@ class Companion : Activity() {
         trackerId = intent.getLongExtra("trackerId", 0L)
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         window.setBackgroundDrawable(null)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        hardwareMonitor = HardwareStatusMonitor(this, handler, ::onHardwareChanged)
         light = CompanionLight(this)
         root = FrameLayout(this)
         setContentView(root)
@@ -162,6 +200,10 @@ class Companion : Activity() {
             return
         }
         visible = true
+        hardwareStatus = hardwareMonitor.start()
+        if (quickOverlay != null) {
+            startQuickNetworkMonitor()
+        }
         light.start()
         if (
             infoOverlay != null &&
@@ -214,6 +256,10 @@ class Companion : Activity() {
         closeManualSession()
         dismissFavorite()
         dismissQuit()
+        if (::hardwareMonitor.isInitialized) {
+            hardwareMonitor.stop()
+        }
+        stopQuickNetworkMonitor()
         if (::light.isInitialized) {
             light.stop()
         }
@@ -233,6 +279,8 @@ class Companion : Activity() {
         badgeScroll = null
         list = null
         infoOverlay = null
+        quickOverlay = null
+        quickSheet = null
         clearManualViews()
         if (::view.isInitialized) {
             view.banner = null
@@ -248,6 +296,16 @@ class Companion : Activity() {
 
     fun controlsChanged() {
         if (::view.isInitialized) {
+            view.controlsChanged()
+        }
+        refreshQuickControls()
+    }
+
+    private fun onHardwareChanged(next: HardwareStatus) {
+        hardwareStatus = next
+        refreshQuickControls()
+        if (::view.isInitialized) {
+            view.invalidateStatus()
             view.controlsChanged()
         }
     }
@@ -307,6 +365,7 @@ class Companion : Activity() {
         val overlayVisibility = if (sleeping) View.GONE else View.VISIBLE
         badgeScroll?.visibility = overlayVisibility
         infoOverlay?.visibility = overlayVisibility
+        quickOverlay?.visibility = overlayVisibility
         light.apply()
         handler.removeCallbacks(tick)
         if (!sleeping) {
@@ -323,6 +382,7 @@ class Companion : Activity() {
             infoOpen = infoOverlay != null,
             drawerOpen = view.drawer != null,
             promptOpen = promptOpen(),
+            quickOpen = quickOverlay != null,
         )
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -358,6 +418,7 @@ class Companion : Activity() {
             return
         }
         closeInfo()
+        closeQuickControls()
         view.closeDrawerImmediate()
         val scroll = ScrollView(this).apply {
             isFocusable = false
@@ -429,6 +490,7 @@ class Companion : Activity() {
 
     private fun openInfo(tab: CompanionManual.Tab) {
         closeBadges()
+        closeQuickControls()
         view.closeDrawerImmediate()
         val resolved =
             if (tab == CompanionManual.Tab.MANUAL && CompanionManual.hasManual(item)) {
@@ -471,12 +533,224 @@ class Companion : Activity() {
     }
 
     fun onPanelResized() {
-        val container = infoOverlay ?: return
-        val params =
-            (container.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(-1, -1)
+        infoOverlay?.let { container ->
+            val params =
+                (container.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(-1, -1)
+            params.setMargins(0, px(132), 0, 0)
+            container.layoutParams = params
+            renderInfoContent()
+        }
+        quickOverlay?.let { container ->
+            val params =
+                (container.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(-1, -1)
+            params.setMargins(0, px(132), 0, 0)
+            container.layoutParams = params
+            renderQuickControlsContent()
+        }
+    }
+
+    fun toggleQuickControls() {
+        if (quickOverlay != null) {
+            closeQuickControls()
+        } else {
+            openQuickControls()
+        }
+    }
+
+    fun closeQuickControls() {
+        val overlay = quickOverlay ?: return
+        stopQuickNetworkMonitor()
+        root.removeView(overlay)
+        quickOverlay = null
+        quickSheet = null
+        view.quickOpen = false
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    private fun startQuickNetworkMonitor() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        try {
+            val active = cm?.activeNetwork
+            quickDefaultNetwork = active
+            quickNetwork = NetworkStatus.from(cm?.getNetworkCapabilities(active))
+            if (!quickNetworkRegistered && cm != null) {
+                cm.registerDefaultNetworkCallback(quickNetworkCallback, handler)
+                quickNetworkRegistered = true
+            }
+        } catch (_: RuntimeException) {
+            quickDefaultNetwork = null
+            quickNetwork = NetworkStatus.Offline
+        }
+    }
+
+    private fun stopQuickNetworkMonitor() {
+        if (!quickNetworkRegistered) return
+        quickNetworkRegistered = false
+        quickDefaultNetwork = null
+        try {
+            getSystemService(ConnectivityManager::class.java)
+                ?.unregisterNetworkCallback(quickNetworkCallback)
+        } catch (_: RuntimeException) {}
+    }
+
+    private fun openQuickControls() {
+        closeBadges()
+        closeInfo()
+        view.closeDrawerImmediate()
+        hardwareStatus = hardwareMonitor.refresh()
+        startQuickNetworkMonitor()
+        val container =
+            FrameLayout(this).apply {
+                isClickable = true
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
+        quickOverlay = container
+        val params = FrameLayout.LayoutParams(-1, -1)
         params.setMargins(0, px(132), 0, 0)
-        container.layoutParams = params
-        renderInfoContent()
+        root.addView(container, params)
+        view.quickOpen = true
+        renderQuickControlsContent()
+        controlsChanged()
+        if (visible) light.touch(true)
+    }
+
+    private fun quickControlsState(): QuickControls.State {
+        val levelPercent =
+            (light.levels.level() * 100f).roundToInt().coerceIn(ScreenLevels.MIN_PERCENT, 100)
+        return QuickControls.State(
+            hardware = hardwareStatus,
+            network = quickNetwork,
+            brightnessPercent = levelPercent,
+            linkedBrightness = light.levels.linked(),
+            canWriteBrightness = Settings.System.canWrite(this),
+            hasSecondDisplay = true,
+            hasPhysicalSecondDisplay = true,
+            singleScreen = false,
+            swapped = false,
+            enhancedAccess = ShizukuBridge.isReadyCached(),
+            inCompanion = true,
+        )
+    }
+
+    private fun refreshQuickControls() {
+        val sheet = quickSheet ?: return
+        if (quickOverlay == null) return
+        sheet.update(quickControlsState())
+    }
+
+    private fun renderQuickControlsContent() {
+        val container = quickOverlay ?: return
+        container.removeAllViews()
+        val sheet =
+            QuickControlsSheet(
+                ctx = this,
+                hostContext = this,
+                colors = view.colors,
+                type = view.draw,
+                scale = view.panel.scale,
+                focusableForController = false,
+                buttons = ControllerButtons.forSwap(home.prefs.getBoolean("swapAB", false)),
+                callbacks =
+                    object : QuickControlsSheet.Callbacks {
+                        override fun onVolumePercent(percent: Int) {
+                            hardwareMonitor.setVolumePercent(percent)
+                            refreshQuickControls()
+                        }
+
+                        override fun onVolumeStep(delta: Int) {
+                            hardwareMonitor.stepVolume(delta)
+                            refreshQuickControls()
+                        }
+
+                        override fun onToggleMute() {
+                            hardwareMonitor.toggleMute()
+                            refreshQuickControls()
+                        }
+
+                        override fun onBrightnessPercent(percent: Int, finished: Boolean) {
+                            light.slide(percent / 100f)
+                            if (finished) {
+                                light.finishSlide()
+                                light.touch(true)
+                            }
+                            refreshQuickControls()
+                        }
+
+                        override fun onBrightnessStep(deltaSteps: Int) {
+                            val current =
+                                (light.levels.level() * 100f)
+                                    .roundToInt()
+                                    .coerceIn(ScreenLevels.MIN_PERCENT, 100)
+                            val next = QuickControls.stepBrightness(current, deltaSteps)
+                            light.slide(next / 100f)
+                            light.finishSlide()
+                            light.touch(true)
+                            refreshQuickControls()
+                        }
+
+                        override fun onToggleBrightnessLink() {
+                            light.toggle()
+                            refreshQuickControls()
+                        }
+
+                        override fun onAction(action: QuickControls.Action) {
+                            when (action) {
+                                QuickControls.Action.WIFI ->
+                                    QuickControls.openWifiPanel(this@Companion) { text ->
+                                        Toast.makeText(this@Companion, text, Toast.LENGTH_SHORT).show()
+                                    }
+                                QuickControls.Action.BLUETOOTH ->
+                                    QuickControls.openBluetoothSettings(this@Companion) { text ->
+                                        Toast.makeText(this@Companion, text, Toast.LENGTH_SHORT).show()
+                                    }
+                                QuickControls.Action.BLANK_LOWER -> {
+                                    closeQuickControls()
+                                    toggleBlack()
+                                }
+                                QuickControls.Action.SCREENSHOT -> runPrivilegedCompanionAction(action)
+                                QuickControls.Action.SLEEP -> {
+                                    closeQuickControls()
+                                    runPrivilegedCompanionAction(action)
+                                }
+                                QuickControls.Action.SWAP_SCREENS,
+                                QuickControls.Action.DUAL_SCREEN -> Unit
+                            }
+                        }
+                    },
+            )
+        quickSheet = sheet
+        val side = (view.panel.inset * view.panel.scale).roundToInt()
+        val params = FrameLayout.LayoutParams(-1, -1).apply { setMargins(side, 0, side, 0) }
+        container.addView(sheet.build(quickControlsState()), params)
+    }
+
+    private fun runPrivilegedCompanionAction(action: QuickControls.Action) {
+        if (!ShizukuBridge.isReadyCached()) return
+        try {
+            home.loader.execute {
+                val ok =
+                    when (action) {
+                        QuickControls.Action.SCREENSHOT -> ShizukuBridge.takeScreenshot()
+                        QuickControls.Action.SLEEP -> ShizukuBridge.sleepDevice()
+                        else -> false
+                    }
+                if (!ok) {
+                    handler.post {
+                        if (!isDestroyed && !isFinishing) {
+                            val msg =
+                                if (action == QuickControls.Action.SCREENSHOT) {
+                                    "Could not capture screenshot."
+                                } else {
+                                    "Could not put device to sleep."
+                                }
+                            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        } catch (_: RejectedExecutionException) {}
     }
 
     private fun renderInfoContent() {
@@ -1157,7 +1431,8 @@ class Companion : Activity() {
             infoOpen: Boolean,
             drawerOpen: Boolean,
             promptOpen: Boolean,
-        ): Boolean = badgesOpen || infoOpen || drawerOpen || promptOpen
+            quickOpen: Boolean = false,
+        ): Boolean = badgesOpen || infoOpen || drawerOpen || promptOpen || quickOpen
 
         // The activity is private and only makes sense while its launching Home still exists.
         // An intent restored after process death must never resurrect a previous game.

@@ -29,8 +29,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     var glass: Bitmap? = null
     var drawer: AppDrawer? = null
     private val clip = Path()
+    private val statusIconPath = Path()
     var badgesOpen = false
     var infoOpen = false
+    var quickOpen = false
     var infoTab = CompanionManual.Tab.INFO
     private var slider = false
         set(value) {
@@ -83,6 +85,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         HOME,
         APPS,
         LINK,
+        QUICK,
         INFO,
         SUN,
         MOON,
@@ -243,7 +246,12 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         c.restore()
     }
 
-    private fun statusText(): String {
+    internal fun invalidateStatus() {
+        statusMinute = Long.MIN_VALUE
+        statusAt = Long.MIN_VALUE
+    }
+
+    private fun statusTime(): String {
         val wall = System.currentTimeMillis()
         val minute = wall / 60_000L
         val now = SystemClock.uptimeMillis()
@@ -252,16 +260,25 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         }
         statusMinute = minute
         statusAt = now
-        val time = DateFormat.getTimeFormat(context).format(Date(wall))
-        val level =
-            try {
-                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-            } catch (_: RuntimeException) {
-                -1
-            }
-        statusText = formatStatus(time, level)
+        statusText = DateFormat.getTimeFormat(context).format(Date(wall))
         return statusText
     }
+
+    private fun currentHardware(): HardwareStatus {
+        val hw = activity.hardwareStatus
+        if (hw.hasBattery) return hw
+        val level =
+            try {
+                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    ?: HardwareStatus.UNKNOWN_BATTERY
+            } catch (_: RuntimeException) {
+                HardwareStatus.UNKNOWN_BATTERY
+            }
+        return if (level in 0..100) hw.copy(battery = level) else hw
+    }
+
+    private fun statusLabel(hw: HardwareStatus): String =
+        formatStatus(statusTime(), hw.battery)
 
     override fun getAccessibilityNodeProvider(): CanvasAccess = access
 
@@ -279,6 +296,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val hasManual = CompanionManual.hasManual(item)
         val linked = activity.light.levels.linked()
         val infoLabel = CompanionManual.buttonLabel(item)
+        val quickLabel = formatQuickControlsAccessibility(statusTime(), currentHardware())
         val controls =
             headerControls(
                 sleeping = activity.sleeping(),
@@ -291,8 +309,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 itemTitle = item.title,
                 infoButtonLabel = infoLabel,
                 panelHeight = panel.height,
+                quickOpen = quickOpen,
+                quickControlsLabel = quickLabel,
             )
-        if (activity.sleeping() || infoOpen || badgesOpen) {
+        if (activity.sleeping() || infoOpen || badgesOpen || quickOpen) {
             emitHeaderControls(out, controls)
             return
         }
@@ -395,10 +415,15 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         } else if (drawer != null && drawerY.position == drawerHeight && !pulling) {
             closeDrawer()
         }
-        if (item.rom == null || banner == null || badgesOpen || infoOpen) {
+        if (item.rom == null || banner == null || badgesOpen || infoOpen || quickOpen) {
             draw.bitmap(c, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
         }
-        if (infoOpen) {
+        if (quickOpen) {
+            drawHinge(c)
+            draw.glyph(c, "sliders-horizontal", 94f, 64f, 54f, colors.accentInk)
+            draw.fit(c, "Quick controls", 153f, 79f, 44f, 926f, colors.ink, LEFT)
+            draw.glyph(c, "x-bold", 1180f, 64f, 54f, colors.muted)
+        } else if (infoOpen) {
             drawHinge(c)
             val hasManual = CompanionManual.hasManual(item)
             draw.glyph(c, "question", 94f, 64f, 56f, 0xff7ac1ff.toInt())
@@ -510,10 +535,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         if (!slider) {
             draw.glyph(c, "squares-four-fill", 309f, 64f, 63f, 0xffb28cff.toInt())
             draw.label(c, "Apps", 362f, 78f, 40f, colors.ink, draw.bold, LEFT)
-            val status = statusText()
-            if (status.isNotEmpty()) {
-                draw.fit(c, status, 624f, 75f, 32f, 270f, colors.muted, CENTER)
-            }
+            drawStatusPill(c, currentHardware())
             draw.glyph(c, "question", 842f, 64f, 60f, 0xff7ac1ff.toInt())
             if (CompanionManual.hasManual(item)) {
                 c.drawCircle(869f, 40f, 9.5f, draw.fill(colors.canvas))
@@ -533,6 +555,48 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         )
         draw.label(c, if (linked) "Both" else "Lower", 342f, 77f, 36f, colors.ink, draw.bold, LEFT)
 
+    }
+
+    private fun drawStatusPill(c: Canvas, hw: HardwareStatus) {
+        val l = 484f
+        val r = 766f
+        val t = 24f
+        val b = 104f
+        val cy = 64f
+        draw.box(c, l, t, r, b, 40f, colors.buttonSecondary)
+        draw.edge(c, l, t, r, b, 40f, colors.hairline, 2f)
+        draw.glyph(c, "sliders-horizontal", l + 30f, cy, 32f, colors.accentInk)
+        var rightEdge = r - 18f
+        if (hw.hasExternalController) {
+            rightEdge -= 16f
+            draw.glyph(c, "game-controller-fill", rightEdge, cy, 28f, colors.accentInk)
+            rightEdge -= 18f
+        }
+        if (hw.bluetoothAudio) {
+            rightEdge -= 12f
+            StatusBar.drawBluetoothIcon(c, rightEdge, cy, 0.72f, colors.blue, draw, statusIconPath)
+            rightEdge -= 14f
+        }
+        if (hw.muted) {
+            rightEdge -= 14f
+            val muteTint = colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
+            StatusBar.drawMutedSpeaker(c, rightEdge, cy, 0.72f, muteTint, draw, statusIconPath)
+            rightEdge -= 16f
+        }
+        if (hw.charging) {
+            rightEdge -= 10f
+            StatusBar.drawChargingBolt(c, rightEdge, cy, 0.72f, colors, draw, statusIconPath)
+            rightEdge -= 12f
+        }
+        val textLeft = l + 54f
+        val textWidth = (rightEdge - textLeft).coerceAtLeast(60f)
+        val status = statusLabel(hw)
+        if (status.isNotEmpty()) {
+            val tint =
+                if (hw.charging) colors.color(0xff00b36b.toInt(), 0xff36e89b.toInt())
+                else colors.ink
+            draw.fit(c, status, (textLeft + rightEdge) / 2f, 74f, 29f, textWidth, tint, CENTER)
+        }
     }
 
     private fun glass(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float) {
@@ -635,10 +699,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private fun hit(x: Float, y: Float): Target {
         if (activity.sleeping()) return Target.WAKE
         val hasManual = CompanionManual.hasManual(item)
-        if (infoOpen || badgesOpen) {
-            return headerTarget(x, y, badgesOpen, slider, infoOpen, hasManual)
+        if (infoOpen || badgesOpen || quickOpen) {
+            return headerTarget(x, y, badgesOpen, slider, infoOpen, hasManual, quickOpen)
         }
-        val header = headerTarget(x, y, false, slider, false, hasManual)
+        val header = headerTarget(x, y, false, slider, false, hasManual, false)
         if (header !== Target.NONE) return header
         if (tray.hit(x, y) >= 0) return Target.PIN
         if (y > 673 + extra && y < 790 + extra && x >= trophyLeft && x < trophyLeft + 620)
@@ -672,6 +736,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         slider = false
         activity.closeBadges()
         activity.closeInfo()
+        activity.closeQuickControls()
         drawer = AppDrawer(this, activity, extra)
         drawerY.settle(0f, SystemClock.uptimeMillis())
     }
@@ -709,6 +774,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             Target.HOME -> activity.goHome(null)
             Target.APPS -> openDrawer()
             Target.LINK -> activity.light.toggle()
+            Target.QUICK -> {
+                slider = false
+                activity.toggleQuickControls()
+            }
             Target.INFO -> {
                 slider = false
                 activity.toggleInfo()
@@ -721,7 +790,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             }
             Target.CLOSE -> {
                 slider = false
-                if (infoOpen) {
+                if (quickOpen) {
+                    activity.closeQuickControls()
+                } else if (infoOpen) {
                     activity.closeInfo()
                 } else if (badgesOpen) {
                     activity.closeBadges()
@@ -766,6 +837,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 !activity.sleeping() &&
                 !badgesOpen &&
                 !infoOpen &&
+                !quickOpen &&
                 (drawer != null || drag.startY > 135 && drag.dy < 0)
         ) {
             cancelHoldCue()
@@ -812,7 +884,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 startHoldCue(
                     if (down === Target.PIN && pinHit >= 0) home.browser.shortcutAt(pinHit) else null
                 )
-                if (down === Target.HOME && !activity.sleeping() && !badgesOpen && !infoOpen) {
+                if (down === Target.HOME && !activity.sleeping() && !badgesOpen && !infoOpen && !quickOpen) {
                     postDelayed(holdHome, TouchDrag.holdTimeout)
                 }
             }
@@ -879,10 +951,35 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             itemTitle: String,
             infoButtonLabel: String,
             panelHeight: Float,
+            quickOpen: Boolean = false,
+            quickControlsLabel: String = "Quick controls",
         ): List<HeaderControl> {
             if (sleeping) {
                 return listOf(
                     HeaderControl("wake", "Wake lower screen", 0f, 0f, 1280f, panelHeight, Target.WAKE)
+                )
+            }
+            if (quickOpen) {
+                return listOf(
+                    HeaderControl(
+                        "quickTitle",
+                        "Quick controls",
+                        0f,
+                        0f,
+                        1060f,
+                        145f,
+                        Target.NONE,
+                        heading = true,
+                    ),
+                    HeaderControl(
+                        "closeQuick",
+                        "Close quick controls",
+                        1060f,
+                        0f,
+                        1280f,
+                        145f,
+                        Target.CLOSE,
+                    ),
                 )
             }
             if (infoOpen) {
@@ -979,6 +1076,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 )
             } else {
                 out.add(HeaderControl("apps", "Apps", 211f, 0f, 478f, 135f, Target.APPS))
+                out.add(HeaderControl("quick", quickControlsLabel, 478f, 0f, 772f, 135f, Target.QUICK))
                 out.add(HeaderControl("info", infoButtonLabel, 772f, 0f, 912f, 135f, Target.INFO))
             }
             out.add(
@@ -1003,7 +1101,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             sliderOpen: Boolean,
             infoOpen: Boolean = false,
             hasManual: Boolean = false,
+            quickOpen: Boolean = false,
         ): Target {
+            if (quickOpen) return if (y < 145f && x > 1060f) Target.CLOSE else Target.NONE
             if (infoOpen) {
                 if (y >= 145f) return Target.NONE
                 if (x > 1060f) return Target.CLOSE
@@ -1019,6 +1119,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                 if (x > 1069f) return Target.MOON
                 if (x >= 912f) return Target.SUN
                 if (!sliderOpen && x >= 772f) return Target.INFO
+                if (!sliderOpen && x >= 478f) return Target.QUICK
                 if (x < 478f) return if (sliderOpen) Target.LINK else Target.APPS
             }
             return Target.NONE
@@ -1026,5 +1127,18 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
         internal fun formatStatus(time: String, battery: Int): String =
             if (battery in 0..100) "$time  ·  $battery%" else time
+
+        internal fun formatQuickControlsAccessibility(time: String, hardware: HardwareStatus): String =
+            buildString {
+                append("Quick controls")
+                if (time.isNotEmpty()) append(", ").append(time)
+                if (hardware.battery in 0..100) {
+                    append(", battery ").append(hardware.battery).append(" percent")
+                }
+                if (hardware.charging) append(", charging")
+                for (desc in hardware.badgeDescriptions()) {
+                    append(", ").append(desc)
+                }
+            }
     }
 }

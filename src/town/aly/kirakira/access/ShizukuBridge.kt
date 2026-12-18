@@ -950,6 +950,24 @@ object ShizukuBridge {
         return result.succeeded
     }
 
+    internal fun screenshotCommand(): Array<String> = arrayOf("input", "keyevent", "120")
+
+    internal fun sleepCommand(): Array<String> = arrayOf("input", "keyevent", "223")
+
+    /** Trigger Android's native screenshot capture (KEYCODE_SYSRQ) via Enhanced Access. */
+    fun takeScreenshot(backend: Backend = defaultBackend, timeoutMs: Long = 3500L): Boolean {
+        if (!backend.isReady()) return false
+        val result = backend.runCommand(screenshotCommand(), timeoutMs) ?: return false
+        return result.succeeded
+    }
+
+    /** Put the handheld to sleep (KEYCODE_SLEEP) via Enhanced Access. */
+    fun sleepDevice(backend: Backend = defaultBackend, timeoutMs: Long = 3500L): Boolean {
+        if (!backend.isReady()) return false
+        val result = backend.runCommand(sleepCommand(), timeoutMs) ?: return false
+        return result.succeeded
+    }
+
     /**
      * Query which packages from [candidates] currently have a live OS process for [userId].
      * Returns null if Enhanced Access is unavailable, the probe fails, or output is truncated /

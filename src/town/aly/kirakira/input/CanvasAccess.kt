@@ -80,8 +80,7 @@ class CanvasAccess(
         lateinit var holdLabel: String
         var hold: (() -> Unit)? = null
         var preview: (() -> Unit)? = null
-        lateinit var extraLabel: String
-        var extra: (() -> Unit)? = null
+        val extras = mutableListOf<Pair<String, () -> Unit>>()
         var heading = false
         var checkable = false
         var checked = false
@@ -135,8 +134,7 @@ class CanvasAccess(
         }
 
         fun extra(label: String, action: () -> Unit): Control {
-            extraLabel = label
-            extra = action
+            extras.add(label to action)
             return this
         }
 
@@ -329,8 +327,8 @@ class CanvasAccess(
             info.addAction(AccessibilityAction.ACTION_SELECT)
             info.addAction(AccessibilityAction(PREVIEW, "Preview"))
         }
-        if (c.extra != null) {
-            info.addAction(AccessibilityAction(EXTRA, c.extraLabel))
+        for ((index, entry) in c.extras.withIndex()) {
+            info.addAction(AccessibilityAction(EXTRA_BASE + index, entry.first))
         }
         return info
     }
@@ -398,10 +396,13 @@ class CanvasAccess(
             c.hold?.invoke()
         } else if ((action == ACTION_SELECT || action == PREVIEW) && c.preview != null) {
             c.preview?.invoke()
-        } else if (action == EXTRA && c.extra != null) {
-            c.extra?.invoke()
         } else {
-            return false
+            val extraIndex = extraActionIndex(action, c.extras.size)
+            if (extraIndex >= 0) {
+                c.extras[extraIndex].second.invoke()
+            } else {
+                return false
+            }
         }
         return true
     }
@@ -472,7 +473,12 @@ class CanvasAccess(
         }
 
         // Custom actions use non-framework IDs so services can include them by name in Actions.
-        private const val EXTRA = 0x7f010001
+        internal const val EXTRA_BASE = 0x7f010010
         private const val PREVIEW = 0x7f010002
+
+        internal fun extraActionIndex(actionId: Int, count: Int): Int {
+            val index = actionId - EXTRA_BASE
+            return if (index in 0 until count) index else -1
+        }
     }
 }

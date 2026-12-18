@@ -134,6 +134,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
         status.draw(
             c, width, home.networkStatus, home.date, home.clock, home.battery,
             if (count == 0) "" else count.toString(),
+            hardware = home.hardwareStatus,
         )
     }
 
@@ -247,6 +248,11 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     add(
                         PageItem("folder-simple-plus", "New folder") {
                             leave { home.panels.nameFolder(null, null) }
+                        }
+                    )
+                    add(
+                        PageItem("sliders-horizontal", "Quick controls") {
+                            leave(home.panels::quickControls)
                         }
                     )
                     add(section("gear-six-fill", Page.SETTINGS))

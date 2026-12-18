@@ -513,15 +513,15 @@ object ActivityLogTest {
         for (layout in layouts) {
             val nav = PageNavigation()
             nav.push(Page.MENU, 2)
-            // Pressing Up from row 0 reaches the Settings dock (index 7).
-            nav.move(0, -1, 8, layout)
-            check(nav.index == 7) { "Expected dock index 7, got ${nav.index}" }
+            // Pressing Up from row 0 reaches the Menu dock (Quick controls = 7, Settings = 8).
+            nav.move(0, -1, 9, layout)
+            check(nav.index in 7..8) { "Expected dock index 7 or 8, got ${nav.index}" }
             // Pressing Down from dock wraps back to row 0.
-            nav.move(0, 1, 8, layout)
+            nav.move(0, 1, 9, layout)
             check(nav.index in 0..6) { "Expected tile index after leaving dock, got ${nav.index}" }
             // Focusing Activity log (index 5) and stepping right stays on the same row.
             nav.focus(5)
-            nav.move(1, 0, 8, layout)
+            nav.move(1, 0, 9, layout)
             val expected = if (layout.columns == 6) 0 else 6
             check(nav.index == expected) {
                 "Expected horizontal neighbor $expected for ${layout.columns} cols, got ${nav.index}"

@@ -17,8 +17,8 @@ internal enum class Page(val title: String) {
     val isPalette
         get() = this == LIGHT || this == DARK
 
-    // Menu keeps its final action in the dock.
-    fun tileCount(count: Int) = if (this == MENU) count - 1 else count
+    // Menu keeps its final two actions (Quick controls and Settings) in the dock.
+    fun tileCount(count: Int) = if (this == MENU) maxOf(0, count - 2) else count
 
     val isGrid
         get() = this == SETTINGS || this == MENU
@@ -72,13 +72,27 @@ internal class PageNavigation {
         }
 
         val tiles = current.page.tileCount(count)
+        val dockCount = count - tiles
         val rows = layout.usedRows(tiles)
-        val dock = index == tiles
+        val dock = index >= tiles
         val line = if (dock) rows else index / layout.columns
         if (dy != 0) {
-            val next = Math.floorMod(line + dy, rows + (count - tiles))
-            val from = if (dock) current.previous else index
-            focus(if (next == rows) tiles else layout.nearest(from, next, tiles))
+            val totalRows = rows + if (dockCount > 0) 1 else 0
+            val next = Math.floorMod(line + dy, totalRows)
+            if (next == rows && dockCount > 0) {
+                val col = index % layout.columns
+                val rowSize = layout.rowSize(line, tiles)
+                val target = if (dockCount > 1 && col * 2 >= rowSize) tiles + 1 else tiles
+                current.previous = index
+                current.index = target
+            } else {
+                val from =
+                    if (dock) current.previous.coerceIn(0, maxOf(0, tiles - 1))
+                    else index
+                focus(layout.nearest(from, next, tiles))
+            }
+        } else if (dock && dockCount > 1) {
+            current.index = tiles + Math.floorMod(index - tiles + dx, dockCount)
         } else if (!dock) {
             val first = line * layout.columns
             focus(first + Math.floorMod(index - first + dx, layout.rowSize(line, tiles)))
