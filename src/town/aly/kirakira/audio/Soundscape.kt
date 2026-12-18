@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.Handler
@@ -198,7 +199,9 @@ internal class SoundscapeController(
     private var hasAudioFocus = false
     private var lastSyncedForeground = false
     private var lastSyncedLaunching = false
+    private var lastObservedExternalActive = false
     private var ringerReceiverRegistered = false
+    private var playbackCallbackRegistered = false
 
     private val bgmAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -248,6 +251,25 @@ internal class SoundscapeController(
             }
         }
 
+    private val playbackCallback =
+        object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+                if (closed) return
+                val shouldCheck =
+                    synchronized(workerLock) { workerHandler != null } ||
+                        AmbientBgm.isEnabled(prefs)
+                if (!shouldCheck) return
+                postToWorker {
+                    if (closed || !lastSyncedForeground) return@postToWorker
+                    val externalNow =
+                        isExternalMediaPlaying(audioManager, SystemClock.uptimeMillis())
+                    if (externalNow != lastObservedExternalActive) {
+                        recomputeWorkerTarget()
+                    }
+                }
+            }
+        }
+
     init {
         if (Soundscape.isSfxEnabled(prefs)) {
             ensureSfxLoaded()
@@ -255,15 +277,25 @@ internal class SoundscapeController(
     }
 
     fun onStart() {
-        if (closed || ringerReceiverRegistered) return
-        try {
-            appContext.registerReceiver(
-                ringerReceiver,
-                IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
-            )
-            ringerReceiverRegistered = true
-        } catch (_: RuntimeException) {
-            ringerReceiverRegistered = false
+        if (closed) return
+        if (!ringerReceiverRegistered) {
+            try {
+                appContext.registerReceiver(
+                    ringerReceiver,
+                    IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
+                )
+                ringerReceiverRegistered = true
+            } catch (_: RuntimeException) {
+                ringerReceiverRegistered = false
+            }
+        }
+        if (!playbackCallbackRegistered) {
+            try {
+                audioManager?.registerAudioPlaybackCallback(playbackCallback, null)
+                playbackCallbackRegistered = true
+            } catch (_: RuntimeException) {
+                playbackCallbackRegistered = false
+            }
         }
     }
 
@@ -273,6 +305,12 @@ internal class SoundscapeController(
                 appContext.unregisterReceiver(ringerReceiver)
             } catch (_: RuntimeException) {}
             ringerReceiverRegistered = false
+        }
+        if (playbackCallbackRegistered) {
+            try {
+                audioManager?.unregisterAudioPlaybackCallback(playbackCallback)
+            } catch (_: RuntimeException) {}
+            playbackCallbackRegistered = false
         }
         syncBgm(
             theme = desiredTheme,
@@ -396,8 +434,12 @@ internal class SoundscapeController(
             } catch (_: RuntimeException) {}
             ringerReceiverRegistered = false
         }
-        val pool = soundPool
-        soundPool = null
+        if (playbackCallbackRegistered) {
+            try {
+                audioManager?.unregisterAudioPlaybackCallback(playbackCallback)
+            } catch (_: RuntimeException) {}
+            playbackCallbackRegistered = false
+        }
         val threadToJoin: HandlerThread?
         synchronized(workerLock) {
             val handler = workerHandler
@@ -406,12 +448,16 @@ internal class SoundscapeController(
                 handler.removeCallbacksAndMessages(null)
                 handler.post {
                     releaseBgmPlayerAndFocus()
+                    val pool = soundPool
+                    soundPool = null
                     try {
                         pool?.release()
                     } catch (_: RuntimeException) {}
                     threadToJoin?.quitSafely()
                 }
             } else {
+                val pool = soundPool
+                soundPool = null
                 try {
                     pool?.release()
                 } catch (_: RuntimeException) {}
@@ -438,6 +484,12 @@ internal class SoundscapeController(
                     sfxLoadingStarted = false
                     return@postToWorker
                 }
+            if (closed) {
+                try {
+                    pool.release()
+                } catch (_: RuntimeException) {}
+                return@postToWorker
+            }
             pool.setOnLoadCompleteListener { _, sampleId, status ->
                 if (status == 0 && sampleId != 0) {
                     for (i in 0 until cueCount) {
@@ -462,6 +514,12 @@ internal class SoundscapeController(
                 } catch (e: Exception) {
                     Log.w("KiraKira-Audio", "Could not prepare UI cue ${cue.name}", e)
                 }
+            }
+            if (closed && soundPool === pool) {
+                soundPool = null
+                try {
+                    pool.release()
+                } catch (_: RuntimeException) {}
             }
         }
     }
@@ -609,6 +667,7 @@ internal class SoundscapeController(
         val screenOn = powerManager?.isInteractive != false
         val ringerNormal = am == null || am.ringerMode == AudioManager.RINGER_MODE_NORMAL
         val externalActive = isExternalMediaPlaying(am, SystemClock.uptimeMillis())
+        lastObservedExternalActive = externalActive
         if (lastSyncedForeground && !externalActive && focusState == AmbientBgm.FocusState.LOST) {
             // Re-try audio focus cleanly when returning to unobstructed foreground after external media stops.
             focusState = AmbientBgm.FocusState.NONE
@@ -663,15 +722,15 @@ internal class SoundscapeController(
             true
         } else {
             hasAudioFocus = false
-            focusState = AmbientBgm.FocusState.LOST_TRANSIENT
+            focusState = AmbientBgm.FocusState.NONE
             false
         }
     }
 
     private fun abandonBgmFocus() {
+        focusState = AmbientBgm.FocusState.NONE
         if (!hasAudioFocus) return
         hasAudioFocus = false
-        focusState = AmbientBgm.FocusState.NONE
         try {
             audioManager?.abandonAudioFocusRequest(focusRequest)
         } catch (_: RuntimeException) {}
@@ -715,7 +774,10 @@ internal class SoundscapeController(
     private fun startOrResumeBgmIfNeeded() {
         val handler = workerHandler ?: return
         if (!desiredTarget.shouldPlay) return
-        if (!requestBgmFocus()) return
+        if (!requestBgmFocus()) {
+            if (bgmPlayer != null) pauseBgmPlayer()
+            return
+        }
 
         val existing = bgmPlayer
         val wantedKey = resolveDesiredTrackKey()
@@ -743,20 +805,29 @@ internal class SoundscapeController(
             releaseBgmPlayerOnly()
         }
 
-        val resolved = ensureDesiredTrackFile() ?: return
+        val resolved = ensureDesiredTrackFile()
+        if (resolved == null) {
+            releaseBgmPlayerAndFocus()
+            return
+        }
         val mp = MediaPlayer()
         try {
             mp.setAudioAttributes(bgmAttributes)
             mp.setDataSource(resolved.file.absolutePath)
             mp.isLooping = true
-            mp.setOnErrorListener { _, _, _ ->
+            mp.setOnErrorListener { erroredMp, _, _ ->
                 postToWorker {
+                    if (closed || bgmPlayer !== erroredMp) return@postToWorker
                     if (resolved.isCustom) {
                         failedCustomPath = resolved.file.absolutePath
-                    }
-                    releaseBgmPlayerOnly()
-                    if (resolved.isCustom && desiredTarget.shouldPlay) {
-                        startOrResumeBgmIfNeeded()
+                        releaseBgmPlayerOnly()
+                        if (desiredTarget.shouldPlay) {
+                            startOrResumeBgmIfNeeded()
+                        } else {
+                            abandonBgmFocus()
+                        }
+                    } else {
+                        releaseBgmPlayerAndFocus()
                     }
                 }
                 true
@@ -777,6 +848,8 @@ internal class SoundscapeController(
             if (resolved.isCustom) {
                 failedCustomPath = resolved.file.absolutePath
                 startOrResumeBgmIfNeeded()
+            } else {
+                releaseBgmPlayerAndFocus()
             }
         }
     }

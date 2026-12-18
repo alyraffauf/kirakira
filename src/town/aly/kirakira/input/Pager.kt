@@ -9,6 +9,8 @@ internal fun pageEnd(start: Int, size: Int, count: Int): Int = start + minOf(siz
 open class Pager(val pages: Int, page: Int, val width: Float) {
     var selectedPage = page
         private set
+    var lastStep = 0
+        private set
     private var crossed = 0
     private var offset = 0f
     private var releaseOffset = 0f
@@ -60,6 +62,7 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
     // Commands compose from the requested page even while an earlier turn is still drawing.
     fun settle(step: Int, now: Long) {
         if (!advance(step)) return
+        lastStep = step
         released = now
         // Remove full laps before converting to pixels so large steps retain the visible offset.
         val steps = (step.toLong() - crossed) % pages
@@ -100,6 +103,7 @@ open class Pager(val pages: Int, page: Int, val width: Float) {
 
     fun move(direction: Int): Boolean {
         if (!advance(direction)) return false
+        lastStep = direction
         offset = 0f
         crossed = 0
         releaseOffset = 0f

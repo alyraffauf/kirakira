@@ -248,6 +248,7 @@ object SoundscapeTest {
         check(!Home.isExcludedBackupPref(AmbientBgm.PREF_ENABLED))
         check(!Home.isExcludedBackupPref(AmbientBgm.PREF_CUSTOM_PATH))
         check(!Home.isExcludedBackupPref(AmbientBgm.PREF_CUSTOM_LABEL))
+        check(!Home.isExcludedBackupPref(AmbientBgm.PREF_CUSTOM_SHA256))
 
         fun baseInputs() =
             AmbientBgm.PlaybackInputs(
@@ -273,7 +274,7 @@ object SoundscapeTest {
         check(!launching.shouldPlay && launching.releaseWhenSilent && launching.fadeMs == AmbientBgm.FADE_OUT_LAUNCH_MS)
 
         val videoSnap = AmbientBgm.evaluate(baseInputs().copy(videoSnapPlaying = true))
-        check(!videoSnap.shouldPlay && !videoSnap.releaseWhenSilent && videoSnap.fadeMs == AmbientBgm.FADE_OUT_MS)
+        check(!videoSnap.shouldPlay && videoSnap.releaseWhenSilent && videoSnap.fadeMs == AmbientBgm.FADE_OUT_MS)
 
         val silentMode = AmbientBgm.evaluate(baseInputs().copy(ringerNormal = false))
         check(!silentMode.shouldPlay)
@@ -369,7 +370,67 @@ object SoundscapeTest {
                 )
             }.exceptionOrNull()
         check(emptyErr is IOException)
+
+        // Reject damaged audio via pre-commit validator without overwriting the playable .mp3 or prefs.
+        val damagedErr =
+            runCatching {
+                AmbientBgm.saveCustomAudio(
+                    input = ByteArrayInputStream(byteArrayOf(99, 98, 97)),
+                    displayName = "Corrupt Track.mp3",
+                    externalPath = null,
+                    prefs = prefs,
+                    baseDir = audioDir,
+                    validator = { false },
+                )
+            }.exceptionOrNull()
+        check(damagedErr is IOException)
+        check(AmbientBgm.customLabel(prefs) == "Night Breeze")
+        check(savedMp3.readBytes().contentEquals(byteArrayOf(4, 3, 2, 1)))
         check(AmbientBgm.resolveCustomFile(prefs, audioDir)?.canonicalFile == savedMp3.canonicalFile)
+
+        // Strip control characters from imported labels so LauncherBackup export always succeeds.
+        AmbientBgm.saveCustomAudio(
+            input = ByteArrayInputStream(byteArrayOf(7, 7, 8, 8)),
+            displayName = "Theme\u0001\u007f.mp3",
+            externalPath = null,
+            prefs = prefs,
+            baseDir = audioDir,
+        )
+        check(AmbientBgm.customLabel(prefs) == "Theme")
+        check(LauncherBackup.export(prefs.all).isNotEmpty())
+        val backupForTrackA = LauncherBackup.export(prefs.all)
+
+        // Restoring an earlier backup must not resolve an unrelated private home-bgm.* copy.
+        AmbientBgm.saveCustomAudio(
+            input = ByteArrayInputStream(byteArrayOf(11, 22, 33, 44, 55)),
+            displayName = "Different Track.mp3",
+            externalPath = null,
+            prefs = prefs,
+            baseDir = audioDir,
+        )
+        LauncherBackup.read(backupForTrackA.inputStream()).restore(prefs)
+        check(AmbientBgm.resolveCustomFile(prefs, audioDir) == null)
+
+        // File-aware document resolution resolves external audio files and rejects directories or traversal.
+        val sdRoot = File(work, "primary_sd").apply { mkdirs() }
+        val musicDir = File(sdRoot, "Music").apply { mkdirs() }
+        val musicFile = File(musicDir, "HomeLoop.ogg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        check(
+            Screenshots.resolveFileDocumentId("primary:Music/HomeLoop.ogg", emptyMap(), sdRoot)
+                ?.canonicalFile == musicFile.canonicalFile
+        )
+        check(Screenshots.resolveFileDocumentId("primary:Music", emptyMap(), sdRoot) == null)
+        check(Screenshots.resolveFileDocumentId("primary:../outside.ogg", emptyMap(), sdRoot) == null)
+
+        // Wraparound Pager swipes preserve signed movement direction for focus pitch cues.
+        val forwardWrap = Pager(pages = 3, page = 2, width = 100f)
+        forwardWrap.dragBy(-60f)
+        check(forwardWrap.finish(cancelled = false, velocity = 0f, now = 10L) == 0)
+        check(forwardWrap.lastStep > 0)
+        val backwardWrap = Pager(pages = 3, page = 0, width = 100f)
+        backwardWrap.dragBy(60f)
+        check(backwardWrap.finish(cancelled = false, velocity = 0f, now = 20L) == 2)
+        check(backwardWrap.lastStep < 0)
 
         check(AmbientBgm.clearCustomAudio(prefs, audioDir))
         check(AmbientBgm.customLabel(prefs) == null)

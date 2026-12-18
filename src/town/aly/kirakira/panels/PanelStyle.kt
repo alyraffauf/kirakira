@@ -1,6 +1,5 @@
 package town.aly.kirakira
 
-import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -12,7 +11,9 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.TextView
+import kotlin.math.roundToInt
+import town.aly.kirakira.Palette.Companion.blend
+import town.aly.kirakira.Palette.Companion.withAlpha
 
 internal object PanelStyle {
     internal fun surface(tint: Int, radius: Int): GradientDrawable {
@@ -20,6 +21,82 @@ internal object PanelStyle {
         shape.setColor(tint)
         shape.setCornerRadius(radius.toFloat())
         return shape
+    }
+
+    internal fun sheetSurface(
+        colors: Palette,
+        style: SheetStyle,
+        scale: Float = 1f,
+    ): GradientDrawable {
+        val s = scale.coerceAtLeast(0.55f)
+        if (style == SheetStyle.VIEWER) {
+            val radius = (34f * s).roundToInt().coerceAtLeast(18)
+            return surface(0xf60b0e15.toInt(), radius).apply {
+                setStroke((2f * s).roundToInt().coerceAtLeast(2), 0x38ffffff)
+            }
+        }
+        val radius =
+            when (style) {
+                SheetStyle.FULL_SHEET -> (44f * s).roundToInt().coerceAtLeast(22)
+                SheetStyle.SLIDE_OVER -> (46f * s).roundToInt().coerceAtLeast(24)
+                SheetStyle.MODAL_SHEET -> (48f * s).roundToInt().coerceAtLeast(24)
+                SheetStyle.VIEWER -> (34f * s).roundToInt().coerceAtLeast(18)
+            }
+        val topTint =
+            if (colors.dark) blend(colors.panel, colors.tile, .32f)
+            else blend(colors.panel, Color.WHITE, .45f)
+        val bottomTint =
+            if (colors.dark) blend(colors.panel, colors.accent, .08f)
+            else blend(colors.panel, colors.accent, .045f)
+        val strokeColor =
+            if (colors.dark) withAlpha(blend(Color.WHITE, colors.accent, .45f), 84)
+            else withAlpha(blend(Color.WHITE, colors.accent, .36f), 210)
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(topTint, colors.panel, bottomTint),
+        ).apply {
+            cornerRadius = radius.toFloat()
+            setStroke((3f * s).roundToInt().coerceAtLeast(2), strokeColor)
+        }
+    }
+
+    internal fun listSelector(colors: Palette, radius: Int, strokeWidth: Int = 2): GradientDrawable =
+        surface(colors.selection, radius).apply {
+            setStroke(strokeWidth.coerceAtLeast(1), withAlpha(colors.accent, if (colors.dark) 185 else 155))
+        }
+
+    internal fun focusablePill(
+        tint: Int,
+        colors: Palette,
+        radius: Int,
+        scale: Float = 1f,
+        active: Boolean = false,
+    ): StateListDrawable {
+        val s = scale.coerceAtLeast(0.55f)
+        val strokePx = (3f * s).roundToInt().coerceAtLeast(2)
+        val states = StateListDrawable()
+        states.addState(
+            intArrayOf(android.R.attr.state_pressed),
+            surface(colors.buttonPress, radius).apply {
+                setStroke(strokePx, withAlpha(colors.accent, 210))
+            },
+        )
+        states.addState(
+            intArrayOf(android.R.attr.state_focused),
+            surface(colors.buttonFocus, radius).apply {
+                setStroke(strokePx, colors.accent)
+            },
+        )
+        val rest =
+            surface(if (active) colors.selection else tint, radius).apply {
+                if (active) {
+                    setStroke(maxOf(2, strokePx - 1), withAlpha(colors.accent, 180))
+                } else {
+                    setStroke(maxOf(1, (1.5f * s).roundToInt()), colors.hairline)
+                }
+            }
+        states.addState(intArrayOf(), rest)
+        return states
     }
 
     internal fun style(
@@ -31,6 +108,7 @@ internal object PanelStyle {
     ) {
         if (button == null) return
         val s = scale.coerceAtLeast(0.55f)
+        val strokePx = (3f * s).roundToInt().coerceAtLeast(2)
         button.typeface = type.bold
         button.setTextColor(colors.ink)
         button.setAllCaps(false)
@@ -38,20 +116,24 @@ internal object PanelStyle {
         val states = StateListDrawable()
         states.addState(
             intArrayOf(android.R.attr.state_pressed),
-            surface(colors.buttonPress, 999),
+            surface(colors.buttonPress, 999).apply {
+                setStroke(strokePx, withAlpha(colors.accent, 200))
+            },
         )
         states.addState(
             intArrayOf(android.R.attr.state_focused),
-            surface(colors.buttonFocus, 999),
+            surface(colors.buttonFocus, 999).apply {
+                setStroke(strokePx, colors.accent)
+            },
         )
         states.addState(intArrayOf(), surface(tint, 999))
         button.background = states
-        val hPad = Math.round(44 * s).coerceAtLeast(16)
-        val vPad = Math.round(16 * s).coerceAtLeast(8)
+        val hPad = (44 * s).roundToInt().coerceAtLeast(16)
+        val vPad = (16 * s).roundToInt().coerceAtLeast(8)
         button.setPadding(hPad, vPad, hPad, vPad)
-        button.minimumWidth = Math.round(176 * s).coerceAtLeast(96)
-        val hMargin = Math.round(10 * s).coerceAtLeast(4)
-        val vMargin = Math.round(4 * s).coerceAtLeast(2)
+        button.minimumWidth = (176 * s).roundToInt().coerceAtLeast(96)
+        val hMargin = (10 * s).roundToInt().coerceAtLeast(4)
+        val vMargin = (4 * s).roundToInt().coerceAtLeast(2)
         (button.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(
             hMargin,
             vMargin,
@@ -60,34 +142,6 @@ internal object PanelStyle {
         )
         (button.parent as? View)?.setDefaultFocusHighlightEnabled(false)
         button.setDefaultFocusHighlightEnabled(false)
-    }
-
-    fun decorate(
-        dialog: AlertDialog,
-        colors: Palette,
-        type: Studio,
-        scale: Float = 1f,
-    ) {
-        val window = dialog.window ?: return
-        val s = scale.coerceAtLeast(0.55f)
-        val panel = surface(colors.panel, Math.round(54 * s).coerceAtLeast(24))
-        panel.setStroke(Math.round(3 * s).coerceAtLeast(2), colors.color(Color.WHITE, 0x34ffffff))
-        val hPad = Math.round(28 * s).coerceAtLeast(12)
-        val topPad = Math.round(20 * s).coerceAtLeast(10)
-        val botPad = Math.round(22 * s).coerceAtLeast(10)
-        panel.setPadding(hPad, topPad, hPad, botPad)
-        window.setBackgroundDrawable(panel)
-        window.setDimAmount(.38f)
-        style(dialog.getButton(-1), colors.buttonPrimary, colors, type, s)
-        style(dialog.getButton(-2), colors.buttonSecondary, colors, type, s)
-        style(dialog.getButton(-3), colors.buttonSecondary, colors, type, s)
-        val description = dialog.findViewById<TextView>(android.R.id.message)
-        if (description != null) {
-            description.setTextColor(colors.ink)
-            description.setLineSpacing(3f * s, 1.07f)
-            description.typeface = type.regular
-            description.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33f * s)
-        }
     }
 
     fun badgeLabels(rows: String, colors: Palette): SpannableString {

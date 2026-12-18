@@ -125,24 +125,23 @@ internal class PageView(
 
     private fun tileY(i: Int, count: Int) = pages.layout.y(i, count, panel) - offsetY
 
+    private val confirmToken
+        get() = pages.buttonStyle.token(PromptButton.CONFIRM, pages.buttons)
+
+    private val cancelToken
+        get() = pages.buttonStyle.token(PromptButton.CANCEL, pages.buttons)
+
     private val confirmLabel
-        get() = pages.buttons.confirm.name
+        get() = confirmToken.spoken
 
     private val cancelLabel
-        get() = pages.buttons.cancel.name
+        get() = cancelToken.spoken
 
     private val help
         get() =
-            listOf(
-                confirmLabel to "Open",
-                cancelLabel to "Back",
-                "X" to "Details",
-                "Y" to "Options",
-                "L" to "Previous page",
-                "R" to "Next page",
-                "L3" to "Apps",
-                "R3" to "Search",
-            )
+            ButtonPrompts.controlsGuide().map { (button, title) ->
+                pages.buttonStyle.token(button, pages.buttons) to title
+            }
     private val gestures =
         "Tap to select, tap again to open. Hold for options. Swipe to turn the page."
     fun info(page: Page): String? =
@@ -221,12 +220,14 @@ internal class PageView(
                 action = null,
             )
         if (page == Page.CONTROLS) {
-            val text = help.joinToString(". ") { (button, title) -> "$button, $title" }
-            val swapHint = if (pages.hasSecondDisplay()) "Select, swap screens. " else ""
+            val text = help.joinToString(". ") { (token, title) -> "${token.spoken}, $title" }
+            val selectToken = pages.buttonStyle.token(PromptButton.SELECT, pages.buttons)
+            val startToken = pages.buttonStyle.token(PromptButton.START, pages.buttons)
+            val swapHint = if (pages.hasSecondDisplay()) "${selectToken.spoken}, swap screens. " else ""
             targets +=
                 Target(
                     "guide",
-                    "$text. ${swapHint}Start, menu. $gestures",
+                    "$text. $swapHint${startToken.spoken}, menu. $gestures",
                     RectF(left, 156f, right, 802f),
                     action = null,
                 )
@@ -353,21 +354,42 @@ internal class PageView(
                 }
                 icon(c, "gear-six-fill", 519f, footerY, 58f, muted)
                 label(c, "Settings", 683f, footerY, 46f)
+                PromptBarRenderer.drawBar(
+                    c = c,
+                    draw = studio,
+                    colors = colors,
+                    items = listOf(PromptItem(PromptButton.CANCEL, "Back")),
+                    style = pages.buttonStyle,
+                    buttons = pages.buttons,
+                    centerX = (left + 420f) * .5f,
+                    centerY = footerY,
+                    maxWidth = maxOf(140f, 400f - left),
+                    textSize = 27f,
+                    showBackdrop = true,
+                )
+                PromptBarRenderer.drawBar(
+                    c = c,
+                    draw = studio,
+                    colors = colors,
+                    items = listOf(PromptItem(PromptButton.CONFIRM, "Open")),
+                    style = pages.buttonStyle,
+                    buttons = pages.buttons,
+                    centerX = (860f + right) * .5f,
+                    centerY = footerY,
+                    maxWidth = maxOf(140f, right - 880f),
+                    textSize = 27f,
+                    showBackdrop = true,
+                )
             }
         }
 
-    private fun cap(c: Canvas, x: Float, y: Float, letter: String, title: String) =
+    private fun cap(c: Canvas, x: Float, y: Float, token: ButtonToken, title: String) =
         with(paint) {
-            c.drawCircle(x, y + 3, 32f, studio.fill(withAlpha(ink, 26)))
-            c.drawCircle(x, y, 31f, studio.fill(colors.color(0xff53667e.toInt(), 0xff697594.toInt())))
-            c.drawCircle(
-                x,
-                y - 1,
-                29f,
-                studio.fill(colors.color(0xff5a6f89.toInt(), 0xff3b4763.toInt())),
-            )
-            label(c, letter, x, y, 35f, Color.WHITE, CENTER, studio.heavy)
-            label(c, title, x + 52, y, 40f, ink, LEFT)
+            val radius = 29f
+            val capW = PromptBarRenderer.measureCapWidth(studio, token, radius)
+            val cx = if (token.shape == ButtonShape.CIRCLE) x else x - radius + capW * .5f
+            PromptBarRenderer.drawCap(c, studio, colors, token, cx, y, radius, pages.buttonStyle)
+            label(c, title, cx + capW * .5f + 22f, y, 40f, ink, LEFT)
         }
 
     private fun legend(c: Canvas) =
@@ -398,9 +420,44 @@ internal class PageView(
                     pressFill,
                 )
             }
-            cap(c, start + 75, footerY, cancelLabel, "Back")
-            cap(c, start + 336, footerY, confirmLabel, action)
+            cap(c, start + 75, footerY, cancelToken, "Back")
+            cap(c, start + 336, footerY, confirmToken, action)
             studio.box(c, start + 253, footerY - 26, start + 256, footerY + 26, 2f, colors.hairline)
+            val sideSpace = start - left - 18f
+            val item = pages.items.getOrNull(pages.index)
+            val cyclable =
+                pages.page == Page.APPEARANCE && (pages.index == 0 || pages.index == PageModel.GRID_SIZE_INDEX) ||
+                    item?.value != null
+            if (cyclable && sideSpace >= 170f) {
+                PromptBarRenderer.drawBar(
+                    c = c,
+                    draw = studio,
+                    colors = colors,
+                    items = listOf(PromptItem(PromptButton.DPAD_LR, "Change")),
+                    style = pages.buttonStyle,
+                    buttons = pages.buttons,
+                    centerX = left + sideSpace * .5f,
+                    centerY = footerY,
+                    maxWidth = sideSpace,
+                    textSize = 24f,
+                    showBackdrop = true,
+                )
+            }
+            if (pages.hasSecondDisplay() && sideSpace >= 160f) {
+                PromptBarRenderer.drawBar(
+                    c = c,
+                    draw = studio,
+                    colors = colors,
+                    items = listOf(PromptItem(PromptButton.SELECT, "Swap")),
+                    style = pages.buttonStyle,
+                    buttons = pages.buttons,
+                    centerX = right - sideSpace * .5f,
+                    centerY = footerY,
+                    maxWidth = sideSpace,
+                    textSize = 24f,
+                    showBackdrop = true,
+                )
+            }
         }
 
     private fun guide(c: Canvas) =
@@ -414,14 +471,13 @@ internal class PageView(
                     pair.second,
                 )
             }
+            val selectToken = pages.buttonStyle.token(PromptButton.SELECT, pages.buttons)
+            val startToken = pages.buttonStyle.token(PromptButton.START, pages.buttons)
             if (pages.hasSecondDisplay()) {
-                label(c, "Select", left + 4, 653f, 42f, ink, LEFT, studio.heavy)
-                label(c, "Swap screens", left + 164, 653f, 42f, muted, LEFT)
-                label(c, "Start", 680f, 653f, 42f, ink, LEFT, studio.heavy)
-                label(c, "Menu", 816f, 653f, 42f, muted, LEFT)
+                cap(c, left + 40, 653f, selectToken, "Swap screens")
+                cap(c, 680f, 653f, startToken, "Menu")
             } else {
-                label(c, "Start", left + 4, 653f, 42f, ink, LEFT, studio.heavy)
-                label(c, "Menu", left + 140, 653f, 42f, muted, LEFT)
+                cap(c, left + 40, 653f, startToken, "Menu")
             }
             val hint =
                 if (single) gestures

@@ -612,10 +612,49 @@ object Screenshots {
      * (e.g. "primary:Pictures/Screenshots" or "ABCD-1234:RetroArch/screenshots")
      * to an on-disk directory, rejecting path traversal.
      */
+    fun resolvePickedFolder(context: android.content.Context, uri: android.net.Uri): File? {
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val docId =
+            try {
+                android.provider.DocumentsContract.getTreeDocumentId(uri)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        val volumes =
+            context
+                .getSystemService(android.os.storage.StorageManager::class.java)
+                ?.storageVolumes
+                .orEmpty()
+                .mapNotNull { volume ->
+                    val uuid = volume.uuid
+                    val dir = volume.directory
+                    if (uuid != null && dir != null) uuid to dir else null
+                }
+                .toMap()
+        return resolveTreeDocumentId(
+            docId,
+            volumes,
+            android.os.Environment.getExternalStorageDirectory(),
+        )
+    }
+
     fun resolveTreeDocumentId(
         documentId: String?,
         volumeDirs: Map<String, File>,
         primaryRoot: File?,
+    ): File? = resolveDocumentPath(documentId, volumeDirs, primaryRoot, requireDirectory = true)
+
+    fun resolveFileDocumentId(
+        documentId: String?,
+        volumeDirs: Map<String, File>,
+        primaryRoot: File?,
+    ): File? = resolveDocumentPath(documentId, volumeDirs, primaryRoot, requireDirectory = false)
+
+    private fun resolveDocumentPath(
+        documentId: String?,
+        volumeDirs: Map<String, File>,
+        primaryRoot: File?,
+        requireDirectory: Boolean,
     ): File? {
         if (documentId.isNullOrBlank()) return null
         val colon = documentId.indexOf(':')
@@ -631,11 +670,13 @@ object Screenshots {
                     .firstOrNull { it.key.equals(volumeId, ignoreCase = true) }
                     ?.value
             } ?: return null
+        if (!requireDirectory && relative.isEmpty()) return null
         val target = if (relative.isEmpty()) base else File(base, relative)
         return try {
             val baseCanon = base.canonicalFile.toPath()
             val targetCanon = target.canonicalFile.toPath()
-            if (targetCanon.startsWith(baseCanon) && target.isDirectory) target else null
+            val kindMatches = if (requireDirectory) target.isDirectory else target.isFile
+            if (targetCanon.startsWith(baseCanon) && kindMatches) target else null
         } catch (_: IOException) {
             null
         }

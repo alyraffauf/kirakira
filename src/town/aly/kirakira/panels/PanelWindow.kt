@@ -1,6 +1,5 @@
 package town.aly.kirakira
 
-import android.app.*
 import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -10,23 +9,28 @@ import android.util.TypedValue
 import android.view.*
 import android.widget.*
 import java.util.*
+import town.aly.kirakira.PanelStyle.listSelector
+import town.aly.kirakira.PanelStyle.style
 import town.aly.kirakira.PanelStyle.surface
 
-/** Shared dialog layout, styling and input for both display contexts. */
+/** Shared console sheet layout, styling and input for both display contexts. */
 abstract class PanelWindow(internal val host: CompanionHost) {
     internal abstract val buttons: ControllerButtons
-    internal abstract fun handle(dialog: AlertDialog, code: Int, event: KeyEvent): Boolean
+    internal abstract val buttonStyle: ButtonStyle
+    internal abstract fun handle(sheet: ConsoleSheet, code: Int, event: KeyEvent): Boolean
     internal abstract fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)? = null)
     internal abstract fun play(item: Entry, session: SuspendedGame?)
-    internal abstract fun showDialog(
+    internal abstract fun showSheet(
+        style: SheetStyle = SheetStyle.SLIDE_OVER,
         onSecond: Boolean? = null,
         stackOnTop: Boolean = false,
         onDismiss: (() -> Unit)? = null,
-        build: (AlertDialog.Builder) -> Unit,
-    ): AlertDialog
+        build: (Context, ConsoleSheet) -> View,
+    ): ConsoleSheet
 
     internal val colors = host.palette
     internal val type = Studio(host)
+
     internal fun hostMetrics(context: Context): Pair<Int, Int> {
         val bounds =
             context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
@@ -48,29 +52,17 @@ abstract class PanelWindow(internal val host: CompanionHost) {
     internal fun touchSize(ctx: Context) = Math.round(48 * ctx.resources.displayMetrics.density)
 
     internal fun panelText(ctx: Context, size: Int, scale: Float): Int =
-        Math.round(TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP,
-            size * scale / ctx.resources.displayMetrics.density,
-            ctx.resources.displayMetrics,
-        ))
+        Math.round(
+            TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,
+                size * scale / ctx.resources.displayMetrics.density,
+                ctx.resources.displayMetrics,
+            )
+        )
 
     internal fun px(base: Int, scale: Float): Int = Math.round(base * scale).coerceAtLeast(1)
 
     internal fun px(base: Float, scale: Float): Float = base * scale
-
-    internal fun boundWindow(
-        dialog: AlertDialog,
-        desiredW: Int,
-        desiredH: Int = ViewGroup.LayoutParams.WRAP_CONTENT,
-    ) {
-        val window = dialog.window ?: return
-        val (metricsW, metricsH) = hostMetrics(dialog.context)
-        val maxW = (metricsW * 0.92f).toInt()
-        val maxH = (metricsH * 0.90f).toInt()
-        val w = if (desiredW > 0) minOf(desiredW, maxW) else desiredW
-        val h = if (desiredH > 0) minOf(desiredH, maxH) else desiredH
-        window.setLayout(w, h)
-    }
 
     internal data class Choice(
         val icon: String,
@@ -80,17 +72,172 @@ abstract class PanelWindow(internal val host: CompanionHost) {
         val muted: Boolean = false,
     )
 
+    internal fun sheetDivider(ctx: Context, scale: Float): View =
+        View(ctx).apply {
+            setBackgroundColor(colors.hairline)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams =
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(2, scale))
+        }
+
+    internal fun promptFooter(
+        ctx: Context,
+        items: List<PromptItem>,
+        scale: Float,
+    ): PromptBarView =
+        PromptBarView(ctx, colors, type, scale, showBackdrop = false).apply {
+            setPrompts(items, buttonStyle, buttons)
+            setPadding(px(14, scale), px(4, scale), px(14, scale), px(6, scale))
+        }
+
+    internal fun sheetButton(
+        ctx: Context,
+        label: String,
+        tint: Int,
+        scale: Float,
+        description: String? = null,
+        weight: Float = 0f,
+        onClick: () -> Unit,
+    ): Button {
+        val btn = Button(ctx)
+        btn.text = label
+        if (description != null) btn.contentDescription = description
+        btn.isSingleLine = true
+        btn.ellipsize = TextUtils.TruncateAt.END
+        btn.layoutParams =
+            if (weight > 0f) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight)
+            else LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        style(btn, tint, colors, type, scale)
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 36, scale).toFloat())
+        btn.minHeight = maxOf(touchSize(ctx), px(104, scale))
+        btn.setOnClickListener { onClick() }
+        return btn
+    }
+
+    internal fun confirmSheet(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String? = null,
+        focusNegative: Boolean = false,
+        stackOnTop: Boolean = false,
+        onPositive: () -> Unit = {},
+    ): ConsoleSheet {
+        val actionButtons = ArrayList<Button>(2)
+        var initialFocus: Button? = null
+        val sheet =
+            showSheet(style = SheetStyle.MODAL_SHEET, stackOnTop = stackOnTop) { ctx, dialog ->
+                val scale = panelScale(ctx)
+                val root = column(ctx)
+                val body = column(ctx).apply {
+                    setPadding(px(42, scale), px(34, scale), px(42, scale), px(28, scale))
+                }
+                val heading = text(title, panelText(ctx, 50, scale), colors.ink, type.heavy, ctx).apply {
+                    isAccessibilityHeading = true
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                body.addView(heading)
+                val copy = text(message, panelText(ctx, 35, scale), colors.muted, type.regular, ctx).apply {
+                    setPadding(0, px(16, scale), 0, 0)
+                }
+                body.addView(copy)
+                root.addView(body)
+                root.addView(sheetDivider(ctx, scale))
+
+                val bar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                        setPadding(px(28, scale), px(20, scale), px(28, scale), px(14, scale))
+                    }
+                actionButtons.clear()
+                if (negativeLabel != null) {
+                    val neg =
+                        sheetButton(ctx, negativeLabel, colors.buttonSecondary, scale) {
+                            host.soundBack()
+                            dialog.dismiss()
+                        }
+                    bar.addView(neg)
+                    actionButtons.add(neg)
+                    if (focusNegative) initialFocus = neg
+                }
+                val pos =
+                    sheetButton(ctx, positiveLabel, colors.buttonPrimary, scale) {
+                        host.soundConfirm()
+                        dialog.dismiss()
+                        onPositive()
+                    }
+                bar.addView(pos)
+                actionButtons.add(pos)
+                if (initialFocus == null) initialFocus = pos
+                root.addView(bar)
+                root.addView(
+                    promptFooter(ctx, ButtonPrompts.forOptions(), scale),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                root
+            }
+        initialFocus?.post { if (sheet.isShowing) initialFocus?.requestFocusFromTouch() }
+        sheet.setOnKeyListener { _, code, event ->
+            if (
+                (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) &&
+                    actionButtons.size > 1
+            ) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val current = actionButtons.indexOfFirst { it.hasFocus() }.coerceAtLeast(0)
+                    val step = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                    val next = (current + step).coerceIn(actionButtons.indices)
+                    if (next != current) {
+                        actionButtons[next].requestFocusFromTouch()
+                        host.soundFocus(step)
+                    } else {
+                        host.soundBump()
+                    }
+                }
+                true
+            } else {
+                handle(sheet, code, event)
+            }
+        }
+        return sheet
+    }
+
     internal fun choices(
         title: String,
         options: List<Choice>,
         initialSelection: Int = 0,
         stackOnTop: Boolean = false,
         description: String? = null,
-    ): AlertDialog {
-        val dialog =
-            showDialog(stackOnTop = stackOnTop) { b ->
-                val ctx = b.context
+    ): ConsoleSheet {
+        lateinit var listView: ListView
+        val sheet =
+            showSheet(style = SheetStyle.SLIDE_OVER, stackOnTop = stackOnTop) { ctx, dialog ->
                 val scale = panelScale(ctx)
+                val root = column(ctx)
+                val header =
+                    column(ctx).apply {
+                        setPadding(px(36, scale), px(26, scale), px(32, scale), px(18, scale))
+                    }
+                val name = text(title, panelText(ctx, 50, scale), colors.ink, type.heavy, ctx).apply {
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    isAccessibilityHeading = true
+                }
+                header.addView(name)
+                if (description != null) {
+                    val detail =
+                        text(description, panelText(ctx, 34, scale), colors.muted, type.regular, ctx).apply {
+                            setPadding(0, px(10, scale), 0, 0)
+                        }
+                    header.addView(detail)
+                }
+                root.addView(header)
+                root.addView(sheetDivider(ctx, scale))
+
                 val adapter =
                     object :
                         ArrayAdapter<Choice>(
@@ -101,19 +248,19 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                         override fun getView(i: Int, view: View?, parent: ViewGroup): View {
                             val row = super.getView(i, view, parent) as TextView
                             val option = options[i]
-                            row.setText(option.name)
+                            row.text = option.name
                             row.contentDescription =
                                 if (option.active) "${option.name}, selected" else option.name
                             row.typeface = type.bold
                             row.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 40, scale).toFloat())
                             row.setSingleLine(false)
                             row.maxLines = 2
-                            row.ellipsize = android.text.TextUtils.TruncateAt.END
+                            row.ellipsize = TextUtils.TruncateAt.END
                             row.setTextColor(
                                 if (option.muted && !option.active) colors.muted else colors.ink
                             )
                             row.minHeight = maxOf(touchSize(ctx), px(124, scale))
-                            row.setPadding(px(36, scale), 0, px(33, scale), 0)
+                            row.setPadding(px(34, scale), 0, px(30, scale), 0)
                             val tint = iconColor(option.icon)
                             val bubbleTint =
                                 (tint and 0x00ffffff) or
@@ -137,43 +284,57 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                             return row
                         }
                     }
-                val name = text(title, panelText(ctx, 52, scale), colors.ink, type.heavy, ctx)
-                name.maxLines = 2
-                name.ellipsize = android.text.TextUtils.TruncateAt.END
-                name.setPadding(
-                    px(36, scale),
-                    px(22, scale),
-                    px(30, scale),
-                    px(23, scale),
-                )
-                name.isAccessibilityHeading = true
-                val header = column(ctx)
-                header.addView(name)
-                if (description != null) {
-                    val detail = text(description, panelText(ctx, 36, scale), colors.muted, type.regular, ctx)
-                    detail.setPadding(px(36, scale), 0, px(30, scale), px(24, scale))
-                    header.addView(detail)
-                }
-                b.setCustomTitle(header).setAdapter(adapter) { _, i ->
+                val list = ListView(ctx)
+                listView = list
+                list.adapter = adapter
+                list.selector = listSelector(colors, px(30, scale), px(2, scale))
+                list.divider = null
+                list.scrollBarFadeDuration = 350
+                list.setPadding(px(12, scale), 0, px(12, scale), 0)
+                list.setOnItemClickListener { _, _, i, _ ->
                     if (i in options.indices) {
                         host.soundConfirm()
+                        dialog.dismiss()
                         host.main.post { options[i].action() }
                     }
                 }
+                root.addView(
+                    list,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    ),
+                )
+                root.addView(sheetDivider(ctx, scale))
+                root.addView(
+                    promptFooter(ctx, ButtonPrompts.forOptions(), scale),
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+                root
             }
-        val scale = panelScale(dialog.context)
-        val rowHeight = maxOf(touchSize(dialog.context), px(124, scale))
-        val height = if (rowHeight * options.size > hostMetrics(dialog.context).second * .8f) {
-            hostMetrics(dialog.context).second
-        } else ViewGroup.LayoutParams.WRAP_CONTENT
-        boundWindow(dialog, px(1140, scale), height)
-        val list = dialog.listView
-        list.selector = surface(colors.selection, px(32, scale))
-        list.divider = null
-        list.scrollBarFadeDuration = 350
-        list.requestFocusFromTouch()
-        if (options.isNotEmpty()) list.setSelection(initialSelection.coerceIn(options.indices))
-        return dialog
+        val scale = panelScale(sheet.context)
+        val rowHeight = maxOf(touchSize(sheet.context), px(124, scale))
+        val (_, metricsH) = hostMetrics(sheet.context)
+        val estimatedListH = rowHeight * options.size + px(210, scale)
+        if (estimatedListH > (metricsH * 0.80f).toInt()) {
+            sheet.configureSize(heightPx = (metricsH * 0.84f).toInt())
+        }
+        listView.requestFocusFromTouch()
+        if (options.isNotEmpty()) {
+            val target = initialSelection.coerceIn(options.indices)
+            listView.setSelection(target)
+            listView.post {
+                if (sheet.isShowing) {
+                    listView.requestFocusFromTouch()
+                    listView.setSelection(target)
+                }
+            }
+        }
+        return sheet
     }
 
     internal fun iconColor(name: String): Int {
@@ -228,7 +389,7 @@ abstract class PanelWindow(internal val host: CompanionHost) {
         line.typeface = face
         line.setTextColor(color)
         line.setTextSize(TypedValue.COMPLEX_UNIT_PX, size.toFloat())
-        line.setText(value)
+        line.text = value
         line.setLineSpacing(3f, 1.09f)
         return line
     }
@@ -244,6 +405,26 @@ abstract class PanelWindow(internal val host: CompanionHost) {
         while (current != null) {
             if (current is ScrollView) return current
             current = current.parent
+        }
+        return null
+    }
+
+    internal fun findAnyScrollView(view: View?): ScrollView? {
+        if (view is ScrollView && view.isShown) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findAnyScrollView(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    internal fun findListView(view: View?): ListView? {
+        if (view is ListView && view.isShown) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findListView(view.getChildAt(i))?.let { return it }
+            }
         }
         return null
     }

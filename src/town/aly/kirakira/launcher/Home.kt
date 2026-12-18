@@ -245,6 +245,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         private set
     var swapAB = false
         private set
+    internal var buttonStyle: ButtonStyle = ButtonStyle.NINTENDO
+        private set
     var emptyTrayFocused: Boolean = false
     internal var visible = false
         private set
@@ -347,6 +349,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         density = TileLayout.Density.read(prefs)
         singleScreen = prefs.getBoolean("singleScreen", false)
         swapAB = prefs.getBoolean("swapAB", false)
+        buttonStyle = ButtonStyle.read(prefs)
         browser.restore(prefs, query)
         appearance =
             Palette.Mode.entries.firstOrNull {
@@ -437,8 +440,22 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (swapAB == enabled) return
         swapAB = enabled
         prefs.edit().putBoolean("swapAB", enabled).apply()
+        if (::grid.isInitialized) grid.invalidate()
         hero?.bind()
         pages.refresh()
+    }
+
+    internal fun setButtonStyle(next: ButtonStyle) {
+        if (buttonStyle == next) return
+        buttonStyle = next
+        ButtonStyle.write(prefs, next)
+        if (::grid.isInitialized) grid.invalidate()
+        hero?.bind()
+        pages.refresh()
+    }
+
+    internal fun cycleButtonStyle(delta: Int = 1) {
+        setButtonStyle(buttonStyle.next(delta))
     }
 
     fun setSortOrder(next: Browser.SortOrder) {
@@ -1234,6 +1251,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     fun controlsChanged() {
         if (!visible) return
         if (panels.open()) grid.cancelGesture()
+        grid.invalidate()
         grid.getAccessibilityNodeProvider().changed()
         pages.controlsChanged()
         hero?.controlsChanged()
@@ -1379,20 +1397,64 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
     }
 
+    private fun applyQuickJump(index: QuickJumpIndex, result: QuickJump.StepResult, forward: Boolean) {
+        bumpUiInteraction()
+        if (emptyTrayFocused) emptyTrayFocused = false
+        if (browser.inTray()) browser.focusTray(-1)
+        if (tool >= 0) toolbar(-1)
+        val before = browser.cursor
+        browser.go(result.itemIndex)
+        val dir = if (forward) 1 else -1
+        if (before != browser.cursor) {
+            grid.turnDirection = dir
+            changed()
+            soundFocus(dir)
+        } else {
+            soundBump()
+        }
+        grid.showQuickJump(index, result.bucket)
+    }
+
+    internal fun quickJumpStep(delta: Int) {
+        if (!QuickJump.isAvailable(browser)) return
+        val index = QuickJumpIndex.build(browser.items)
+        val result = index.stepFromItem(browser.selected(), delta)
+        if (result == null) {
+            soundBump()
+            return
+        }
+        applyQuickJump(index, result, forward = delta >= 0)
+    }
+
+    internal fun quickJumpToBucket(bucket: Int) {
+        if (!QuickJump.isAvailable(browser)) return
+        val index = QuickJumpIndex.build(browser.items)
+        val result = index.jumpToBucket(bucket)
+        if (result == null) {
+            soundBump()
+            return
+        }
+        applyQuickJump(index, result, forward = result.itemIndex >= browser.cursor)
+    }
+
     fun page(direction: Int) {
         bumpUiInteraction()
+        var movedFocus = false
         if (emptyTrayFocused) {
             emptyTrayFocused = false
+            movedFocus = true
             changed()
         }
         if (browser.inTray()) {
             focusTray(-1)
+            movedFocus = true
         }
         if (tool >= 0) {
             toolbar(-1)
+            movedFocus = true
         }
         if (browser.pages() <= 1) {
-            soundBump()
+            if (movedFocus) soundFocus(direction) else soundBump()
             return
         }
         browser.page(direction)
@@ -1623,18 +1685,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             panels.details(item)
         } else if (item.app != null) {
             soundConfirm()
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + item.app.packageName),
-                    )
-                )
-            } catch (_: ActivityNotFoundException) {
-                openFallbackSettings("Could not open app settings.")
-            } catch (_: SecurityException) {
-                openFallbackSettings("Android blocked access to app settings.")
-            }
+            openAppSettingsForPackage(item.app.packageName)
         } else {
             soundscape.folderOpen(activeView())
             tab(item.key)
@@ -1786,6 +1837,14 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                     soundBump()
                 }
             else -> {
+                val quickBucket =
+                    if (tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
+                        QuickJump.bucketForKeyCode(code)
+                    } else -1
+                if (quickBucket >= 0) {
+                    quickJumpToBucket(quickBucket)
+                    return true
+                }
                 return super.dispatchKeyEvent(event)
             }
         }
@@ -1800,6 +1859,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return super.dispatchGenericMotionEvent(event)
         if (!panels.open() && !pages.showing && browser.loaded()) {
             pad.trigger(event) { page(it) }
+            if (tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
+                pad.rightStick(event) { quickJumpStep(it) }
+            }
         }
         pad.motion(event)
         return true

@@ -44,9 +44,11 @@ internal class LauncherBackup private constructor(
                 AmbientParticles.PREF_ENABLED, Soundscape.PREF_SFX_ENABLED,
                 Haptics.PREF_ENABLED, AmbientBgm.PREF_ENABLED -> Kind.BOOLEAN
                 "appearance", "lightTheme", "darkTheme", "sortOrder", "homeFocus",
+                ButtonStyle.PREF_KEY,
                 LibraryRoots.PREF_PRIMARY, LibraryRoots.PREF_EXTRA, Screenshots.PREF_DIR,
                 TileLayout.Density.PREF_KEY, ActivityLog.LOG_KEY,
-                AmbientBgm.PREF_CUSTOM_PATH, AmbientBgm.PREF_CUSTOM_LABEL -> Kind.STRING
+                AmbientBgm.PREF_CUSTOM_PATH, AmbientBgm.PREF_CUSTOM_LABEL,
+                AmbientBgm.PREF_CUSTOM_SHA256 -> Kind.STRING
                 else -> when {
                     key.startsWith("star/") || key.startsWith("dual/") ||
                         key.startsWith("hideLogo/") -> Kind.BOOLEAN
@@ -133,7 +135,9 @@ internal class LauncherBackup private constructor(
                         throw JSONException("Invalid session history")
                     }
                 }
-                AmbientBgm.PREF_CUSTOM_PATH, AmbientBgm.PREF_CUSTOM_LABEL -> {
+                AmbientBgm.PREF_CUSTOM_PATH,
+                AmbientBgm.PREF_CUSTOM_LABEL,
+                AmbientBgm.PREF_CUSTOM_SHA256 -> {
                     if (!AmbientBgm.isValidBackupString(key, value)) {
                         throw JSONException("Invalid ambient music setting")
                     }

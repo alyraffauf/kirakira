@@ -194,9 +194,7 @@ internal class PagePreview(
                 val am = context.getSystemService(android.media.AudioManager::class.java)
                 val ringerMuted =
                     am != null && am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
-                val customTrack =
-                    if (visual == PreviewVisual.BGM_TRACK) item?.detail?.takeIf { it != "Theme" }
-                    else pages.customBgmLabel
+                val customTrack = pages.customBgmLabel
                 val (headline, sub) =
                     SettingsPreview.appearanceAudio(
                         checkNotNull(visual),

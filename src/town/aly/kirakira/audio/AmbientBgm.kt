@@ -3,8 +3,12 @@ package town.aly.kirakira
 import android.content.Context
 import android.content.SharedPreferences
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -15,10 +19,12 @@ object AmbientBgm {
     const val PREF_ENABLED = "appearance.ambientMusic"
     const val PREF_CUSTOM_PATH = "appearance.ambientMusicCustom"
     const val PREF_CUSTOM_LABEL = "appearance.ambientMusicLabel"
+    const val PREF_CUSTOM_SHA256 = "appearance.ambientMusicSha256"
     const val DIR_NAME = "custom-audio"
     const val MAX_CUSTOM_BYTES = 24 * 1024 * 1024
     const val MAX_LABEL_CHARS = 72
     const val MAX_PATH_CHARS = 1024
+    private const val SHA256_HEX_CHARS = 64
 
     const val BASE_VOLUME = 0.32f
     const val DUCKED_VOLUME = 0.08f
@@ -29,6 +35,7 @@ object AmbientBgm {
     const val FADE_TICK_MS = 35L
 
     private const val PRIVATE_STEM = "home-bgm"
+    private const val PRIVATE_HASH_FILE = "$PRIVATE_STEM.sha256"
     private val SUPPORTED_EXTENSIONS =
         setOf("mp3", "ogg", "oga", "opus", "flac", "wav", "m4a", "aac", "mp4")
     private val fileLock = Any()
@@ -117,10 +124,10 @@ object AmbientBgm {
 
     fun cleanTrackLabel(rawName: String?): String {
         if (rawName.isNullOrBlank()) return ""
+        val sanitized = rawName.filter { it.code >= 0x20 && it.code != 0x7f }
         val leaf =
-            rawName
+            sanitized
                 .trim()
-                .replace('\u0000', ' ')
                 .substringAfterLast('/')
                 .substringAfterLast('\\')
                 .trim()
@@ -137,10 +144,13 @@ object AmbientBgm {
     }
 
     internal fun isValidBackupString(key: String, value: String): Boolean {
-        if (value.any { it.code < 0x20 }) return false
+        if (value.any { it.code < 0x20 || it.code == 0x7f }) return false
         return when (key) {
             PREF_CUSTOM_PATH -> value.length <= MAX_PATH_CHARS
             PREF_CUSTOM_LABEL -> value.length <= MAX_LABEL_CHARS
+            PREF_CUSTOM_SHA256 ->
+                value.length == SHA256_HEX_CHARS &&
+                    value.all { ch -> ch in '0'..'9' || ch in 'a'..'f' }
             else -> true
         }
     }
@@ -152,6 +162,7 @@ object AmbientBgm {
         externalPath: String?,
         prefs: SharedPreferences,
         baseDir: File,
+        validator: ((File) -> Boolean)? = null,
     ): File {
         val ext = extractExtension(displayName) ?: extractExtension(externalPath)
         if (ext != null && ext !in SUPPORTED_EXTENSIONS) {
@@ -163,27 +174,66 @@ object AmbientBgm {
             CustomArt.safeResolve(baseDir, relativeName)
                 ?: throw IOException("Invalid audio destination")
         return synchronized(fileLock) {
-            var total = 0
-            writeAtomic(target) { out ->
-                val buffer = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    if (read == 0) continue
-                    total += read
-                    if (total > MAX_CUSTOM_BYTES) {
-                        throw IOException("Audio file exceeds 24 MB limit")
+            if (!baseDir.exists() && !baseDir.mkdirs()) {
+                throw IOException("Could not create custom audio directory")
+            }
+            val staged = File(baseDir, "$PRIVATE_STEM.staging.$safeExt")
+            val sha256: String
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                var total = 0
+                FileOutputStream(staged).use { out ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        total += read
+                        if (total > MAX_CUSTOM_BYTES) {
+                            throw IOException("Audio file exceeds 24 MB limit")
+                        }
+                        digest.update(buffer, 0, read)
+                        out.write(buffer, 0, read)
                     }
-                    out.write(buffer, 0, read)
+                    if (total == 0) {
+                        throw IOException("Selected audio file is empty")
+                    }
+                    out.fd.sync()
                 }
-                if (total == 0) {
-                    throw IOException("Selected audio file is empty")
+                if (validator != null && !validator(staged)) {
+                    throw IOException("Could not decode that audio file.")
                 }
+                sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                try {
+                    Files.move(
+                        staged.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } catch (_: IOException) {
+                    Files.move(
+                        staged.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                }
+            } finally {
+                if (staged.exists()) staged.delete()
+            }
+            val hashFile = File(baseDir, PRIVATE_HASH_FILE)
+            writeAtomic(hashFile) { out ->
+                out.write(sha256.toByteArray(Charsets.US_ASCII))
                 out.fd.sync()
             }
             if (baseDir.isDirectory) {
                 for (existing in baseDir.listFiles().orEmpty()) {
-                    if (existing.isFile && existing != target && existing.name.startsWith("$PRIVATE_STEM.")) {
+                    if (
+                        existing.isFile &&
+                            existing != target &&
+                            existing != hashFile &&
+                            existing.name.startsWith("$PRIVATE_STEM.")
+                    ) {
                         existing.delete()
                     }
                 }
@@ -191,7 +241,11 @@ object AmbientBgm {
             val normalizedExternal =
                 externalPath
                     ?.trim()
-                    ?.takeIf { it.startsWith("/") && it.length <= MAX_PATH_CHARS && File(it).isFile }
+                    ?.takeIf {
+                        it.startsWith("/") &&
+                            isValidBackupString(PREF_CUSTOM_PATH, it) &&
+                            File(it).isFile
+                    }
             val savedPath = normalizedExternal ?: relativeName
             val label =
                 cleanTrackLabel(displayName)
@@ -201,6 +255,7 @@ object AmbientBgm {
                 .edit()
                 .putString(PREF_CUSTOM_PATH, savedPath)
                 .putString(PREF_CUSTOM_LABEL, label)
+                .putString(PREF_CUSTOM_SHA256, sha256)
                 .apply()
             target
         }
@@ -216,28 +271,99 @@ object AmbientBgm {
                     null
                 }?.trim()
             if (raw.isNullOrEmpty()) return null
+            val expectedSha =
+                try {
+                    prefs.getString(PREF_CUSTOM_SHA256, null)
+                } catch (_: ClassCastException) {
+                    null
+                }?.trim()
             if (raw.startsWith("/")) {
                 val external = File(raw)
                 if (external.isFile && external.length() > 0L) return external
+                if (baseDir.isDirectory) {
+                    val privateCopy =
+                        baseDir.listFiles().orEmpty().firstOrNull {
+                            it.isFile &&
+                                it.name.startsWith("$PRIVATE_STEM.") &&
+                                it.name != PRIVATE_HASH_FILE &&
+                                !it.name.contains(".staging.") &&
+                                it.length() > 0L
+                        }
+                    if (
+                        privateCopy != null &&
+                            matchesPrivateIdentity(privateCopy, baseDir, expectedSha)
+                    ) {
+                        return privateCopy
+                    }
+                }
             } else {
                 val local = CustomArt.safeResolve(baseDir, raw)
-                if (local != null && local.isFile && local.length() > 0L) return local
+                if (
+                    local != null &&
+                        local.isFile &&
+                        local.length() > 0L &&
+                        matchesPrivateIdentity(local, baseDir, expectedSha)
+                ) {
+                    return local
+                }
             }
-            if (baseDir.isDirectory) {
-                val privateCopy =
-                    baseDir.listFiles().orEmpty().firstOrNull {
-                        it.isFile && it.name.startsWith("$PRIVATE_STEM.") && it.length() > 0L
-                    }
-                if (privateCopy != null) return privateCopy
+            null
+        }
+
+    private fun matchesPrivateIdentity(
+        file: File,
+        baseDir: File,
+        expectedSha256: String?,
+    ): Boolean {
+        if (
+            expectedSha256.isNullOrEmpty() ||
+                !isValidBackupString(PREF_CUSTOM_SHA256, expectedSha256)
+        ) {
+            return false
+        }
+        val hashFile = File(baseDir, PRIVATE_HASH_FILE)
+        val recorded =
+            if (hashFile.isFile && hashFile.length() in 1L..128L) {
+                try {
+                    hashFile.readText(Charsets.US_ASCII).trim()
+                } catch (_: IOException) {
+                    null
+                }
+            } else {
+                null
             }
+        val actual = recorded?.takeIf { it.length == SHA256_HEX_CHARS } ?: computeFileSha256(file)
+        return actual == expectedSha256
+    }
+
+    private fun computeFileSha256(file: File): String? =
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (read > 0) digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: IOException) {
             null
         }
 
     fun clearCustomAudio(prefs: SharedPreferences, baseDir: File): Boolean =
         synchronized(fileLock) {
             val hadPref =
-                prefs.contains(PREF_CUSTOM_PATH) || prefs.contains(PREF_CUSTOM_LABEL)
-            prefs.edit().remove(PREF_CUSTOM_PATH).remove(PREF_CUSTOM_LABEL).apply()
+                prefs.contains(PREF_CUSTOM_PATH) ||
+                    prefs.contains(PREF_CUSTOM_LABEL) ||
+                    prefs.contains(PREF_CUSTOM_SHA256)
+            prefs
+                .edit()
+                .remove(PREF_CUSTOM_PATH)
+                .remove(PREF_CUSTOM_LABEL)
+                .remove(PREF_CUSTOM_SHA256)
+                .apply()
             var deleted = false
             if (baseDir.isDirectory) {
                 for (file in baseDir.listFiles().orEmpty()) {
@@ -275,11 +401,19 @@ object AmbientBgm {
                 immediateRelease = false,
             )
         }
+        if (inputs.videoSnapPlaying) {
+            return PlaybackTarget(
+                shouldPlay = false,
+                targetVolume = 0f,
+                fadeMs = FADE_OUT_MS,
+                releaseWhenSilent = true,
+                immediateRelease = false,
+            )
+        }
         val blockedByFocus =
             inputs.focusState == FocusState.LOST || inputs.focusState == FocusState.LOST_TRANSIENT
         if (
-            inputs.videoSnapPlaying ||
-                !inputs.ringerNormal ||
+            !inputs.ringerNormal ||
                 inputs.externalMusicActive ||
                 blockedByFocus
         ) {

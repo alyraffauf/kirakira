@@ -450,7 +450,7 @@ internal class HomeDocuments(
             } catch (_: IllegalArgumentException) {
                 null
             }
-        return Screenshots.resolveTreeDocumentId(
+        return Screenshots.resolveFileDocumentId(
             docId,
             storageVolumeMap(),
             Environment.getExternalStorageDirectory(),
@@ -465,7 +465,7 @@ internal class HomeDocuments(
             } catch (_: IllegalArgumentException) {
                 null
             }
-        return Screenshots.resolveTreeDocumentId(
+        return Screenshots.resolveFileDocumentId(
             docId,
             storageVolumeMap(),
             Environment.getExternalStorageDirectory(),
@@ -503,7 +503,14 @@ internal class HomeDocuments(
                         activity.contentResolver.openInputStream(uri)
                             ?: throw IOException("Could not open selected audio file.")
                     stream.use { input ->
-                        AmbientBgm.saveCustomAudio(input, displayName, external, currentPrefs, dir)
+                        AmbientBgm.saveCustomAudio(
+                            input = input,
+                            displayName = displayName,
+                            externalPath = external,
+                            prefs = currentPrefs,
+                            baseDir = dir,
+                            validator = ::canPrepareAudioFile,
+                        )
                     }
                     null
                 } catch (e: IOException) {
@@ -520,6 +527,24 @@ internal class HomeDocuments(
                 AmbientBgm.setEnabled(currentPrefs, true)
                 callbacks.customBgmChanged(imported = true)
             }
+        }
+    }
+
+    private fun canPrepareAudioFile(file: File): Boolean {
+        val player = android.media.MediaPlayer()
+        return try {
+            player.setDataSource(file.absolutePath)
+            player.prepare()
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            try {
+                player.reset()
+            } catch (_: RuntimeException) {}
+            try {
+                player.release()
+            } catch (_: RuntimeException) {}
         }
     }
 
