@@ -314,12 +314,6 @@ internal object ButtonPrompts {
             PromptItem(PromptButton.CANCEL, "Close", priority = 0),
         )
 
-    fun forMenu(hasSecondDisplay: Boolean): List<PromptItem> = buildList {
-        add(PromptItem(PromptButton.CONFIRM, "Open", priority = 0))
-        if (hasSecondDisplay) add(PromptItem(PromptButton.SELECT, "Swap", priority = 2))
-        add(PromptItem(PromptButton.CANCEL, "Back", priority = 0))
-    }
-
     fun forSettings(
         action: String,
         cyclable: Boolean,
