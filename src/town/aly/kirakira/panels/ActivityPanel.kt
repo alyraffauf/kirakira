@@ -13,10 +13,10 @@ internal fun PanelWindow.activityLog() {
     lateinit var closeButton: Button
     val sheet =
         showSheet(style = SheetStyle.FULL_SHEET) { ctx, dialog ->
-            val scale = uiScale(ctx)
+            val scale = panelScale(ctx)
             val root = column(ctx).apply { accessibilityPaneTitle = "Activity log" }
 
-            val heading = text("Activity log", px(43, scale), colors.ink, type.heavy, ctx)
+            val heading = text("Activity log", panelText(ctx, 46, scale), colors.ink, type.heavy, ctx)
             heading.isAccessibilityHeading = true
             heading.setPadding(px(36, scale), px(24, scale), px(36, scale), px(18, scale))
             heading.setCompoundDrawablesRelative(
@@ -49,7 +49,7 @@ internal fun PanelWindow.activityLog() {
                 val v =
                     text(
                         value,
-                        px(42, scale),
+                        panelText(ctx, 42, scale),
                         if (accentValue) colors.accentInk else colors.ink,
                         type.heavy,
                         ctx,
@@ -57,7 +57,7 @@ internal fun PanelWindow.activityLog() {
                 v.gravity = Gravity.CENTER
                 v.maxLines = 1
                 v.ellipsize = TextUtils.TruncateAt.END
-                val c = text(caption, px(26, scale), colors.muted, type.bold, ctx)
+                val c = text(caption, panelText(ctx, 26, scale), colors.muted, type.bold, ctx)
                 c.gravity = Gravity.CENTER
                 c.maxLines = 1
                 c.ellipsize = TextUtils.TruncateAt.END
@@ -97,7 +97,7 @@ internal fun PanelWindow.activityLog() {
             )
 
             fun addSectionTitle(label: String) {
-                val header = text(label, px(34, scale), colors.ink, type.heavy, ctx)
+                val header = text(label, panelText(ctx, 34, scale), colors.ink, type.heavy, ctx)
                 header.isAccessibilityHeading = true
                 header.setPadding(px(6, scale), px(30, scale), px(6, scale), px(12, scale))
                 body.addView(header)
@@ -124,12 +124,12 @@ internal fun PanelWindow.activityLog() {
                         contentDescription = description
                     }
                 val leftCol = column(ctx)
-                val titleView = text(primary, px(31, scale), colors.ink, type.bold, ctx)
+                val titleView = text(primary, panelText(ctx, 31, scale), colors.ink, type.bold, ctx)
                 titleView.maxLines = 1
                 titleView.ellipsize = TextUtils.TruncateAt.END
                 leftCol.addView(titleView)
                 if (secondary.isNotEmpty()) {
-                    val subView = text(secondary, px(25, scale), colors.muted, type.regular, ctx)
+                    val subView = text(secondary, panelText(ctx, 25, scale), colors.muted, type.regular, ctx)
                     subView.maxLines = 1
                     subView.ellipsize = TextUtils.TruncateAt.END
                     subView.setPadding(0, px(4, scale), 0, 0)
@@ -143,7 +143,7 @@ internal fun PanelWindow.activityLog() {
                 val rpView =
                     text(
                         rightPrimary,
-                        px(31, scale),
+                        panelText(ctx, 31, scale),
                         if (accentRight) colors.accentInk else colors.ink,
                         type.heavy,
                         ctx,
@@ -153,7 +153,7 @@ internal fun PanelWindow.activityLog() {
                 rightCol.addView(rpView)
                 if (rightSecondary.isNotEmpty()) {
                     val rsView =
-                        text(rightSecondary, px(24, scale), colors.muted, type.regular, ctx)
+                        text(rightSecondary, panelText(ctx, 24, scale), colors.muted, type.regular, ctx)
                     rsView.gravity = Gravity.END
                     rsView.maxLines = 1
                     rsView.setPadding(0, px(4, scale), 0, 0)
@@ -180,7 +180,7 @@ internal fun PanelWindow.activityLog() {
                     text(
                         "No play sessions recorded yet. Launch any game or app to start" +
                             " tracking your playtime.",
-                        px(32, scale),
+                        panelText(ctx, 32, scale),
                         colors.muted,
                         type.regular,
                         ctx,
@@ -223,7 +223,7 @@ internal fun PanelWindow.activityLog() {
                         val more =
                             text(
                                 "+ $extra more ${if (extra == 1) "title" else "titles"}",
-                                px(26, scale),
+                                panelText(ctx, 26, scale),
                                 colors.muted,
                                 type.bold,
                                 ctx,
@@ -263,6 +263,8 @@ internal fun PanelWindow.activityLog() {
 
             scroll = ScrollView(ctx)
             scroll.addView(body)
+            scroll.isVerticalFadingEdgeEnabled = true
+            scroll.setFadingEdgeLength(px(44, scale))
             scroll.setDefaultFocusHighlightEnabled(false)
             scroll.isFocusable = false
             scroll.isVerticalScrollBarEnabled = true
@@ -271,16 +273,26 @@ internal fun PanelWindow.activityLog() {
 
             val bar =
                 LinearLayout(ctx).apply {
-                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     setPadding(px(26, scale), px(14, scale), px(26, scale), px(6, scale))
                 }
+            val promptBar =
+                sheetPromptBar(
+                    ctx,
+                    scale,
+                    PromptButton.L to "Page up",
+                    PromptButton.R to "Page down",
+                    PromptButton.CANCEL to "Close",
+                )
+            bar.addView(promptBar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             closeButton = sheetButton(ctx, "Close", colors.buttonPrimary, scale) { dialog.dismiss() }
             bar.addView(closeButton)
             root.addView(bar)
             root
         }
 
-    val scale = uiScale(sheet.context)
+    val scale = panelScale(sheet.context)
     closeButton.post { if (sheet.isShowing) closeButton.requestFocusFromTouch() }
     val scrollStep = px(180, scale)
     val pageStep = px(480, scale)

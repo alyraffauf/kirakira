@@ -55,15 +55,26 @@ internal fun PanelWindow.details(item: Entry) {
         btn.ellipsize = TextUtils.TruncateAt.END
         btn.layoutParams = LinearLayout.LayoutParams(0, -2, weight)
         style(btn, tint, colors, type, scale)
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 40, scale).toFloat())
-        btn.minHeight = maxOf(touchSize(ctx), px(112, scale))
-        btn.setPadding(px(12, scale), 0, px(12, scale), 0)
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 38, scale).toFloat())
+        btn.minHeight = maxOf(touchSize(ctx, scale), px(106, scale))
+        btn.setPadding(px(16, scale), 0, px(16, scale), 0)
         btn.setOnClickListener { onClick() }
         return btn
     }
 
+    val hasRichContent =
+        shots.isNotEmpty() ||
+            item.year().isNotEmpty() ||
+            item.field("genre").isNotEmpty() ||
+            item.field("players").isNotEmpty() ||
+            item.field("rating").isNotEmpty() ||
+            item.field("desc").isNotEmpty() ||
+            item.field("developer").isNotEmpty() ||
+            item.field("publisher").isNotEmpty()
+    val sheetStyle = if (hasRichContent) SheetStyle.FULL_SHEET else SheetStyle.MODAL_SHEET
+
     dialog =
-        showSheet(style = SheetStyle.FULL_SHEET, onDismiss = { dismissed.set(true) }) { ctx, sheet ->
+        showSheet(style = sheetStyle, onDismiss = { dismissed.set(true) }) { ctx, sheet ->
             resolvedOnSecond = ctx.display?.displayId != host.display.displayId
             thumbViews.clear()
             val scale = panelScale(ctx)
@@ -76,12 +87,8 @@ internal fun PanelWindow.details(item: Entry) {
             val coverSize = px(244, scale)
             val image = ImageView(ctx)
             image.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            image.scaleType = ImageView.ScaleType.FIT_CENTER
-            image.background =
-                surface(colors.tile, px(28, scale)).apply {
-                    setStroke(px(2, scale), this@details.colors.hairline)
-                }
-            image.clipToOutline = true
+            image.scaleType = ImageView.ScaleType.CENTER_CROP
+            PanelStyle.applySquircleFrame(image, colors.tile, colors.hairline, px(2, scale))
             image.setImageBitmap(host.art.tile(item))
             card.addView(image, coverSize, coverSize)
             host.loader.execute {
@@ -91,8 +98,34 @@ internal fun PanelWindow.details(item: Entry) {
                     cover.recycle()
                     return@execute
                 }
+                val aspect =
+                    (cover.width.toFloat() / cover.height.coerceAtLeast(1).toFloat()).coerceIn(0.66f, 1.48f)
+                val base = 244f * scale
+                val (targetW, targetH) =
+                    if (aspect >= 1f) {
+                        val w =
+                            (base * Math.pow(aspect.toDouble(), 0.34).toFloat()).coerceAtMost(292f * scale)
+                        Math.round(w) to Math.round(w / aspect)
+                    } else {
+                        val h =
+                            (base * Math.pow((1f / aspect).toDouble(), 0.30).toFloat())
+                                .coerceAtMost(276f * scale)
+                        Math.round(h * aspect) to Math.round(h)
+                    }
                 host.main.post {
                     if (!dismissed.get() && image.isAttachedToWindow) {
+                        image.outlineProvider = ViewOutlineProvider.BACKGROUND
+                        image.background =
+                            surface(colors.tile, px(24, scale)).apply {
+                                setStroke(px(2, scale), this@details.colors.hairline)
+                            }
+                        image.clipToOutline = true
+                        image.scaleType = ImageView.ScaleType.CENTER_CROP
+                        image.layoutParams =
+                            LinearLayout.LayoutParams(
+                                targetW.coerceAtLeast(1),
+                                targetH.coerceAtLeast(1),
+                            )
                         image.setImageBitmap(cover)
                     } else {
                         cover.recycle()
@@ -153,6 +186,19 @@ internal fun PanelWindow.details(item: Entry) {
             }
             card.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
             copy.addView(card)
+            if (!hasRichContent) {
+                val hintCopy =
+                    if (system.hasPlayers()) {
+                        "No game metadata found yet. Open Options to switch emulators, or download artwork from the shelf menu."
+                    } else {
+                        "No game metadata found yet."
+                    }
+                copy.addView(
+                    text(hintCopy, panelText(ctx, 32, scale), colors.muted, type.regular, ctx).apply {
+                        setPadding(0, px(22, scale), 0, px(4, scale))
+                    }
+                )
+            }
 
             val data = StringJoiner("    ·    ")
             if (item.year().isNotEmpty()) data.add(item.year())
@@ -283,17 +329,19 @@ internal fun PanelWindow.details(item: Entry) {
             scroll.setDefaultFocusHighlightEnabled(false)
             scroll.isFocusable = false
             scroll.isVerticalScrollBarEnabled = true
-            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            val scrollHeight =
+                if (hasRichContent) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+            root.addView(scroll, LinearLayout.LayoutParams(-1, scrollHeight, 1f))
             root.addView(sheetDivider(ctx, scale))
 
             val bar =
                 LinearLayout(ctx).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(px(20, scale), px(18, scale), px(20, scale), px(8, scale))
+                    setPadding(px(20, scale), px(16, scale), px(20, scale), px(6, scale))
                 }
             val primary = if (session != null) "Resume" else "Play"
             primaryButton =
-                actionButton(ctx, primary, colors.buttonPrimary, scale) {
+                actionButton(ctx, primary, colors.buttonPrimary, scale, weight = 1.15f) {
                     sheet.dismiss()
                     play(item, session)
                 }
@@ -307,7 +355,7 @@ internal fun PanelWindow.details(item: Entry) {
                         colors.buttonSecondary,
                         scale,
                         description = "Screenshots, ${shots.size} available",
-                        weight = 1.45f,
+                        weight = 1.05f,
                     ) {
                         openViewer(0)
                     }
@@ -336,14 +384,28 @@ internal fun PanelWindow.details(item: Entry) {
             }
             if (extras.isNotEmpty()) {
                 bar.addView(
-                    actionButton(ctx, "Options", colors.buttonSecondary, scale) {
+                    actionButton(ctx, "Options", colors.buttonSecondary, scale, weight = 0.95f) {
                         choices(item.title, extras, stackOnTop = true)
                     }
                 )
             }
-            bar.addView(actionButton(ctx, "Back", colors.buttonSecondary, scale) { sheet.dismiss() })
+            bar.addView(actionButton(ctx, "Back", colors.buttonSecondary, scale, weight = 0.85f) { sheet.dismiss() })
             root.addView(
                 bar,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            val footerPrompts = buildList {
+                add(PromptButton.CONFIRM to primary)
+                if (system.hasPlayers()) add(PromptButton.Y to "Emulator")
+                add(PromptButton.CANCEL to "Back")
+            }
+            root.addView(
+                sheetPromptBar(ctx, scale, *footerPrompts.toTypedArray()).apply {
+                    setPadding(inset, px(2, scale), inset, px(12, scale))
+                },
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -431,6 +493,8 @@ private fun PanelWindow.badges(game: Entry, progress: String) {
             scroll =
                 ScrollView(ctx).apply {
                     addView(messageView)
+                    isVerticalFadingEdgeEnabled = true
+                    setFadingEdgeLength(px(38, scale))
                     isFocusable = false
                     setDefaultFocusHighlightEnabled(false)
                     isVerticalScrollBarEnabled = true
@@ -472,7 +536,7 @@ private fun PanelWindow.badges(game: Entry, progress: String) {
         game,
         { rows ->
             if (!sheet.isShowing) return@list
-            messageView.text = badgeLabels(rows, colors)
+            messageView.text = badgeLabels(rows, colors, type.bold)
         },
     )
 }

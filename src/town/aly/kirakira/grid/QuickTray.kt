@@ -14,6 +14,54 @@ class QuickTray(
     private val colors: Palette,
 ) {
     private val tilePainter = SystemTile(draw)
+    private val folderSrc = Rect()
+    private val folderDst = RectF()
+    private val folderClip = Path()
+
+    private fun drawFolderShortcut(
+        c: Canvas,
+        entry: Entry,
+        x: Float,
+        cy: Float,
+        r: Float,
+        base: Bitmap?,
+        icon: Bitmap?,
+    ) {
+        tilePainter.draw(c, x, cy, r * 2, colors, base, null)
+        val system = entry.system
+        if (entry.cover == null && system?.portrait != null) {
+            c.save()
+            c.translate(x, cy)
+            val pScale = r / 118f
+            c.scale(pScale, pScale)
+            draw.portrait(c, system)
+            c.restore()
+            return
+        }
+        if (entry.cover != null && icon != null) {
+            // Sample the cropped cover artwork from SystemTile.face without its bottom text label.
+            val inset = r * .08f
+            val half = r - inset
+            folderClip.squircle(x, cy, half)
+            val leftPx = (icon.width * 76f / 320f).toInt()
+            val topPx = (icon.height * 35f / 320f).toInt()
+            val rightPx = (icon.width * 244f / 320f).toInt()
+            val botPx = (icon.height * 203f / 320f).toInt()
+            folderSrc.set(leftPx, topPx, rightPx, botPx)
+            folderDst.set(x - half, cy - half, x + half, cy + half)
+            c.save()
+            c.clipPath(folderClip)
+            c.drawBitmap(icon, folderSrc, folderDst, draw.fill(Color.WHITE))
+            c.restore()
+            val badgeR = maxOf(10f, r * .28f)
+            val bx = x + r - badgeR * .75f
+            val by = cy + r - badgeR * .75f
+            c.drawCircle(bx, by, badgeR, draw.fill(colors.color(0xf4fffcff.toInt(), 0xf2202430.toInt())))
+            draw.glyph(c, "folder-open-fill", bx, by, badgeR * 1.28f, colors.accent)
+            return
+        }
+        draw.glyph(c, "folder-open-fill", x, cy, r * 1.08f, colors.accent)
+    }
     val middle = width / 2
     val y = height - PanelLayout.BAR_INSET
     val step = if (width > 1400) 116f else 105f
@@ -76,10 +124,10 @@ class QuickTray(
             val entry = browser.shortcutAt(i)
             val r = 37f * scale * if (i == pressed) .91f else 1f
             val icon = art.tile(entry)
-            if (entry.folder() || icon == null) {
-                tilePainter.draw(c, x, cy, r * 2, colors, base, icon)
+            if (entry.folder()) {
+                drawFolderShortcut(c, entry, x, cy, r, base, icon)
             } else {
-                draw.bitmap(c, icon, x - r, cy - r, x + r, cy + r, false)
+                tilePainter.draw(c, x, cy, r * 2, colors, base, icon, r * .072f)
             }
             if (!entry.folder() && nowPlaying.isSuspended(entry.key)) {
                 draw.liveBadge(c, x - r + 11f, cy - r + 11f, 11.5f, colors)

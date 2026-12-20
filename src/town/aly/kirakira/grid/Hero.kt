@@ -64,6 +64,7 @@ class Hero internal constructor(
         videoSnap = VideoSnapPlayer(context, cornerPx) {
             syncAmbient()
             home.syncSoundscape()
+            touchLayer.invalidate()
         }
         val videoLp =
             FrameLayout.LayoutParams(
@@ -105,22 +106,24 @@ class Hero internal constructor(
         val tile: Bitmap? = if (item == null) null else home.art.tile(item)
         val subtitle: String = home.subtitle
         val hint = resumeHint(item)
-        val status = Status(
-            paper = home.art.wallpaper,
-            progress = home.progress,
-            earned = home.achievements.total(),
-            hardware = home.hardwareStatus,
-            clock = home.clock,
-            date = home.date,
-            network = home.networkStatus,
-            collection =
-                if (
-                    item != null &&
-                        home.browser.customOrSearch()
-                ) home.browser.title()
-                else "",
-            nowPlaying = if (wide) NowPlaying.formatStatusPill(home.nowPlaying.sessions()) else "",
-        )
+        val status = run {
+            val activeNowPlaying = NowPlaying.formatStatusPill(home.nowPlaying.sessions())
+            val showCollection =
+                item != null &&
+                    !home.browser.overview() &&
+                    (home.browser.customOrSearch() || activeNowPlaying.isEmpty())
+            Status(
+                paper = home.art.wallpaper,
+                progress = home.progress,
+                earned = home.achievements.total(),
+                hardware = home.hardwareStatus,
+                clock = home.clock,
+                date = home.date,
+                network = home.networkStatus,
+                collection = if (showCollection) home.browser.title() else "",
+                nowPlaying = activeNowPlaying,
+            )
+        }
         val empty: String = if (!home.browser.loaded()) "Opening library…" else home.browser.title()
         private var released = false
 
@@ -148,7 +151,7 @@ class Hero internal constructor(
                         .setName("KiraKira artwork")
                         .setParent(getSurfaceControl())
                         .setBufferSize(width, height - strip)
-                        .setFormat(PixelFormat.RGB_565)
+                        .setFormat(PixelFormat.RGBX_8888)
                         .setOpaque(true)
                         .setHidden(true)
                         .build()
@@ -394,6 +397,99 @@ class Hero internal constructor(
         )
     }
 
+    private fun drawMetadataPill(
+        c: Canvas,
+        draw: Studio,
+        text: String,
+        baseline: Float,
+        textSize: Float,
+        pillHeight: Float,
+        system: Platform?,
+    ) {
+        if (text.isEmpty()) return
+        val subW = draw.measure(text, textSize, draw.bold)
+        val pillHalf = subW * .5f + 34f
+        val pillMid = baseline - textSize * .35f
+        val pillColors = if (system == null) null else draw.systemPillColors(system.folder, colors.dark)
+        val fillTint = pillColors?.get(0) ?: colors.color(0x88ffffff.toInt(), 0x42242e44)
+        val rimTint = pillColors?.get(1) ?: colors.color(0xd8ffffff.toInt(), 0x38d2e6ff)
+        val textTint = pillColors?.get(2) ?: colors.muted
+        draw.box(c, w / 2 - pillHalf, pillMid - pillHeight, w / 2 + pillHalf, pillMid + pillHeight, pillHeight, fillTint)
+        draw.edge(c, w / 2 - pillHalf, pillMid - pillHeight, w / 2 + pillHalf, pillMid + pillHeight, pillHeight, rimTint, 1.8f)
+        draw.label(c, text, w / 2, baseline, textSize, textTint, draw.bold, CENTER)
+    }
+
+    private fun drawEmptyHeroStage(c: Canvas, draw: Studio, empty: String) {
+        val onboarding = home.browser.loaded() && home.emptyLibrary() != null
+        val stageSize = if (wide) 256f else 216f
+        val cy = h * (if (onboarding) .40f else .43f)
+        draw.drawStageGlass(c, w / 2, cy, stageSize, colors, home.art.litGlass, home.art.halo)
+        if (onboarding) {
+            draw.glyph(c, "game-controller-fill", w / 2, cy + 4f, stageSize * .50f, colors.accent)
+            draw.sparkle(c, w / 2 + stageSize * .28f, cy - stageSize * .24f, stageSize * .085f, colors.starGold, 10f)
+            draw.sparkle(c, w / 2 - stageSize * .27f, cy - stageSize * .20f, stageSize * .055f, colors.blue, -14f)
+            val headlineY = cy + stageSize * .80f
+            draw.fit(c, "KiraKira", w / 2, headlineY, if (wide) 76f else 64f, w - 160f, colors.ink, CENTER)
+            val sub =
+                if (home.hasSecondDisplay()) "Browse below  ·  Artwork & progress above  ·  Select to swap"
+                else "Fast console library for ES-DE games and artwork"
+            draw.fit(c, sub, w / 2, headlineY + (if (wide) 68f else 58f), if (wide) 36f else 31f, w - 180f, colors.muted, CENTER)
+            return
+        }
+        val tabGlyph =
+            when (home.browser.tab) {
+                Browser.FAVORITES -> "heart-fill" to colors.toolbar[1]
+                Browser.RECENT -> "clock-counter-clockwise-bold" to colors.toolbar[2]
+                Browser.SEARCH -> "magnifying-glass-bold" to colors.toolbar[4]
+                Browser.APPS -> "squares-four-fill" to colors.toolbar[5]
+                else -> "folder-open-fill" to colors.accent
+            }
+        draw.glyph(c, tabGlyph.first, w / 2, cy, stageSize * .48f, tabGlyph.second)
+        draw.fit(c, empty, w / 2, cy + stageSize * .82f, if (wide) 64f else 56f, w - 160f, colors.ink, CENTER)
+    }
+
+    private fun drawResumeHint(c: Canvas, draw: Studio, hint: ResumeHint) {
+        val size = if (wide) 34f else 30f
+        val keyRadius = size * .62f
+        val capW = PromptBarRenderer.measureCapWidth(draw, hint.token, keyRadius)
+        val keySpace = capW + 14f
+        val textW = draw.measure(hint.action, size, draw.bold)
+        val pillHalf = (textW + keySpace) * .5f + 22f
+        val pillMid = h - if (wide) 68f else 60f
+        val pillH = if (wide) 29f else 26f
+        draw.box(
+            c,
+            w / 2 - pillHalf,
+            pillMid - pillH,
+            w / 2 + pillHalf,
+            pillMid + pillH,
+            pillH,
+            Palette.withAlpha(colors.panel, 0xe4),
+        )
+        draw.edge(
+            c,
+            w / 2 - pillHalf,
+            pillMid - pillH,
+            w / 2 + pillHalf,
+            pillMid + pillH,
+            pillH,
+            colors.color(0xaa00b36b.toInt(), 0x8836e89b.toInt()),
+            2.2f,
+        )
+        val startX = w / 2 - (textW + keySpace) / 2
+        PromptBarRenderer.drawCap(
+            c,
+            draw,
+            colors,
+            hint.token,
+            startX + capW * .5f,
+            pillMid,
+            keyRadius,
+            hint.style,
+        )
+        draw.label(c, hint.action, startX + keySpace, pillMid + size * .35f, size, colors.ink, draw.bold, LEFT)
+    }
+
     private fun content(
         c: Canvas,
         draw: Studio,
@@ -405,7 +501,7 @@ class Hero internal constructor(
         hint: ResumeHint?,
     ) {
         if (item == null) {
-            draw.fit(c, empty, w / 2, h * .52f, 68f, w - 160, colors.ink, CENTER)
+            drawEmptyHeroStage(c, draw, empty)
             return
         }
         if (item.folder()) {
@@ -413,22 +509,38 @@ class Hero internal constructor(
             if (wash != null) {
                 draw.stretchBitmap(c, wash, 0f, 0f, w, h)
             }
-            if (scene != null && scene.backdrop != null) {
+            val gallery = scene?.backdrop
+            val hasGallery = gallery != null
+            if (gallery != null) {
                 c.drawBitmap(
-                    scene.backdrop,
-                    (w - scene.backdrop.width) / 2,
+                    gallery,
+                    (w - gallery.width) / 2f,
                     (if (wide) 178f else 169f) + panel.extraHeight * .4f,
-                    null,
+                    draw.pen,
                 )
             } else {
-                draw.glyph(c, "folder-open-fill", w / 2, h * .40f, 288f, 0xff4398f4.toInt())
+                val stageSize = if (wide) 356f else 296f
+                val cy = (if (wide) 432f else 390f) + panel.extraHeight * .42f
+                draw.drawStageGlass(c, w / 2, cy, stageSize, colors, home.art.litGlass, home.art.halo)
+                val sys = item.system
+                if (sys?.portrait != null) {
+                    c.save()
+                    c.translate(w / 2, cy)
+                    val pScale = stageSize / 236f
+                    c.scale(pScale, pScale)
+                    draw.portrait(c, sys)
+                    c.restore()
+                } else {
+                    draw.glyph(c, "folder-open-fill", w / 2, cy, stageSize * .48f, colors.accent)
+                }
             }
-            val size = if (wide) 84f else 70f
+            val size = if (wide) 82f else 68f
             val baseline = (if (wide) 804f else 724f) + panel.extraHeight * .65f
             val name = item.title
-            val extent = minOf(w - 230, draw.measure(name, size, draw.bold))
-            val start = (w - extent - size * 1.25f) / 2
-            if (scene != null && scene.backdrop != null) {
+            // Show the folder glyph only for personal folders; let console platforms stand cleanly.
+            if (item.system == null && hasGallery) {
+                val extent = minOf(w - 230, draw.measure(name, size, draw.bold))
+                val start = (w - extent - size * 1.25f) / 2
                 draw.glyph(
                     c,
                     "folder-open",
@@ -439,92 +551,60 @@ class Hero internal constructor(
                 )
                 draw.fit(c, name, start + size * 1.25f, baseline, size, extent, colors.ink, LEFT)
             } else {
-                draw.fit(c, name, w / 2, baseline, size, extent, colors.ink, CENTER)
+                draw.fit(c, name, w / 2, baseline, size, w - 180f, colors.ink, CENTER)
             }
-            if (subtitle.isNotEmpty()) {
-                val subSize = if (wide) 40f else 36f
-                val subBaseline = baseline + if (wide) 86f else 80f
-                val subW = draw.measure(subtitle, subSize, draw.bold)
-                val pillHalf = subW * .5f + 34f
-                val pillMid = subBaseline - subSize * .35f
-                val pillH = if (wide) 29f else 26f
-                val system = item.system
-                val pillColors = if (system == null) null else draw.systemPillColors(system.folder, colors.dark)
-                val fillTint =
-                    pillColors?.get(0) ?: colors.color(0x88ffffff.toInt(), 0x42242e44)
-                val rimTint =
-                    pillColors?.get(1) ?: colors.color(0xd8ffffff.toInt(), 0x38d2e6ff)
-                val textTint = pillColors?.get(2) ?: colors.muted
-                draw.box(
-                    c,
-                    w / 2 - pillHalf,
-                    pillMid - pillH,
-                    w / 2 + pillHalf,
-                    pillMid + pillH,
-                    pillH,
-                    fillTint,
-                )
-                draw.edge(
-                    c,
-                    w / 2 - pillHalf,
-                    pillMid - pillH,
-                    w / 2 + pillHalf,
-                    pillMid + pillH,
-                    pillH,
-                    rimTint,
-                    1.8f,
-                )
-                draw.label(c, subtitle, w / 2, subBaseline, subSize, textTint, draw.bold, CENTER)
-            }
+            drawMetadataPill(
+                c = c,
+                draw = draw,
+                text = subtitle,
+                baseline = baseline + if (wide) 86f else 80f,
+                textSize = if (wide) 40f else 36f,
+                pillHeight = if (wide) 29f else 26f,
+                system = item.system,
+            )
             return
         }
         when {
-            scene == null || scene.usesTile ->
-                draw.bitmap(c, tile, w / 2 - 218, h * .52f - 218, w / 2 + 218, h * .52f + 218, false)
+            scene == null || scene.usesTile -> {
+                val stageSize = if (wide) 340f else 286f
+                val cy = h * .42f
+                draw.drawStageGlass(c, w / 2, cy, stageSize, colors, home.art.litGlass, home.art.halo)
+                val inner = stageSize * .86f
+                if (item.rom != null && item.cover == null && !home.art.mayHaveEmbeddedArt(item)) {
+                    draw.drawCartridgeFace(c, item.title, w / 2, cy, inner, colors, showTitle = false)
+                } else {
+                    val half = inner * .5f
+                    draw.bitmap(c, tile, w / 2 - half, cy - half, w / 2 + half, cy + half, false)
+                }
+                val titleSize = if (wide) 64f else 54f
+                val baseline = cy + stageSize * .78f
+                draw.fit(
+                    c,
+                    Studio.displayFallbackTitle(item.title),
+                    w / 2,
+                    baseline,
+                    titleSize,
+                    w - 180f,
+                    colors.ink,
+                    CENTER,
+                )
+                val subLabel = item.system?.title ?: "Android app"
+                drawMetadataPill(
+                    c = c,
+                    draw = draw,
+                    text = subLabel,
+                    baseline = baseline + if (wide) 74f else 66f,
+                    textSize = if (wide) 35f else 31f,
+                    pillHeight = if (wide) 26f else 23f,
+                    system = item.system,
+                )
+            }
             scene.logo != null ->
                 draw.bitmap(c, scene.logo, 180f, h * .23f, w - 180, h * .76f, false)
             else -> scene.drawPoster(c, draw, colors, wide)
         }
         if (hint != null) {
-            val size = if (wide) 34f else 30f
-            val keyRadius = size * .62f
-            val capW = PromptBarRenderer.measureCapWidth(draw, hint.token, keyRadius)
-            val keySpace = capW + 14f
-            val textW = draw.measure(hint.action, size, draw.bold)
-            val pillHalf = (textW + keySpace) * .5f + 22f
-            val pillMid = h - if (wide) 68f else 60f
-            val pillH = if (wide) 29f else 26f
-            draw.box(
-                c,
-                w / 2 - pillHalf,
-                pillMid - pillH,
-                w / 2 + pillHalf,
-                pillMid + pillH,
-                pillH,
-                colors.color(0xdcf7fcff.toInt(), 0xd818202c.toInt()),
-            )
-            draw.edge(
-                c,
-                w / 2 - pillHalf,
-                pillMid - pillH,
-                w / 2 + pillHalf,
-                pillMid + pillH,
-                pillH,
-                colors.color(0xaa00b36b.toInt(), 0x8836e89b.toInt()),
-                2.2f,
-            )
-            val startX = w / 2 - (textW + keySpace) / 2
-            PromptBarRenderer.drawCap(
-                c,
-                draw,
-                colors,
-                hint.token,
-                startX + capW * .5f,
-                pillMid,
-                keyRadius,
-                hint.style,
-            )
-            draw.label(c, hint.action, startX + keySpace, pillMid + size * .35f, size, colors.ink, draw.bold, LEFT)
+            drawResumeHint(c, draw, hint)
         }
     }
 
@@ -543,8 +623,8 @@ class Hero internal constructor(
             data.clock,
             data.hardware.battery,
             trophies,
-            if (wide) data.collection else "",
-            if (wide) data.nowPlaying else "",
+            data.collection,
+            data.nowPlaying,
             shortcuts = true,
             hardware = data.hardware,
         )
@@ -597,10 +677,11 @@ class Hero internal constructor(
         private fun currentCollectionLabel(): String {
             val b = home.browser
             val item = b.highlighted()
+            val activeNowPlaying = NowPlaying.formatStatusPill(home.nowPlaying.sessions())
             return if (
-                wide &&
-                    item != null &&
-                    b.customOrSearch()
+                item != null &&
+                    !b.overview() &&
+                    (b.customOrSearch() || activeNowPlaying.isEmpty())
             ) b.title()
             else ""
         }
@@ -629,7 +710,6 @@ class Hero internal constructor(
         private fun activeNowPlayingPillLayout(
             layout: StatusBar.Layout = measureStatusLayout(),
         ): Pair<String, StatusBar.NowPlayingPillLayout>? {
-            if (!wide) return null
             val collection = currentCollectionLabel()
             val pill = NowPlaying.formatStatusPill(home.nowPlaying.sessions())
             if (!StatusBar.showsNowPlayingPill(collection, pill)) return null
@@ -767,7 +847,17 @@ class Hero internal constructor(
         }
 
         override fun onDraw(c: Canvas) {
-            if (!active) return
+            if (!active) {
+                if (videoSnap.isPlaying()) {
+                    resumeHint(home.browser.highlighted())?.let { liveHint ->
+                        c.save()
+                        c.scale(width / w, height / h)
+                        drawResumeHint(c, painter, liveHint)
+                        c.restore()
+                    }
+                }
+                return
+            }
             val enabled = ValueAnimator.areAnimatorsEnabled()
             val pager = pager
             val entries = entries

@@ -2,7 +2,10 @@ package town.aly.kirakira
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -23,7 +26,7 @@ internal class SettingsList(
     private val colors = painter.colors
     private val list = ListView(context)
     private val caption = label(36, colors.muted)
-    private val rowHeight = px(if (page.isPalette) 132 else 156)
+    private val rowHeight = px(if (page.isPalette) 124 else 136)
     private val rows = object : BaseAdapter() {
         override fun getCount() = pages.items.size
         override fun getItem(position: Int) = pages.items[position]
@@ -43,7 +46,12 @@ internal class SettingsList(
         caption.setPadding(0, px(10), 0, px(10))
         if (page != Page.SYSTEM) addView(caption)
         list.divider = null
-        list.selector = PanelStyle.surface(colors.selection, px(44)).apply {
+        list.isVerticalFadingEdgeEnabled = true
+        list.setFadingEdgeLength(px(48))
+        list.scrollBarStyle = SCROLLBARS_OUTSIDE_OVERLAY
+        list.setPadding(0, 0, px(8), 0)
+        list.clipToPadding = false
+        list.selector = PanelStyle.surface(colors.selection, px(42)).apply {
             setStroke(px(2), Palette.withAlpha(painter.colors.accent, 150))
         }
         list.adapter = rows
@@ -87,6 +95,7 @@ internal class SettingsList(
 
     private fun label(size: Int, tint: Int) = TextView(context).apply {
         typeface = painter.bold
+        letterSpacing = PanelStyle.LETTER_SPACING
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size * panel.scale)
         setTextColor(tint)
         maxLines = 2
@@ -94,30 +103,54 @@ internal class SettingsList(
         gravity = Gravity.CENTER_VERTICAL
     }
 
+    private fun paletteRadioIndicator(checked: Boolean): Drawable {
+        val palette = colors
+        val outer =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(
+                    px(if (checked) 4 else 3),
+                    if (checked) palette.accent else palette.muted,
+                )
+            }
+        if (!checked) return outer
+        val inner =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(palette.accent)
+            }
+        val inset = px(11)
+        return LayerDrawable(arrayOf(outer, inner)).apply {
+            setLayerInset(1, inset, inset, inset, inset)
+        }
+    }
+
     private fun row(position: Int, item: PageItem): View {
-        val icon = painter.drawable(context, item.icon, painter.tone(item.icon), px(60))
+        val icon = painter.drawable(context, item.icon, painter.tone(item.icon), px(56))
         if (item.toggle != null) {
             return Switch(context).apply {
                 text = item.label
                 typeface = painter.bold
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, 43 * panel.scale)
+                letterSpacing = PanelStyle.LETTER_SPACING
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, 41 * panel.scale)
                 setTextColor(colors.ink)
                 setCompoundDrawables(icon, null, null, null)
-                compoundDrawablePadding = px(26)
+                compoundDrawablePadding = px(24)
                 minimumHeight = rowHeight
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(32), px(10), px(32), px(10))
+                setPadding(px(32), px(8), px(32), px(8))
                 isFocusable = false
                 isChecked = item.toggle
                 switchPadding = px(18)
-                switchMinWidth = px(144)
+                switchMinWidth = px(140)
                 thumbDrawable = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(android.graphics.Color.WHITE)
-                    setSize(px(64), px(64))
+                    setColor(Color.WHITE)
+                    setSize(px(60), px(60))
                 }, 0, px(6), 0, px(6))
-                trackDrawable = PanelStyle.surface(colors.buttonSecondary, px(38)).apply {
-                    setSize(px(144), px(76))
+                trackDrawable = PanelStyle.surface(colors.buttonSecondary, px(36)).apply {
+                    setSize(px(140), px(72))
                     setPadding(px(6), px(6), px(6), px(6))
                 }
                 trackTintList = ColorStateList(
@@ -125,19 +158,24 @@ internal class SettingsList(
                     intArrayOf(colors.accent, Palette.withAlpha(colors.muted, 126)),
                 )
                 setOnCheckedChangeListener { _, value ->
-                    if (value != item.toggle) pages.activate(position)
+                    if (value != item.toggle) {
+                        if (list.selectedItemPosition != position) {
+                            list.setSelection(position)
+                        }
+                        pages.activate(position)
+                    }
                 }
             }
         }
         val row = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = rowHeight
-            setPadding(px(32), px(10), px(32), px(10))
+            setPadding(px(32), px(8), px(32), px(8))
         }
-        val title = label(43, colors.ink)
+        val title = label(41, colors.ink)
         title.text = item.label
         title.setCompoundDrawables(icon, null, null, null)
-        title.compoundDrawablePadding = px(26)
+        title.compoundDrawablePadding = px(24)
         row.addView(title, LayoutParams(0, -2, 1f))
         when {
             page == Page.APPEARANCE && position == 0 ->
@@ -164,14 +202,19 @@ internal class SettingsList(
                 }
                 if (page.isPalette) {
                     val active = if (page == Page.DARK) pages.darkTheme else pages.lightTheme
+                    val checked = theme == active
                     title.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                    row.addView(RadioButton(context).apply {
-                        contentDescription = item.label
-                        isFocusable = false
-                        isChecked = theme == active
-                        buttonTintList = ColorStateList.valueOf(colors.accent)
-                        setOnClickListener { pages.activate(position) }
-                    })
+                    row.addView(
+                        RadioButton(context).apply {
+                            contentDescription = item.label
+                            isFocusable = false
+                            isChecked = checked
+                            buttonDrawable = null
+                            background = paletteRadioIndicator(checked)
+                            setOnClickListener { pages.activate(position) }
+                        },
+                        LayoutParams(px(46), px(46)).apply { marginStart = px(10) },
+                    )
                 } else {
                     val value = item.detail ?: item.value ?: theme?.shortName
                     row.contentDescription = listOfNotNull(item.label, item.detail ?: item.value ?: theme?.label).joinToString(", ")
@@ -205,13 +248,14 @@ internal class SettingsList(
                     isFocusable = false
                     buttonDrawable = null
                     typeface = painter.bold
+                    letterSpacing = PanelStyle.LETTER_SPACING
                     gravity = Gravity.CENTER
-                    setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * panel.scale)
+                    setTextSize(TypedValue.COMPLEX_UNIT_PX, 33 * panel.scale)
                     setTextColor(if (index == active) colors.canvas else colors.ink)
-                    if (index == active) background = PanelStyle.surface(colors.accentInk, px(48))
+                    if (index == active) background = PanelStyle.surface(colors.accentInk, px(44))
                     setOnClickListener { select(index) }
                 }
-                addView(button, RadioGroup.LayoutParams(px(196), px(96)))
+                addView(button, RadioGroup.LayoutParams(px(192), px(88)))
                 if (index == active) check(button.id)
             }
         }

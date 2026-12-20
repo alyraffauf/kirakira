@@ -92,6 +92,10 @@ object PageNavigationTest {
                 for (count in 5..8) {
                     val layout = TileLayout.forMenu(panel, density, count)
                     check(layout.capacity() >= count)
+                    val expectedCols = if (count <= 6) 3 else 4
+                    check(layout.columns == expectedCols && layout.usedRows(count) == 2) {
+                        "Expected ${expectedCols}x2 hub for $count tiles at $density on $panel, got ${layout.columns}x${layout.rows}"
+                    }
                     val radius = layout.tile * .61f
                     for (index in 0 until count) {
                         val x = layout.x(index, count)

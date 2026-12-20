@@ -414,7 +414,7 @@ internal class QuickControlsSheet(
         val body =
             LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(px(28), px(20), px(28), px(24))
+                setPadding(px(26), px(16), px(26), px(14))
                 isFocusable = false
                 isFocusableInTouchMode = false
             }
@@ -426,8 +426,8 @@ internal class QuickControlsSheet(
         }
 
         deviceStatusRow =
-            makeText("", 28, colors.muted, type.bold).apply {
-                setPadding(px(8), px(4), px(8), px(12))
+            makeText("", 27, colors.muted, type.bold).apply {
+                setPadding(px(8), px(2), px(8), px(6))
                 visibility = View.GONE
             }
         body.addView(deviceStatusRow, LinearLayout.LayoutParams(-1, -2))
@@ -435,13 +435,13 @@ internal class QuickControlsSheet(
         volumeCard = buildVolumeCard(initial)
         body.addView(
             volumeCard,
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) },
         )
 
         brightnessCard = buildBrightnessCard(initial)
         body.addView(
             brightnessCard,
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) },
         )
 
         actionGridHost =
@@ -452,11 +452,13 @@ internal class QuickControlsSheet(
         rebuildActionGrid(QuickControls.availableActions(initial), initial)
         body.addView(
             actionGridHost,
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) },
         )
 
         scrollView.apply {
             isVerticalScrollBarEnabled = true
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(px(40))
             isFocusable = false
             isFocusableInTouchMode = false
             setDefaultFocusHighlightEnabled(false)
@@ -516,7 +518,12 @@ internal class QuickControlsSheet(
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = false
             }
-        val label = makeText("Volume", 34, colors.ink, type.bold)
+        val speakerIcon = type.drawable(hostContext, "speaker-high-duotone", colors.toolbar[2], px(38))
+        val label =
+            makeText("Volume", 34, colors.ink, type.bold).apply {
+                setCompoundDrawablesRelative(speakerIcon, null, null, null)
+                compoundDrawablePadding = px(14)
+            }
         top.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
 
         volumeValue =
@@ -568,7 +575,7 @@ internal class QuickControlsSheet(
                 gravity = Gravity.CENTER_VERTICAL
                 isFocusable = false
             }
-        val sunIcon = type.drawable(hostContext, "sun-duotone", 0xffffb84d.toInt(), px(38))
+        val sunIcon = type.drawable(hostContext, "sun-duotone", colors.toolbar[0], px(38))
         val label =
             makeText("Brightness", 34, colors.ink, type.bold).apply {
                 setCompoundDrawablesRelative(sunIcon, null, null, null)
@@ -634,7 +641,7 @@ internal class QuickControlsSheet(
         LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBackground(active = false)
-            setPadding(px(26), px(20), px(26), px(18))
+            setPadding(px(24), px(15), px(24), px(14))
             isFocusable = focusableForController
             isFocusableInTouchMode = false
             setDefaultFocusHighlightEnabled(false)
@@ -706,7 +713,7 @@ internal class QuickControlsSheet(
             focusRows.add(rowViews)
             val rowLp =
                 LinearLayout.LayoutParams(-1, -2).apply {
-                    if (i > 0) topMargin = px(14)
+                    if (i > 0) topMargin = px(10)
                 }
             actionGridHost.addView(row, rowLp)
             i += 2
@@ -753,7 +760,12 @@ internal class QuickControlsSheet(
                 ellipsize = TextUtils.TruncateAt.END
             }
         val subtitle =
-            makeText(spec.subtitle, 26, colors.muted, type.regular).apply {
+            makeText(
+                spec.subtitle,
+                26,
+                if (spec.active) colors.accentInk else colors.muted,
+                if (spec.active) type.bold else type.regular,
+            ).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
@@ -768,14 +780,14 @@ internal class QuickControlsSheet(
             LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = px(108)
-                setPadding(px(22), px(16), px(22), px(16))
+                minimumHeight = px(94)
+                setPadding(px(20), px(13), px(20), px(13))
                 background = cardBackground(spec.active)
                 isClickable = true
                 isFocusable = focusableForController
                 isFocusableInTouchMode = false
                 setDefaultFocusHighlightEnabled(false)
-                addView(iconView, LinearLayout.LayoutParams(px(62), px(62)).apply { marginEnd = px(18) })
+                addView(iconView, LinearLayout.LayoutParams(px(58), px(58)).apply { marginEnd = px(16) })
                 addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
                 setOnClickListener { callbacks.onAction(action) }
                 if (focusableForController) {
@@ -850,14 +862,12 @@ internal class QuickControlsSheet(
             surface(palette.buttonPress, radius).apply {
                 setStroke(strokeW, Palette.withAlpha(palette.accent, 0xb0))
             }
-        val idleTint =
-            if (active) Palette.blend(palette.tile, palette.accent, if (palette.dark) 0.18f else 0.12f)
-            else palette.tile
         val idle =
-            surface(idleTint, radius).apply {
+            surface(palette.tile, radius).apply {
                 setStroke(
                     px(2),
-                    if (active) Palette.withAlpha(palette.accent, 0x88) else palette.hairline,
+                    if (active) Palette.withAlpha(palette.accent, if (palette.dark) 0x52 else 0x42)
+                    else palette.hairline,
                 )
             }
         return StateListDrawable().apply {
@@ -867,11 +877,22 @@ internal class QuickControlsSheet(
         }
     }
 
+    private fun pillChipSurface(highlighted: Boolean): GradientDrawable {
+        val palette = colors
+        return surface(if (highlighted) palette.selection else palette.buttonSecondary, px(999)).apply {
+            setStroke(
+                px(2),
+                if (highlighted) Palette.withAlpha(palette.accent, 140) else palette.hairline,
+            )
+        }
+    }
+
     private fun makePillButton(text: String, onClick: () -> Unit): Button =
         Button(ctx).apply {
             this.text = text
             isAllCaps = false
             typeface = type.bold
+            letterSpacing = PanelStyle.LETTER_SPACING
             setTextColor(colors.ink)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 26f * scale)
             setPadding(px(22), px(8), px(22), px(8))
@@ -879,7 +900,7 @@ internal class QuickControlsSheet(
             minimumHeight = px(56)
             minWidth = px(108)
             minimumWidth = px(108)
-            background = surface(colors.buttonSecondary, px(999))
+            background = pillChipSurface(highlighted = false)
             isFocusable = false
             isFocusableInTouchMode = false
             setDefaultFocusHighlightEnabled(false)
@@ -898,13 +919,14 @@ internal class QuickControlsSheet(
             isFocusable = false
             isFocusableInTouchMode = false
             setDefaultFocusHighlightEnabled(false)
-            setPadding(px(16), px(12), px(16), px(12))
+            setPadding(px(16), px(8), px(16), px(8))
         }
 
     private fun makeText(value: String, size: Int, color: Int, face: android.graphics.Typeface): TextView =
         TextView(ctx).apply {
             text = value
             typeface = face
+            letterSpacing = PanelStyle.LETTER_SPACING
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_PX, size * scale)
             isFocusable = false
@@ -948,11 +970,8 @@ internal class QuickControlsSheet(
         val volText = QuickControls.volumeReadout(state.hardware)
         volumeValue.text = volText
         muteButton.text = if (state.hardware.muted) "Unmute" else "Mute"
-        muteButton.background =
-            surface(
-                if (state.hardware.muted) colors.selection else colors.buttonSecondary,
-                px(999),
-            )
+        muteButton.background = pillChipSurface(highlighted = state.hardware.muted)
+        muteButton.setTextColor(if (state.hardware.muted) colors.accentInk else colors.ink)
         muteButton.contentDescription = if (state.hardware.muted) "Unmute volume" else "Mute volume"
         if (!draggingVolume) {
             volumeBar.progress = state.hardware.volumePercent
@@ -966,12 +985,9 @@ internal class QuickControlsSheet(
         linkButton.text = scopeLabel
         val showLink = state.inCompanion || state.hasSecondDisplay || !state.canWriteBrightness
         linkButton.visibility = if (showLink) View.VISIBLE else View.GONE
-        linkButton.background =
-            surface(
-                if (state.linkedBrightness && (state.inCompanion || state.hasSecondDisplay)) colors.selection
-                else colors.buttonSecondary,
-                px(999),
-            )
+        val linkHighlighted = state.linkedBrightness && (state.inCompanion || state.hasSecondDisplay)
+        linkButton.background = pillChipSurface(highlighted = linkHighlighted)
+        linkButton.setTextColor(if (linkHighlighted) colors.accentInk else colors.ink)
         linkButton.contentDescription =
             when {
                 state.inCompanion && state.linkedBrightness -> "Both screens, unlink brightness"
@@ -994,6 +1010,8 @@ internal class QuickControlsSheet(
             val spec = QuickControls.tileSpec(action, state)
             holder.title.text = spec.title
             holder.subtitle.text = spec.subtitle
+            holder.subtitle.setTextColor(if (spec.active) colors.accentInk else colors.muted)
+            holder.subtitle.typeface = if (spec.active) type.bold else type.regular
             holder.icon.background = tileIcon(action, spec.active)
             holder.container.background = cardBackground(spec.active)
             holder.container.contentDescription = "${spec.title}, ${spec.subtitle}"

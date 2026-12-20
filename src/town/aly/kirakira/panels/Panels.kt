@@ -19,6 +19,7 @@ import town.aly.kirakira.PanelStyle.surface
 
 class Panels(private val home: Home) : PanelWindow(home) {
     override val buttons get() = home.buttons
+    override val buttonStyle get() = home.buttonStyle
 
     override fun play(item: Entry, session: SuspendedGame?) {
         when {
@@ -327,7 +328,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             message =
                 "Allow file access to read your games and ES-DE artwork. KiraKira" +
                     " keeps your favorites and play history separately.",
-            positiveLabel = "File access",
+            positiveLabel = "Allow file access",
             negativeLabel = "Later",
         ) {
             try {
@@ -811,14 +812,12 @@ class Panels(private val home: Home) : PanelWindow(home) {
         field.hint = hint
         field.setHintTextColor(colors.muted)
         field.setSingleLine()
-        field.background =
-            surface(colors.tile, px(22, scale)).apply {
-                setStroke(px(2, scale), this@Panels.colors.hairline)
-            }
+        field.background = PanelStyle.inputBackground(colors, px(22, scale), scale)
         field.setPadding(px(26, scale), px(20, scale), px(26, scale), px(20, scale))
         field.setTextColor(colors.ink)
-        field.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(34f, scale))
+        field.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 34, scale).toFloat())
         field.typeface = type.bold
+        field.letterSpacing = PanelStyle.LETTER_SPACING
         field.layoutParams =
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -891,19 +890,19 @@ class Panels(private val home: Home) : PanelWindow(home) {
         var initialButton: Button? = null
         val sheet =
             showSheet(style = SheetStyle.FULL_SHEET) { ctx, dialog ->
-                val scale = uiScale(ctx)
+                val scale = panelScale(ctx)
                 val root = column(ctx).apply { accessibilityPaneTitle = "Update available" }
                 val top = column(ctx).apply {
                     setPadding(px(42, scale), px(30, scale), px(42, scale), px(16, scale))
                 }
-                val heading = text("Update available", px(48, scale), colors.ink, type.heavy, ctx)
+                val heading = text("Update available", panelText(ctx, 48, scale), colors.ink, type.heavy, ctx)
                 heading.isAccessibilityHeading = true
                 top.addView(heading)
 
                 val versions =
                     text(
                         "KiraKira $current  →  ${release.version}",
-                        px(34, scale),
+                        panelText(ctx, 34, scale),
                         colors.accentInk,
                         type.bold,
                         ctx,
@@ -921,7 +920,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     val fallback =
                         text(
                             "Direct APK download wasn’t found on this release. Open the release page to download.",
-                            px(30, scale),
+                            panelText(ctx, 30, scale),
                             colors.muted,
                             type.bold,
                             ctx,
@@ -932,7 +931,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 val notes =
                     text(
                         release.formattedNotes,
-                        px(32, scale),
+                        panelText(ctx, 32, scale),
                         colors.ink,
                         type.regular,
                         ctx,
@@ -942,6 +941,8 @@ class Panels(private val home: Home) : PanelWindow(home) {
 
                 scroll = ScrollView(ctx)
                 scroll.addView(notesColumn)
+                scroll.isVerticalFadingEdgeEnabled = true
+                scroll.setFadingEdgeLength(px(38, scale))
                 scroll.setDefaultFocusHighlightEnabled(false)
                 scroll.isFocusable = false
                 scroll.isVerticalScrollBarEnabled = true
@@ -989,7 +990,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 root.addView(bar)
                 root
             }
-        val scale = uiScale(sheet.context)
+        val scale = panelScale(sheet.context)
         initialButton?.post { if (sheet.isShowing) initialButton?.requestFocusFromTouch() }
         val scrollStep = px(180, scale)
         sheet.setOnKeyListener { _, code, event ->
@@ -1239,7 +1240,10 @@ class Panels(private val home: Home) : PanelWindow(home) {
         lateinit var adapter: ArrayAdapter<SuspendedGame>
         lateinit var listView: ListView
 
-        val preview = home.sessionPreviewHost?.let { SessionPreview(::loadBackdrop, it, colors, type) }
+        val preview =
+            home.sessionPreviewHost?.let {
+                SessionPreview(::loadBackdrop, it, colors, type, home.sessionPreviewPanel)
+            }
         val icons = mutableMapOf<String, Bitmap>()
         fun updateSelection() {
             val current = sessions[selected]
@@ -1326,8 +1330,12 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                     ImageView(ctx).apply {
                                         scaleType = ImageView.ScaleType.CENTER_CROP
                                         setImageBitmap(artBitmap)
-                                        background = surface(colors.tile, px(18, scale))
-                                        clipToOutline = true
+                                        PanelStyle.applySquircleFrame(
+                                            this,
+                                            this@Panels.colors.tile,
+                                            this@Panels.colors.hairline,
+                                            px(2, scale),
+                                        )
                                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                                     }
                                 val lp = LinearLayout.LayoutParams(iconBox, iconBox)
@@ -1347,7 +1355,12 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                         scaleType = ImageView.ScaleType.FIT_CENTER
                                         val pad = px(16, scale)
                                         setPadding(pad, pad, pad, pad)
-                                        background = surface(colors.buttonSecondary, px(18, scale))
+                                        PanelStyle.applySquircleFrame(
+                                            this,
+                                            this@Panels.colors.buttonSecondary,
+                                            this@Panels.colors.hairline,
+                                            px(2, scale),
+                                        )
                                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                                     }
                                 val lp = LinearLayout.LayoutParams(iconBox, iconBox)
@@ -1405,6 +1418,8 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 list.adapter = adapter
                 list.selector = listSelector(colors, px(30, scale), px(2, scale))
                 list.divider = null
+                list.isVerticalFadingEdgeEnabled = true
+                list.setFadingEdgeLength(px(44, scale))
                 list.setPadding(px(12, scale), px(8, scale), px(12, scale), px(8, scale))
                 list.clipToPadding = false
                 list.setOnItemClickListener { _, _, position, _ ->
@@ -1425,6 +1440,23 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         1f,
+                    ),
+                )
+                root.addView(sheetDivider(ctx, scale))
+                root.addView(
+                    sheetPromptBar(
+                        ctx,
+                        scale,
+                        PromptButton.CONFIRM to "Resume",
+                        PromptButton.X to "Close",
+                        PromptButton.Y to "Options",
+                        PromptButton.CANCEL to "Back",
+                    ).apply {
+                        setPadding(px(36, scale), px(10, scale), px(28, scale), px(14, scale))
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
                 root
@@ -1799,6 +1831,21 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         1f,
+                    ),
+                )
+                root.addView(sheetDivider(ctx, scale))
+                root.addView(
+                    sheetPromptBar(
+                        ctx,
+                        scale,
+                        PromptButton.CONFIRM to "Toggle",
+                        PromptButton.CANCEL to "Close",
+                    ).apply {
+                        setPadding(px(36, scale), px(10, scale), px(36, scale), px(14, scale))
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
                 root

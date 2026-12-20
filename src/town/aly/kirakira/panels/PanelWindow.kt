@@ -16,6 +16,8 @@ import town.aly.kirakira.PanelStyle.surface
 /** Shared console sheet layout, styling and input for both display contexts. */
 abstract class PanelWindow(internal val host: CompanionHost) {
     internal abstract val buttons: ControllerButtons
+    internal open val buttonStyle: ButtonStyle
+        get() = ButtonStyle.read(host.prefs)
     internal abstract fun handle(sheet: ConsoleSheet, code: Int, event: KeyEvent): Boolean
     internal abstract fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)? = null)
     internal abstract fun play(item: Entry, session: SuspendedGame?)
@@ -48,7 +50,10 @@ abstract class PanelWindow(internal val host: CompanionHost) {
         return minOf(1f, w / 1200f, h / 960f).coerceAtLeast(.55f)
     }
 
-    internal fun touchSize(ctx: Context) = Math.round(48 * ctx.resources.displayMetrics.density)
+    internal fun touchSize(ctx: Context, scale: Float = panelScale(ctx)): Int {
+        val rawDp = Math.round(48 * ctx.resources.displayMetrics.density)
+        return rawDp.coerceIn(px(56, scale), px(86, scale))
+    }
 
     internal fun panelText(ctx: Context, size: Int, scale: Float): Int =
         Math.round(
@@ -77,6 +82,80 @@ abstract class PanelWindow(internal val host: CompanionHost) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams =
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(2, scale))
+        }
+
+    internal fun sheetPromptBar(
+        ctx: Context,
+        scale: Float,
+        vararg prompts: Pair<PromptButton, String>,
+    ): View =
+        object : View(ctx) {
+            private val capRadius = 15.5f * scale
+            private val fontSize = 25f * scale
+            private val capToText = 10f * scale
+            private val itemGap = 24f * scale
+
+            init {
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                isFocusable = false
+                isClickable = false
+            }
+
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val style = buttonStyle
+                val btns = buttons
+                var totalW = 0f
+                for ((idx, pair) in prompts.withIndex()) {
+                    val token = style.token(pair.first, btns)
+                    val capW = PromptBarRenderer.measureCapWidth(type, token, capRadius)
+                    val labelW = type.measure(pair.second, fontSize, type.bold)
+                    if (idx > 0) totalW += itemGap
+                    totalW += capW + capToText + labelW
+                }
+                val desiredW = Math.ceil(totalW.toDouble()).toInt() + paddingLeft + paddingRight
+                val desiredH = px(48, scale) + paddingTop + paddingBottom
+                setMeasuredDimension(
+                    resolveSize(desiredW, widthMeasureSpec),
+                    resolveSize(desiredH, heightMeasureSpec),
+                )
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                val style = buttonStyle
+                val btns = buttons
+                val cy = height * 0.5f
+                var cursorX = paddingLeft.toFloat()
+                val maxRight = (width - paddingRight).toFloat()
+                for ((idx, pair) in prompts.withIndex()) {
+                    val token = style.token(pair.first, btns)
+                    val capW = PromptBarRenderer.measureCapWidth(type, token, capRadius)
+                    val labelW = type.measure(pair.second, fontSize, type.bold)
+                    val groupW = capW + capToText + labelW
+                    val startX = if (idx == 0) cursorX else cursorX + itemGap
+                    if (startX + groupW > maxRight && idx > 0) break
+                    PromptBarRenderer.drawCap(
+                        canvas,
+                        type,
+                        colors,
+                        token,
+                        startX + capW * 0.5f,
+                        cy,
+                        capRadius,
+                        style,
+                    )
+                    type.label(
+                        canvas,
+                        pair.second,
+                        startX + capW + capToText,
+                        cy + fontSize * 0.35f,
+                        fontSize,
+                        colors.muted,
+                        type.bold,
+                        Paint.Align.LEFT,
+                    )
+                    cursorX = startX + groupW
+                }
+            }
         }
 
     internal fun sheetButton(
@@ -137,9 +216,24 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 val bar =
                     LinearLayout(ctx).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                        setPadding(px(28, scale), px(20, scale), px(28, scale), px(14, scale))
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(px(28, scale), px(18, scale), px(28, scale), px(14, scale))
                     }
+                val promptHints =
+                    if (negativeLabel != null) {
+                        sheetPromptBar(
+                            ctx,
+                            scale,
+                            PromptButton.CONFIRM to positiveLabel,
+                            PromptButton.CANCEL to negativeLabel,
+                        )
+                    } else {
+                        sheetPromptBar(ctx, scale, PromptButton.CONFIRM to positiveLabel)
+                    }
+                bar.addView(
+                    promptHints,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
                 actionButtons.clear()
                 if (negativeLabel != null) {
                     val neg =
@@ -234,14 +328,19 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                             row.contentDescription =
                                 if (option.active) "${option.name}, selected" else option.name
                             row.typeface = type.bold
+                            row.letterSpacing = PanelStyle.LETTER_SPACING
                             row.setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 40, scale).toFloat())
                             row.setSingleLine(false)
                             row.maxLines = 2
                             row.ellipsize = TextUtils.TruncateAt.END
                             row.setTextColor(
-                                if (option.muted && !option.active) colors.muted else colors.ink
+                                when {
+                                    option.active -> colors.accentInk
+                                    option.muted -> colors.muted
+                                    else -> colors.ink
+                                }
                             )
-                            row.minHeight = maxOf(touchSize(ctx), px(124, scale))
+                            row.minHeight = maxOf(touchSize(ctx, scale), px(124, scale))
                             row.setPadding(px(34, scale), 0, px(30, scale), 0)
                             val tint = iconColor(option.icon)
                             val bubbleTint =
@@ -261,7 +360,13 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                                     setLayerInset(1, inset, inset, inset, inset)
                                     setBounds(0, 0, box, box)
                                 }
-                            row.setCompoundDrawables(icon, null, null, null)
+                            val activeCheck =
+                                if (option.active && option.icon != "check-fat-duotone") {
+                                    type.drawable(host, "check-fat-duotone", colors.accentInk, px(36, scale))
+                                } else {
+                                    null
+                                }
+                            row.setCompoundDrawables(icon, null, activeCheck, null)
                             row.compoundDrawablePadding = px(24, scale)
                             return row
                         }
@@ -271,8 +376,10 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 list.adapter = adapter
                 list.selector = listSelector(colors, px(30, scale), px(2, scale))
                 list.divider = null
-                list.scrollBarFadeDuration = 350
-                list.setPadding(px(12, scale), 0, px(12, scale), 0)
+                list.isVerticalFadingEdgeEnabled = true
+                list.setFadingEdgeLength(px(52, scale))
+                list.scrollBarFadeDuration = 450
+                list.setPadding(px(14, scale), 0, px(14, scale), 0)
                 list.setOnItemClickListener { _, _, i, _ ->
                     if (i in options.indices) {
                         host.soundConfirm()
@@ -332,28 +439,41 @@ abstract class PanelWindow(internal val host: CompanionHost) {
             "trash",
             "minus-circle",
             "link-break-bold",
-            "x-bold" -> colors.color(0xffe23557.toInt(), 0xffff7694.toInt())
+            "x-bold" -> colors.toolbar[1]
             "trophy",
+            "trophy-fill",
+            "sun-duotone",
             "speaker-high-duotone",
-            "clock-counter-clockwise" -> colors.color(0xffc6730b.toInt(), 0xffffbe58.toInt())
+            "clock-counter-clockwise",
+            "clock-counter-clockwise-bold" -> colors.toolbar[2]
             "key-bold",
+            "sparkle-duotone",
+            "sliders-horizontal",
+            "pencil-simple",
             "music-notes-duotone",
             "timer-duotone" -> colors.accentInk
             "folder-open",
+            "folder-open-fill",
             "folder-simple-plus",
             "music-note-bold",
             "push-pin",
+            "push-pin-slash",
             "download-simple-bold",
             "arrows-clockwise",
-            "magnifying-glass" -> colors.color(0xff147fda.toInt(), 0xff7ac1ff.toInt())
+            "magnifying-glass",
+            "magnifying-glass-bold" -> colors.toolbar[4]
             "squares-four",
+            "squares-four-fill",
             "monitor-play-duotone",
+            "moon-stars-duotone",
             "vibrate-duotone",
             "image-square-bold",
-            "swap" -> colors.color(0xff8053db.toInt(), 0xffbc9df9.toInt())
+            "swap" -> colors.toolbar[5]
             "game-controller",
+            "game-controller-fill",
             "check-fat-duotone",
-            "arrows-out-cardinal" -> colors.color(0xff009878.toInt(), 0xff57ebbc.toInt())
+            "arrows-out-cardinal",
+            "arrows-out-simple-bold" -> colors.toolbar[3]
             else -> colors.muted
         }
     }
@@ -375,6 +495,7 @@ abstract class PanelWindow(internal val host: CompanionHost) {
     ): TextView {
         val line = TextView(ctx)
         line.typeface = face
+        line.letterSpacing = PanelStyle.LETTER_SPACING
         line.setTextColor(color)
         line.setTextSize(TypedValue.COMPLEX_UNIT_PX, size.toFloat())
         line.text = value

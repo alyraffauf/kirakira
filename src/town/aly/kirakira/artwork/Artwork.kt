@@ -121,6 +121,7 @@ class Artwork(
             acquireScratch: ((Int, Int) -> Bitmap)? = null,
             releaseScratch: ((Bitmap) -> Unit)? = null,
             heroFile: File? = item.hero,
+            lowRam: Boolean = false,
         ) {
             val wide = panel.wide
             this.item = item
@@ -155,12 +156,12 @@ class Artwork(
                 poster = null
                 edge = null
                 clipPath = null
-                logo = mark
+                logo = if (mark != null && palette.dark && dark(mark)) prepareStandaloneLogo(mark) else mark
                 backdrop = null
                 return
             }
             // Composite in full 8-bit color using a pooled scratch buffer to avoid kernel page
-            // faults, then convert once to RGB_565 matching Hero's surface at ~41% of the RAM.
+            // faults; retain 32-bit color on standard hardware to prevent 5-6-5 gradient banding.
             val w = panel.widthPx
             val h = panel.heightPx
             val zoom = maxOf(frame.width() / w, frame.height() / h)
@@ -214,8 +215,9 @@ class Artwork(
                     mark.recycle()
                 }
                 scratch.setHasAlpha(false)
+                val outConfig = if (lowRam) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
                 image =
-                    scratch.copy(Bitmap.Config.RGB_565, false)?.also { it.setHasAlpha(false) }
+                    scratch.copy(outConfig, false)?.also { it.setHasAlpha(false) }
                         ?: Bitmap.createBitmap(scratch)
             } finally {
                 if (releaseScratch != null) {
@@ -367,179 +369,283 @@ class Artwork(
                 }
             }
 
-            // A single transparent strip keeps all 5 uniform square box covers fanned together.
-            private fun gallery(folder: Entry, wide: Boolean, palette: Palette): Bitmap {
+            internal const val MIN_GALLERY_ASPECT = 0.68f
+            internal const val MAX_GALLERY_ASPECT = 1.44f
+
+            internal fun galleryCardSize(
+                bitmapW: Int,
+                bitmapH: Int,
+                baseSize: Float,
+                maxH: Float,
+            ): Pair<Float, Float> {
+                val rawAspect =
+                    if (bitmapW > 0 && bitmapH > 0) bitmapW.toFloat() / bitmapH.toFloat() else 1f
+                val aspect = rawAspect.coerceIn(MIN_GALLERY_ASPECT, MAX_GALLERY_ASPECT)
+                val opticalScale = Math.pow(aspect.toDouble(), 0.28).toFloat()
+                val cardH = minOf(maxH, baseSize / opticalScale)
+                val cardW = cardH * aspect
+                return cardW to cardH
+            }
+
+            internal fun galleryCardCenters(
+                galleryW: Int,
+                mainW: Float,
+                flankWidths: FloatArray,
+                wide: Boolean,
+            ): FloatArray {
+                val centerX = galleryW * 0.5f
+                val result = FloatArray(flankWidths.size + 1)
+                result[0] = centerX
+                val overlap1 = if (wide) 0.28f else 0.34f
+                val overlap2 = if (wide) 0.31f else 0.38f
+                val safeMargin = if (wide) 48f else 30f
+                if (flankWidths.isNotEmpty()) {
+                    val w0 = flankWidths[0]
+                    val off0 = mainW * 0.5f + w0 * (0.5f - overlap1)
+                    result[1] = maxOf(safeMargin + w0 * 0.5f, centerX - off0)
+                    if (flankWidths.size > 2) {
+                        val w2 = flankWidths[2]
+                        val prevLeft = result[1] - w0 * 0.5f
+                        val x2 = prevLeft - w2 * (0.5f - overlap2)
+                        result[3] = maxOf(safeMargin + w2 * 0.5f, x2)
+                    }
+                }
+                if (flankWidths.size > 1) {
+                    val w1 = flankWidths[1]
+                    val off1 = mainW * 0.5f + w1 * (0.5f - overlap1)
+                    result[2] = minOf(galleryW - safeMargin - w1 * 0.5f, centerX + off1)
+                    if (flankWidths.size > 3) {
+                        val w3 = flankWidths[3]
+                        val prevRight = result[2] + w1 * 0.5f
+                        val x3 = prevRight + w3 * (0.5f - overlap2)
+                        result[4] = minOf(galleryW - safeMargin - w3 * 0.5f, x3)
+                    }
+                }
+                return result
+            }
+
+            private fun prepareStandaloneLogo(mark: Bitmap): Bitmap {
+                val pad = 22
+                val out =
+                    Bitmap.createBitmap(
+                        mark.width + pad * 2,
+                        mark.height + pad * 2,
+                        Bitmap.Config.ARGB_8888,
+                    )
+                val c = Canvas(out)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val blur = Paint().apply {
+                    maskFilter = BlurMaskFilter(9f, BlurMaskFilter.Blur.NORMAL)
+                }
+                val offset = IntArray(2)
+                val alpha = mark.extractAlpha(blur, offset)
+                p.color = 0xdcffffff.toInt()
+                val hx = (pad + offset[0]).toFloat()
+                val hy = (pad + offset[1]).toFloat()
+                c.drawBitmap(alpha, hx, hy, p)
+                c.drawBitmap(alpha, hx, hy, p)
+                alpha.recycle()
+                p.color = Color.WHITE
+                c.drawBitmap(mark, pad.toFloat(), pad.toFloat(), p)
+                mark.recycle()
+                out.prepareToDraw()
+                return out
+            }
+
+            // A single transparent strip fans up to 5 box covers in their physical aspect ratios
+            // while keeping the lead cover locked to the horizontal center axis.
+            private fun gallery(folder: Entry, wide: Boolean, palette: Palette): Bitmap? {
                 val w = if (wide) 1920 else 1280
                 val h = if (wide) 510 else 430
+                val count = minOf(4, folder.previews.size)
+                val maxDecode = if (wide) 560 else 450
+                fun decodeSlot(primary: File?, fallback: File?): Bitmap? =
+                    ImageFiles.decode(primary, maxDecode, false)
+                        ?: fallback
+                            ?.takeIf { it != primary }
+                            ?.let { ImageFiles.decode(it, maxDecode, false) }
+
+                val mainBmp = decodeSlot(folder.hero, folder.originalHero)
+                val flankBmps = Array<Bitmap?>(count) { idx ->
+                    decodeSlot(folder.previewAt(idx), folder.fallbackAt(idx))
+                }
+                if (mainBmp == null && flankBmps.all { it == null }) return null
+
+                val centerBase =
+                    (if (count == 0) (if (wide) 428 else 354) else if (wide) 412 else 338).toFloat()
+                val r1Base = (if (wide) 318 else 258).toFloat()
+                val r2Base = (if (wide) 236 else 184).toFloat()
+                val maxMainH = (if (wide) 434 else 362).toFloat()
+                val maxR1H = (if (wide) 340 else 280).toFloat()
+                val maxR2H = (if (wide) 254 else 204).toFloat()
+
+                val (mainW, mainH) =
+                    if (mainBmp != null) {
+                        galleryCardSize(mainBmp.width, mainBmp.height, centerBase, maxMainH)
+                    } else {
+                        centerBase to centerBase
+                    }
+                val flankW = FloatArray(count)
+                val flankH = FloatArray(count)
+                for (idx in 0 until count) {
+                    val bmp = flankBmps[idx]
+                    val rank = 1 + idx / 2
+                    val base = if (rank == 1) r1Base else r2Base
+                    val capH = if (rank == 1) maxR1H else maxR2H
+                    if (bmp != null) {
+                        val (cw, ch) = galleryCardSize(bmp.width, bmp.height, base, capH)
+                        flankW[idx] = cw
+                        flankH[idx] = ch
+                    } else {
+                        flankW[idx] = base
+                        flankH[idx] = base
+                    }
+                }
+                val centers = galleryCardCenters(w, mainW, flankW, wide)
+
                 val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val c = Canvas(out)
                 val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
                 val cardClip = Path()
                 val dest = RectF()
                 val rect = RectF()
-                val count = folder.previews.size
-                val centerSize =
-                    (if (count == 0) (if (wide) 444 else 366) else if (wide) 424 else 350)
-                        .toFloat()
-                val r1Size = (if (wide) 324 else 264).toFloat()
-                val r2Size = (if (wide) 238 else 184).toFloat()
-                val r1Off = (if (wide) 348 else 284).toFloat()
-                val r2Off = (if (wide) 602 else 480).toFloat()
-                for (i in count - 1 downTo -1) {
-                    val main = i == -1
-                    val rank = if (main) 0 else 1 + i / 2
-                    val size = when (rank) {
-                        0 -> centerSize
-                        1 -> r1Size
-                        else -> r2Size
-                    }
-                    val off = when (rank) {
-                        0 -> 0f
-                        1 -> r1Off
-                        else -> r2Off
-                    }
-                    val offset =
-                        (if (count == 1) r1Off * 0.5f
-                            else if (count == 3) (r2Off - r1Off) * 0.5f else 0f)
-                    val x = w / 2f + offset + if (i % 2 == 0) -off else off
-                    val width = size
-                    val height = size
-                    val file = if (main) folder.hero else folder.previewAt(i)
-                    val fallbackFile =
-                        if (main) folder.originalHero else folder.fallbackAt(i)
-                    val targetW = Math.ceil(width.toDouble()).toInt()
-                    val targetH = Math.ceil(height.toDouble()).toInt()
-                    val b =
-                        ImageFiles.decodeCover(file, targetW, targetH, false)
-                            ?: fallbackFile
-                                ?.takeIf { it != file }
-                                ?.let { ImageFiles.decodeCover(it, targetW, targetH, false) }
-                    if (b == null) continue
-                    rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
-                    val corner = height * .135f
-                    // Gentle fanned storybook arch on the neighboring box-cover cards.
-                    val tilt =
-                        if (main) 0f
-                        else (if (i % 2 == 0) -1f else 1f) * (if (rank == 1) 2.8f else 5.2f)
-                    val dropY =
-                        if (main) 0f
-                        else if (wide) (if (rank == 1) 11f else 25f)
-                        else (if (rank == 1) 8f else 18f)
-                    c.save()
-                    if (tilt != 0f || dropY != 0f) {
-                        c.translate(0f, dropY)
-                        c.rotate(tilt, x, h / 2f)
-                    }
-                    if (main) {
-                        // Soft themed halo behind the lead cover card.
-                        p.color = Palette.withAlpha(palette.accent, if (palette.dark) 0x36 else 0x22)
+                try {
+                    for (i in count - 1 downTo -1) {
+                        val main = i == -1
+                        val b = if (main) mainBmp else flankBmps[i]
+                        if (b == null) continue
+                        val rank = if (main) 0 else 1 + i / 2
+                        val width = if (main) mainW else flankW[i]
+                        val height = if (main) mainH else flankH[i]
+                        val x = if (main) centers[0] else centers[i + 1]
+                        rect.set(x - width / 2, (h - height) / 2, x + width / 2, (h + height) / 2)
+                        val corner = minOf(width, height) * .125f
+                        // Gentle fanned storybook arch on the neighboring box-cover cards.
+                        val tilt =
+                            if (main) 0f
+                            else (if (i % 2 == 0) -1f else 1f) * (if (rank == 1) 2.8f else 5.0f)
+                        val dropY =
+                            if (main) 0f
+                            else if (wide) (if (rank == 1) 11f else 24f)
+                            else (if (rank == 1) 8f else 17f)
+                        c.save()
+                        if (tilt != 0f || dropY != 0f) {
+                            c.translate(0f, dropY)
+                            c.rotate(tilt, x, h / 2f)
+                        }
+                        if (main) {
+                            // Soft themed halo behind the lead cover card.
+                            p.color = Palette.withAlpha(palette.accent, if (palette.dark) 0x36 else 0x22)
+                            p.setShadowLayer(
+                                34f,
+                                0f,
+                                10f,
+                                Palette.withAlpha(palette.accent, if (palette.dark) 0x52 else 0x30),
+                            )
+                            c.drawRoundRect(rect, corner, corner, p)
+                            p.clearShadowLayer()
+                        }
+                        p.color = Color.WHITE
                         p.setShadowLayer(
-                            34f,
+                            if (main) 24f else 16f,
                             0f,
-                            10f,
-                            Palette.withAlpha(palette.accent, if (palette.dark) 0x52 else 0x30),
+                            if (main) 15f else 10f,
+                            palette.color(0x46445874, 0x8e000000.toInt()),
                         )
                         c.drawRoundRect(rect, corner, corner, p)
                         p.clearShadowLayer()
-                    }
-                    p.color = Color.WHITE
-                    p.setShadowLayer(
-                        if (main) 24f else 16f,
-                        0f,
-                        if (main) 15f else 10f,
-                        palette.color(0x46445874, 0x8e000000.toInt()),
-                    )
-                    c.drawRoundRect(rect, corner, corner, p)
-                    p.clearShadowLayer()
-                    val scale = maxOf(width / b.width, height / b.height)
-                    val bw = b.width * scale
-                    val bh = b.height * scale
-                    dest.set(x - bw / 2, h / 2f - bh / 2, x + bw / 2, h / 2f + bh / 2)
-                    cardClip.rewind()
-                    cardClip.addRoundRect(rect, corner, corner, Path.Direction.CW)
-                    p.alpha = if (main) 255 else if (rank == 1) 244 else 204
-                    c.save()
-                    c.clipPath(cardClip)
-                    c.drawBitmap(b, null, dest, p)
-                    // Subtle glossy porcelain sheen across the upper-left corner of each card.
-                    p.alpha = 255
-                    p.shader =
-                        LinearGradient(
-                            rect.left,
-                            rect.top,
-                            rect.left + width * .55f,
-                            rect.top + height * .55f,
-                            if (main) intArrayOf(0x28ffffff, 0x08ffffff, 0x00ffffff)
-                            else intArrayOf(0x20ffffff, 0x06ffffff, 0x00ffffff),
-                            floatArrayOf(0f, .45f, 1f),
-                            Shader.TileMode.CLAMP,
-                        )
-                    c.drawRect(rect, p)
-                    p.shader = null
-                    c.restore()
-                    if (main) {
+                        val scale = maxOf(width / b.width, height / b.height)
+                        val bw = b.width * scale
+                        val bh = b.height * scale
+                        dest.set(x - bw / 2, h / 2f - bh / 2, x + bw / 2, h / 2f + bh / 2)
+                        cardClip.rewind()
+                        cardClip.addRoundRect(rect, corner, corner, Path.Direction.CW)
+                        p.alpha = if (main) 255 else if (rank == 1) 244 else 204
+                        c.save()
+                        c.clipPath(cardClip)
+                        c.drawBitmap(b, null, dest, p)
+                        // Subtle glossy porcelain sheen across the upper-left corner of each card.
+                        p.alpha = 255
                         p.shader =
                             LinearGradient(
                                 rect.left,
                                 rect.top,
-                                rect.left,
-                                rect.bottom,
-                                intArrayOf(
-                                    Palette.withAlpha(
-                                        Palette.blend(0xffffffff.toInt(), palette.accent, .45f),
-                                        if (palette.dark) 0xcc else 0xf2,
-                                    ),
-                                    Palette.withAlpha(
-                                        palette.accent,
-                                        if (palette.dark) 0x88 else 0xaa,
-                                    ),
-                                    Palette.withAlpha(
-                                        Palette.blend(0xffffffff.toInt(), palette.accent, .35f),
-                                        if (palette.dark) 0x99 else 0xd8,
-                                    ),
-                                ),
-                                floatArrayOf(0f, .52f, 1f),
+                                rect.left + width * .55f,
+                                rect.top + height * .55f,
+                                if (main) intArrayOf(0x28ffffff, 0x08ffffff, 0x00ffffff)
+                                else intArrayOf(0x20ffffff, 0x06ffffff, 0x00ffffff),
+                                floatArrayOf(0f, .45f, 1f),
                                 Shader.TileMode.CLAMP,
                             )
-                    } else {
-                        p.setColor(palette.color(0xd8ffffff.toInt(), 0x48ffffff))
-                    }
-                    p.style = Paint.Style.STROKE
-                    p.strokeWidth = if (main) 4.2f else 3.0f
-                    c.drawRoundRect(rect, corner, corner, p)
-                    p.shader = null
-                    p.style = Paint.Style.FILL
-                    if (main) {
-                        // Balanced twin KiraKira starlight accents framing the center cover.
-                        fun drawCornerStar(sx: Float, sy: Float, sr: Float, tint: Int) {
-                            val waist = sr * .24f
-                            cardClip.rewind()
-                            cardClip.moveTo(sx, sy - sr)
-                            cardClip.quadTo(sx + waist * .55f, sy - waist * .55f, sx + sr, sy)
-                            cardClip.quadTo(sx + waist * .55f, sy + waist * .55f, sx, sy + sr)
-                            cardClip.quadTo(sx - waist * .55f, sy + waist * .55f, sx - sr, sy)
-                            cardClip.quadTo(sx - waist * .55f, sy - waist * .55f, sx, sy - sr)
-                            cardClip.close()
-                            p.color = tint
-                            c.drawPath(cardClip, p)
-                            p.color = Color.WHITE
-                            c.drawCircle(sx, sy, sr * .22f, p)
+                        c.drawRect(rect, p)
+                        p.shader = null
+                        c.restore()
+                        if (main) {
+                            p.shader =
+                                LinearGradient(
+                                    rect.left,
+                                    rect.top,
+                                    rect.left,
+                                    rect.bottom,
+                                    intArrayOf(
+                                        Palette.withAlpha(
+                                            Palette.blend(0xffffffff.toInt(), palette.accent, .45f),
+                                            if (palette.dark) 0xcc else 0xf2,
+                                        ),
+                                        Palette.withAlpha(
+                                            palette.accent,
+                                            if (palette.dark) 0x88 else 0xaa,
+                                        ),
+                                        Palette.withAlpha(
+                                            Palette.blend(0xffffffff.toInt(), palette.accent, .35f),
+                                            if (palette.dark) 0x99 else 0xd8,
+                                        ),
+                                    ),
+                                    floatArrayOf(0f, .52f, 1f),
+                                    Shader.TileMode.CLAMP,
+                                )
+                        } else {
+                            p.setColor(palette.color(0xd8ffffff.toInt(), 0x48ffffff))
                         }
-                        drawCornerStar(
-                            rect.right - 6f,
-                            rect.top + 6f,
-                            if (wide) 19f else 15f,
-                            palette.starGold,
-                        )
-                        drawCornerStar(
-                            rect.left + 8f,
-                            rect.bottom - 8f,
-                            if (wide) 13f else 10.5f,
-                            palette.accent,
-                        )
+                        p.style = Paint.Style.STROKE
+                        p.strokeWidth = if (main) 4.2f else 3.0f
+                        c.drawRoundRect(rect, corner, corner, p)
+                        p.shader = null
+                        p.style = Paint.Style.FILL
+                        if (main) {
+                            // Balanced twin KiraKira starlight accents framing the center cover.
+                            fun drawCornerStar(sx: Float, sy: Float, sr: Float, tint: Int) {
+                                val waist = sr * .24f
+                                cardClip.rewind()
+                                cardClip.moveTo(sx, sy - sr)
+                                cardClip.quadTo(sx + waist * .55f, sy - waist * .55f, sx + sr, sy)
+                                cardClip.quadTo(sx + waist * .55f, sy + waist * .55f, sx, sy + sr)
+                                cardClip.quadTo(sx - waist * .55f, sy + waist * .55f, sx - sr, sy)
+                                cardClip.quadTo(sx - waist * .55f, sy - waist * .55f, sx, sy - sr)
+                                cardClip.close()
+                                p.color = tint
+                                c.drawPath(cardClip, p)
+                                p.color = Color.WHITE
+                                c.drawCircle(sx, sy, sr * .22f, p)
+                            }
+                            drawCornerStar(
+                                rect.right - 6f,
+                                rect.top + 6f,
+                                if (wide) 19f else 15f,
+                                palette.starGold,
+                            )
+                            drawCornerStar(
+                                rect.left + 8f,
+                                rect.bottom - 8f,
+                                if (wide) 13f else 10.5f,
+                                palette.accent,
+                            )
+                        }
+                        c.restore()
                     }
-                    c.restore()
-                    b.recycle()
+                } finally {
+                    mainBmp?.recycle()
+                    for (bmp in flankBmps) bmp?.recycle()
                 }
                 return out
             }
@@ -788,7 +894,7 @@ class Artwork(
                             false,
                             palette,
                             lowRam,
-                        ) ?: background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false)
+                        ) ?: background.backdrop(gridLayout.widthPx, gridLayout.heightPx, false, lowRam)
                     val art =
                         heroLayout?.let {
                             val heroFile = CustomArt.resolveWallpaper(heroSlot, prefs, customArtDir)
@@ -799,7 +905,7 @@ class Artwork(
                                 true,
                                 palette,
                                 lowRam,
-                            ) ?: background.backdrop(it.widthPx, it.heightPx, true)
+                            ) ?: background.backdrop(it.widthPx, it.heightPx, true, lowRam)
                         }
                     main.post {
                         if (closed || generation != backgroundGeneration) {
@@ -902,15 +1008,7 @@ class Artwork(
                         ?: embedded.resolveCover(item)?.let { ImageFiles.decode(it, 244, false) }
                 }
             if (item.app != null && cover == null) {
-                try {
-                    val drawable = context.packageManager.getActivityIcon(item.app.component)
-                    val appBitmap = Bitmap.createBitmap(224, 224, Bitmap.Config.ARGB_8888)
-                    drawable.setBounds(0, 0, 224, 224)
-                    drawable.draw(Canvas(appBitmap))
-                    cover = appBitmap
-                } catch (_: Exception) {
-                    cover = null
-                }
+                cover = loadHighResAppIcon(context, item.app.component, item.app.packageName, 320)
             }
             val icon =
                 try {
@@ -1015,6 +1113,7 @@ class Artwork(
                             ::acquireScratch,
                             ::releaseScratch,
                             heroFile,
+                            lowRam,
                         )
                     main.post {
                         if (!loading.remove(item, job) || !isStillNeeded(item)) {
@@ -1077,16 +1176,47 @@ class Artwork(
             )
         }
 
-        internal fun appIcon(context: Context, packageName: String): Bitmap? =
-            try {
-                val drawable = context.packageManager.getApplicationIcon(packageName)
-                val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-                drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+        internal fun loadHighResAppIcon(
+            context: Context,
+            component: android.content.ComponentName?,
+            packageName: String,
+            sizePx: Int = 320,
+        ): Bitmap? {
+            val pm = context.packageManager
+            val density = android.util.DisplayMetrics.DENSITY_XXXHIGH
+            val drawable =
+                try {
+                    val res = pm.getResourcesForApplication(packageName)
+                    val iconId =
+                        if (component != null) {
+                            val actInfo = pm.getActivityInfo(component, 0)
+                            if (actInfo.icon != 0) actInfo.icon else actInfo.applicationInfo.icon
+                        } else {
+                            pm.getApplicationInfo(packageName, 0).icon
+                        }
+                    if (iconId != 0) res.getDrawableForDensity(iconId, density, null) else null
+                } catch (_: Exception) {
+                    null
+                }
+                    ?: try {
+                        if (component != null) pm.getActivityIcon(component)
+                        else pm.getApplicationIcon(packageName)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    ?: return null
+            return try {
+                val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, sizePx, sizePx)
                 drawable.draw(Canvas(bitmap))
                 bitmap
-            } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            } catch (_: Exception) {
                 null
             }
+        }
+
+        internal fun appIcon(context: Context, packageName: String): Bitmap? =
+            loadHighResAppIcon(context, null, packageName, 320)
 
         fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
             ImageFiles.decode(item.cover, max, lowRam)

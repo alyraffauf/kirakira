@@ -137,6 +137,70 @@ class Browser {
 
     internal fun scanSummary() = if (loaded()) library.scanSummary() else null
 
+    internal fun menuPreview(icon: String): PreviewInfo? {
+        val ready = loaded()
+        return when (icon) {
+            "heart-fill" ->
+                PreviewInfo(
+                    "Favorites",
+                    if (ready) library.menuPreviewRows(icon, sortOrder.label)
+                    else listOf("Games" to "0", "Apps" to "0"),
+                    "Open your starred games and apps",
+                )
+            "clock-counter-clockwise-bold" ->
+                PreviewInfo(
+                    "Recent",
+                    if (ready) library.menuPreviewRows(icon, sortOrder.label)
+                    else listOf("Played titles" to "0", "Last played" to "None yet"),
+                    "Jump back into recently played games",
+                )
+            "game-controller-fill" ->
+                PreviewInfo(
+                    "All games",
+                    if (ready) library.menuPreviewRows(icon, sortOrder.label)
+                    else listOf("Total games" to "0", "Systems" to "0", "Game order" to sortOrder.label),
+                    "Browse every game across all systems",
+                )
+            "magnifying-glass-bold" ->
+                PreviewInfo(
+                    "Search and filter",
+                    listOf(
+                        "Query" to searchFilter.query.ifEmpty { "All titles" },
+                        "Filters" to if (searchFilter.isActive) "Active" else "None",
+                    ),
+                    "Filter by title, system, genre, multiplayer, or achievements",
+                )
+            "squares-four-fill" ->
+                PreviewInfo(
+                    "Apps",
+                    if (ready) library.menuPreviewRows(icon, sortOrder.label)
+                    else listOf("Installed apps" to "0"),
+                    "Browse and pin Android apps and emulators",
+                )
+            "timer-duotone" ->
+                PreviewInfo(
+                    "Activity log",
+                    if (ready) library.menuPreviewRows(icon, sortOrder.label)
+                    else listOf("Tracked games" to "0", "Sessions" to "0", "Total time" to "0m"),
+                    "Review your play history and most-played games",
+                )
+            "folder-simple-plus" -> {
+                var customCount = 0
+                if (ready) {
+                    for (folder in folders()) {
+                        if (shelf.custom(folder.key)) customCount++
+                    }
+                }
+                PreviewInfo(
+                    "New folder",
+                    listOf("Custom folders" to customCount.toString()),
+                    "Create a personal collection on Home",
+                )
+            }
+            else -> null
+        }
+    }
+
     var shelf: Shelf = Shelf()
     var tab: String = Shelf.HOME
     var query = ""

@@ -63,6 +63,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
         val section = previewPage
         val browser = home.browser
         return when (section) {
+            Page.MENU -> menuPreviewInfo(item, browser)
             Page.LIBRARY ->
                 SettingsPreview.library(
                     browser.scanSummary(), reading,
@@ -123,6 +124,36 @@ internal class LauncherPages(private val home: Home) : PageModel {
                 )
             }
             else -> null
+        }
+    }
+
+    private fun menuPreviewInfo(item: PageItem?, browser: Browser): PreviewInfo? {
+        if (item == null) return null
+        return when (item.icon) {
+            "monitor-play-duotone" -> {
+                val sessions = home.nowPlaying.sessions()
+                val now = System.currentTimeMillis()
+                val rows =
+                    if (sessions.isEmpty()) {
+                        listOf("Active sessions" to "None")
+                    } else {
+                        sessions.take(3).map { session ->
+                            session.title to NowPlaying.formatSessionSubtitle(session, now).ifEmpty { "Suspended" }
+                        }
+                    }
+                PreviewInfo("Now playing", rows, "Resume, switch, or close suspended sessions")
+            }
+            "sliders-horizontal" ->
+                PreviewInfo(
+                    "Quick controls",
+                    listOf(
+                        "Wi-Fi" to home.networkStatus.label,
+                        "Volume" to QuickControls.volumeReadout(home.hardwareStatus),
+                        "Displays" to if (home.isSwapped) "Swapped" else "Default",
+                    ),
+                    "Adjust volume, brightness, network, and screens",
+                )
+            else -> browser.menuPreview(item.icon)
         }
     }
 
@@ -919,7 +950,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
             settingsList?.refresh(frame.info(current))
         }
         artwork?.let { root ->
-            if (current == null || current == Page.MENU) {
+            if (current == null) {
                 preview?.let(root::removeView)
                 preview = null
             } else if (preview == null) {

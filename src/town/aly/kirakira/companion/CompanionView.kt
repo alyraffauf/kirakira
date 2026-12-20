@@ -176,14 +176,21 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         brightness.progress = (levels.level() * 100).roundToInt()
     }
 
+    private fun heroShift(): Float = if (home.browser.hasShortcuts()) 0f else 92f
+
+    private var lastHadShortcuts = false
+
     private fun updateShade() {
         val base = colors.canvas
+        val hasPins = home.browser.hasShortcuts()
+        lastHadShortcuts = hasPins
+        val bottom = 774f + extra + if (hasPins) 0f else 92f
         shade.setShader(
             LinearGradient(
                 0f,
                 130f,
                 0f,
-                774f + extra,
+                bottom,
                 intArrayOf(
                     0x19061423,
                     0x00061423,
@@ -286,6 +293,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         access.hover(event) || super.dispatchHoverEvent(event)
 
     fun controlsChanged() {
+        if (home.browser.hasShortcuts() != lastHadShortcuts) {
+            drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
+            updateShade()
+        }
         syncBrightness()
         access.changed()
         invalidate()
@@ -320,8 +331,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             drawer?.describe(out)
         } else {
             emitHeaderControls(out, controls)
+            val shift = heroShift()
             val playing = "Playing " + CanvasAccess.label(item)
-            out.add("playing", playing, 0f, 135f, 1280f, 673f + extra, null).liveLabel {
+            out.add("playing", playing, 0f, 135f, 1280f, 673f + extra + shift, null).liveLabel {
                 playing +
                     ", elapsed " +
                     PlaySession.elapsed(SystemClock.uptimeMillis() - activity.started)
@@ -332,9 +344,9 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
                     "achievements",
                     "Achievements, " + score.earned + " of " + score.total + " earned",
                     0f,
-                    673f + extra,
+                    673f + extra + shift,
                     1280f,
-                    790f + extra,
+                    790f + extra + shift,
                     { activate(Target.TROPHY) },
                 )
             }
@@ -426,7 +438,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         } else if (infoOpen) {
             drawHinge(c)
             val hasManual = CompanionManual.hasManual(item)
-            draw.glyph(c, "question", 94f, 64f, 56f, 0xff7ac1ff.toInt())
+            draw.glyph(c, "question", 94f, 64f, 56f, colors.blue)
             draw.fit(
                 c,
                 item.title,
@@ -460,7 +472,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             draw.glyph(c, "x-bold", 1180f, 64f, 54f, colors.muted)
         } else if (badgesOpen) {
             drawHinge(c)
-            draw.glyph(c, "trophy-fill", 94f, 64f, 56f, 0xffffb634.toInt())
+            draw.glyph(c, "trophy-fill", 94f, 64f, 56f, colors.starGold)
             draw.fit(c, item.title, 153f, 79f, 44f, 926f, colors.ink, LEFT)
             draw.glyph(c, "x-bold", 1180f, 64f, 54f, colors.muted)
         } else {
@@ -527,16 +539,16 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     private fun header(c: Canvas) {
         drawHinge(c)
-        draw.glyph(c, "house-simple", 100f, 64f, 64f, 0xff9ab6d7.toInt())
+        draw.glyph(c, "house-simple", 100f, 64f, 64f, colors.toolbar[3])
         c.drawRect(210f, 32f, 212f, 96f, draw.fill(colors.hairline))
         c.drawRect(1068f, 32f, 1070f, 96f, draw.fill(colors.hairline))
-        draw.glyph(c, "moon-stars-duotone", 1180f, 64f, 66f, 0xffc5b3ff.toInt())
-        draw.glyph(c, "sun-duotone", 990f, 64f, 70f, 0xffffc567.toInt())
+        draw.glyph(c, "moon-stars-duotone", 1180f, 64f, 66f, colors.toolbar[5])
+        draw.glyph(c, "sun-duotone", 990f, 64f, 70f, colors.toolbar[0])
         if (!slider) {
-            draw.glyph(c, "squares-four-fill", 309f, 64f, 63f, 0xffb28cff.toInt())
+            draw.glyph(c, "squares-four-fill", 309f, 64f, 63f, colors.toolbar[5])
             draw.label(c, "Apps", 362f, 78f, 40f, colors.ink, draw.bold, LEFT)
             drawStatusPill(c, currentHardware())
-            draw.glyph(c, "question", 842f, 64f, 60f, 0xff7ac1ff.toInt())
+            draw.glyph(c, "question", 842f, 64f, 60f, colors.blue)
             if (CompanionManual.hasManual(item)) {
                 c.drawCircle(869f, 40f, 9.5f, draw.fill(colors.canvas))
                 c.drawCircle(869f, 40f, 6.5f, draw.fill(colors.accent))
@@ -554,7 +566,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             if (linked) colors.accent else colors.muted,
         )
         draw.label(c, if (linked) "Both" else "Lower", 342f, 77f, 36f, colors.ink, draw.bold, LEFT)
-
+        draw.box(c, 486f, 24f, 904f, 104f, 40f, colors.buttonSecondary)
+        draw.edge(c, 486f, 24f, 904f, 104f, 40f, colors.hairline, 2f)
     }
 
     private fun drawStatusPill(c: Canvas, hw: HardwareStatus) {
@@ -606,9 +619,11 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     }
 
     private fun game(c: Canvas) {
+        val shift = heroShift()
+        val bannerBottom = 774f + extra + shift
         c.save()
-        c.clipRect(-panel.inset, 130f, 1280f + panel.inset, 774f + extra)
-        draw.bitmap(c, banner, -panel.inset, 130f, 1280f + panel.inset, 774f + extra, true)
+        c.clipRect(-panel.inset, 130f, 1280f + panel.inset, bannerBottom)
+        draw.bitmap(c, banner, -panel.inset, 130f, 1280f + panel.inset, bannerBottom, true)
         c.drawPaint(shade)
         c.restore()
         val tile = if (cover == null) home.art.tile(item) else cover
@@ -617,7 +632,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             val aspect = tile.width / tile.height.toFloat()
             val w = minOf(280f, 212 * aspect)
             val h = w / aspect
-            val top = 645 + extra - h / 2
+            val top = 645 + extra + shift - h / 2
             val radius = minOf(w, h) * .12f
             glass(c, 65f, top - 6, 77 + w, top + h + 6, radius + 6)
             clip.rewind()
@@ -632,20 +647,21 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             c,
             item.system?.title ?: "Apps",
             left,
-            586f + extra,
+            586f + extra + shift,
             34f,
             colors.ink,
             draw.bold,
             LEFT,
         )
-        draw.fit(c, item.title, left, 662f + extra, 61f, 1210 - left, colors.ink, LEFT)
-        stats(c, left, 725f + extra)
+        draw.fit(c, item.title, left, 662f + extra + shift, 61f, 1210 - left, colors.ink, LEFT)
+        stats(c, left, 725f + extra + shift)
     }
 
     private fun app(c: Canvas) {
-        draw.icon(c, home.art, item, glass, colors, 640f, 389f + extra / 2, 143f)
-        draw.fit(c, item.title, 640f, 632f + extra, 66f, 1110f, colors.ink, CENTER)
-        stats(c, 0f, 712f + extra)
+        val shift = heroShift()
+        draw.icon(c, home.art, item, glass, colors, 640f, 389f + extra / 2 + shift * .45f, 143f)
+        draw.fit(c, item.title, 640f, 632f + extra + shift * .65f, 66f, 1110f, colors.ink, CENTER)
+        stats(c, 0f, 712f + extra + shift * .65f)
     }
 
     private fun stats(c: Canvas, left: Float, y: Float) {
@@ -705,7 +721,13 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         val header = headerTarget(x, y, false, slider, false, hasManual, false)
         if (header !== Target.NONE) return header
         if (tray.hit(x, y) >= 0) return Target.PIN
-        if (y > 673 + extra && y < 790 + extra && x >= trophyLeft && x < trophyLeft + 620)
+        val shift = heroShift()
+        if (
+            y > 673 + extra + shift &&
+                y < 790 + extra + shift &&
+                x >= trophyLeft &&
+                x < trophyLeft + 620
+        )
             return Target.TROPHY
         return Target.NONE
     }
