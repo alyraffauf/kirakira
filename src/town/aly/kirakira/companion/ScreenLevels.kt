@@ -7,6 +7,22 @@ class ScreenLevels(
     private val autoDim: Boolean,
 ) {
     private var idle = true
+    private var overriding = linked
+
+    // Android applies a window brightness override to the whole display, including
+    // controls another app may present over the companion.
+    fun windowLevel(resumed: Boolean): Float? = if (resumed && overriding) level else null
+
+    fun useSystemLevel(value: Float) {
+        level = value
+        overriding = false
+    }
+
+    fun usePrimaryFallback(value: Float): Boolean {
+        if (overriding) return false
+        useSystemLevel(value)
+        return true
+    }
 
     fun level(): Float = level
 
@@ -20,6 +36,7 @@ class ScreenLevels(
     fun follow(top: Float) {
         if (linked) {
             level = top
+            overriding = true
         }
     }
 
@@ -31,16 +48,19 @@ class ScreenLevels(
         idle = true
     }
 
-    fun bottom(black: Boolean): Float {
-        if (black) return .01f
-        if (idle && autoDim) return minOf(level, maxOf(.01f, minOf(.12f, level * .32f)))
-        return level
-    }
+    // Draw black over the companion only. At idle, leave 32% of the artwork visible.
+    fun shadeAlpha(blank: Boolean): Int =
+        when {
+            blank -> 255
+            idle && autoDim -> 173
+            else -> 0
+        }
 
     /** Only deliberate slider movement can request a change to the primary display. */
     fun slide(value: Float): Int {
         if (value.isNaN()) return -1
-        idle = false
+        wake()
+        overriding = true
         level = maxOf(MIN_PERCENT / 100f, minOf(1f, value))
         if (!linked) return -1
         val brightness = 1 + Math.round(level * 254)

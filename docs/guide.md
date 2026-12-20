@@ -55,7 +55,7 @@ Launch a single-screen game or app from KiraKira to keep it on the upper screen 
 - Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in KiraKira. Press **A** when you want to switch. A pinned folder opens in KiraKira.
 - Tap the **house** to return to KiraKira. Hold the **house** to suspend or quit the running game.
 
-The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking leave the game and Home brightness alone.
+The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking affect only the companion. Controls that another app puts on the lower screen stay bright.
 
 Tap the **sun** and drag the slider. Tap the chain beside it to switch between **Both** and **Lower**. Both adjusts Android's main brightness and matches the awake companion to it. The main brightness setting persists. Lower adjusts just this companion session. KiraKira remembers whether you linked the screens.
 
@@ -63,7 +63,7 @@ Tap the **sun** and drag the slider. Tap the chain beside it to switch between *
 
 Use **Start → Settings → Companion** to change **Dim when idle** or **Link brightness**. Linking needs Android's **Modify system settings** access. KiraKira only writes the primary screen brightness when you move the linked slider. Without access, the slider controls only the companion.
 
-DS, 3DS and known dual-screen apps keep both screens. For another app, select it in Apps and choose **Y → Let this app use both screens**. To disable the companion for all launches, turn off **Start → Settings → Companion → Show companion**.
+In **Auto** mode, DS and 3DS games and known dual-screen apps such as PXPlay keep both screens. For another app with lower-screen controls, select it in Apps and choose **Y → Second screen → Both screens**. To disable the companion for all launches, turn off **Start → Settings → Companion → Show companion**.
 
 ## Now playing and Quick-Kill
 

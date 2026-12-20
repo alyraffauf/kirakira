@@ -2,26 +2,34 @@ package town.aly.kirakira
 
 import android.content.*
 import android.database.ContentObserver
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.*
 import android.provider.Settings
+import android.view.View
+import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.widget.Toast
 import town.aly.kirakira.Companion as GameCompanion
 
 /** Owns the companion window override and optional primary brightness sync. */
-class CompanionLight(private val activity: GameCompanion) {
+class CompanionLight(private val activity: GameCompanion, root: View) {
+    private val shade = ColorDrawable(Color.BLACK)
+    private var resumed = false
     private val handler = Handler(Looper.getMainLooper())
-    private val resolver: ContentResolver
+    private val resolver = activity.contentResolver
+    private val primaryUri = Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS)
+    private var lastSecondary = readSecondaryBrightness()
     val levels: ScreenLevels
     private var pending = -1
     private var dragging = false
 
     init {
-        resolver = activity.contentResolver
+        root.foreground = shade
         val prefs = activity.home.prefs
         val link = linked(activity.home)
-        levels =
-            ScreenLevels(if (link) primary() else secondary(), link, prefs.getBoolean(DIM, true))
+        val initial = if (link) primary() else lastSecondary ?: primary()
+        levels = ScreenLevels(initial, link, prefs.getBoolean(DIM, true))
         apply()
     }
 
@@ -29,8 +37,6 @@ class CompanionLight(private val activity: GameCompanion) {
         ScreenLevels.primaryLevel(
             Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, 120)
         )
-
-    private fun secondary(): Float = readSecondaryBrightness() ?: primary()
 
     internal fun readSecondaryBrightness(): Float? =
         readSecondaryBrightness { key ->
@@ -69,23 +75,39 @@ class CompanionLight(private val activity: GameCompanion) {
 
     private val observer: ContentObserver =
         object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) {
-                if (!dragging && levels.linked()) {
-                    levels.follow(primary())
-                    apply()
-                    activity.controlsChanged()
+            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                if (dragging) return
+                when {
+                    uri != primaryUri -> if (!syncSecondary()) return
+                    levels.linked() -> levels.follow(primary())
+                    lastSecondary == null -> if (!levels.usePrimaryFallback(primary())) return
+                    else -> return
                 }
+                touch(true)
+                activity.controlsChanged()
             }
         }
+
+    private fun syncSecondary(): Boolean {
+        val next = readSecondaryBrightness()
+        if (lastSecondary == next) return false
+        lastSecondary = next
+        levels.useSystemLevel(next ?: primary())
+        return true
+    }
 
     fun start() {
         if (activity.reading()) levels.wake() else levels.dim()
         levels.link(linked(activity.home), primary())
-        resolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),
-            false,
-            observer,
-        )
+        resolver.registerContentObserver(primaryUri, false, observer)
+        for (spec in SECONDARY_BRIGHTNESS_KEYS) {
+            resolver.registerContentObserver(Settings.System.getUriFor(spec.key), false, observer)
+        }
+        if (syncSecondary()) touch(true) else apply()
+    }
+
+    fun setResumed(value: Boolean) {
+        resumed = value
         apply()
     }
 
@@ -114,7 +136,8 @@ class CompanionLight(private val activity: GameCompanion) {
     }
 
     fun apply() {
-        val value = levels.bottom(activity.sleeping())
+        shade.alpha = levels.shadeAlpha(activity.sleeping())
+        val value = levels.windowLevel(resumed) ?: BRIGHTNESS_OVERRIDE_NONE
         val attrs = activity.window.attributes
         if (attrs.screenBrightness == value) return
         attrs.screenBrightness = value
