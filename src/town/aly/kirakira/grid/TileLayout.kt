@@ -70,6 +70,32 @@ private constructor(
 
     fun step(panel: PanelLayout) = row + panel.rowGap(rows)
 
+    /**
+     * Optical-area-balanced game box height for a clamped cover aspect ratio (`width / height`).
+     * The matching width is `boxHeight(panel, clampedAspect) * clampedAspect`, preserving exact
+     * cover proportions while keeping neighbors, toolbars, and captions clear on every grid.
+     */
+    fun boxHeight(panel: PanelLayout, clampedAspect: Float): Float {
+        val rawWidth = tile * Math.pow(clampedAspect.toDouble(), BOX_AREA_EXPONENT).toFloat()
+        val rawHeight = rawWidth / clampedAspect
+        val maxWidth = minOf(tile * MAX_BOX_WIDTH_RATIO, pitch * MAX_CELL_FILL_X)
+        val stepSize = step(panel)
+        val maxHeight =
+            if (centered) {
+                tile
+            } else {
+                val bottomRowY = top + panel.rowGap(rows) + (rows - 1) * stepSize
+                val titleSize = if (panel.wide) 49f else 46f
+                val titleY = panel.height - if (panel.wide) 218f else 258f
+                val titleTop = titleY - titleSize * .36f - 22f
+                val tickGap = tile * (TICK_OFFSET - .5f * (1f + ZOOM))
+                val clearBelow = titleTop - 2f - (bottomRowY - tile * LIFT) - tickGap - 6f
+                val captionMax = maxOf(tile, (clearBelow * 2f) / (1f + ZOOM))
+                minOf(tile * MAX_BOX_HEIGHT_RATIO, stepSize * MAX_CELL_FILL_Y, captionMax)
+            }
+        return minOf(rawHeight, maxWidth / clampedAspect, maxHeight)
+    }
+
     fun y(index: Int, count: Int, panel: PanelLayout): Float {
         val spare = if (centered) maxOf(0, rows - usedRows(count)) else 0
         return top + panel.rowGap(rows) + (index / columns + spare * .5f) * step(panel)
@@ -88,6 +114,17 @@ private constructor(
         const val HALO_RADIUS = .76f
         const val TICK_OFFSET = .668f
         const val TICK_HALF = .108f
+        const val MIN_BOX_ASPECT = .68f
+        const val MAX_BOX_ASPECT = 1.44f
+        private const val BOX_AREA_EXPONENT = .38
+        private const val MAX_BOX_WIDTH_RATIO = 1.15f
+        private const val MAX_BOX_HEIGHT_RATIO = 1.12f
+        private const val MAX_CELL_FILL_X = .84f
+        private const val MAX_CELL_FILL_Y = .83f
+
+        fun clampBoxAspect(aspect: Float): Float =
+            if (aspect.isFinite() && aspect > 0f) aspect.coerceIn(MIN_BOX_ASPECT, MAX_BOX_ASPECT)
+            else 1f
 
         private val largeHome = TileLayout(3, 2, 236f, 354f, 292f, 284f, true)
         private val largeWideHome = TileLayout(4, 2, 280f, 406f, 356f, 314f, true)

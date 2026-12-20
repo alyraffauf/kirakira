@@ -755,7 +755,14 @@ class Artwork(
                 }
             }
         }
-    private val icons = TileCache<Bitmap>(lowRam, ::decodeTile)
+    private class CachedIcon(val square: Bitmap, val gameBox: Studio.GameBox? = null) {
+        fun recycle() {
+            square.recycle()
+            gameBox?.recycle()
+        }
+    }
+
+    private val icons = TileCache<CachedIcon>(lowRam, ::decodeTile)
     private val scratchPool = ArrayDeque<Bitmap>(2)
     private val trimScratch = Runnable { clearScratchPool() }
     private val studio = Studio(this.context)
@@ -966,7 +973,13 @@ class Artwork(
         }
     }
 
-    fun tile(item: Entry): Bitmap? = icons[item]
+    fun tile(item: Entry): Bitmap? = icons[item]?.square
+
+    internal fun gameBox(item: Entry): Studio.GameBox? = icons[item]?.gameBox
+
+    internal fun gameBoxAspect(item: Entry): Float =
+        icons[item]?.gameBox?.outerAspect
+            ?: TileLayout.clampBoxAspect(item.system?.boxAspect ?: 1f)
 
     fun loadPage(browser: Browser, stride: Int) = icons.loadPage(browser, stride)
 
@@ -997,6 +1010,7 @@ class Artwork(
     private fun decodeTile(item: Entry) {
         if (closed) return
         val wideGrid = arrangement?.first?.wide == true
+        val coverTarget = if (item.rom != null && wideGrid && !lowRam) 272 else 244
         tiles.execute {
             var cover: Bitmap? =
                 if (item.folder()) {
@@ -1004,16 +1018,24 @@ class Artwork(
                         ?: item.coverFallback()
                             ?.let { ImageFiles.decodeCover(it, 178, 167, false) }
                 } else {
-                    decodeEntryCover(item, 244, false)
-                        ?: embedded.resolveCover(item)?.let { ImageFiles.decode(it, 244, false) }
+                    decodeEntryCover(item, coverTarget, false)
+                        ?: embedded.resolveCover(item)?.let { ImageFiles.decode(it, coverTarget, false) }
                 }
             if (item.app != null && cover == null) {
                 cover = loadHighResAppIcon(context, item.app.component, item.app.packageName, 320)
             }
             val icon =
                 try {
-                    if (item.folder()) tilePainter.system(item, cover, palette, if (wideGrid) 304 else 264)
-                    else studio.tile(item, cover, palette)
+                    if (item.folder()) {
+                        CachedIcon(tilePainter.system(item, cover, palette, if (wideGrid) 304 else 264))
+                    } else if (item.rom != null) {
+                        CachedIcon(
+                            square = studio.tile(item, cover, palette),
+                            gameBox = studio.gameBox(item, cover, palette, wideGrid && !lowRam),
+                        )
+                    } else {
+                        CachedIcon(studio.tile(item, cover, palette))
+                    }
                 } finally {
                     cover?.recycle()
                 }

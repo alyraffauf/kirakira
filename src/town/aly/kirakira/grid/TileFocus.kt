@@ -26,17 +26,32 @@ internal class TileFocus(draw: Studio, private val colors: Palette) {
     var toY = 0f
         private set
 
+    private var fromH = 0f
+    private var toH = 0f
+
     private var started = 0L
 
-    fun move(index: Int, x: Float, y: Float, now: Long, jump: Boolean, animate: Boolean = true) {
+    fun move(
+        index: Int,
+        x: Float,
+        y: Float,
+        now: Long,
+        jump: Boolean,
+        animate: Boolean = true,
+        boxHeight: Float = 0f,
+    ) {
         // Begin the next hop where the cursor actually was, even during a fast reversal.
         val elapsed = now - started
         motion.move(index, elapsed, jump || !animate)
         val fraction = TileMotion.spring(elapsed)
         fromX = if (jump) x else fromX + (toX - fromX) * fraction
         fromY = if (jump) y else fromY + (toY - fromY) * fraction
+        fromH =
+            if (jump || toH <= 0f) boxHeight
+            else fromH + (toH - fromH) * fraction
         toX = x
         toY = y
+        toH = boxHeight
         started = if (animate) now else now - TileMotion.DURATION
     }
 
@@ -70,17 +85,21 @@ internal class TileFocus(draw: Studio, private val colors: Palette) {
         halo: Bitmap?,
         press: Float = 1f,
         moving: Boolean = false,
+        boxWidth: Float = tile,
+        boxHeight: Float = tile,
         paint: (Float) -> Unit,
     ) {
         val time = Motion.progress(elapsed, TileMotion.HOP)
         val spring = TileMotion.spring(elapsed)
         val x = fromX + (toX - fromX) * spring
         val y = fromY + (toY - fromY) * spring
+        val startH = if (fromH > 0f) fromH else boxHeight
+        val currentH = startH + (boxHeight - startH) * spring
         val scale = (1f + motion.zoom(elapsed, spring)) * press
         c.save()
         c.translate(0f, -tile * TileLayout.LIFT * motion.lift(spring))
         // The glow has an opaque core. Keep it under the glass while the tick travels.
-        tiles.glow(c, toX, toY, tile * scale, halo)
+        tiles.glow(c, toX, toY, boxWidth * scale, boxHeight * scale, halo)
         paint(scale)
         val stretch = .115f * Motion.peak(time)
         val horizontal = abs(toX - fromX) > abs(toY - fromY)
@@ -92,7 +111,7 @@ internal class TileFocus(draw: Studio, private val colors: Palette) {
                 y,
             )
         }
-        tiles.tick(c, x, y, tile, colors, stretch, moving)
+        tiles.tick(c, x, y, tile, colors, stretch, moving, currentH)
         c.restore()
     }
 }

@@ -33,6 +33,27 @@ object PanelLayoutTest {
                     "Vertical tile overlap for $density (step=${tiles.step(layout)}, tile=${tiles.tile})"
                 }
 
+                // Aspect-true game boxes preserve exact clamped proportions and keep neighbor,
+                // toolbar, dock, and caption clearances across wide, square, and tall covers.
+                check(abs(tiles.boxHeight(layout, 1f) - tiles.tile) < .001f) {
+                    "Square game box height drifted from tile size on $density"
+                }
+                for (aspect in listOf(TileLayout.MIN_BOX_ASPECT, .72f, 1f, 1.40f, TileLayout.MAX_BOX_ASPECT)) {
+                    val boxH = tiles.boxHeight(layout, aspect)
+                    val boxW = boxH * aspect
+                    check(abs(boxW / boxH - aspect) < .0005f) {
+                        "Aspect ratio drifted for aspect=$aspect: w=$boxW h=$boxH"
+                    }
+                    val zoomedSpanX = boxW * .5f * (1f + TileLayout.ZOOM) + boxW * .5f
+                    val zoomedSpanY = boxH * .5f * (1f + TileLayout.ZOOM) + boxH * .5f
+                    check(zoomedSpanX < tiles.pitch) {
+                        "Selected wide game box overlaps neighbor on $density: span=$zoomedSpanX pitch=${tiles.pitch}"
+                    }
+                    check(zoomedSpanY < tiles.step(layout)) {
+                        "Selected tall game box overlaps row on $density: span=$zoomedSpanY step=${tiles.step(layout)}"
+                    }
+                }
+
                 val sampleCounts =
                     linkedSetOf(1, tiles.columns, tiles.columns + 1, cap - 1, cap)
                         .filter { it in 1..cap }
@@ -51,20 +72,35 @@ object PanelLayoutTest {
                         }
                         val tickBottom =
                             y + tiles.tile * (TileLayout.TICK_OFFSET - TileLayout.LIFT) + 6f
+                        val tallH = tiles.boxHeight(layout, TileLayout.MIN_BOX_ASPECT)
+                        val tickGap =
+                            tiles.tile * (TileLayout.TICK_OFFSET - .5f * (1f + TileLayout.ZOOM))
+                        val tallTickBottom =
+                            y -
+                                tiles.tile * TileLayout.LIFT +
+                                tallH * .5f * (1f + TileLayout.ZOOM) +
+                                tickGap +
+                                6f
                         if (!overview) {
                             check(y + radius < gamesTitleTop) {
                                 "Caption overlap: y=$y r=$radius titleTop=$gamesTitleTop ($density, wide=${layout.wide}, docked=${layout.docked})"
+                            }
+                            check(y + tallH * .5f * (1f + TileLayout.ZOOM) < gamesTitleTop) {
+                                "Tall box body overlaps caption: y=$y tallH=$tallH titleTop=$gamesTitleTop ($density, wide=${layout.wide}, docked=${layout.docked})"
+                            }
+                            check(tallTickBottom <= maxOf(gamesTitleTop, tickBottom + .01f)) {
+                                "Tall box tick overlaps caption: tallTick=$tallTickBottom titleTop=$gamesTitleTop ($density, wide=${layout.wide}, docked=${layout.docked})"
                             }
                         } else {
                             val pinnedBaseline = layout.height - 182f
                             val pinnedPillTop = pinnedBaseline - titleSize * .36f - 22f
                             if (density == TileLayout.Density.LARGE || layout.docked) {
-                                check(tickBottom <= pinnedPillTop) {
-                                    "Pinned caption pill overlap: tickBottom=$tickBottom pinnedPillTop=$pinnedPillTop ($density, wide=${layout.wide}, docked=${layout.docked})"
+                                check(tickBottom <= pinnedPillTop && tallTickBottom <= pinnedPillTop) {
+                                    "Pinned caption pill overlap: tickBottom=$tallTickBottom pinnedPillTop=$pinnedPillTop ($density, wide=${layout.wide}, docked=${layout.docked})"
                                 }
                             } else {
-                                check(tickBottom <= pinnedBaseline - 22f) {
-                                    "Pinned caption overlap: tickBottom=$tickBottom pinnedBaseline=$pinnedBaseline ($density, wide=${layout.wide}, docked=${layout.docked})"
+                                check(tickBottom <= pinnedBaseline - 22f && tallTickBottom <= pinnedBaseline - 22f) {
+                                    "Pinned caption overlap: tickBottom=$tallTickBottom pinnedBaseline=$pinnedBaseline ($density, wide=${layout.wide}, docked=${layout.docked})"
                                 }
                             }
                         }
@@ -198,6 +234,24 @@ object PanelLayoutTest {
         }
         checkDockedDetection()
         checkDensityPreferences()
+        checkBoxAspectContracts()
         println("Panel scale, docked scaling, 3-level density geometry and touch alignment passed")
+    }
+
+    private fun checkBoxAspectContracts() {
+        check(TileLayout.clampBoxAspect(0f) == 1f)
+        check(TileLayout.clampBoxAspect(-3f) == 1f)
+        check(TileLayout.clampBoxAspect(Float.NaN) == 1f)
+        check(TileLayout.clampBoxAspect(Float.POSITIVE_INFINITY) == 1f)
+        check(TileLayout.clampBoxAspect(.40f) == TileLayout.MIN_BOX_ASPECT)
+        check(TileLayout.clampBoxAspect(2.20f) == TileLayout.MAX_BOX_ASPECT)
+        check(abs(TileLayout.clampBoxAspect(1.42f) - 1.42f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("snes") - 1.40f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("n64") - 1.40f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("sfc") - .72f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("switch") - .72f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("gc") - .72f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("gbc") - 1f) < .0001f)
+        check(abs(Platform.defaultBoxAspect("psx") - 1f) < .0001f)
     }
 }

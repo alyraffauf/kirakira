@@ -235,5 +235,35 @@ object DisplayScalingProperties {
                     }
                 }
             }
+
+        // 4. Aspect-true game box sizing invariants across arbitrary cover dimensions and grids.
+        val coverGen = integers().between(32, 2400).zip(integers().between(32, 2400), ::Pair)
+        qt()
+            .withFixedSeed(seed xor 0x4444L)
+            .withExamples(cases)
+            .forAll(shapeGen, coverGen)
+            .checkAssert { (panelKind, density, overview), (coverW, coverH) ->
+                val panel =
+                    when (panelKind) {
+                        0 -> PanelLayout(wide = false, widthPx = 1280, heightPx = 960, docked = false)
+                        1 -> PanelLayout(wide = true, widthPx = 1920, heightPx = 1080, docked = false)
+                        else -> PanelLayout(wide = true, widthPx = 3840, heightPx = 2160, docked = true)
+                    }
+                val layout = TileLayout.forPanel(panel.wide, density, overview, panel.docked)
+                val clamped = TileLayout.clampBoxAspect(coverW.toFloat() / coverH.toFloat())
+                check(clamped in TileLayout.MIN_BOX_ASPECT..TileLayout.MAX_BOX_ASPECT)
+                val boxH = layout.boxHeight(panel, clamped)
+                val boxW = boxH * clamped
+                check(boxH > 0f && boxW > 0f)
+                check(kotlin.math.abs(boxW / boxH - clamped) < .0005f) {
+                    "Box ratio drifted: w=$boxW h=$boxH clamped=$clamped"
+                }
+                check(boxW * (1f + TileLayout.ZOOM * .5f) < layout.pitch) {
+                    "Zoomed box width exceeded column pitch: w=$boxW pitch=${layout.pitch}"
+                }
+                check(boxH * (1f + TileLayout.ZOOM * .5f) < layout.step(panel)) {
+                    "Zoomed box height exceeded row step: h=$boxH step=${layout.step(panel)}"
+                }
+            }
     }
 }

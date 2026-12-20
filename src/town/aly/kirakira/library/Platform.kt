@@ -50,6 +50,7 @@ internal constructor(
     val defaultBanner = profile?.optString("banner").orEmpty()
     val portrait = catalog.portraits[folder]
     val label = portrait?.second ?: folder.uppercase()
+    val boxAspect: Float = defaultBoxAspect(folder)
     var preferred: String? = null
 
     fun hasPlayers() = commands.isNotEmpty()
@@ -221,6 +222,66 @@ internal constructor(
         fun formatCommand(command: Command): String =
             if (command.launcher == "%EMULATOR_RETROARCH%") "RetroArch  ·  " + command.label
             else command.label.removeSuffix(" (Standalone)")
+
+        internal fun defaultBoxAspect(folder: String): Float =
+            when (folder.lowercase(java.util.Locale.ROOT)) {
+                "snes",
+                "snesna",
+                "n64",
+                "n64dd",
+                "famicom",
+                "virtualboy",
+                "lynx",
+                "atarijaguar",
+                "jaguar",
+                "wonderswan" -> 1.40f
+                "sfc",
+                "nes",
+                "gc",
+                "gamecube",
+                "wii",
+                "wiiu",
+                "switch",
+                "ps2",
+                "ps3",
+                "ps4",
+                "ps5",
+                "psp",
+                "psvita",
+                "vita",
+                "xbox",
+                "xbox360",
+                "genesis",
+                "megadrive",
+                "megadrivejp",
+                "mastersystem",
+                "sms",
+                "gamegear",
+                "gg",
+                "segacd",
+                "megacd",
+                "megacdjp",
+                "sega32x",
+                "sega32xna",
+                "sega32xjp",
+                "saturn",
+                "neogeo",
+                "neogeoaes",
+                "atari2600",
+                "atari5200",
+                "atari7800",
+                "intellivision",
+                "colecovision",
+                "tg16",
+                "pcengine",
+                "steam",
+                "windows",
+                "pc",
+                "arcade",
+                "mame",
+                "fbneo" -> .72f
+                else -> 1f
+            }
 
         internal fun tokenizeCommand(template: String): List<String> {
             val result = ArrayList<String>()
