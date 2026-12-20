@@ -85,18 +85,6 @@ internal enum class ButtonStyle(val label: String) {
                     XBOX -> ButtonToken("RB", "RB", ButtonShape.PILL)
                     PLAYSTATION -> ButtonToken("R1", "R1", ButtonShape.PILL)
                 }
-            PromptButton.L_R ->
-                when (this) {
-                    NINTENDO -> ButtonToken("L/R", "L or R", ButtonShape.PILL)
-                    XBOX -> ButtonToken("LB/RB", "LB or RB", ButtonShape.PILL)
-                    PLAYSTATION -> ButtonToken("L1/R1", "L1 or R1", ButtonShape.PILL)
-                }
-            PromptButton.L3 ->
-                when (this) {
-                    NINTENDO -> ButtonToken("L3", "L3", ButtonShape.PILL)
-                    XBOX -> ButtonToken("LS", "Left stick click", ButtonShape.PILL)
-                    PLAYSTATION -> ButtonToken("L3", "L3", ButtonShape.PILL)
-                }
             PromptButton.R3 ->
                 when (this) {
                     NINTENDO -> ButtonToken("R3", "R3", ButtonShape.PILL)
@@ -116,8 +104,6 @@ internal enum class ButtonStyle(val label: String) {
                     PLAYSTATION -> ButtonToken("Options", "Options", ButtonShape.PILL)
                 }
             PromptButton.R_STICK -> ButtonToken("R-Stick", "Right stick", ButtonShape.PILL)
-            PromptButton.DPAD_UD -> ButtonToken("▲▼", "Up or Down", ButtonShape.PILL)
-            PromptButton.DPAD_LR -> ButtonToken("◀▶", "Left or Right", ButtonShape.PILL)
         }
 
     fun confirmText(buttons: ControllerButtons): String = token(PromptButton.CONFIRM, buttons).text
@@ -175,156 +161,13 @@ internal enum class PromptButton {
     Y,
     L,
     R,
-    L_R,
-    L3,
     R3,
     SELECT,
     START,
     R_STICK,
-    DPAD_UD,
-    DPAD_LR,
 }
 
-internal data class PromptItem(
-    val button: PromptButton,
-    val label: String,
-    val priority: Int = 0,
-)
-
 internal object ButtonPrompts {
-    data class GridState(
-        val loaded: Boolean,
-        val overview: Boolean,
-        val moving: Boolean,
-        val inToolbar: Boolean,
-        val inTray: Boolean,
-        val emptyTrayFocused: Boolean,
-        val hasSelection: Boolean,
-        val isFolder: Boolean,
-        val isRom: Boolean,
-        val isSuspended: Boolean,
-        val pages: Int,
-        val hasSecondDisplay: Boolean,
-        val canQuickJump: Boolean,
-        val emptyActionLabel: String? = null,
-    )
-
-    fun forGrid(state: GridState): List<PromptItem> {
-        if (!state.loaded) return emptyList()
-        if (state.moving) {
-            return listOf(
-                PromptItem(PromptButton.CONFIRM, "Place", priority = 0),
-                PromptItem(PromptButton.CANCEL, "Cancel", priority = 0),
-            )
-        }
-        if (state.inToolbar) {
-            return listOf(
-                PromptItem(PromptButton.CONFIRM, "Open", priority = 0),
-                PromptItem(PromptButton.CANCEL, "Back", priority = 0),
-            )
-        }
-        if (state.emptyTrayFocused) {
-            return listOf(
-                PromptItem(PromptButton.CONFIRM, "Options", priority = 0),
-                PromptItem(PromptButton.CANCEL, "Back", priority = 0),
-            )
-        }
-        if (!state.hasSelection) {
-            return buildList {
-                state.emptyActionLabel?.let { add(PromptItem(PromptButton.CONFIRM, it, priority = 0)) }
-                if (!state.overview) add(PromptItem(PromptButton.CANCEL, "Back", priority = 0))
-                add(PromptItem(PromptButton.START, "Menu", priority = 1))
-                if (state.hasSecondDisplay) add(PromptItem(PromptButton.SELECT, "Swap", priority = 2))
-            }
-        }
-        return buildList {
-            val primary =
-                when {
-                    state.isFolder -> "Open"
-                    state.isSuspended -> if (state.isRom) "Resume" else "Return"
-                    state.isRom -> "Play"
-                    else -> "Open"
-                }
-            add(PromptItem(PromptButton.CONFIRM, primary, priority = 0))
-            if (!state.isFolder) {
-                add(PromptItem(PromptButton.X, if (state.isRom) "Details" else "Info", priority = 1))
-            }
-            add(PromptItem(PromptButton.Y, "Options", priority = 1))
-            if (state.canQuickJump && !state.inTray) {
-                add(PromptItem(PromptButton.R_STICK, "A–Z", priority = 2))
-            }
-            if (state.pages > 1 && !state.inTray) {
-                add(PromptItem(PromptButton.L_R, "Page", priority = 2))
-            }
-            if (state.hasSecondDisplay) {
-                add(PromptItem(PromptButton.SELECT, "Swap", priority = 3))
-            }
-            if (!state.overview || state.inTray) {
-                add(PromptItem(PromptButton.CANCEL, "Back", priority = 1))
-            }
-        }
-    }
-
-    fun forDetails(
-        isSuspended: Boolean,
-        hasEmulatorOption: Boolean,
-    ): List<PromptItem> = buildList {
-        add(PromptItem(PromptButton.CONFIRM, if (isSuspended) "Resume" else "Play", priority = 0))
-        add(PromptItem(PromptButton.DPAD_UD, "Scroll", priority = 2))
-        if (hasEmulatorOption) {
-            add(PromptItem(PromptButton.Y, "Emulator", priority = 1))
-        }
-        add(PromptItem(PromptButton.CANCEL, "Back", priority = 0))
-    }
-
-    fun forOptions(): List<PromptItem> =
-        listOf(
-            PromptItem(PromptButton.CONFIRM, "Select", priority = 0),
-            PromptItem(PromptButton.CANCEL, "Back", priority = 0),
-        )
-
-    fun forNowPlaying(isRom: Boolean, enhanced: Boolean): List<PromptItem> =
-        listOf(
-            PromptItem(PromptButton.CONFIRM, if (isRom) "Resume" else "Return to app", priority = 0),
-            PromptItem(PromptButton.X, if (enhanced) "Close" else "Manage", priority = 1),
-            PromptItem(PromptButton.Y, "Options", priority = 1),
-            PromptItem(PromptButton.CANCEL, "Back", priority = 0),
-        )
-
-    fun forSearch(keyboardVisible: Boolean): List<PromptItem> =
-        listOf(
-            PromptItem(PromptButton.CONFIRM, "Select", priority = 0),
-            PromptItem(PromptButton.L_R, "Section", priority = 2),
-            PromptItem(PromptButton.Y, if (keyboardVisible) "Hide keys" else "Keys", priority = 1),
-            PromptItem(PromptButton.X, "Clear", priority = 2),
-            PromptItem(PromptButton.CANCEL, "Close", priority = 0),
-        )
-
-    fun forScreenshotViewer(multiple: Boolean): List<PromptItem> = buildList {
-        if (multiple) {
-            add(PromptItem(PromptButton.DPAD_LR, "Switch", priority = 0))
-        }
-        add(PromptItem(PromptButton.CANCEL, "Close", priority = 0))
-    }
-
-    fun forActivityLog(): List<PromptItem> =
-        listOf(
-            PromptItem(PromptButton.DPAD_UD, "Scroll", priority = 1),
-            PromptItem(PromptButton.L_R, "Page", priority = 2),
-            PromptItem(PromptButton.CANCEL, "Close", priority = 0),
-        )
-
-    fun forSettings(
-        action: String,
-        cyclable: Boolean,
-        hasSecondDisplay: Boolean,
-    ): List<PromptItem> = buildList {
-        add(PromptItem(PromptButton.CANCEL, "Back", priority = 0))
-        add(PromptItem(PromptButton.CONFIRM, action, priority = 0))
-        if (cyclable) add(PromptItem(PromptButton.DPAD_LR, "Change", priority = 1))
-        if (hasSecondDisplay) add(PromptItem(PromptButton.SELECT, "Swap", priority = 2))
-    }
-
     fun controlsGuide(): List<Pair<PromptButton, String>> =
         listOf(
             PromptButton.CONFIRM to "Open",
@@ -336,48 +179,4 @@ internal object ButtonPrompts {
             PromptButton.R_STICK to "Quick A–Z jump",
             PromptButton.R3 to "Search & filter",
         )
-
-    fun formatText(
-        items: List<PromptItem>,
-        style: ButtonStyle,
-        buttons: ControllerButtons,
-        separator: String = "   ",
-    ): String =
-        items.joinToString(separator) { item ->
-            "[${style.token(item.button, buttons).text}] ${item.label}"
-        }
-
-    /**
-     * Fit prompts into [maxWidth], preserving original order while dropping lowest-priority items
-     * (higher [PromptItem.priority] numbers dropped first, from the end) if space is tight.
-     */
-    fun fitToWidth(
-        items: List<PromptItem>,
-        maxWidth: Float,
-        gap: Float,
-        measureItem: (PromptItem) -> Float,
-    ): List<PromptItem> {
-        if (items.isEmpty() || maxWidth <= 0f) return emptyList()
-        val widths = FloatArray(items.size) { measureItem(items[it]).coerceAtLeast(0f) }
-        val kept = BooleanArray(items.size) { true }
-        var keptCount = items.size
-        var total = widths.sum() + gap * (keptCount - 1)
-        while (total > maxWidth && keptCount > 1) {
-            var dropIndex = -1
-            var worstPriority = Int.MIN_VALUE
-            for (i in items.indices) {
-                if (!kept[i]) continue
-                val p = items[i].priority
-                if (p >= worstPriority) {
-                    worstPriority = p
-                    dropIndex = i
-                }
-            }
-            if (dropIndex < 0) break
-            kept[dropIndex] = false
-            keptCount--
-            total -= widths[dropIndex] + gap
-        }
-        return items.filterIndexed { i, _ -> kept[i] }
-    }
 }

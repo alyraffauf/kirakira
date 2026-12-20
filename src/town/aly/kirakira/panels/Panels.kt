@@ -308,13 +308,6 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     }
                 bar.addView(okButton)
                 root.addView(bar)
-                root.addView(
-                    promptFooter(ctx, ButtonPrompts.forOptions(), scale),
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
                 root
             }
         if (secure) {
@@ -995,21 +988,6 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 actions.add(primaryBtn)
                 initialButton = primaryBtn
                 root.addView(bar)
-                root.addView(
-                    promptFooter(
-                        ctx,
-                        listOf(
-                            PromptItem(PromptButton.CONFIRM, "Select"),
-                            PromptItem(PromptButton.DPAD_UD, "Scroll"),
-                            PromptItem(PromptButton.CANCEL, "Close"),
-                        ),
-                        scale,
-                    ),
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
                 root
             }
         val scale = uiScale(sheet.context)
@@ -1261,17 +1239,11 @@ class Panels(private val home: Home) : PanelWindow(home) {
         lateinit var dialog: ConsoleSheet
         lateinit var adapter: ArrayAdapter<SuspendedGame>
         lateinit var listView: ListView
-        lateinit var promptFooterBar: PromptBarView
 
         val preview = home.sessionPreviewHost?.let { SessionPreview(::loadBackdrop, it, colors, type) }
         val icons = mutableMapOf<String, Bitmap>()
         fun updateSelection() {
             val current = sessions[selected]
-            promptFooterBar.setPrompts(
-                ButtonPrompts.forNowPlaying(current.isRom, enhanced),
-                buttonStyle,
-                buttons,
-            )
             preview?.show(current, icons[current.entryKey])
         }
 
@@ -1455,20 +1427,6 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         1f,
-                    ),
-                )
-                root.addView(sheetDivider(ctx, scale))
-                promptFooterBar =
-                    promptFooter(
-                        ctx,
-                        ButtonPrompts.forNowPlaying(sessions[selected].isRom, enhanced),
-                        scale,
-                    )
-                root.addView(
-                    promptFooterBar,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
                 root
@@ -1843,21 +1801,6 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         1f,
-                    ),
-                )
-                root.addView(sheetDivider(ctx, scale))
-                root.addView(
-                    promptFooter(
-                        ctx,
-                        listOf(
-                            PromptItem(PromptButton.CONFIRM, "Toggle / Open"),
-                            PromptItem(PromptButton.CANCEL, "Close"),
-                        ),
-                        scale,
-                    ),
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
                     ),
                 )
                 root

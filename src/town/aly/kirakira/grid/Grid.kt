@@ -1000,9 +1000,9 @@ class Grid internal constructor(
                     "add",
                     "Shortcut options",
                     logicalWidth / 2 - 68,
-                    logicalHeight - 134,
+                    logicalHeight - 133,
                     logicalWidth / 2 + 68,
-                    logicalHeight - 48,
+                    logicalHeight,
                     home.panels::organize,
                 )
                 .selected(home.emptyTrayFocused)
@@ -1077,49 +1077,6 @@ class Grid internal constructor(
         }
     }
 
-    private fun promptState(): ButtonPrompts.GridState {
-        val highlighted = browser.highlighted()
-        val emptyState = if (highlighted == null && !browser.inTray()) home.emptyLibrary() else null
-        return ButtonPrompts.GridState(
-            loaded = browser.loaded(),
-            overview = browser.overview(),
-            moving = browser.moving(),
-            inToolbar = home.tool >= 0,
-            inTray = browser.inTray(),
-            emptyTrayFocused = home.emptyTrayFocused,
-            hasSelection = highlighted != null,
-            isFolder = highlighted?.folder() == true,
-            isRom = highlighted?.rom != null,
-            isSuspended =
-                highlighted != null &&
-                    !highlighted.folder() &&
-                    home.nowPlaying.isSuspended(highlighted.key),
-            pages = browser.pages(),
-            hasSecondDisplay = home.hasSecondDisplay(),
-            canQuickJump = QuickJump.isAvailable(browser),
-            emptyActionLabel = emptyState?.takeIf { it.hint != null }?.label,
-        )
-    }
-
-    private fun drawPromptBar(c: Canvas) {
-        if (home.panels.open()) return
-        val prompts = ButtonPrompts.forGrid(promptState())
-        if (prompts.isEmpty()) return
-        PromptBarRenderer.drawBar(
-            c = c,
-            draw = draw,
-            colors = colors,
-            items = prompts,
-            style = home.buttonStyle,
-            buttons = home.buttons,
-            centerX = logicalWidth * .5f,
-            centerY = logicalHeight - 23f,
-            maxWidth = logicalWidth - 64f,
-            textSize = if (wide) 22.5f else 20.5f,
-            showBackdrop = true,
-        )
-    }
-
     private fun footer(c: Canvas) {
         if (home.tool >= 0) {
             draw.center(
@@ -1130,12 +1087,10 @@ class Grid internal constructor(
                 42f,
                 colors.ink,
             )
-            drawPromptBar(c)
             return
         }
         if (browser.inTray()) {
             tray.render(c, barProgress(trayStarted), prevQuick, heldShortcut, home.emptyTrayFocused)
-            drawPromptBar(c)
             return
         }
         if (browser.moving()) {
@@ -1145,7 +1100,6 @@ class Grid internal constructor(
             return
         }
         tray.render(c, 1f, -1, heldShortcut, home.emptyTrayFocused)
-        drawPromptBar(c)
     }
 
     private fun key(c: Canvas, x: Float, y: Float, button: PromptButton, title: String) {

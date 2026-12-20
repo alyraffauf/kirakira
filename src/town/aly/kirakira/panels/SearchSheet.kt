@@ -67,7 +67,6 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
     lateinit var adapter: ArrayAdapter<Entry>
     lateinit var keyboardContainer: LinearLayout
     lateinit var chipsScroll: HorizontalScrollView
-    lateinit var footerBar: PromptBarView
     val chipButtons = ArrayList<Button>(8)
     val keyButtons = ArrayList<List<Button>>(ControllerKeyboard.ROWS.size)
 
@@ -233,7 +232,6 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
         keyboardVisible = !keyboardVisible
         keyboardContainer.visibility = if (keyboardVisible) View.VISIBLE else View.GONE
         updateChipLabels(scale)
-        footerBar.setPrompts(ButtonPrompts.forSearch(keyboardVisible), buttonStyle, buttons)
         if (!keyboardVisible && activeSection == 1) {
             focusSection(if (results.isNotEmpty()) 2 else 0)
         } else if (keyboardVisible) {
@@ -699,16 +697,6 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                 body,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
             )
-            root.addView(sheetDivider(ctx, scale))
-            footerBar = promptFooter(ctx, ButtonPrompts.forSearch(keyboardVisible), scale)
-            root.addView(
-                footerBar,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             root
         }
 
