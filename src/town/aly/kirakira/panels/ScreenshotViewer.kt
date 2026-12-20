@@ -273,13 +273,13 @@ internal fun PanelWindow.screenshotViewer(
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
             )
 
-            val bottomBar =
-                LinearLayout(ctx).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
-                    setPadding(0, px(12, scale), 0, px(2, scale))
-                }
             if (shots.size in 2..12) {
+                val bottomBar =
+                    LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                        setPadding(0, px(12, scale), 0, px(2, scale))
+                    }
                 val dotSize = px(12, scale)
                 val dotGap = px(10, scale)
                 for (i in shots.indices) {
@@ -288,31 +288,12 @@ internal fun PanelWindow.screenshotViewer(
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         }
                     val lp = LinearLayout.LayoutParams(dotSize, dotSize)
-                    lp.marginEnd = if (i < shots.lastIndex) dotGap else px(24, scale)
+                    if (i < shots.lastIndex) lp.marginEnd = dotGap
                     bottomBar.addView(dot, lp)
                     dotViews.add(dot)
                 }
+                root.addView(bottomBar)
             }
-            val viewerPalette = Palette(Palette.Theme.KIRAKIRA_DARK)
-            val prompts =
-                PromptBarView(ctx, viewerPalette, type, scale, showBackdrop = false).apply {
-                    setPrompts(ButtonPrompts.forScreenshotViewer(shots.size > 1), buttonStyle, buttons)
-                }
-            bottomBar.addView(
-                prompts,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    1f,
-                ),
-            )
-            root.addView(
-                bottomBar,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
             root
         }
 

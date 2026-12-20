@@ -410,41 +410,6 @@ internal class PageView(
             cap(c, start + 75, footerY, cancelToken, "Back")
             cap(c, start + 336, footerY, confirmToken, action)
             studio.box(c, start + 253, footerY - 26, start + 256, footerY + 26, 2f, colors.hairline)
-            val sideSpace = start - left - 18f
-            val item = pages.items.getOrNull(pages.index)
-            val cyclable =
-                pages.page == Page.APPEARANCE && (pages.index == 0 || pages.index == PageModel.GRID_SIZE_INDEX) ||
-                    item?.value != null
-            if (cyclable && sideSpace >= 170f) {
-                PromptBarRenderer.drawBar(
-                    c = c,
-                    draw = studio,
-                    colors = colors,
-                    items = listOf(PromptItem(PromptButton.DPAD_LR, "Change")),
-                    style = pages.buttonStyle,
-                    buttons = pages.buttons,
-                    centerX = left + sideSpace * .5f,
-                    centerY = footerY,
-                    maxWidth = sideSpace,
-                    textSize = 24f,
-                    showBackdrop = true,
-                )
-            }
-            if (pages.hasSecondDisplay() && sideSpace >= 160f) {
-                PromptBarRenderer.drawBar(
-                    c = c,
-                    draw = studio,
-                    colors = colors,
-                    items = listOf(PromptItem(PromptButton.SELECT, "Swap")),
-                    style = pages.buttonStyle,
-                    buttons = pages.buttons,
-                    centerX = right - sideSpace * .5f,
-                    centerY = footerY,
-                    maxWidth = sideSpace,
-                    textSize = 24f,
-                    showBackdrop = true,
-                )
-            }
         }
 
     private fun guide(c: Canvas) =

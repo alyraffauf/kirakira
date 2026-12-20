@@ -1,5 +1,9 @@
 # KiraKira releases
 
+## 0.12.2
+
+- Removed the controller hints below the Home dock and in Settings, search, and dialogs. The shortcuts still work. You can find the button guide in **Settings → Controls**.
+
 ## 0.12.1
 
 - The bottom of **Menu** now shows only **Quick controls** and **Settings**. The controller buttons for **Back** and **Open** still work.

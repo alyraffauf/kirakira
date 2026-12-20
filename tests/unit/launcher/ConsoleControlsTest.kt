@@ -7,12 +7,11 @@ object ConsoleControlsTest {
     @JvmStatic
     fun main(args: Array<String>) {
         buttonStylesAndSwappedAB()
-        buttonPromptsContextualAndResponsive()
         quickJumpIndexingAndRightStick()
         libraryFilterChipsAndSearchIndex()
         controllerKeyboardNavigationAndEditing()
         sheetStackAndMotionCadence()
-        println("Button glyph styles, prompt bar, Quick Jump, search filters, OSK and sheet stack passed")
+        println("Button glyph styles, Quick Jump, search filters, OSK and sheet stack passed")
     }
 
     private fun buttonStylesAndSwappedAB() {
@@ -47,7 +46,7 @@ object ConsoleControlsTest {
         val swp = ControllerButtons.SWAPPED
         check(ButtonStyle.NINTENDO.confirmText(std) == "A" && ButtonStyle.NINTENDO.cancelText(std) == "B")
         check(ButtonStyle.NINTENDO.confirmText(swp) == "B" && ButtonStyle.NINTENDO.cancelText(swp) == "A")
-        check(ButtonStyle.XBOX.token(PromptButton.L_R, std).text == "LB/RB")
+        check(ButtonStyle.XBOX.token(PromptButton.L, std).text == "LB")
         check(ButtonStyle.XBOX.token(PromptButton.SELECT, std).text == "View")
         check(ButtonStyle.XBOX.token(PromptButton.START, std).text == "Menu")
         check(ButtonStyle.PLAYSTATION.confirmText(std) == "✕" && ButtonStyle.PLAYSTATION.cancelText(std) == "○")
@@ -56,7 +55,7 @@ object ConsoleControlsTest {
         check(ButtonStyle.PLAYSTATION.confirmSpoken(swp) == "Circle")
         check(ButtonStyle.PLAYSTATION.token(PromptButton.X, std).glyph == ButtonGlyphKind.PS_SQUARE)
         check(ButtonStyle.PLAYSTATION.token(PromptButton.Y, std).glyph == ButtonGlyphKind.PS_TRIANGLE)
-        check(ButtonStyle.PLAYSTATION.token(PromptButton.L_R, std).text == "L1/R1")
+        check(ButtonStyle.PLAYSTATION.token(PromptButton.R, std).text == "R1")
 
         // ResumeHint respects style and swap.
         val session =
@@ -71,57 +70,6 @@ object ConsoleControlsTest {
             )
         val psSwappedHint = ResumeHint(session, swp, ButtonStyle.PLAYSTATION)
         check(psSwappedHint.button == "Circle" && psSwappedHint.token.glyph == ButtonGlyphKind.PS_CIRCLE)
-    }
-
-    private fun buttonPromptsContextualAndResponsive() {
-        val base =
-            ButtonPrompts.GridState(
-                loaded = true,
-                overview = false,
-                moving = false,
-                inToolbar = false,
-                inTray = false,
-                emptyTrayFocused = false,
-                hasSelection = true,
-                isFolder = false,
-                isRom = true,
-                isSuspended = false,
-                pages = 3,
-                hasSecondDisplay = true,
-                canQuickJump = true,
-            )
-        val gamePrompts = ButtonPrompts.forGrid(base)
-        val text = ButtonPrompts.formatText(gamePrompts, ButtonStyle.NINTENDO, ControllerButtons.STANDARD)
-        check("[A] Play" in text && "[X] Details" in text && "[Y] Options" in text)
-        check("[R-Stick] A–Z" in text && "[L/R] Page" in text && "[Select] Swap" in text && "[B] Back" in text)
-
-        // Suspended ROM switches Play -> Resume.
-        val resumed = ButtonPrompts.forGrid(base.copy(isSuspended = true))
-        check(resumed.first().label == "Resume")
-        val resumedApp = ButtonPrompts.forGrid(base.copy(isRom = false, isSuspended = true))
-        check(resumedApp.first().label == "Return" && resumedApp.any { it.button == PromptButton.X && it.label == "Info" })
-
-        // Moving tile shows Place / Cancel only.
-        val moving = ButtonPrompts.forGrid(base.copy(moving = true))
-        check(moving.map { it.label } == listOf("Place", "Cancel"))
-
-        // Folder on overview hides Details and Back.
-        val homeFolder = ButtonPrompts.forGrid(base.copy(overview = true, isFolder = true, canQuickJump = false))
-        check(homeFolder.first().label == "Open")
-        check(homeFolder.none { it.button == PromptButton.X || it.button == PromptButton.CANCEL })
-
-        // Now Playing & Details prompts.
-        val np = ButtonPrompts.forNowPlaying(isRom = true, enhanced = true)
-        check(ButtonPrompts.formatText(np, ButtonStyle.PLAYSTATION, ControllerButtons.SWAPPED).startsWith("[○] Resume"))
-        val details = ButtonPrompts.forDetails(isSuspended = false, hasEmulatorOption = true)
-        check(details.any { it.button == PromptButton.Y && it.label == "Emulator" })
-
-        // Responsive width fitting drops lowest-priority prompts first while keeping order.
-        val fitted =
-            ButtonPrompts.fitToWidth(gamePrompts, maxWidth = 250f, gap = 10f) { 75f }
-        check(fitted.size == 3)
-        check(fitted.first().button == PromptButton.CONFIRM)
-        check(fitted.none { it.button == PromptButton.SELECT })
     }
 
     private fun quickJumpIndexingAndRightStick() {

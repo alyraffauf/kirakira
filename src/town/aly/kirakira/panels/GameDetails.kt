@@ -349,20 +349,6 @@ internal fun PanelWindow.details(item: Entry) {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            root.addView(
-                promptFooter(
-                    ctx,
-                    ButtonPrompts.forDetails(
-                        isSuspended = session != null,
-                        hasEmulatorOption = system.hasPlayers(),
-                    ),
-                    scale,
-                ),
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
             root
         }
 
@@ -460,20 +446,6 @@ private fun PanelWindow.badges(game: Entry, progress: String) {
             doneButton = sheetButton(ctx, "Done", colors.buttonPrimary, scale) { dialog.dismiss() }
             bar.addView(doneButton)
             root.addView(bar)
-            root.addView(
-                promptFooter(
-                    ctx,
-                    listOf(
-                        PromptItem(PromptButton.DPAD_UD, "Scroll"),
-                        PromptItem(PromptButton.CANCEL, "Close"),
-                    ),
-                    scale,
-                ),
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
             root
         }
     val scale = panelScale(sheet.context)

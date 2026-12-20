@@ -277,13 +277,6 @@ internal fun PanelWindow.activityLog() {
             closeButton = sheetButton(ctx, "Close", colors.buttonPrimary, scale) { dialog.dismiss() }
             bar.addView(closeButton)
             root.addView(bar)
-            root.addView(
-                promptFooter(ctx, ButtonPrompts.forActivityLog(), scale),
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ),
-            )
             root
         }
 

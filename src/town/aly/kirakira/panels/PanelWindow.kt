@@ -16,7 +16,6 @@ import town.aly.kirakira.PanelStyle.surface
 /** Shared console sheet layout, styling and input for both display contexts. */
 abstract class PanelWindow(internal val host: CompanionHost) {
     internal abstract val buttons: ControllerButtons
-    internal abstract val buttonStyle: ButtonStyle
     internal abstract fun handle(sheet: ConsoleSheet, code: Int, event: KeyEvent): Boolean
     internal abstract fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)? = null)
     internal abstract fun play(item: Entry, session: SuspendedGame?)
@@ -78,16 +77,6 @@ abstract class PanelWindow(internal val host: CompanionHost) {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams =
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(2, scale))
-        }
-
-    internal fun promptFooter(
-        ctx: Context,
-        items: List<PromptItem>,
-        scale: Float,
-    ): PromptBarView =
-        PromptBarView(ctx, colors, type, scale, showBackdrop = false).apply {
-            setPrompts(items, buttonStyle, buttons)
-            setPadding(px(14, scale), px(4, scale), px(14, scale), px(6, scale))
         }
 
     internal fun sheetButton(
@@ -172,13 +161,6 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 actionButtons.add(pos)
                 if (initialFocus == null) initialFocus = pos
                 root.addView(bar)
-                root.addView(
-                    promptFooter(ctx, ButtonPrompts.forOptions(), scale),
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
                 root
             }
         initialFocus?.post { if (sheet.isShowing) initialFocus?.requestFocusFromTouch() }
@@ -306,20 +288,12 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                         1f,
                     ),
                 )
-                root.addView(sheetDivider(ctx, scale))
-                root.addView(
-                    promptFooter(ctx, ButtonPrompts.forOptions(), scale),
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
                 root
             }
         val scale = panelScale(sheet.context)
         val rowHeight = maxOf(touchSize(sheet.context), px(124, scale))
         val (_, metricsH) = hostMetrics(sheet.context)
-        val estimatedListH = rowHeight * options.size + px(210, scale)
+        val estimatedListH = rowHeight * options.size + px(146, scale)
         if (estimatedListH > (metricsH * 0.80f).toInt()) {
             sheet.configureSize(heightPx = (metricsH * 0.84f).toInt())
         }
