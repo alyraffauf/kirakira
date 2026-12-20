@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.13.0
+
+- Game tiles on **Home**, in folders, and in collections now take the shape of each game's cover art instead of shrinking wide or tall boxes inside bars. Console tiles, folders, apps, and shortcut tray pins stay square.
+- Folder previews on the upper screen keep each cover's proportions and center single-game folders. Unscraped systems and games now show dedicated artwork, and **Quick Jump** docks into the top bar so it does not cover the first row of tiles.
+- Dialogs, search filters, **Quick controls**, and **Activity log** share consistent rounded framing, smoother scroll fades, and cleaner spacing on high-density dual-screen handhelds.
+- During play, the lower companion screen dims only its own controls and gives **PXPlay** both screens automatically in **Auto** mode.
+
 ## 0.12.2
 
 - Removed the controller hints below the Home dock and in Settings, search, and dialogs. The shortcuts still work. You can find the button guide in **Settings → Controls**.
