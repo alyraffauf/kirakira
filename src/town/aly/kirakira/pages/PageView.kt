@@ -367,32 +367,6 @@ internal class PageView(
                 studio.box(c, 679f, footerY - 28, 681f, footerY + 28, 1f, colors.hairline)
                 icon(c, "gear-six-fill", 748f, footerY, 52f, muted)
                 label(c, "Settings", 796f, footerY, 42f, ink, LEFT)
-                PromptBarRenderer.drawBar(
-                    c = c,
-                    draw = studio,
-                    colors = colors,
-                    items = listOf(PromptItem(PromptButton.CANCEL, "Back")),
-                    style = pages.buttonStyle,
-                    buttons = pages.buttons,
-                    centerX = (left + 236f) * .5f,
-                    centerY = footerY,
-                    maxWidth = maxOf(140f, 224f - left),
-                    textSize = 27f,
-                    showBackdrop = true,
-                )
-                PromptBarRenderer.drawBar(
-                    c = c,
-                    draw = studio,
-                    colors = colors,
-                    items = listOf(PromptItem(PromptButton.CONFIRM, "Open")),
-                    style = pages.buttonStyle,
-                    buttons = pages.buttons,
-                    centerX = (1044f + right) * .5f,
-                    centerY = footerY,
-                    maxWidth = maxOf(140f, right - 1056f),
-                    textSize = 27f,
-                    showBackdrop = true,
-                )
             }
         }
 

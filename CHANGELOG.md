@@ -1,5 +1,9 @@
 # KiraKira releases
 
+## 0.12.1
+
+- The bottom of **Menu** now shows only **Quick controls** and **Settings**. The controller buttons for **Back** and **Open** still work.
+
 ## 0.12.0
 
 - Press **Y** on a tile and use the D-pad or left stick to move through its options. The menu now regains controller focus after touch input.
