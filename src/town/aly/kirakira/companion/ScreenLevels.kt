@@ -18,6 +18,12 @@ class ScreenLevels(
         overriding = false
     }
 
+    fun usePrimaryFallback(value: Float): Boolean {
+        if (overriding) return false
+        useSystemLevel(value)
+        return true
+    }
+
     fun level(): Float = level
 
     fun linked(): Boolean = linked

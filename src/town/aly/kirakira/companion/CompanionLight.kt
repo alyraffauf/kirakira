@@ -80,7 +80,7 @@ class CompanionLight(private val activity: GameCompanion, root: View) {
                 when {
                     uri != primaryUri -> if (!syncSecondary()) return
                     levels.linked() -> levels.follow(primary())
-                    lastSecondary == null -> levels.useSystemLevel(primary())
+                    lastSecondary == null -> if (!levels.usePrimaryFallback(primary())) return
                     else -> return
                 }
                 touch(true)
