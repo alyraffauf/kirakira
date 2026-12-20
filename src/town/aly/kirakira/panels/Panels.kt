@@ -19,7 +19,6 @@ import town.aly.kirakira.PanelStyle.surface
 
 class Panels(private val home: Home) : PanelWindow(home) {
     override val buttons get() = home.buttons
-    override val buttonStyle get() = home.buttonStyle
 
     override fun play(item: Entry, session: SuspendedGame?) {
         when {
@@ -1290,10 +1289,9 @@ class Panels(private val home: Home) : PanelWindow(home) {
                     )
                 heading.isAccessibilityHeading = true
                 header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-                val yToken = buttonStyle.token(PromptButton.Y, buttons).text
                 val optionsButton =
                     Button(ctx).apply {
-                        text = "$yToken   Options"
+                        text = "Options"
                         contentDescription = "Session options"
                         isFocusable = false
                         style(this, colors.buttonSecondary, colors, type, scale)

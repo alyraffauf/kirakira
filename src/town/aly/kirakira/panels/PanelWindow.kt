@@ -16,7 +16,6 @@ import town.aly.kirakira.PanelStyle.surface
 /** Shared console sheet layout, styling and input for both display contexts. */
 abstract class PanelWindow(internal val host: CompanionHost) {
     internal abstract val buttons: ControllerButtons
-    internal abstract val buttonStyle: ButtonStyle
     internal abstract fun handle(sheet: ConsoleSheet, code: Int, event: KeyEvent): Boolean
     internal abstract fun chooseGameEmulator(item: Entry, onUpdated: (() -> Unit)? = null)
     internal abstract fun play(item: Entry, session: SuspendedGame?)
