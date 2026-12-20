@@ -27,6 +27,7 @@ object PlaySessionTest {
                 "me.magnum.melonds",
                 "me.magnum.melondualds",
                 "com.dsemu.drastic",
+                "psplay.grill.com",
                 "rip.moth.cocoonshell",
                 "com.retroidpocket.dualscreen.assistant",
             )) {
@@ -57,6 +58,7 @@ object PlaySessionTest {
         val gbaGame = Entry(Fixtures.ADVANCE, File("aria.gba"), emptyMap())
         val chrome = Entry.app("com.android.chrome", "Main", "Chrome")
         val lime = Entry.app("io.github.lime3ds.android", "Main", "Lime3DS")
+        val pxplay = Entry.app("psplay.grill.com", "Main", "PXPlay")
         val cemu = Entry.app("info.cemu.cemu", "Main", "Cemu")
 
         // Automatic defaults.
@@ -68,6 +70,11 @@ object PlaySessionTest {
         check(!PlaySession.usesBothScreens(chrome, prefs))
         check(PlaySession.usesBothScreens(lime, prefs))
         check(PlaySession.usesBothScreens(cemu, prefs))
+        check(PlaySession.usesBothScreens(pxplay, prefs))
+        PlaySession.setMode(pxplay, prefs, Mode.COMPANION)
+        check(!PlaySession.usesBothScreens(pxplay, prefs))
+        PlaySession.setMode(pxplay, prefs, Mode.AUTO)
+        check(PlaySession.usesBothScreens(pxplay, prefs))
 
         // Explicit Companion override on dual-screen game and emulator.
         PlaySession.setMode(dsGame, prefs, Mode.COMPANION)

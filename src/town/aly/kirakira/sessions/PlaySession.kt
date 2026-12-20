@@ -19,6 +19,7 @@ object PlaySession {
             "me.magnum.melonds",
             "me.magnum.melondualds",
             "com.dsemu.drastic",
+            "psplay.grill.com", // PXPlay can put its controller on the lower display.
             "rip.moth.cocoonshell",
             "com.retroidpocket.dualscreen.assistant",
         )

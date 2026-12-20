@@ -168,37 +168,45 @@ object CompanionTest {
     private fun verifyLight(setting: Int) {
         val top = ScreenLevels.primaryLevel(setting)
         val levels = ScreenLevels(top, true, true)
-        val dimmed = levels.bottom(false)
-        check(dimmed >= .01f && dimmed <= .12f && dimmed <= top)
-        if (top > .02f) {
-            check(dimmed < top)
-        }
-        check(levels.bottom(true) == .01f)
+        check(levels.shadeAlpha(false) in 1..254 && levels.windowLevel(true) == top)
+        check(levels.shadeAlpha(true) == 255 && levels.windowLevel(false) == null)
         levels.wake()
-        check(levels.bottom(false) == top)
-        check(levels.bottom(true) == .01f && levels.level() == top)
+        check(levels.shadeAlpha(true) == 255)
+        check(levels.shadeAlpha(false) == 0 && levels.windowLevel(true) == top)
         levels.link(false, top)
         check(!levels.linked() && levels.slide(.75f) == -1)
         levels.follow(top)
-        check(levels.bottom(false) == .75f)
+        check(levels.windowLevel(true) == .75f)
         levels.link(true, top)
-        check(levels.bottom(false) == top)
+        check(levels.windowLevel(true) == top)
         val requested = levels.slide(top)
         if (setting >= 7) {
             check(requested == setting)
         }
-        check(levels.bottom(false) == ScreenLevels.primaryLevel(requested))
+        check(levels.windowLevel(true) == ScreenLevels.primaryLevel(requested))
         levels.dim()
         levels.follow(top)
-        check(levels.bottom(false) == dimmed && levels.level() == top)
+        check(levels.shadeAlpha(false) in 1..254 && levels.windowLevel(true) == top)
+        // A manual system adjustment hands brightness back to Android, even after a slide.
+        levels.useSystemLevel(.8f)
+        check(levels.windowLevel(true) == null && levels.level() == .8f)
+        check(levels.slide(.9f) > 0 && levels.shadeAlpha(false) == 0 && levels.windowLevel(true) == levels.level())
+        val lower = ScreenLevels(top, false, true)
+        check(lower.shadeAlpha(false) in 1..254 && lower.windowLevel(true) == null)
+        check(lower.slide(.7f) == -1 && lower.shadeAlpha(false) == 0)
+        check(lower.windowLevel(true) == .7f && lower.windowLevel(false) == null)
+        lower.dim()
+        check(lower.shadeAlpha(false) in 1..254 && lower.windowLevel(true) == .7f)
+        lower.useSystemLevel(.85f)
+        check(lower.windowLevel(true) == null && lower.level() == .85f)
         val fixed = ScreenLevels(top, false, false)
-        check(fixed.bottom(false) == top)
+        check(fixed.shadeAlpha(false) == 0 && fixed.shadeAlpha(true) == 255)
+        check(fixed.windowLevel(true) == null && fixed.level() == top)
         check(fixed.slide(-1f) == -1 && fixed.level() == .02f)
         check(fixed.slide(2f) == -1 && fixed.level() == 1f)
-        check(fixed.bottom(true) == .01f)
         check(ScreenLevels.primaryLevel(Int.MIN_VALUE) == .01f)
         check(ScreenLevels.primaryLevel(Int.MAX_VALUE) == 1f)
-        check(fixed.slide(Float.NaN) == -1 && fixed.level() == 1f && !fixed.bottom(false).isNaN())
+        check(fixed.slide(Float.NaN) == -1 && fixed.level() == 1f && fixed.windowLevel(true) == 1f)
         val linked = ScreenLevels(.5f, true, false)
         check(linked.slide(Float.NaN) == -1 && linked.level() == .5f)
     }
@@ -534,11 +542,11 @@ object CompanionTest {
         val levels = ScreenLevels(0.6f, true, true)
         val readingInfo = Companion.isReading(false, infoOpen = true, drawerOpen = false, promptOpen = false)
         if (readingInfo) levels.wake() else levels.dim()
-        check(levels.bottom(false) == 0.6f) { "Info/Manual overlay dimmed while reading" }
+        check(levels.shadeAlpha(false) == 0 && levels.windowLevel(true) == 0.6f) { "Info/Manual overlay dimmed while reading" }
         // Closing info/manual allows idle dimming again.
         val closedInfo = Companion.isReading(false, infoOpen = false, drawerOpen = false, promptOpen = false)
         if (closedInfo) levels.wake() else levels.dim()
-        check(levels.bottom(false) < 0.6f && levels.bottom(false) <= 0.12f) {
+        check(levels.shadeAlpha(false) in 1..254 && levels.windowLevel(true) == 0.6f) {
             "Companion failed to dim after closing Info/Manual"
         }
     }

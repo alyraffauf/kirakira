@@ -99,8 +99,8 @@ class Companion : Activity() {
         window.setBackgroundDrawable(null)
         volumeControlStream = AudioManager.STREAM_MUSIC
         hardwareMonitor = HardwareStatusMonitor(this, handler, ::onHardwareChanged)
-        light = CompanionLight(this)
         root = FrameLayout(this)
+        light = CompanionLight(this, root)
         setContentView(root)
         immersive(window)
         showArt()
@@ -1394,8 +1394,14 @@ class Companion : Activity() {
         }
     }
 
+    override fun onPause() {
+        if (::light.isInitialized) light.setResumed(false)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (::light.isInitialized) light.setResumed(true)
         if (!openingApp || isFinishing()) return
         openingApp = false
         // After Back from an app, Android can leave the controller on a display with no
