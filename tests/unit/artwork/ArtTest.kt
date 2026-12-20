@@ -175,5 +175,40 @@ object ArtTest {
         if (Artwork.shouldKeepOnTrim(offscreen, active, swipeNeighbor, currentScene)) {
             throw AssertionError("Non-visible cached scenes must be evicted during trimVisible")
         }
+
+        // Gallery cards preserve wide/square/tall box proportions and lock lead card to center X.
+        val (snesW, snesH) = Artwork.Scene.galleryCardSize(560, 400, 415f, 444f)
+        val (gbW, gbH) = Artwork.Scene.galleryCardSize(400, 400, 415f, 444f)
+        val (gcW, gcH) = Artwork.Scene.galleryCardSize(400, 560, 415f, 444f)
+        check(snesW > snesH && kotlin.math.abs(gbW - gbH) < 1e-3f && gcH > gcW) {
+            "Expected wide/square/tall gallery card ratios, got SNES=${snesW}x$snesH GB=${gbW}x$gbH GC=${gcW}x$gcH"
+        }
+        check(snesH <= 444f && gbH <= 444f && gcH <= 444f) {
+            "Gallery card height exceeded stage ceiling"
+        }
+        for (galleryW in listOf(1080, 1600)) {
+            for (flanks in 0..4) {
+                val flankWidths = FloatArray(flanks) { idx -> if (idx < 2) snesW * 0.85f else snesW * 0.72f }
+                val centers =
+                    Artwork.Scene.galleryCardCenters(
+                        galleryW = galleryW,
+                        mainW = snesW,
+                        flankWidths = flankWidths,
+                        wide = galleryW > 1200,
+                    )
+                check(centers.size == flanks + 1 && kotlin.math.abs(centers[0] - galleryW * 0.5f) < 1e-3f) {
+                    "Lead gallery card must stay centered for flanks=$flanks on width=$galleryW: ${centers.toList()}"
+                }
+                for (i in flankWidths.indices) {
+                    val halfW = flankWidths[i] * 0.5f
+                    check(centers[i + 1] - halfW >= 0f && centers[i + 1] + halfW <= galleryW.toFloat()) {
+                        "Flank card $i overflowed gallery width $galleryW: center=${centers[i + 1]}, w=${flankWidths[i]}"
+                    }
+                }
+            }
+        }
+
+        check(Studio.displayFallbackTitle("mario_kart_super_circuit") == "mario kart super circuit")
+        check(Studio.displayFallbackTitle("Chrono Trigger") == "Chrono Trigger")
     }
 }

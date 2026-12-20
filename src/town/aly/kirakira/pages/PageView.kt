@@ -285,7 +285,7 @@ internal class PageView(
     override fun onDraw(canvas: Canvas) {
         val page = pages.page ?: return
         canvas.drawColor(colors.canvas)
-        studio.stretchBitmap(canvas, pages.art.field, 0f, 0f, width.toFloat(), height.toFloat())
+        studio.bitmap(canvas, pages.art.field, 0f, 0f, width.toFloat(), height.toFloat(), false)
         canvas.scale(width / panel.width, height / panel.height)
         canvas.translate(offsetX, offsetY)
         header(canvas, page)

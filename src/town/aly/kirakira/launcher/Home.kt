@@ -227,6 +227,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     private lateinit var grid: Grid
     private var hero: Hero? = null
     internal val sessionPreviewHost get() = hero?.frame
+    internal val sessionPreviewPanel get() = hero?.panel
     private var swapped = false
     val isSwapped: Boolean
         get() = swapped
@@ -1625,7 +1626,13 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                     soundConfirm()
                     rescanLibrary()
                 }
-                null -> pages.menu()
+                null ->
+                    if (browser.tab == Browser.SEARCH) {
+                        soundConfirm()
+                        panels.search()
+                    } else {
+                        pages.menu()
+                    }
             }
             return
         }

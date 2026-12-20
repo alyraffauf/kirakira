@@ -25,6 +25,23 @@ class Glyphs(context: Context) {
         try {
             // Fit the visible silhouette, not its transparent square, above the label.
             val radius = portraitRadius(portrait, icon)
+            val shadowBlur = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
+            }
+            val offset = IntArray(2)
+            val alpha = icon.extractAlpha(shadowBlur, offset)
+            try {
+                val sx = (2f * radius) / icon.width.coerceAtLeast(1)
+                val sy = (2f * radius) / icon.height.coerceAtLeast(1)
+                val left = -radius + offset[0] * sx
+                val top = -radius + offset[1] * sy + 2.2f
+                box.set(left, top, left + alpha.width * sx, top + alpha.height * sy)
+                paint.colorFilter = null
+                paint.color = 0x341a2638
+                canvas.drawBitmap(alpha, null, box, paint)
+            } finally {
+                alpha.recycle()
+            }
             box.set(-radius, -radius, radius, radius)
             paint.colorFilter = null
             paint.color = Color.WHITE

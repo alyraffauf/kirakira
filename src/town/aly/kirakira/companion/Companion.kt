@@ -340,14 +340,14 @@ class Companion : Activity() {
                             badgeError = null
                             if (changed) {
                                 controlsChanged()
-                                list?.setText(PanelStyle.badgeLabels(text, view.colors))
+                                list?.setText(PanelStyle.badgeLabels(text, view.colors, view.draw.bold))
                             }
                             refresh()
                         } else if (badges.isNullOrEmpty() && text.isNotEmpty()) {
                             val changed = text != badgeError
                             badgeError = text
                             if (changed) {
-                                list?.setText(PanelStyle.badgeLabels(text, view.colors))
+                                list?.setText(PanelStyle.badgeLabels(text, view.colors, view.draw.bold))
                             }
                             refresh()
                         }
@@ -420,10 +420,13 @@ class Companion : Activity() {
         closeInfo()
         closeQuickControls()
         view.closeDrawerImmediate()
-        val scroll = ScrollView(this).apply {
-            isFocusable = false
-            isFocusableInTouchMode = false
-        }
+        val scroll =
+            ScrollView(this).apply {
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(px(38))
+                isFocusable = false
+                isFocusableInTouchMode = false
+            }
         val list = TextView(this).apply {
             isFocusable = false
             isFocusableInTouchMode = false
@@ -431,6 +434,7 @@ class Companion : Activity() {
         this.badgeScroll = scroll
         this.list = list
         list.typeface = view.draw.regular
+        list.letterSpacing = PanelStyle.LETTER_SPACING
         list.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 34 * view.panel.scale)
         list.setTextColor(view.colors.muted)
         list.setLineSpacing(4 * view.panel.scale, 1.12f)
@@ -441,7 +445,8 @@ class Companion : Activity() {
                 else -> badges
             }
         list.text =
-            displayed?.let { PanelStyle.badgeLabels(it, view.colors) } ?: "Loading achievements…"
+            displayed?.let { PanelStyle.badgeLabels(it, view.colors, view.draw.bold) }
+                ?: "Loading achievements…"
         scroll.addView(list)
         val margins = FrameLayout.LayoutParams(-1, -1)
         val side = ((view.panel.inset + 68) * view.panel.scale).roundToInt()
@@ -1189,16 +1194,16 @@ class Companion : Activity() {
                 orientation = LinearLayout.VERTICAL
                 isClickable = true
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                background =
-                    PanelStyle.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
-                setPadding(px(44), px(38), px(44), px(38))
+                background = PanelStyle.sheetSurface(colors, SheetStyle.MODAL_SHEET, scale)
+                setPadding(px(44), px(38), px(44), px(34))
             }
         card.addView(
             TextView(this).apply {
                 text = item.title
-                typeface = type.bold
+                typeface = type.heavy
+                letterSpacing = PanelStyle.LETTER_SPACING
                 setTextColor(colors.ink)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 44f * scale)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * scale)
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 isAccessibilityHeading = true
@@ -1209,13 +1214,14 @@ class Companion : Activity() {
             TextView(this).apply {
                 text =
                     if (enhanced) {
-                        "Suspend keeps your game in Now Playing, or quit closes the emulator and companion apps."
+                        "Suspend keeps your game in Now playing, or quit closes the emulator and companion apps."
                     } else {
-                        "Suspend keeps your game in Now Playing. Enable Game management in Settings → System for one-tap Quit."
+                        "Suspend keeps your game in Now playing. Enable Game management in Settings → System for one-tap Quit."
                     }
                 typeface = type.regular
+                letterSpacing = PanelStyle.LETTER_SPACING
                 setTextColor(colors.muted)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 31f * scale)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32f * scale)
                 setLineSpacing(3f * scale, 1.12f)
                 setPadding(0, 0, 0, px(26))
             }
@@ -1224,11 +1230,11 @@ class Companion : Activity() {
         fun button(label: String, tint: Int, action: () -> Unit) {
             val button = Button(this)
             actions.addView(button)
-            PanelStyle.style(button, tint, colors, type)
+            PanelStyle.style(button, tint, colors, type, scale)
             button.text = label
-            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32f * scale)
-            button.setPadding(px(32), px(18), px(32), px(18))
-            button.minimumWidth = px(152)
+            button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 33f * scale)
+            button.setPadding(px(34), px(18), px(34), px(18))
+            button.minimumWidth = px(156)
             button.setOnClickListener {
                 if (quitPrompt === overlay) {
                     dismissQuit()
@@ -1236,12 +1242,14 @@ class Companion : Activity() {
                 }
             }
         }
-        button("Cancel", 0xff313949.toInt()) {}
-        button("Suspend", 0xff37485f.toInt()) { goHome(null) }
+        button("Cancel", colors.buttonSecondary) {}
+        button("Suspend", colors.buttonPrimary) { goHome(null) }
         if (enhanced) {
-            button("Quit game", 0xffa6344d.toInt()) { quitActiveGame() }
+            button("Quit game", colors.color(0xffe04868.toInt(), 0xffa6344d.toInt())) {
+                quitActiveGame()
+            }
         } else if (NowPlaying.isValidPackageName(runningPkg)) {
-            button("App info", 0xff37485f.toInt()) {
+            button("App info", colors.buttonSecondary) {
                 goHome(null)
                 home.main.post { home.openAppSettingsForPackage(runningPkg) }
             }
@@ -1294,14 +1302,14 @@ class Companion : Activity() {
                 orientation = LinearLayout.VERTICAL
                 isClickable = true
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                background =
-                    PanelStyle.surface(colors.panel, px(45)).apply { setStroke(px(3), colors.hairline) }
-                setPadding(px(44), px(38), px(44), px(38))
+                background = PanelStyle.sheetSurface(colors, SheetStyle.MODAL_SHEET, scale)
+                setPadding(px(44), px(38), px(44), px(34))
             }
         card.addView(
             TextView(this).apply {
                 text = entry.title
-                typeface = type.bold
+                typeface = type.heavy
+                letterSpacing = PanelStyle.LETTER_SPACING
                 setTextColor(colors.ink)
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 46f * scale)
                 maxLines = 2
@@ -1311,7 +1319,7 @@ class Companion : Activity() {
                     type.drawable(
                         this@Companion,
                         if (entry.favorite) "heart-fill" else "heart",
-                        0xffff7694.toInt(),
+                        colors.toolbar[1],
                         px(51),
                     ),
                     null,
@@ -1326,7 +1334,7 @@ class Companion : Activity() {
         fun button(label: String, tint: Int, action: () -> Unit) {
             val button = Button(this)
             actions.addView(button)
-            PanelStyle.style(button, tint, colors, type)
+            PanelStyle.style(button, tint, colors, type, scale)
             button.text = label
             button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 33f * scale)
             button.setPadding(px(36), px(18), px(36), px(18))
@@ -1338,10 +1346,10 @@ class Companion : Activity() {
                 }
             }
         }
-        button("Cancel", 0xff313949.toInt()) {}
+        button("Cancel", colors.buttonSecondary) {}
         button(
             if (entry.favorite) "Remove from favorites" else "Add to favorites",
-            0xff37485f.toInt(),
+            colors.buttonPrimary,
         ) {
             home.star(entry)
             refresh()

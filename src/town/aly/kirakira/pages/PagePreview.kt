@@ -49,9 +49,9 @@ internal class PagePreview(
     private var status = statusBars.getValue(pages.palette.theme)
     private var samples: List<Bitmap> = emptyList()
 
-    private class Materials(val colors: Palette) {
+    private class Materials(val colors: Palette, w: Int, h: Int) {
         private val porcelain = Porcelain(colors)
-        val paper = porcelain.backdrop(1280, 720, true)
+        val paper = porcelain.backdrop(w.coerceIn(640, 1920), h.coerceIn(480, 1440), true)
         val base = porcelain.glass(false)
         val selected = porcelain.glass(true)
         val halo = porcelain.halo()
@@ -125,7 +125,9 @@ internal class PagePreview(
         info = pages.previewInfo()
         if (info == null) updateCaption(page, item)
         syncEffects()
-        contentDescription = info?.describe() ?: "$title, $caption"
+        contentDescription =
+            info?.describe()
+                ?: if (pages.page != page) "${page.title}, $title, $caption" else "$title, $caption"
         isScreenReaderFocusable = true
         if (requested == theme) {
             invalidate()
@@ -136,9 +138,11 @@ internal class PagePreview(
             display(null)
             return
         }
+        val targetW = layout.widthPx
+        val targetH = layout.heightPx
         renderer.execute {
             if (requested != theme) return@execute
-            val materials = Materials(Palette(theme))
+            val materials = Materials(Palette(theme), targetW, targetH)
             main.post {
                 if (requested == theme && isAttachedToWindow) {
                     display(materials)
@@ -233,13 +237,13 @@ internal class PagePreview(
             else -> null
         }
         c.drawColor(paint.colors.canvas)
-        if (slot != null) {
-            val paper = if (slot == art.fieldSlot) art.field else art.wallpaperForDraw(c.isHardwareAccelerated)
-            studio.bitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat(), false)
-        } else {
-            val paper = currentPreview?.paper ?: art.wallpaperForDraw(c.isHardwareAccelerated)
-            studio.stretchBitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat())
-        }
+        val paper =
+            if (slot != null) {
+                if (slot == art.fieldSlot) art.field else art.wallpaperForDraw(c.isHardwareAccelerated)
+            } else {
+                currentPreview?.paper ?: art.wallpaperForDraw(c.isHardwareAccelerated)
+            }
+        studio.bitmap(c, paper, 0f, 0f, width.toFloat(), height.toFloat(), false)
         if (info != null) c.drawColor(withAlpha(paint.colors.canvas, 145))
         c.save()
         val scale = minOf(width / 1920f, height / 1080f)
@@ -250,7 +254,17 @@ internal class PagePreview(
             snapshot != null -> summary(c, snapshot)
             page == Page.CONTROLS -> guide(c)
             visual != null -> {
+                val activeItem = pages.items.getOrNull(pages.index)
+                val v = checkNotNull(visual)
+                if (
+                    v != PreviewVisual.LOWER &&
+                        v != PreviewVisual.UPPER &&
+                        (v != PreviewVisual.SEASON || activeItem?.toggle != true)
+                ) {
+                    visualStage(c, v, activeItem)
+                }
                 studio.box(c, 380f, 775f, 1540f, 995f, 72f, withAlpha(paint.colors.canvas, 235))
+                studio.edge(c, 380f, 775f, 1540f, 995f, 72f, withAlpha(paint.accent, 84), 2.5f)
                 studio.fit(c, title, 960f, 875f, 68f, 1060f, paint.ink, CENTER)
                 studio.fit(c, caption, 960f, 946f, 44f, 1050f, paint.muted, CENTER)
             }
@@ -281,6 +295,48 @@ internal class PagePreview(
         }
         studio.fit(c, snapshot.hint, 960f, bottom + 108f, 48f, 1600f, ink, CENTER)
     }
+
+    private fun visualStage(c: Canvas, v: PreviewVisual, item: PageItem?) =
+        with(paint) {
+            val lit = item?.toggle != false
+            val glyph =
+                item?.icon
+                    ?: when (v) {
+                        PreviewVisual.VIDEO -> "monitor-play-duotone"
+                        PreviewVisual.UI_SOUNDS -> "speaker-high-duotone"
+                        PreviewVisual.HAPTICS -> "vibrate-duotone"
+                        PreviewVisual.BGM -> "music-notes-duotone"
+                        PreviewVisual.BGM_TRACK -> "music-note-bold"
+                        PreviewVisual.RESET -> "arrows-clockwise"
+                        else -> "sparkle-duotone"
+                    }
+            val badge =
+                when {
+                    item?.toggle == true -> "ON"
+                    item?.toggle == false -> "OFF"
+                    v == PreviewVisual.BGM_TRACK -> (item?.detail ?: "Theme").uppercase()
+                    v == PreviewVisual.RESET -> "THEME"
+                    else -> ""
+                }
+            tile(c, 960f, 430f, 368f, lit)
+            symbol(c, glyph, 960f, if (badge.isNotEmpty()) 404f else 426f, 178f)
+            if (badge.isNotEmpty()) {
+                studio.fit(
+                    c,
+                    badge,
+                    960f,
+                    552f,
+                    38f,
+                    260f,
+                    if (lit) highlight else muted,
+                    CENTER,
+                )
+            }
+            if (lit) {
+                studio.sparkle(c, 1188f, 286f, 30f, colors.starGold, 9f)
+                studio.sparkle(c, 730f, 524f, 24f, accent, -12f)
+            }
+        }
 
     private fun tile(c: Canvas, x: Float, y: Float, size: Float, active: Boolean) {
         val art = pages.art

@@ -31,8 +31,10 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         glass.draw(c, (margin + leftEnd) / 2, y, leftEnd - margin)
         if (shortcuts) shortcut(c, "house-simple", margin + 43f)
         networkIcon(c, network, start + 46f)
-        draw.label(c, network.label, start + 86, y + 14, 40f, ink, draw.bold, LEFT)
-        if (trophies.isNotEmpty() && leftEnd - nameEnd > 135) {
+        val hasTrophies = trophies.isNotEmpty() && leftEnd - nameEnd > 135
+        val maxNetworkWidth = maxOf(56f, (if (hasTrophies) nameEnd else leftEnd - 24f) - (start + 86f))
+        draw.fit(c, network.label, start + 86, y + 14, 40f, maxNetworkWidth, ink, LEFT)
+        if (hasTrophies) {
             draw.glyph(c, "trophy-fill", nameEnd + 61, y, 50f, colors.starGold)
             draw.fit(c, trophies, nameEnd + 98, y + 14, 40f, leftEnd - nameEnd - 126, ink, LEFT)
         }

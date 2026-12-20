@@ -44,7 +44,7 @@ internal object ControllerKeyboard {
                 Key("M", "M"),
                 Key("␣", "Space", KeyAction.SPACE, " "),
                 Key("⌫", "Backspace", KeyAction.BACKSPACE, ""),
-                Key("Grid", "View results in grid", KeyAction.DONE, ""),
+                Key("Apply", "Apply filters and view in grid", KeyAction.DONE, ""),
             ),
         )
 

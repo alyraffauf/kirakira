@@ -77,7 +77,8 @@ class Grid internal constructor(
     private var quickJumpIndex: QuickJumpIndex? = null
     private var quickJumpBucket = -1
     private var quickJumpFadeStart = 0L
-    private val quickJumpBar = Bloom(home.palette, 58f)
+    private val quickJumpBar = Bloom(home.palette, 78f)
+    private val moveFooterBar = Bloom(home.palette, 84f)
     private val hideQuickJump = Runnable {
         if (quickJumpIndex == null) return@Runnable
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
@@ -318,7 +319,7 @@ class Grid internal constructor(
             translateFocus(tx, dy)
         }
         val item = browser.selected()
-        if (item == null && !browser.inTray()) {
+        if (item == null && !browser.inTray() && !home.panels.open()) {
             drawEmpty(c)
         }
         caption(c, item)
@@ -347,12 +348,12 @@ class Grid internal constructor(
         }
     }
 
-    private fun quickJumpBarWidth(): Float = minOf(logicalWidth - 72f, 1140f)
+    private fun quickJumpBarWidth(): Float = minOf(logicalWidth - 72f, maxOf(2 * toolbarHalf, 1140f))
 
     private fun quickJumpBucketAt(x: Float, y: Float): Int {
         if (quickJumpIndex == null) return -1
-        val cy = 176f
-        if (abs(y - cy) > 40f) return -1
+        val cy = QUICK_JUMP_Y
+        if (abs(y - cy) > 46f) return -1
         val barW = quickJumpBarWidth()
         val left = (logicalWidth - barW) * .5f + 22f
         val usableW = barW - 44f
@@ -378,14 +379,14 @@ class Grid internal constructor(
             postInvalidateOnAnimation()
         }
         val barW = quickJumpBarWidth()
-        val barY = 176f
+        val barY = QUICK_JUMP_Y
         val save =
             if (alpha < 0.999f) {
                 c.saveLayerAlpha(
                     0f,
-                    barY - 40f,
+                    0f,
                     logicalWidth,
-                    barY + 116f,
+                    barY + 96f,
                     (alpha * 255f).toInt().coerceIn(0, 255),
                 )
             } else {
@@ -405,9 +406,9 @@ class Grid internal constructor(
                 draw.jellyPill(
                     c,
                     cx - pillHalfW,
-                    barY - 20f,
+                    barY - 22f,
                     cx + pillHalfW,
-                    barY + 20f,
+                    barY + 22f,
                     colors.accent,
                     colors.accentGlow,
                 )
@@ -432,29 +433,29 @@ class Grid internal constructor(
         val count = index.countForBucket(bucket)
         val badgeText =
             "${QuickJump.BUCKETS[bucket]}  ·  $count " + if (count == 1) "title" else "titles"
-        val badgeW = draw.measure(badgeText, 24f, draw.bold) + 42f
-        val badgeY = barY + 56f
+        val badgeW = draw.measure(badgeText, 23f, draw.bold) + 38f
+        val badgeY = barY + 57f
         val badgeX = activeX.coerceIn(badgeW * .5f + 24f, logicalWidth - badgeW * .5f - 24f)
         draw.box(
             c,
             badgeX - badgeW * .5f,
-            badgeY - 21f,
+            badgeY - 19f,
             badgeX + badgeW * .5f,
-            badgeY + 21f,
-            21f,
+            badgeY + 19f,
+            19f,
             colors.color(0xecf7fbff.toInt(), 0xe8151a24.toInt()),
         )
         draw.edge(
             c,
             badgeX - badgeW * .5f,
-            badgeY - 21f,
+            badgeY - 19f,
             badgeX + badgeW * .5f,
-            badgeY + 21f,
-            21f,
+            badgeY + 19f,
+            19f,
             Palette.withAlpha(colors.accent, 140),
             1.8f,
         )
-        draw.label(c, badgeText, badgeX, badgeY + 8.5f, 24f, colors.ink, draw.bold, CENTER)
+        draw.label(c, badgeText, badgeX, badgeY + 8f, 23f, colors.ink, draw.bold, CENTER)
         c.restoreToCount(save)
     }
 
@@ -463,18 +464,40 @@ class Grid internal constructor(
         val x = emptyButton.centerX()
         val y = emptyButton.centerY()
         if (state?.hint == null) {
-            draw.center(c, state?.label ?: emptyHint(), x, logicalHeight * .44f, 36f, colors.ink)
+            draw.fit(
+                c,
+                state?.label ?: emptyHint(),
+                x,
+                logicalHeight * .44f,
+                36f,
+                logicalWidth - 140f,
+                colors.ink,
+                CENTER,
+            )
             return
         }
         draw.fit(c, state.hint, x, y - 108, 36f, logicalWidth - 120, colors.ink, CENTER)
         val focused = home.tool < 0
-        c.drawRoundRect(emptyButton, 54f, 54f, draw.fill(if (focused) colors.selection else colors.panel))
-        if (focused) {
-            c.drawRoundRect(emptyButton, 54f, 54f, draw.stroke(colors.accent, 5f))
+        val pressing = pressedEmpty != null
+        c.save()
+        if (pressing) {
+            c.scale(0.97f, 0.97f, x, y)
+        }
+        val fillTint =
+            when {
+                pressing -> colors.buttonPress
+                focused -> colors.selection
+                else -> colors.panel
+            }
+        c.drawRoundRect(emptyButton, 54f, 54f, draw.fill(fillTint))
+        if (focused || pressing) {
+            c.drawRoundRect(emptyButton, 54f, 54f, draw.stroke(colors.accent, 4f))
             key(c, x, y, PromptButton.CONFIRM, state.label)
         } else {
+            c.drawRoundRect(emptyButton, 54f, 54f, draw.stroke(colors.hairline, 2f))
             draw.center(c, state.label, x, y + 10, 30f, colors.ink)
         }
+        c.restore()
     }
 
     private fun activateEmpty(state: Browser.EmptyLibrary) {
@@ -484,12 +507,14 @@ class Grid internal constructor(
     }
 
     private fun emptyHint(): String {
+        val yToken = home.buttonStyle.token(PromptButton.Y, home.buttons).text
+        val confirmToken = home.buttonStyle.token(PromptButton.CONFIRM, home.buttons).text
         return when (browser.tab) {
-            Browser.FAVORITES -> "Hold a game or app, or press Y → Add to favorites"
+            Browser.FAVORITES -> "Hold a game or app, or press $yToken → Add to favorites"
             Browser.APPS -> "No apps available"
             Browser.RECENT -> "Games you open will appear here"
-            Browser.SEARCH -> "No games found"
-            else -> "Press Y on a game or app to add it here"
+            Browser.SEARCH -> "No matching games  ·  Press $confirmToken to change filters"
+            else -> "Press $yToken on a game or app to add it here"
         }
     }
 
@@ -612,11 +637,13 @@ class Grid internal constructor(
     }
 
     private fun header(c: Canvas) {
-        toolbar.draw(c, logicalWidth / 2, PanelLayout.BAR_INSET, 2 * toolbarHalf)
+        if (quickJumpIndex != null && quickJumpFadeStart == 0L) return
         if (browser.moving()) {
-            draw.center(c, "Move", logicalWidth / 2, PanelLayout.BAR_INSET + 16, 48f, colors.ink)
+            toolbar.draw(c, logicalWidth / 2, PanelLayout.BAR_INSET, 280f)
+            draw.center(c, "Move", logicalWidth / 2, PanelLayout.BAR_INSET + 16, 46f, colors.ink)
             return
         }
+        toolbar.draw(c, logicalWidth / 2, PanelLayout.BAR_INSET, 2 * toolbarHalf)
         val y = PanelLayout.BAR_INSET
         for (i in SYMBOLS.indices) {
             val x = toolX(i)
@@ -633,7 +660,7 @@ class Grid internal constructor(
                     5 -> browser.tab == Browser.APPS
                     else -> false
                 }
-            if (current && home.tool < 0) {
+            if (current) {
                 val tint = colors.toolbar[i]
                 draw.jellyPill(
                     c,
@@ -654,6 +681,36 @@ class Grid internal constructor(
             }
             val baseSize = if (i == 3) 82f else if (i == 0 || i == 6) 65f else 68f
             draw.glyph(c, name, x, cy, baseSize * scale, colors.toolbar[i])
+        }
+        if (home.tool in TOOLS.indices) {
+            val tipText = toolLabel(home.tool)
+            val tipW = draw.measure(tipText, 25f, draw.bold) + 38f
+            val tipY = y + 66f
+            val tipX =
+                toolX(home.tool).coerceIn(
+                    logicalWidth * .5f - toolbarHalf + tipW * .5f,
+                    logicalWidth * .5f + toolbarHalf - tipW * .5f,
+                )
+            draw.box(
+                c,
+                tipX - tipW * .5f,
+                tipY - 19f,
+                tipX + tipW * .5f,
+                tipY + 19f,
+                19f,
+                colors.color(0xf0f7fbff.toInt(), 0xec151a24.toInt()),
+            )
+            draw.edge(
+                c,
+                tipX - tipW * .5f,
+                tipY - 19f,
+                tipX + tipW * .5f,
+                tipY + 19f,
+                19f,
+                Palette.withAlpha(colors.toolbar[home.tool], 150),
+                1.8f,
+            )
+            draw.label(c, tipText, tipX, tipY + 8.5f, 25f, colors.ink, draw.bold, CENTER)
         }
     }
 
@@ -764,6 +821,20 @@ class Grid internal constructor(
     private fun caption(c: Canvas, item: Entry?) {
         val pager = pager
         if (home.tool >= 0) return
+        if (home.emptyTrayFocused && !browser.hasShortcuts()) {
+            val yToken = home.buttonStyle.token(PromptButton.Y, home.buttons).text
+            draw.fit(
+                c,
+                "Shortcut options  ·  Pin with $yToken",
+                logicalWidth / 2,
+                if (browser.overview()) logicalHeight - 165 else titleY,
+                34f,
+                logicalWidth - 140f,
+                colors.muted,
+                CENTER,
+            )
+            return
+        }
         if (browser.inTray()) {
             val shortcut = browser.highlighted() ?: return
             selectionTitle(c, shortcut, if (browser.overview()) logicalHeight - 165 else titleY)
@@ -1078,25 +1149,22 @@ class Grid internal constructor(
     }
 
     private fun footer(c: Canvas) {
-        if (home.tool >= 0) {
-            draw.center(
-                c,
-                toolLabel(home.tool),
-                logicalWidth / 2,
-                logicalHeight - 78,
-                42f,
-                colors.ink,
-            )
-            return
-        }
         if (browser.inTray()) {
             tray.render(c, barProgress(trayStarted), prevQuick, heldShortcut, home.emptyTrayFocused)
             return
         }
         if (browser.moving()) {
-            val cy = logicalHeight - 72
-            key(c, logicalWidth / 2 - 126, cy, PromptButton.CANCEL, "Cancel")
-            key(c, logicalWidth / 2 + 126, cy, PromptButton.CONFIRM, "Place")
+            val cy = logicalHeight - 72f
+            moveFooterBar.draw(c, logicalWidth / 2, cy, 488f)
+            c.drawRect(
+                logicalWidth / 2 - 1f,
+                cy - 22f,
+                logicalWidth / 2 + 1f,
+                cy + 22f,
+                draw.fill(colors.hairline),
+            )
+            key(c, logicalWidth / 2 - 122f, cy, PromptButton.CANCEL, "Cancel")
+            key(c, logicalWidth / 2 + 122f, cy, PromptButton.CONFIRM, "Place")
             return
         }
         tray.render(c, 1f, -1, heldShortcut, home.emptyTrayFocused)
@@ -1209,8 +1277,12 @@ class Grid internal constructor(
     }
 
     private fun clearPress() {
+        val hadEmpty = pressedEmpty != null
         pressedEmpty = null
-        if (pressed == null) return
+        if (pressed == null) {
+            if (hadEmpty) invalidate()
+            return
+        }
         removeCallbacks(hold)
         pressed = null
         focus.invalidate()
@@ -1361,7 +1433,10 @@ class Grid internal constructor(
             caughtPage = pager?.grab() == true
             caughtPull = pull.grab()
             if (caughtPage || caughtPull) return true
-            if (emptyButton.contains(x, y)) pressedEmpty = home.emptyLibrary()
+            if (emptyButton.contains(x, y)) {
+                pressedEmpty = home.emptyLibrary()
+                if (pressedEmpty != null) invalidate()
+            }
             val shortcut = if (home.tool < 0 && !browser.moving()) tray.hit(x, y) else -1
             pressed =
                 if (shortcut >= 0) PressedEntry.capture(browser.tray, shortcut)
@@ -1437,6 +1512,7 @@ class Grid internal constructor(
         internal const val EDGE_TURN_MS = 450L
         private const val QUICK_JUMP_SHOW_MS = 1400L
         private const val QUICK_JUMP_FADE_MS = 220
+        private const val QUICK_JUMP_Y = 68f
 
         internal fun edgeZone(width: Float): Float = minOf(width * 0.09f, 150f)
 

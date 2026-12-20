@@ -102,14 +102,19 @@ private constructor(
         private val denseHome = TileLayout(6, 3, 137f, 196f, 177f, 264f, true)
         private val denseWideHome = TileLayout(9, 4, 130f, 197f, 170f, 254f, true)
         private val denseGames = TileLayout(6, 3, 137f, 196f, 177f, 221f, false)
-        private val denseWideGames = TileLayout(9, 4, 130f, 197f, 173f, 218f, false)
+        private val denseWideGames = TileLayout(9, 4, 130f, 197f, 169f, 213f, false)
 
         private val dockedLargeHome = TileLayout(6, 2, 220f, 286f, 310f, 345f, true)
         private val dockedLargeGames = TileLayout(6, 3, 172f, 278f, 228f, 249f, false)
         private val dockedMediumHome = TileLayout(7, 3, 176f, 248f, 236f, 266f, true)
         private val dockedMediumGames = TileLayout(8, 4, 132f, 218f, 172f, 219f, false)
         private val dockedCompactHome = TileLayout(10, 5, 110f, 176f, 143f, 206f, true)
-        private val dockedCompactGames = TileLayout(10, 5, 104f, 176f, 138f, 201f, false)
+        private val dockedCompactGames = TileLayout(10, 5, 104f, 176f, 135f, 198f, false)
+
+        private val hub3x2Narrow = TileLayout(3, 2, 236f, 344f, 292f, 288f, true)
+        private val hub3x2Wide = TileLayout(3, 2, 268f, 412f, 346f, 322f, true)
+        private val hub4x2Narrow = TileLayout(4, 2, 220f, 287f, 296f, 298f, true)
+        private val hub4x2Wide = TileLayout(4, 2, 256f, 368f, 344f, 322f, true)
 
         fun forPanel(
             wide: Boolean,
@@ -137,12 +142,15 @@ private constructor(
                 }
             }
 
-        // Menus have no pager. Keep every action above the dock on narrow Large grids.
-        fun forMenu(panel: PanelLayout, density: Density, tiles: Int): TileLayout {
-            val preferred = forPanel(panel, density, overview = true)
-            return if (tiles <= preferred.capacity()) preferred
-            else forPanel(panel, Density.MEDIUM, overview = true)
-        }
+        // Fixed navigation hubs (Settings = 5..6 tiles, Menu = 7..8 tiles) keep balanced 3x2 / 4x2
+        // proportions regardless of the ROM library's Large/Medium/Compact grid density.
+        @Suppress("UNUSED_PARAMETER")
+        fun forMenu(panel: PanelLayout, density: Density, tiles: Int): TileLayout =
+            when {
+                tiles <= 6 -> if (panel.wide) hub3x2Wide else hub3x2Narrow
+                tiles <= 8 -> if (panel.wide) hub4x2Wide else hub4x2Narrow
+                else -> forPanel(panel, Density.MEDIUM, overview = true)
+            }
 
         fun forPanel(panel: PanelLayout, density: Density, overview: Boolean): TileLayout =
             forPanel(panel.wide, density, overview, panel.docked)

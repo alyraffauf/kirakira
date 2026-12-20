@@ -334,6 +334,55 @@ class Studio(context: Context) {
         systemTile.draw(c, x, y, r * 2, colors, base, art.tile(item), inset)
     }
 
+    internal fun drawStageGlass(
+        c: Canvas,
+        x: Float,
+        y: Float,
+        size: Float,
+        colors: Palette,
+        glass: Bitmap?,
+        halo: Bitmap?,
+    ) {
+        if (halo != null) systemTile.glow(c, x, y, size, halo)
+        systemTile.draw(c, x, y, size, colors, glass, null, 0f)
+    }
+
+    internal fun drawCartridgeFace(
+        c: Canvas,
+        rawTitle: String,
+        cx: Float,
+        cy: Float,
+        size: Float,
+        palette: Palette,
+        showTitle: Boolean = true,
+    ) {
+        val half = size * .5f
+        c.save()
+        c.translate(cx - half, cy - half)
+        c.scale(size / 244f, size / 244f)
+        path.squircle(122f, 122f, 122f)
+        c.clipPath(path)
+        val idx = Math.floorMod(rawTitle.hashCode(), CARTRIDGE_LIGHT.size)
+        val pair = (if (palette.dark) CARTRIDGE_DARK else CARTRIDGE_LIGHT)[idx]
+        pen.shader = LinearGradient(0f, 0f, 244f, 244f, pair[0], pair[1], Shader.TileMode.CLAMP)
+        pen.color = Color.WHITE
+        pen.style = Paint.Style.FILL
+        c.drawRect(0f, 0f, 244f, 244f, pen)
+        pen.shader = null
+        // Soft milky crown sheen + tiny KiraKira sparkle accent.
+        c.drawCircle(52f, 44f, 92f, fill(palette.color(0x32ffffff, 0x16ffffff)))
+        sparkle(c, 184f, 62f, 13f, palette.color(0xccffffff.toInt(), 0x99ffffff.toInt()), 12f)
+        sparkle(c, 64f, 70f, 7.5f, palette.color(0x99ffffff.toInt(), 0x70ffffff), -8f)
+        val fg = palette.color(INK, WHITE)
+        if (showTitle) {
+            glyphs.draw(c, "game-controller-fill", 122f, 94f, 82f, fg)
+            fit(c, displayFallbackTitle(rawTitle), 122f, 174f, 26f, 200f, fg, Paint.Align.CENTER)
+        } else {
+            glyphs.draw(c, "game-controller-fill", 122f, 124f, 108f, fg)
+        }
+        c.restore()
+    }
+
     fun tile(e: Entry, cover: Bitmap?, palette: Palette): Bitmap {
         val size = 224
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -343,31 +392,41 @@ class Studio(context: Context) {
         c.save()
         c.clipPath(path)
         if (cover != null) {
-            // Keep the whole cover readable on wide SNES boxes.
+            // Keep the whole cover readable on wide SNES boxes and tall DVD keep-cases while
+            // deriving the surrounding matte from the cover's own colors so cached tiles never
+            // leak bright light-mode slabs into the dark in-game companion.
             val square =
                 e.rom != null &&
                     cover.width <= 1.23f * cover.height &&
                     cover.height < 1.2f * cover.width
             if (!square && e.rom != null) {
-                c.drawColor(palette.color(0xfff1f4fa.toInt(), 0xff16181e.toInt()))
+                val matte = Bitmap.createScaledBitmap(cover, 12, 12, true)
+                try {
+                    bitmap(c, matte, -18f, -18f, 262f, 262f, true)
+                } finally {
+                    if (matte !== cover) matte.recycle()
+                }
+                c.drawColor(0x5810141c)
+                val sx = 232f / cover.width.coerceAtLeast(1)
+                val sy = 232f / cover.height.coerceAtLeast(1)
+                val fitScale = minOf(sx, sy)
+                val cw = cover.width * fitScale
+                val ch = cover.height * fitScale
+                val cl = (244f - cw) * .5f
+                val ct = (244f - ch) * .5f
+                c.save()
+                val innerClip = Path().apply {
+                    addRoundRect(cl, ct, cl + cw, ct + ch, 14f, 14f, Path.Direction.CW)
+                }
+                c.clipPath(innerClip)
+                bitmap(c, cover, cl, ct, cl + cw, ct + ch, false)
+                c.restore()
+                edge(c, cl, ct, cl + cw, ct + ch, 14f, 0x34ffffff, 1.8f)
+            } else {
+                bitmap(c, cover, 0f, 0f, 244f, 244f, square)
             }
-            bitmap(c, cover, 0f, 0f, 244f, 244f, square)
         } else {
-            // Boutique pastel cartridge card when a game has no cover artwork.
-            val idx = Math.floorMod(e.title.hashCode(), CARTRIDGE_LIGHT.size)
-            val pair = (if (palette.dark) CARTRIDGE_DARK else CARTRIDGE_LIGHT)[idx]
-            pen.shader = LinearGradient(0f, 0f, 244f, 244f, pair[0], pair[1], Shader.TileMode.CLAMP)
-            pen.color = Color.WHITE
-            pen.style = Paint.Style.FILL
-            c.drawRect(0f, 0f, 244f, 244f, pen)
-            pen.shader = null
-            // Soft milky crown sheen + tiny KiraKira sparkle accent.
-            c.drawCircle(52f, 44f, 92f, fill(palette.color(0x32ffffff, 0x16ffffff)))
-            sparkle(c, 184f, 62f, 13f, palette.color(0xccffffff.toInt(), 0x99ffffff.toInt()), 12f)
-            sparkle(c, 64f, 70f, 7.5f, palette.color(0x99ffffff.toInt(), 0x70ffffff), -8f)
-            val fg = palette.color(INK, WHITE)
-            glyphs.draw(c, "game-controller-fill", 122f, 94f, 82f, fg)
-            fit(c, e.title, 122f, 174f, 26f, 200f, fg, Paint.Align.CENTER)
+            drawCartridgeFace(c, e.title, 122f, 122f, 244f, palette, showTitle = true)
         }
         c.restore()
         b.prepareToDraw()
@@ -375,6 +434,9 @@ class Studio(context: Context) {
     }
 
     companion object {
+        internal fun displayFallbackTitle(raw: String): String =
+            if ('_' in raw) raw.replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { raw }
+            else raw
         const val INK = 0xff283241.toInt()
         const val WHITE = 0xfff7fcff.toInt()
 

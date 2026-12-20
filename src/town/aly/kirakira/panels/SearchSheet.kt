@@ -2,6 +2,9 @@ package town.aly.kirakira
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -67,8 +70,17 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
     lateinit var adapter: ArrayAdapter<Entry>
     lateinit var keyboardContainer: LinearLayout
     lateinit var chipsScroll: HorizontalScrollView
+    var activeResultsSelector: Drawable? = null
+    var resultsReady = false
+    val idleResultsSelector: Drawable = ColorDrawable(Color.TRANSPARENT)
     val chipButtons = ArrayList<Button>(8)
     val keyButtons = ArrayList<List<Button>>(ControllerKeyboard.ROWS.size)
+
+    fun syncResultsSelector() {
+        val sel = activeResultsSelector ?: return
+        if (!resultsReady) return
+        resultsList.selector = if (activeSection == 2) sel else idleResultsSelector
+    }
 
     fun applyToGrid(focusKey: String? = null) {
         val snapshotRa = matchedRaKeys.get()
@@ -203,6 +215,7 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                 section == 2 && results.isEmpty() -> if (keyboardVisible) 1 else 0
                 else -> section.coerceIn(0, 2)
             }
+        syncResultsSelector()
         when (activeSection) {
             0 -> {
                 val target = chipButtons.getOrNull(chipIndex.coerceIn(chipButtons.indices)) ?: return
@@ -343,13 +356,11 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                     setHintTextColor(colors.muted)
                     setTextColor(colors.ink)
                     typeface = type.bold
+                    letterSpacing = PanelStyle.LETTER_SPACING
                     setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 38, scale).toFloat())
                     isSingleLine = true
                     imeOptions = EditorInfo.IME_ACTION_SEARCH
-                    background =
-                        surface(colors.tile, px(24, scale)).apply {
-                            setStroke(px(2, scale), this@searchSheet.colors.hairline)
-                        }
+                    background = PanelStyle.inputBackground(this@searchSheet.colors, px(24, scale), scale)
                     setPadding(px(24, scale), px(14, scale), px(24, scale), px(14, scale))
                     setText(filter.query)
                     setSelection(filter.query.length)
@@ -402,17 +413,22 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                 val chip =
                     Button(ctx).apply {
                         typeface = type.bold
+                        letterSpacing = PanelStyle.LETTER_SPACING
                         isAllCaps = false
                         isSingleLine = true
                         setTextSize(TypedValue.COMPLEX_UNIT_PX, panelText(ctx, 29, scale).toFloat())
-                        setPadding(px(24, scale), px(10, scale), px(24, scale), px(10, scale))
-                        minHeight = maxOf(touchSize(ctx), px(64, scale))
+                        setPadding(px(24, scale), px(8, scale), px(24, scale), px(8, scale))
+                        val chipH = px(62, scale)
+                        minHeight = chipH
+                        minimumHeight = chipH
+                        minWidth = px(92, scale)
                         minimumWidth = px(92, scale)
                         setDefaultFocusHighlightEnabled(false)
                         setOnFocusChangeListener { _, hasFocus ->
                             if (hasFocus) {
                                 activeSection = 0
                                 chipIndex = idx
+                                syncResultsSelector()
                             }
                         }
                         setOnClickListener {
@@ -443,6 +459,8 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
             chipsScroll =
                 HorizontalScrollView(ctx).apply {
                     isHorizontalScrollBarEnabled = false
+                    isHorizontalFadingEdgeEnabled = true
+                    setFadingEdgeLength(px(44, scale))
                     isFocusable = false
                     setDefaultFocusHighlightEnabled(false)
                     addView(chipsRow)
@@ -490,6 +508,7 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                             text = key.label
                             contentDescription = key.spoken
                             typeface = if (isAccent) type.heavy else type.bold
+                            letterSpacing = PanelStyle.LETTER_SPACING
                             isAllCaps = false
                             isSingleLine = true
                             setTextColor(if (isAccent) colors.accentInk else colors.ink)
@@ -508,6 +527,7 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                                     activeSection = 1
                                     keyRow = rIdx
                                     keyCol = cIdx
+                                    syncResultsSelector()
                                 }
                             }
                             setOnClickListener {
@@ -576,8 +596,12 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                                 ImageView(ctx).apply {
                                     scaleType = ImageView.ScaleType.CENTER_CROP
                                     setImageBitmap(tileBitmap)
-                                    background = surface(colors.tile, px(14, scale))
-                                    clipToOutline = true
+                                    PanelStyle.applySquircleFrame(
+                                        this,
+                                        this@searchSheet.colors.tile,
+                                        this@searchSheet.colors.hairline,
+                                        px(2, scale),
+                                    )
                                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                                 }
                             row.addView(
@@ -599,7 +623,12 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                                     scaleType = ImageView.ScaleType.FIT_CENTER
                                     val p = px(16, scale)
                                     setPadding(p, p, p, p)
-                                    background = surface(colors.buttonSecondary, px(14, scale))
+                                    PanelStyle.applySquircleFrame(
+                                        this,
+                                        this@searchSheet.colors.buttonSecondary,
+                                        this@searchSheet.colors.hairline,
+                                        px(1, scale),
+                                    )
                                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                                 }
                             row.addView(
@@ -638,19 +667,24 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                         return row
                     }
                 }
+            activeResultsSelector = listSelector(colors, px(22, scale), px(2, scale))
             resultsList =
                 ListView(ctx).apply {
                     this.adapter = adapter
-                    selector = listSelector(colors, px(22, scale), px(2, scale))
+                    selector = idleResultsSelector
                     divider = null
+                    isVerticalFadingEdgeEnabled = true
+                    setFadingEdgeLength(px(40, scale))
                     setOnFocusChangeListener { _, hasFocus ->
                         if (hasFocus) activeSection = 2
+                        syncResultsSelector()
                     }
                     setOnItemClickListener { _, _, position, _ ->
                         val picked = results.getOrNull(position) ?: return@setOnItemClickListener
                         applyToGrid(focusKey = picked.key)
                     }
                 }
+            resultsReady = true
             resultsPane.addView(
                 resultsList,
                 LinearLayout.LayoutParams(
@@ -696,6 +730,24 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
             root.addView(
                 body,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+            )
+            root.addView(sheetDivider(ctx, scale))
+            root.addView(
+                sheetPromptBar(
+                    ctx,
+                    scale,
+                    PromptButton.L to "Prev area",
+                    PromptButton.R to "Next area",
+                    PromptButton.X to "Reset",
+                    PromptButton.Y to "Keyboard",
+                    PromptButton.CANCEL to "Close",
+                ).apply {
+                    setPadding(hPad, px(8, scale), hPad, px(10, scale))
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
             )
             root
         }

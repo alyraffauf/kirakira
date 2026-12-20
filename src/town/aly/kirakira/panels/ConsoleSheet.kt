@@ -98,7 +98,7 @@ internal class ConsoleSheet(
                     desiredWidth = minOf((1180f * scale).roundToInt(), (metricsW * 0.94f).roundToInt())
                     desiredHeight = ViewGroup.LayoutParams.WRAP_CONTENT
                     container.maxWidthPx = desiredWidth
-                    container.maxHeightPx = (metricsH * 0.82f).roundToInt()
+                    container.maxHeightPx = (metricsH * 0.88f).roundToInt()
                 }
             }
             SheetStyle.FULL_SHEET -> {

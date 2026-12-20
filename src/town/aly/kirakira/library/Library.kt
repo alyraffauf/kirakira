@@ -21,6 +21,61 @@ class Library {
 
     internal fun scanSummary() = ScanSummary(games.size, systems.map { it.title }, scannedFolders)
 
+    internal fun menuPreviewRows(icon: String, sortLabel: String): List<kotlin.Pair<String, String>> =
+        when (icon) {
+            "heart-fill" -> {
+                var favGames = 0
+                for (g in games) if (g.favorite) favGames++
+                var favApps = 0
+                for (a in apps) if (a.favorite) favApps++
+                listOf("Games" to favGames.toString(), "Apps" to favApps.toString())
+            }
+            "clock-counter-clockwise-bold" -> {
+                var playedCount = 0
+                var latestTitle: String? = null
+                var latestAt = 0L
+                for (g in games) {
+                    if (g.lastPlayed > 0L) {
+                        playedCount++
+                        if (g.lastPlayed > latestAt) {
+                            latestAt = g.lastPlayed
+                            latestTitle = g.title
+                        }
+                    }
+                }
+                listOf(
+                    "Played titles" to playedCount.toString(),
+                    "Last played" to (latestTitle ?: "None yet"),
+                )
+            }
+            "game-controller-fill" ->
+                listOf(
+                    "Total games" to games.size.toString(),
+                    "Systems" to systems.size.toString(),
+                    "Game order" to sortLabel,
+                )
+            "squares-four-fill" ->
+                listOf("Installed apps" to apps.size.toString())
+            "timer-duotone" -> {
+                var tracked = 0
+                var totalRuns = 0
+                var totalMs = 0L
+                for (g in games) {
+                    if (g.playtime > 0L || g.playCount > 0) {
+                        tracked++
+                        totalRuns += g.playCount
+                        totalMs += g.playtime
+                    }
+                }
+                listOf(
+                    "Tracked games" to tracked.toString(),
+                    "Sessions" to totalRuns.toString(),
+                    "Total time" to PlaySession.formatPlayStats(totalMs, 0).ifEmpty { "0m" },
+                )
+            }
+            else -> emptyList()
+        }
+
     val games = mutableListOf<Entry>()
     // The session worker may still be iterating the previous list during a package update.
     @Volatile var apps = mutableListOf<Entry>()
