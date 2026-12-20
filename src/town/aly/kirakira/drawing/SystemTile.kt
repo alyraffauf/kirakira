@@ -22,6 +22,36 @@ internal fun Path.squircle(x: Float, y: Float, radius: Float) {
 }
 
 /**
+ * Rectangular retail-box outline with straight spines and G2 fourth-power squircle corners.
+ * Degenerates to [squircle] when `rx == ry` and `corner >= rx`.
+ */
+internal fun Path.boxSquircle(x: Float, y: Float, rx: Float, ry: Float, corner: Float) {
+    val cr = corner.coerceIn(0f, minOf(rx, ry))
+    val sx = rx - cr
+    val sy = ry - cr
+    val a = cr * .8408964f
+    val b = cr * .438f
+    val d = 2 * a - cr
+    rewind()
+    moveTo(x - sx, y - ry)
+    if (sx > 0f) lineTo(x + sx, y - ry)
+    cubicTo(x + sx + b, y - ry, x + sx + d, y - ry, x + sx + a, y - sy - a)
+    cubicTo(x + rx, y - sy - d, x + rx, y - sy - b, x + rx, y - sy)
+    if (sy > 0f) lineTo(x + rx, y + sy)
+    cubicTo(x + rx, y + sy + b, x + rx, y + sy + d, x + sx + a, y + sy + a)
+    cubicTo(x + sx + d, y + ry, x + sx + b, y + ry, x + sx, y + ry)
+    if (sx > 0f) lineTo(x - sx, y + ry)
+    cubicTo(x - sx - b, y + ry, x - sx - d, y + ry, x - sx - a, y + sy + a)
+    cubicTo(x - rx, y + sy + d, x - rx, y + sy + b, x - rx, y + sy)
+    if (sy > 0f) lineTo(x - rx, y - sy)
+    cubicTo(x - rx, y - sy - b, x - rx, y - sy - d, x - sx - a, y - sy - a)
+    cubicTo(x - sx - d, y - ry, x - sx - b, y - ry, x - sx, y - ry)
+    close()
+}
+
+internal const val BOX_CORNER_RATIO = .38f
+
+/**
  * Home, Menu, Settings and the dock share a face and glass. Focus scales the whole tile as a unit.
  */
 internal class SystemTile(private val studio: Studio) {
@@ -100,9 +130,52 @@ internal class SystemTile(private val studio: Studio) {
         studio.bitmap(c, face, x - half, y - half, x + half, y + half, false)
     }
 
-    fun glow(c: Canvas, x: Float, y: Float, size: Float, halo: Bitmap?) {
-        val r = size * TileLayout.HALO_RADIUS
-        studio.bitmap(c, halo, x - r, y - r, x + r, y + r, false)
+    fun drawBox(
+        c: Canvas,
+        x: Float,
+        y: Float,
+        boxWidth: Float,
+        boxHeight: Float,
+        colors: Palette,
+        box: Studio.GameBox?,
+        active: Boolean,
+    ) {
+        val rx = boxWidth * .5f
+        val ry = boxHeight * .5f
+        val corner = minOf(rx, ry) * BOX_CORNER_RATIO
+        if (box != null) {
+            val halfBmpW = rx / box.bodyFractionX
+            val halfBmpH = ry / box.bodyFractionY
+            studio.stretchBitmap(c, box.bitmap, x - halfBmpW, y - halfBmpH, x + halfBmpW, y + halfBmpH)
+        } else {
+            path.boxSquircle(x, y, rx, ry, corner)
+            c.drawPath(path, studio.fill(colors.tile))
+            c.drawPath(path, studio.stroke(colors.hairline, 2f))
+        }
+        if (active) {
+            path.boxSquircle(x, y, rx, ry, corner)
+            val rimWidth = maxOf(2.8f, minOf(rx, ry) * .044f)
+            c.drawPath(
+                path,
+                studio.stroke(
+                    Palette.withAlpha(colors.accent, if (colors.dark) 0xbe else 0x92),
+                    rimWidth,
+                ),
+            )
+            c.drawPath(
+                path,
+                studio.stroke(colors.color(0xe8ffffff.toInt(), 0x5cffffff), 1.4f),
+            )
+        }
+    }
+
+    fun glow(c: Canvas, x: Float, y: Float, size: Float, halo: Bitmap?) =
+        glow(c, x, y, size, size, halo)
+
+    fun glow(c: Canvas, x: Float, y: Float, width: Float, height: Float, halo: Bitmap?) {
+        val rx = width * TileLayout.HALO_RADIUS
+        val ry = height * TileLayout.HALO_RADIUS
+        studio.stretchBitmap(c, halo, x - rx, y - ry, x + rx, y + ry)
     }
 
     fun tick(
@@ -113,9 +186,11 @@ internal class SystemTile(private val studio: Studio) {
         colors: Palette,
         stretch: Float = 0f,
         moving: Boolean = false,
+        boxHeight: Float = size,
     ) {
         val bar = size * (TileLayout.TICK_HALF + stretch * .88f)
-        val center = y + size * TileLayout.TICK_OFFSET
+        val gap = size * (TileLayout.TICK_OFFSET - .5f * (1f + TileLayout.ZOOM))
+        val center = y + boxHeight * .5f * (1f + TileLayout.ZOOM) + gap
         studio.jellyPill(
             c,
             x - bar,

@@ -200,7 +200,10 @@ class Grid internal constructor(
         }
         val index =
             if (browser.inTray() || home.emptyTrayFocused || home.tool >= 0) -1 else browser.cursor
-        selection.move(index, x, y, now, jump, !committing && !dragging)
+        val selectedItem = browser.selected()
+        val selectedHeight =
+            if (selectedItem != null) itemHeight(selectedItem, itemAspect(selectedItem)) else tile
+        selection.move(index, x, y, now, jump, !committing && !dragging, selectedHeight)
         val initial = oldStart < 0
         oldStart = browser.start()
         oldTab = browser.tab
@@ -555,7 +558,7 @@ class Grid internal constructor(
     private fun layoutFocus(tight: Boolean = focusTight) {
         val sx = width / logicalWidth
         val sy = height / logicalHeight
-        val margin = tile * .96f + if (arriving) 152 else 0
+        val margin = tile * 1.16f + if (arriving) 152 else 0
         var leftX = if (tight) selection.toX else minOf(selection.fromX, selection.toX)
         var rightX = if (tight) selection.toX else maxOf(selection.fromX, selection.toX)
         var topY = if (tight) selection.toY else minOf(selection.fromY, selection.toY)
@@ -614,7 +617,20 @@ class Grid internal constructor(
         }
         c.save()
         if (arriving && !dragging) enter(c, selection.toX, selection.toY)
-        selection.selected(c, tile, elapsed, home.art.halo, press, browser.moving()) {
+        val current = browser.selected()
+        val selAspect = if (current != null) itemAspect(current) else 1f
+        val selH = if (current != null) itemHeight(current, selAspect) else tile
+        val selW = selH * selAspect
+        selection.selected(
+            c,
+            tile,
+            elapsed,
+            home.art.halo,
+            press,
+            browser.moving(),
+            selW,
+            selH,
+        ) {
             game(c, browser.cursor, it)
         }
         c.restore()
@@ -714,20 +730,45 @@ class Grid internal constructor(
         }
     }
 
+    private fun itemAspect(item: Entry): Float =
+        if (item.rom != null) home.art.gameBoxAspect(item) else 1f
+
+    private fun itemHeight(item: Entry, aspect: Float): Float =
+        if (item.rom != null) tiles.boxHeight(panel, aspect) else tile
+
     private fun game(c: Canvas, index: Int, zoom: Float) {
         val item = browser.itemAt(index)
         val x = x(index)
         val y = y(index)
+        val active =
+            home.tool < 0 &&
+                !browser.inTray() &&
+                !home.emptyTrayFocused &&
+                index == browser.cursor
+        if (item.rom != null) {
+            val aspect = itemAspect(item)
+            val boxH = itemHeight(item, aspect) * zoom
+            val boxW = boxH * aspect
+            val rx = boxW * .5f
+            val ry = boxH * .5f
+            val minR = minOf(rx, ry)
+            draw.gameIcon(c, home.art, item, colors, x, y, boxW, boxH, active)
+            if (home.nowPlaying.isSuspended(item.key)) {
+                val badgeSize = minOf(19f, minR * .32f)
+                val insetX = minOf(10f, minR * .15f)
+                val insetY = minOf(11f, minR * .16f)
+                draw.liveBadge(c, x - rx + insetX, y - ry + insetY, badgeSize, colors)
+            }
+            if (item.favorite) {
+                val heartSize = minOf(19f, minR * .32f)
+                val insetX = minOf(10f, minR * .15f)
+                val insetY = minOf(11f, minR * .16f)
+                draw.heart(c, x + rx - insetX, y - ry + insetY, heartSize, colors)
+            }
+            return
+        }
         val r = tile * .5f * zoom
-        val base =
-            if (
-                home.tool < 0 &&
-                    !browser.inTray() &&
-                    !home.emptyTrayFocused &&
-                    index == browser.cursor
-            )
-                home.art.litGlass
-            else home.art.glass
+        val base = if (active) home.art.litGlass else home.art.glass
         draw.icon(c, home.art, item, base, colors, x, y, r)
         if (!item.folder() && home.nowPlaying.isSuspended(item.key)) {
             val badgeSize = minOf(19f, r * .30f)
@@ -981,7 +1022,6 @@ class Grid internal constructor(
                 ).selected(home.tool < 0)
             }
         }
-        val radius = tile * .5f
         for (i in start until end) {
             val index = i
             val local = i - start
@@ -990,6 +1030,9 @@ class Grid internal constructor(
             val e = browser.itemAt(i)
             val cx = x(i)
             val cy = y(i)
+            val aspect = itemAspect(e)
+            val ry = itemHeight(e, aspect) * .5f
+            val rx = ry * aspect
             if (moving) {
                 out.add(
                         "place/" + i,
@@ -999,16 +1042,16 @@ class Grid internal constructor(
                             (i + 1) +
                             ", " +
                             e.title,
-                        cx - radius,
-                        cy - radius,
-                        cx + radius,
-                        cy + radius,
+                        cx - rx,
+                        cy - ry,
+                        cx + rx,
+                        cy + ry,
                         { home.pick(index) },
                     )
                     .selected(i == browser.cursor)
                     .cell(row, col)
             } else {
-                entry(out, e, false, index, cx, cy, radius, row, col)
+                entry(out, e, false, index, cx, cy, rx, ry, row, col)
             }
         }
         if (browser.pages() > 1) {
@@ -1091,7 +1134,8 @@ class Grid internal constructor(
         index: Int,
         cx: Float,
         cy: Float,
-        r: Float,
+        rx: Float,
+        ry: Float = rx,
         row: Int = -1,
         col: Int = -1,
     ) {
@@ -1116,10 +1160,10 @@ class Grid internal constructor(
             out.add(
                     (if (pin) "pin/" else "tile/") + item.key,
                     label,
-                    cx - r,
-                    cy - r,
-                    cx + r,
-                    cy + r,
+                    cx - rx,
+                    cy - ry,
+                    cx + rx,
+                    cy + ry,
                     {
                         preview()
                         home.launch()
@@ -1188,10 +1232,14 @@ class Grid internal constructor(
         val column = Math.round((x - left) / pitch)
         if (column < 0 || column >= browser.columns || line < 0 || line >= browser.rows) return -1
         val index = start + line * browser.columns + column
+        if (index >= browser.items.size) return -1
+        val item = browser.itemAt(index)
+        val aspect = itemAspect(item)
+        val boxH = itemHeight(item, aspect)
+        val boxW = boxH * aspect
         if (
-            index >= browser.items.size ||
-                abs(x - x(index)) > tile * .61f ||
-                abs(y - y(index)) > tile * .65f
+            abs(x - x(index)) > maxOf(tile * .61f, boxW * .58f) ||
+                abs(y - y(index)) > maxOf(tile * .65f, boxH * .60f)
         )
             return -1
         return index
