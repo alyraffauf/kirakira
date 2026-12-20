@@ -1,5 +1,13 @@
 # KiraKira releases
 
+## 0.12.0
+
+- Press **Y** on a tile and use the D-pad or left stick to move through its options. The menu now regains controller focus after touch input.
+- Move the right stick to jump between letters in **All games**, **Favorites**, **Apps**, and folders. Click the stick to search or filter games by system or genre.
+- Open **Menu → Quick controls** to adjust volume and brightness, check Wi-Fi and Bluetooth status, or swap screens on a dual-screen handheld.
+- On-screen prompts show what each button does. Choose the labels that match your controller in **Settings → System → Button style**.
+- In **Settings → Appearance**, you can turn UI sounds, haptic feedback, and ambient music on or off separately. Choose **Music track** to play your own music on Home.
+
 ## 0.11.1
 
 - Look for the pink handheld with cat ears in your app drawer. The new icon uses your system colors when you turn on Android's themed icons.
