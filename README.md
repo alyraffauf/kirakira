@@ -201,6 +201,7 @@ Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SER
 - On a test profile, set a disposable wallpaper for each screen. From Home, run `./tests/device/run.sh settings` to check the controller hints and verify that canceling a reset keeps the custom wallpapers.
 - On a test profile with an empty shortcut tray and at least one app, run `./tests/device/run.sh empty-tray` to check accessibility focus after leaving the tray.
 - Highlight a game and run `./tests/device/run.sh details` to check initial Play or Resume focus, gallery navigation and return to the same tile. Repeat with a suspended game.
+- Highlight a tile with at least two options and run `./tests/device/run.sh item-menu` to check Y, D-pad navigation, stick navigation after touch input and Back. Repeat after swapping displays.
 - Highlight a game whose Y menu has a partially visible row. Run `./tests/device/run.sh options` to check D-pad and held-stick scrolling.
 - With a session in Now playing, run `./tests/device/run.sh sessions` from the grid to check the switcher and its Options menu without closing any games.
 - Launch a single-screen app such as Clock and run `./tests/device/run.sh companion` with the lower screen awake.

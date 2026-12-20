@@ -334,6 +334,20 @@ abstract class PanelWindow(internal val host: CompanionHost) {
                 }
             }
         }
+        sheet.setOnKeyListener { _, code, event ->
+            // Stick steps and keys forwarded from the other display bypass Android's
+            // normal transition out of touch mode. Let ListView own selection and scrolling.
+            val vertical = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
+            if (event.action == KeyEvent.ACTION_DOWN && (vertical || buttons.isConfirm(code))) {
+                if (listView.isInTouchMode || !listView.hasFocus()) listView.requestFocusFromTouch()
+            }
+            if (vertical) {
+                listView.dispatchKeyEvent(event)
+                true
+            } else {
+                handle(sheet, code, event)
+            }
+        }
         return sheet
     }
 
