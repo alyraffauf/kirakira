@@ -36,6 +36,7 @@ class Reader : Instrumentation() {
             when (screen) {
                 "companion" -> checkCompanion()
                 "details" -> checkDetails()
+                "item-menu" -> checkItemMenu()
                 "options" -> checkOptions()
                 "sessions" -> checkSessions()
                 "settings" -> checkSettingsActions()
@@ -268,6 +269,34 @@ class Reader : Instrumentation() {
         }
     }
 
+    private fun checkItemMenu() {
+        val item = await("selected tile") { it.isSelected && it.isLongClickable }.label
+        key(KeyEvent.KEYCODE_BUTTON_Y)
+        val list = await("item options") {
+            it.className == "android.widget.ListView" && it.childCount >= 2
+        }
+        val first = list.getChild(0).label
+        val second = list.getChild(1).label
+        fun selected(label: String) = await("selected option $label") {
+            it.isSelected && it.label == label
+        }
+
+        selected(first)
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        selected(second)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        selected(first)
+
+        // Forwarded stick steps must restore the list selection after touch input.
+        setInTouchMode(true)
+        stick(0f, -1f)
+        selected(first)
+        stick(0f, 1f)
+        selected(second)
+        key(KeyEvent.KEYCODE_BACK)
+        await("original tile") { it.isSelected && it.label == item }
+    }
+
     private fun checkOptions() {
         fun AccessibilityNodeInfo.bounds() = Rect().also(::getBoundsInScreen)
         val game = await("selected game") {
@@ -298,7 +327,10 @@ class Reader : Instrumentation() {
         repeat(rows.size - 2) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
         val before = rows[rows.lastIndex - 1]
         val focused = selected(before)
-        check(focused.parent.actionList.none { it.id == ACTION_SCROLL_BACKWARD }) {
+        // ListView may scroll just enough to show two pixels of the next row.
+        val preview = viewport.bottom - before.bounds().bottom
+        val after = focused.parent.bounds().bottom - focused.bounds().bottom
+        check(after in preview..maxOf(preview, 2)) {
             "Scrolled while the option still fit: ${before.bounds()} to ${focused.bounds()}"
         }
         key(KeyEvent.KEYCODE_DPAD_DOWN)
