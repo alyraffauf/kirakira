@@ -1218,12 +1218,18 @@ class Panels(private val home: Home) : PanelWindow(home) {
         )
     }
 
-    private fun loadBackdrop(key: String, ready: (Bitmap) -> Unit) {
+    private fun loadBlurredBackdrop(key: String, ready: (Bitmap) -> Unit) {
         if (!home.browser.loaded()) return
         val entry = home.browser.find(key) ?: return
         home.loader.execute {
-            val image = ImageFiles.decode(home.art.heroFile(entry), 800, allowHardware = true) ?: return@execute
-            home.main.post { ready(image) }
+            val raw = ImageFiles.decode(home.art.heroFile(entry), 240, allowHardware = false) ?: return@execute
+            val blurred =
+                try {
+                    Artwork.Scene.blurBackdrop(raw)
+                } finally {
+                    raw.recycle()
+                }
+            home.main.post { ready(blurred) }
         }
     }
 
@@ -1240,9 +1246,34 @@ class Panels(private val home: Home) : PanelWindow(home) {
         lateinit var adapter: ArrayAdapter<SuspendedGame>
         lateinit var listView: ListView
 
+        val backdropCache = mutableMapOf<String, Bitmap>()
+        val ownedIcons = mutableListOf<Bitmap>()
+        var closed = false
         val preview =
             home.sessionPreviewHost?.let {
-                SessionPreview(::loadBackdrop, it, colors, type, home.sessionPreviewPanel)
+                SessionPreview(
+                    { key, deliver ->
+                        backdropCache[key]?.let { cached ->
+                            deliver(cached)
+                            return@SessionPreview
+                        }
+                        loadBlurredBackdrop(key) { image ->
+                            if (closed || !dialog.isShowing) {
+                                image.recycle()
+                                return@loadBlurredBackdrop
+                            }
+                            val previous = backdropCache.put(key, image)
+                            if (previous != null && previous !== image && !previous.isRecycled) {
+                                home.main.postDelayed({ if (!previous.isRecycled) previous.recycle() }, 96L)
+                            }
+                            deliver(image)
+                        }
+                    },
+                    it,
+                    colors,
+                    type,
+                    home.sessionPreviewPanel,
+                )
             }
         val icons = mutableMapOf<String, Bitmap>()
         fun updateSelection() {
@@ -1268,7 +1299,24 @@ class Panels(private val home: Home) : PanelWindow(home) {
             showSheet(
                 style = SheetStyle.SLIDE_OVER,
                 onDismiss = {
+                    closed = true
                     preview?.remove()
+                    val toRecycle = ArrayList<Bitmap>(backdropCache.size + ownedIcons.size)
+                    toRecycle.addAll(backdropCache.values)
+                    toRecycle.addAll(ownedIcons)
+                    backdropCache.clear()
+                    ownedIcons.clear()
+                    icons.clear()
+                    if (toRecycle.isNotEmpty()) {
+                        home.main.postDelayed(
+                            {
+                                for (bmp in toRecycle) {
+                                    if (!bmp.isRecycled) bmp.recycle()
+                                }
+                            },
+                            96L,
+                        )
+                    }
                     if (switcher === dialog) {
                         switcher = null
                         refreshSwitcher = null
@@ -1308,6 +1356,18 @@ class Panels(private val home: Home) : PanelWindow(home) {
 
                 val list = ListView(ctx)
                 listView = list
+                val iconBox = px(122, scale)
+                val closeSize = maxOf(touchSize(ctx), px(106, scale))
+                val fallbackGlyph =
+                    type.drawable(home, "game-controller", iconColor("game-controller"), px(44, scale))
+                val closeGlyph = type.drawable(home, "x-bold", iconColor("x-bold"), px(48, scale))
+                class RowHolder(
+                    val thumb: ImageView,
+                    val glyph: ImageView,
+                    val title: TextView,
+                    val subtitle: TextView,
+                    val closeBtn: ImageView,
+                )
                 adapter =
                     object :
                         ArrayAdapter<SuspendedGame>(
@@ -1317,19 +1377,26 @@ class Panels(private val home: Home) : PanelWindow(home) {
                         ) {
                         override fun getView(i: Int, convertView: View?, parent: ViewGroup): View {
                             val session = sessions[i]
-                            val row =
-                                LinearLayout(ctx).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.CENTER_VERTICAL
-                                    setPadding(px(28, scale), px(18, scale), px(22, scale), px(18, scale))
-                                }
-                            val artBitmap = icons[session.entryKey]
-                            val iconBox = px(122, scale)
-                            if (artBitmap != null) {
+                            val row: LinearLayout
+                            val holder: RowHolder
+                            if (convertView is LinearLayout && convertView.tag is RowHolder) {
+                                row = convertView
+                                holder = convertView.tag as RowHolder
+                            } else {
+                                row =
+                                    LinearLayout(ctx).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setPadding(
+                                            px(28, scale),
+                                            px(18, scale),
+                                            px(22, scale),
+                                            px(18, scale),
+                                        )
+                                    }
                                 val thumb =
                                     ImageView(ctx).apply {
                                         scaleType = ImageView.ScaleType.CENTER_CROP
-                                        setImageBitmap(artBitmap)
                                         PanelStyle.applySquircleFrame(
                                             this,
                                             this@Panels.colors.tile,
@@ -1338,20 +1405,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                         )
                                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                                     }
-                                val lp = LinearLayout.LayoutParams(iconBox, iconBox)
-                                lp.marginEnd = px(22, scale)
-                                row.addView(thumb, lp)
-                            } else {
-                                val glyphView =
+                                val thumbLp = LinearLayout.LayoutParams(iconBox, iconBox)
+                                thumbLp.marginEnd = px(22, scale)
+                                row.addView(thumb, thumbLp)
+
+                                val glyph =
                                     ImageView(ctx).apply {
-                                        setImageDrawable(
-                                            type.drawable(
-                                                home,
-                                                "game-controller",
-                                                iconColor("game-controller"),
-                                                px(44, scale),
-                                            )
-                                        )
+                                        setImageDrawable(fallbackGlyph)
                                         scaleType = ImageView.ScaleType.FIT_CENTER
                                         val pad = px(16, scale)
                                         setPadding(pad, pad, pad, pad)
@@ -1363,53 +1423,67 @@ class Panels(private val home: Home) : PanelWindow(home) {
                                         )
                                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                                     }
-                                val lp = LinearLayout.LayoutParams(iconBox, iconBox)
-                                lp.marginEnd = px(22, scale)
-                                row.addView(glyphView, lp)
-                            }
-                            val copy = column(ctx)
-                            val titleView =
-                                text(session.title, panelText(ctx, 43, scale), colors.ink, type.bold, ctx).apply {
-                                    maxLines = 2
-                                    ellipsize = TextUtils.TruncateAt.END
-                                }
-                            copy.addView(titleView)
-                            val sub = NowPlaying.formatSessionSubtitle(session, nowWall)
-                            if (sub.isNotEmpty()) {
-                                copy.addView(
-                                    text(sub, panelText(ctx, 33, scale), colors.muted, type.regular, ctx).apply {
+                                val glyphLp = LinearLayout.LayoutParams(iconBox, iconBox)
+                                glyphLp.marginEnd = px(22, scale)
+                                row.addView(glyph, glyphLp)
+
+                                val copy = column(ctx)
+                                val titleView =
+                                    text("", panelText(ctx, 43, scale), colors.ink, type.bold, ctx).apply {
                                         maxLines = 2
                                         ellipsize = TextUtils.TruncateAt.END
-                                        setPadding(0, px(4, scale), 0, 0)
                                     }
-                                )
+                                copy.addView(titleView)
+                                val subtitleView =
+                                    text("", panelText(ctx, 33, scale), colors.muted, type.regular, ctx)
+                                        .apply {
+                                            maxLines = 2
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, px(4, scale), 0, 0)
+                                        }
+                                copy.addView(subtitleView)
+                                row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+
+                                val closeBtn =
+                                    ImageView(ctx).apply {
+                                        setImageDrawable(closeGlyph)
+                                        scaleType = ImageView.ScaleType.FIT_CENTER
+                                        val pad = px(28, scale)
+                                        setPadding(pad, pad, pad, pad)
+                                        background = surface(colors.buttonSecondary, 999)
+                                        isFocusable = false
+                                        isFocusableInTouchMode = false
+                                    }
+                                val closeLp = LinearLayout.LayoutParams(closeSize, closeSize)
+                                closeLp.marginStart = px(14, scale)
+                                row.addView(closeBtn, closeLp)
+
+                                holder = RowHolder(thumb, glyph, titleView, subtitleView, closeBtn)
+                                row.tag = holder
                             }
-                            row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-                            val closeBtn =
-                                ImageView(ctx).apply {
-                                    setImageDrawable(
-                                        type.drawable(
-                                            home,
-                                            "x-bold",
-                                            iconColor("x-bold"),
-                                            px(48, scale),
-                                        )
-                                    )
-                                    scaleType = ImageView.ScaleType.FIT_CENTER
-                                    val pad = px(28, scale)
-                                    setPadding(pad, pad, pad, pad)
-                                    background = surface(colors.buttonSecondary, 999)
-                                    isFocusable = false
-                                    isFocusableInTouchMode = false
-                                    contentDescription =
-                                        if (enhanced) "Close ${session.title}"
-                                        else "Close or dismiss ${session.title}"
-                                    setOnClickListener { close(i) }
-                                }
-                            val closeSize = maxOf(touchSize(ctx), px(106, scale))
-                            val closeLp = LinearLayout.LayoutParams(closeSize, closeSize)
-                            closeLp.marginStart = px(14, scale)
-                            row.addView(closeBtn, closeLp)
+
+                            val artBitmap = icons[session.entryKey]
+                            if (artBitmap != null) {
+                                holder.thumb.setImageBitmap(artBitmap)
+                                holder.thumb.visibility = View.VISIBLE
+                                holder.glyph.visibility = View.GONE
+                            } else {
+                                holder.thumb.setImageDrawable(null)
+                                holder.thumb.visibility = View.GONE
+                                holder.glyph.visibility = View.VISIBLE
+                            }
+                            holder.title.text = session.title
+                            val sub = NowPlaying.formatSessionSubtitle(session, nowWall)
+                            if (sub.isNotEmpty()) {
+                                holder.subtitle.text = sub
+                                holder.subtitle.visibility = View.VISIBLE
+                            } else {
+                                holder.subtitle.visibility = View.GONE
+                            }
+                            holder.closeBtn.contentDescription =
+                                if (enhanced) "Close ${session.title}"
+                                else "Close or dismiss ${session.title}"
+                            holder.closeBtn.setOnClickListener { close(i) }
                             row.contentDescription =
                                 if (sub.isNotEmpty()) "${session.title}, $sub" else session.title
                             return row
@@ -1469,15 +1543,19 @@ class Panels(private val home: Home) : PanelWindow(home) {
                 continue
             }
             home.loader.execute {
+                val iconTarget = if (preview != null) 320 else 192
                 val image =
-                    entry?.let { ImageFiles.decode(home.art.coverFile(it), 384, allowHardware = true) }
-                        ?: Artwork.appIcon(home, session.packageName)
+                    entry?.let { ImageFiles.decode(home.art.coverFile(it), iconTarget, allowHardware = true) }
+                        ?: Artwork.appIcon(home, session.packageName, iconTarget)
                         ?: return@execute
                 home.main.post {
-                    if (dialog.isShowing) {
+                    if (!closed && dialog.isShowing) {
+                        ownedIcons.add(image)
                         icons[session.entryKey] = image
                         adapter.notifyDataSetChanged()
                         updateSelection()
+                    } else {
+                        image.recycle()
                     }
                 }
             }

@@ -62,9 +62,18 @@ internal class HomeControls(
 
     fun hasActiveNetwork(): Boolean = connectivity.activeNetwork != null
 
+    private var lastTimeFormat24: Boolean? = null
+    private var cachedTimeFormat: java.text.DateFormat? = null
+    private var cachedDateLocale: Locale? = null
+    private var cachedDatePattern: String = ""
+    private var cachedDateDay: Long = Long.MIN_VALUE
+
     fun start(): HardwareStatus {
         status = monitor.start()
         connectivity.registerDefaultNetworkCallback(networkCallback, main)
+        defaultNetwork = connectivity.activeNetwork
+        setConnection(NetworkStatus.from(connectivity.getNetworkCapabilities(defaultNetwork)))
+        refreshClock()
         return status
     }
 
@@ -80,15 +89,36 @@ internal class HomeControls(
         } catch (_: RuntimeException) {}
     }
 
+    fun refreshClock() {
+        val nowMs = System.currentTimeMillis()
+        val now = Date(nowMs)
+        val is24 = android.text.format.DateFormat.is24HourFormat(context)
+        val existingFormat = cachedTimeFormat
+        val formatter =
+            if (existingFormat != null && lastTimeFormat24 == is24) {
+                existingFormat
+            } else {
+                android.text.format.DateFormat.getTimeFormat(context).also {
+                    cachedTimeFormat = it
+                    lastTimeFormat24 = is24
+                }
+            }
+        clock = formatter.format(now)
+        val locale = Locale.getDefault()
+        val localDay = (nowMs + java.util.TimeZone.getDefault().getOffset(nowMs)) / 86_400_000L
+        if (locale != cachedDateLocale || localDay != cachedDateDay) {
+            if (locale != cachedDateLocale) {
+                cachedDatePattern =
+                    android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
+                cachedDateLocale = locale
+            }
+            date = android.text.format.DateFormat.format(cachedDatePattern, now).toString()
+            cachedDateDay = localDay
+        }
+    }
+
     fun refresh(): HardwareStatus {
-        val now = Date()
-        clock = android.text.format.DateFormat.getTimeFormat(context).format(now)
-        val pattern =
-            android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEMMMd")
-        date = android.text.format.DateFormat.format(pattern, now).toString()
-        status = monitor.refresh()
-        defaultNetwork = connectivity.activeNetwork
-        setConnection(NetworkStatus.from(connectivity.getNetworkCapabilities(defaultNetwork)))
+        refreshClock()
         return status
     }
 

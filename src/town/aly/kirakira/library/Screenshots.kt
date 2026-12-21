@@ -33,6 +33,7 @@ object Screenshots {
     )
 
     internal fun parseVariant(stem: String): VariantMatch? {
+        if (stem.isEmpty() || !stem.last().isDigit()) return null
         TIMESTAMP_VARIANT.matchEntire(stem)?.let { m ->
             val base = m.groupValues[1]
             if (base.isNotEmpty()) {
@@ -50,8 +51,29 @@ object Screenshots {
         return null
     }
 
-    internal fun normalizeKey(text: String): String =
-        Normalizer.normalize(text.replace('\\', '/'), Normalizer.Form.NFC).lowercase(Locale.ROOT)
+    internal fun normalizeKey(text: String): String {
+        var needsTransform = false
+        for (i in text.indices) {
+            val c = text[i]
+            if (c.code >= 0x80) {
+                return Normalizer.normalize(text.replace('\\', '/'), Normalizer.Form.NFC)
+                    .lowercase(Locale.ROOT)
+            }
+            if (c == '\\' || c in 'A'..'Z') needsTransform = true
+        }
+        if (!needsTransform) return text
+        val chars = CharArray(text.length)
+        for (i in text.indices) {
+            val c = text[i]
+            chars[i] =
+                when {
+                    c == '\\' -> '/'
+                    c in 'A'..'Z' -> (c.code + 32).toChar()
+                    else -> c
+                }
+        }
+        return String(chars)
+    }
 
     internal fun hasImageExtension(name: String): Boolean {
         val dot = name.lastIndexOf('.')
@@ -89,6 +111,7 @@ object Screenshots {
         val sortRank: Long,
         val sourceOrder: Int,
         val flatStemKey: String,
+        val normalizedName: String = normalizeKey(file.name),
     )
 
     private val SHOT_COMPARATOR =
@@ -96,7 +119,7 @@ object Screenshots {
             { it.sourceOrder },
             { it.isVariant },
             { it.sortRank },
-            { normalizeKey(it.file.name) },
+            { it.normalizedName },
         )
 
     /** Per-system index over ES-DE and Cocoon screenshot/titlescreen directories. */

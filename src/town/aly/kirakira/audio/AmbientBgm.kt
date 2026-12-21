@@ -139,9 +139,11 @@ object AmbientBgm {
             } else {
                 leaf
             }
-        val collapsed = stem.replace(Regex("\\s+"), " ").trim()
+        val collapsed = stem.replace(WHITESPACE, " ").trim()
         return collapsed.take(MAX_LABEL_CHARS)
     }
+
+    private val WHITESPACE = Regex("\\s+")
 
     internal fun isValidBackupString(key: String, value: String): Boolean {
         if (value.any { it.code < 0x20 || it.code == 0x7f }) return false
@@ -410,13 +412,20 @@ object AmbientBgm {
                 immediateRelease = false,
             )
         }
-        val blockedByFocus =
-            inputs.focusState == FocusState.LOST || inputs.focusState == FocusState.LOST_TRANSIENT
         if (
             !inputs.ringerNormal ||
                 inputs.externalMusicActive ||
-                blockedByFocus
+                inputs.focusState == FocusState.LOST
         ) {
+            return PlaybackTarget(
+                shouldPlay = false,
+                targetVolume = 0f,
+                fadeMs = FADE_OUT_MS,
+                releaseWhenSilent = true,
+                immediateRelease = false,
+            )
+        }
+        if (inputs.focusState == FocusState.LOST_TRANSIENT) {
             return PlaybackTarget(
                 shouldPlay = false,
                 targetVolume = 0f,

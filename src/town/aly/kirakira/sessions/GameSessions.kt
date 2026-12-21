@@ -520,7 +520,10 @@ internal class GameSessions(private val home: Home) {
         if (eligible.isEmpty()) return emptyList()
         val taskPackages = eligible.mapTo(HashSet()) { it.packageName }
         val alive = ShizukuBridge.queryRunningPackages(taskPackages) ?: return emptyList()
-        val candidatesByPackage = buildExternalCandidates(library, taskPackages)
+        if (alive.isEmpty()) return emptyList()
+        val gamePackages = alive.filterTo(HashSet()) { it in library.supportedGamePackages }
+        val candidatesByPackage =
+            if (gamePackages.isEmpty()) emptyMap() else buildExternalCandidates(library, gamePackages)
         val tasksByPackage = LinkedHashMap<String, MutableList<SystemTracking.TaskSnapshot>>()
         for (task in eligible) {
             if (task.packageName !in alive) continue

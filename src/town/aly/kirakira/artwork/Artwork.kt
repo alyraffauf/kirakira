@@ -312,6 +312,27 @@ class Artwork(
                         ?.takeIf { it != primary }
                         ?.let { ImageFiles.decode(it, maxDecode, false) }
 
+            // Fast pre-blurred soft backdrop for SessionPreview (replaces full-screen GPU RenderEffect).
+            internal fun blurBackdrop(source: Bitmap): Bitmap {
+                val maxSide = 200
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height).coerceAtLeast(1))
+                val w = maxOf(1, Math.round(source.width * scale))
+                val h = maxOf(1, Math.round(source.height * scale))
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = Canvas(out)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                c.drawBitmap(source, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), p)
+                val pixels = IntArray(w * h)
+                val tmp = IntArray(w * h)
+                out.getPixels(pixels, 0, w, 0, 0, w, h)
+                boxBlur(pixels, tmp, w, h, 6)
+                boxBlur(pixels, tmp, w, h, 6)
+                out.setPixels(pixels, 0, w, 0, 0, w, h)
+                out.setHasAlpha(false)
+                out.prepareToDraw()
+                return out
+            }
+
             // Fast 32 KB pre-blurred ambient wash that feathers cleanly to transparent at the
             // top overlay boundary so the status bar surface never needs a redraw.
             private fun ambientWash(file: File?, palette: Palette): Bitmap? {
@@ -1095,16 +1116,33 @@ class Artwork(
         clearScratchPool()
         recyclePaper(wallpaper)
         wallpaper = null
+        val staleBitmaps = ArrayList<Bitmap>(4)
+        litGlass?.let(staleBitmaps::add)
+        halo?.let(staleBitmaps::add)
         litGlass = null
         halo = null
         if (!keepCompanion || !palette.dark) {
+            field?.let(staleBitmaps::add)
+            glass?.let(staleBitmaps::add)
             field = null
             fieldSlot = null
             glass = null
         }
         releaseScenes()
         squareWaiters.clear()
-        if (!keepCompanion) icons.clear()
+        val clearedIcons = if (!keepCompanion) icons.clear() else emptyList()
+        if (staleBitmaps.isNotEmpty() || clearedIcons.isNotEmpty()) {
+            // Wait past in-flight HWUI RenderThread frames before recycling cleared bitmaps.
+            main.postDelayed(
+                {
+                    for (bmp in staleBitmaps) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                    }
+                    for (icon in clearedIcons) icon.recycle()
+                },
+                96L,
+            )
+        }
     }
 
     private fun changed() {
@@ -1467,8 +1505,8 @@ class Artwork(
             }
         }
 
-        internal fun appIcon(context: Context, packageName: String): Bitmap? =
-            loadHighResAppIcon(context, null, packageName, 320)
+        internal fun appIcon(context: Context, packageName: String, sizePx: Int = 320): Bitmap? =
+            loadHighResAppIcon(context, null, packageName, sizePx)
 
         fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
             ImageFiles.decode(item.cover, max, lowRam)

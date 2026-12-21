@@ -149,8 +149,9 @@ internal class TileCache<Icon : Any>(
         schedule()
     }
 
-    fun clear() {
+    fun clear(): List<Icon> {
         generation++
+        val removed = ArrayList(icons.values)
         visible.clear()
         trayEntries.clear()
         squareDemand.clear()
@@ -158,6 +159,7 @@ internal class TileCache<Icon : Any>(
         beginRequests()
         icons.clear()
         budget = 0
+        return removed
     }
 
     /** Drop off-screen prefetched icons under memory pressure while retaining the visible set. */

@@ -931,7 +931,14 @@ internal class SoundscapeController(
         val wavFile = File(bgmDir, "${theme.name.lowercase(java.util.Locale.ROOT)}.wav")
         return try {
             if (!wavFile.isFile || wavFile.length() <= SoundSynth.WAV_HEADER_BYTES) {
-                writeAtomic(wavFile, SoundSynth.synthesizeThemeBgm(theme))
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                try {
+                    // Abort synthesis if the user already stepped to a different preview theme.
+                    if (desiredTheme != theme) return null
+                    writeAtomic(wavFile) { out -> SoundSynth.writeThemeBgmWav(theme, out) }
+                } finally {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                }
             }
             ResolvedTrack(key = "theme:${theme.name}", file = wavFile, isCustom = false)
         } catch (e: Exception) {

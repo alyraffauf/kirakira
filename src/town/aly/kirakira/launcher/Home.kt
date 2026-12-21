@@ -765,6 +765,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         if (!browser.loaded()) return
         val packages = libraryChanges.drain()
         if (packages.isEmpty()) return
+        Players.invalidateAvailabilityCache()
         games.refreshShizukuStatus()
         refreshingApps = true
         val library = browser.library
@@ -819,6 +820,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return
         }
         val coveredPackages = libraryChanges.drain()
+        Players.invalidateAvailabilityCache()
         reading = true
         pages.statusChanged(Page.LIBRARY)
         rescanPending = false
@@ -1429,7 +1431,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     internal fun quickJumpStep(delta: Int) {
         if (!QuickJump.isAvailable(browser)) return
-        val index = QuickJumpIndex.build(browser.items)
+        val index = QuickJump.indexFor(browser)
         val result = index.stepFromItem(browser.selected(), delta)
         if (result == null) {
             soundBump()
@@ -1440,7 +1442,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     internal fun quickJumpToBucket(bucket: Int) {
         if (!QuickJump.isAvailable(browser)) return
-        val index = QuickJumpIndex.build(browser.items)
+        val index = QuickJump.indexFor(browser)
         val result = index.jumpToBucket(bucket)
         if (result == null) {
             soundBump()

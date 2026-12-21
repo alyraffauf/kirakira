@@ -1,5 +1,7 @@
 package town.aly.kirakira
 
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -116,6 +118,13 @@ object SoundSynth {
 
     fun synthesizeThemeBgm(theme: Palette.Theme): ByteArray {
         val frames = BGM_SAMPLE_RATE * BGM_DURATION_SEC
+        val out = ByteArrayOutputStream(WAV_HEADER_BYTES + frames * 4)
+        writeThemeBgmWav(theme, out)
+        return out.toByteArray()
+    }
+
+    fun writeThemeBgmWav(theme: Palette.Theme, out: OutputStream) {
+        val frames = BGM_SAMPLE_RATE * BGM_DURATION_SEC
         val left = FloatArray(frames)
         val right = FloatArray(frames)
         val spec = themeScore(theme)
@@ -159,7 +168,7 @@ object SoundSynth {
         }
 
         normalizeStereo(left, right, ceiling = 0.28f)
-        return encodeStereoWav(left, right, BGM_SAMPLE_RATE)
+        writeStereoWav(left, right, BGM_SAMPLE_RATE, out)
     }
 
     private class BellNote(val timeSec: Double, val midi: Int, val amp: Float, val pan: Float)
@@ -401,24 +410,79 @@ object SoundSynth {
         val stepL = TWO_PI * (freqHz - 0.18) / BGM_SAMPLE_RATE
         val stepR = TWO_PI * (freqHz + 0.18) / BGM_SAMPLE_RATE
         val step2 = TWO_PI * (freqHz * 2.0) / BGM_SAMPLE_RATE
-        var pL = 0.0
-        var pR = 0.0
-        var p2 = 0.0
+        val csL = cos(stepL)
+        val snL = sin(stepL)
+        val csR = cos(stepR)
+        val snR = sin(stepR)
+        val cs2 = cos(step2)
+        val sn2 = sin(step2)
+        var sL = 0.0
+        var cL = 1.0
+        var sR = 0.0
+        var cR = 1.0
+        var s2 = 0.0
+        var c2 = 1.0
+
+        val attStep = PI / attackFrames
+        val csAtt = cos(attStep)
+        val snAtt = sin(attStep)
+        var cAtt = 1.0
+        var sAtt = 0.0
+
+        val relStep = PI / releaseSpan
+        val csRel = cos(relStep)
+        val snRel = sin(relStep)
+        var cRel = 1.0
+        var sRel = 0.0
+
+        var idx = Math.floorMod(startFrame, loopFrames)
         for (k in 0 until grainFrames) {
+            if ((k and 4095) == 0 && k > 0) {
+                val pL = stepL * k
+                sL = sin(pL)
+                cL = cos(pL)
+                val pR = stepR * k
+                sR = sin(pR)
+                cR = cos(pR)
+                val p2 = step2 * k
+                s2 = sin(p2)
+                c2 = cos(p2)
+            }
             val env =
                 when {
-                    k < attackFrames -> 0.5 * (1.0 - cos(PI * k.toDouble() / attackFrames))
-                    k >= releaseStart ->
-                        0.5 * (1.0 + cos(PI * (k - releaseStart).toDouble() / releaseSpan))
-                    else -> 1.0
-                }.toFloat()
-            val over = (sin(p2) * overtoneMix).toFloat()
-            val idx = Math.floorMod(startFrame + k, loopFrames)
-            left[idx] += ((sin(pL).toFloat() + over) * env * gainL)
-            right[idx] += ((sin(pR).toFloat() + over) * env * gainR)
-            pL += stepL
-            pR += stepR
-            p2 += step2
+                    k < attackFrames -> {
+                        val value = (0.5 * (1.0 - cAtt)).toFloat()
+                        val nextC = cAtt * csAtt - sAtt * snAtt
+                        val nextS = sAtt * csAtt + cAtt * snAtt
+                        cAtt = nextC
+                        sAtt = nextS
+                        value
+                    }
+                    k >= releaseStart -> {
+                        val value = (0.5 * (1.0 + cRel)).toFloat()
+                        val nextC = cRel * csRel - sRel * snRel
+                        val nextS = sRel * csRel + cRel * snRel
+                        cRel = nextC
+                        sRel = nextS
+                        value
+                    }
+                    else -> 1.0f
+                }
+            val over = (s2 * overtoneMix).toFloat()
+            left[idx] += ((sL.toFloat() + over) * env * gainL)
+            right[idx] += ((sR.toFloat() + over) * env * gainR)
+
+            val nextSL = sL * csL + cL * snL
+            cL = cL * csL - sL * snL
+            sL = nextSL
+            val nextSR = sR * csR + cR * snR
+            cR = cR * csR - sR * snR
+            sR = nextSR
+            val nextS2 = s2 * cs2 + c2 * sn2
+            c2 = c2 * cs2 - s2 * sn2
+            s2 = nextS2
+            idx++
+            if (idx == loopFrames) idx = 0
         }
     }
 
@@ -440,29 +504,71 @@ object SoundSynth {
         val gainL = amp * (0.5f * (1f - pan)).coerceIn(0.12f, 0.88f)
         val gainR = amp * (0.5f * (1f + pan)).coerceIn(0.12f, 0.88f)
         val step1 = TWO_PI * freqHz / BGM_SAMPLE_RATE
-        val step2 = step1 * 2.0
-        val step3 = step1 * 3.0
-        var p1 = 0.0
-        var p2 = 0.0
-        var p3 = 0.0
+        val cs1 = cos(step1)
+        val sn1 = sin(step1)
+        var s1 = 0.0
+        var c1 = 1.0
+
+        val decay1 = exp(-1.0 / (BGM_SAMPLE_RATE * 0.82))
+        val decay2 = exp(-1.0 / (BGM_SAMPLE_RATE * 0.32))
+        val decay3 = exp(-1.0 / (BGM_SAMPLE_RATE * 0.14))
+        var env1 = 1.0
+        var env2 = overtoneMix.toDouble()
+        var env3 = (overtoneMix * 0.35f).toDouble()
+
+        val attStep = PI / attackFrames
+        val csAtt = cos(attStep)
+        val snAtt = sin(attStep)
+        var cAtt = 1.0
+        var sAtt = 0.0
+
+        val tailStart = (grainFrames - tailFrames).coerceAtLeast(0)
+        val tailStep = PI / tailFrames
+        val csTail = cos(tailStep)
+        val snTail = sin(tailStep)
+        val initialTailAngle = PI * (grainFrames - 1 - tailStart).toDouble() / tailFrames
+        var cTail = cos(initialTailAngle)
+        var sTail = sin(initialTailAngle)
+
+        var idx = Math.floorMod(startFrame, loopFrames)
         for (k in 0 until grainFrames) {
-            val tSec = k.toDouble() / BGM_SAMPLE_RATE
+            if ((k and 4095) == 0 && k > 0) {
+                val p1 = step1 * k
+                s1 = sin(p1)
+                c1 = cos(p1)
+            }
             val attack =
-                if (k < attackFrames) 0.5 * (1.0 - cos(PI * k.toDouble() / attackFrames)) else 1.0
-            val remain = grainFrames - 1 - k
+                if (k < attackFrames) {
+                    val value = 0.5 * (1.0 - cAtt)
+                    val nextC = cAtt * csAtt - sAtt * snAtt
+                    val nextS = sAtt * csAtt + cAtt * snAtt
+                    cAtt = nextC
+                    sAtt = nextS
+                    value
+                } else 1.0
             val release =
-                if (remain < tailFrames) 0.5 * (1.0 - cos(PI * remain.toDouble() / tailFrames))
-                else 1.0
-            val fundamental = sin(p1) * exp(-tSec / 0.82)
-            val second = sin(p2) * exp(-tSec / 0.32) * overtoneMix
-            val third = sin(p3) * exp(-tSec / 0.14) * (overtoneMix * 0.35f)
-            val sample = ((fundamental + second + third) * attack * release).toFloat()
-            val idx = Math.floorMod(startFrame + k, loopFrames)
+                if (k >= tailStart) {
+                    val value = 0.5 * (1.0 - cTail)
+                    val nextC = cTail * csTail + sTail * snTail
+                    val nextS = sTail * csTail - cTail * snTail
+                    cTail = nextC
+                    sTail = nextS
+                    value
+                } else 1.0
+            val s2 = 2.0 * s1 * c1
+            val s3 = s1 * (3.0 - 4.0 * s1 * s1)
+            val sample = ((s1 * env1 + s2 * env2 + s3 * env3) * attack * release).toFloat()
             left[idx] += sample * gainL
             right[idx] += sample * gainR
-            p1 += step1
-            p2 += step2
-            p3 += step3
+
+            val nextS1 = s1 * cs1 + c1 * sn1
+            c1 = c1 * cs1 - s1 * sn1
+            s1 = nextS1
+            env1 *= decay1
+            env2 *= decay2
+            env3 *= decay3
+            idx++
+            if (idx == loopFrames) idx = 0
         }
     }
 
@@ -527,21 +633,38 @@ object SoundSynth {
         return out
     }
 
-    internal fun encodeStereoWav(left: FloatArray, right: FloatArray, sampleRate: Int): ByteArray {
+    internal fun writeStereoWav(
+        left: FloatArray,
+        right: FloatArray,
+        sampleRate: Int,
+        out: OutputStream,
+    ) {
         require(left.size == right.size) { "Stereo channels must have equal frame counts" }
         val dataBytes = left.size * 4
-        val out = ByteArray(WAV_HEADER_BYTES + dataBytes)
-        writeWavHeader(out, channels = 2, sampleRate = sampleRate, dataBytes = dataBytes)
-        var offset = WAV_HEADER_BYTES
+        val header = ByteArray(WAV_HEADER_BYTES)
+        writeWavHeader(header, channels = 2, sampleRate = sampleRate, dataBytes = dataBytes)
+        out.write(header)
+        val chunk = ByteArray(8192)
+        var offset = 0
         for (i in left.indices) {
             val l = (left[i].coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32767, 32767)
             val r = (right[i].coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32767, 32767)
-            out[offset++] = (l and 0xff).toByte()
-            out[offset++] = ((l shr 8) and 0xff).toByte()
-            out[offset++] = (r and 0xff).toByte()
-            out[offset++] = ((r shr 8) and 0xff).toByte()
+            chunk[offset++] = (l and 0xff).toByte()
+            chunk[offset++] = ((l shr 8) and 0xff).toByte()
+            chunk[offset++] = (r and 0xff).toByte()
+            chunk[offset++] = ((r shr 8) and 0xff).toByte()
+            if (offset == chunk.size) {
+                out.write(chunk, 0, offset)
+                offset = 0
+            }
         }
-        return out
+        if (offset > 0) out.write(chunk, 0, offset)
+    }
+
+    internal fun encodeStereoWav(left: FloatArray, right: FloatArray, sampleRate: Int): ByteArray {
+        val out = ByteArrayOutputStream(WAV_HEADER_BYTES + left.size * 4)
+        writeStereoWav(left, right, sampleRate, out)
+        return out.toByteArray()
     }
 
     private fun writeWavHeader(out: ByteArray, channels: Int, sampleRate: Int, dataBytes: Int) {

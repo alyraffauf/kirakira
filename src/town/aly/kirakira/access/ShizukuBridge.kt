@@ -286,6 +286,9 @@ object ShizukuBridge {
                 try {
                     BuiltInBridge.bind(appContext)
                 } catch (_: Throwable) {}
+                if (!pingBinder()) {
+                    tryInitSui(appContext.packageName)
+                }
                 val before = cachedStatusValue
                 val beforeProvider = activeProviderValue
                 val installed = isShizukuInstalled(appContext)

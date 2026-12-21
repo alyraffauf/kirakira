@@ -125,6 +125,11 @@ object ConsoleControlsTest {
         check(LibraryFilter.isMultiplayer("1-4"))
         check(LibraryFilter.isMultiplayer("2+"))
         check(LibraryFilter.isMultiplayer("1-2 (co-op)"))
+        check(LibraryFilter.genreTokens("Action, action / RPG ; Adventure") == listOf("Action", "RPG", "Adventure"))
+        check(Browser.foldSearch("already-lower") == "already-lower")
+        check(Browser.foldSearch("PokéMON Édition") == "pokemon edition")
+        check(QuickJump.bucketIndex("Édition Spéciale") == 5)
+        check(QuickJump.bucketIndex("  ...99 Luftballons") == 0)
 
         val library = Library()
         library.systems.add(Entry(Fixtures.ADVANCE.folder, Fixtures.ADVANCE.title, Fixtures.ADVANCE))

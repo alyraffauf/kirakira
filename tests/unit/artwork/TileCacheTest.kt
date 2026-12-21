@@ -374,6 +374,11 @@ object TileCacheTest {
                 burst.count { tiles[it] != null } +
                 burst2.count { tiles[it] != null } <= budget
         )
+        // Clear returns all cached icons so callers can recycle native bitmaps on stopHome().
+        val cleared = tiles.clear()
+        check(cleared.isNotEmpty() && tiles[all.first()] == null) {
+            "clear() must return previously cached icons for deferred recycle"
+        }
     }
 
     @JvmStatic

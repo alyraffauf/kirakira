@@ -488,12 +488,20 @@ object Players {
         }
     }
 
+    private val availabilityCache = java.util.concurrent.ConcurrentHashMap<ComponentName, Boolean>()
+
+    internal fun invalidateAvailabilityCache() {
+        availabilityCache.clear()
+    }
+
     private fun available(pm: PackageManager, target: ComponentName): Boolean =
-        try {
-            val activity = pm.getActivityInfo(target, PackageManager.ComponentInfoFlags.of(0))
-            activity.exported && activity.enabled
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
+        availabilityCache.computeIfAbsent(target) { component ->
+            try {
+                val activity = pm.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
+                activity.exported && activity.enabled
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
         }
 
     internal fun readShortcut(file: File): String {

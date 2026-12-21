@@ -25,6 +25,7 @@ internal fun writeAtomic(target: File, encode: (FileOutputStream) -> Unit) {
     }
     // Keep the account prefix for badge cleanup, leaving room for a unique suffix on long ROM names.
     val tmp = File.createTempFile("${target.name.take(32)}.tmp-", ".tmp", parent)
+    var moved = false
     try {
         FileOutputStream(tmp).use(encode)
         try {
@@ -34,15 +35,17 @@ internal fun writeAtomic(target: File, encode: (FileOutputStream) -> Unit) {
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
             )
+            moved = true
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(
                 tmp.toPath(),
                 target.toPath(),
                 StandardCopyOption.REPLACE_EXISTING,
             )
+            moved = true
         }
     } finally {
-        if (tmp.exists()) {
+        if (!moved && tmp.exists()) {
             tmp.delete()
         }
     }

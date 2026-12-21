@@ -6,7 +6,6 @@ import android.widget.FrameLayout
 import android.widget.SeekBar
 import kotlin.math.roundToInt
 import android.graphics.Paint.Align.*
-import android.os.BatteryManager
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.*
@@ -50,11 +49,15 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private var pulling = false
     private var wasOpen = false
     private var holdCued = false
-    private val batteryManager: BatteryManager? =
-        activity.getSystemService(BatteryManager::class.java)
     private var statusText = ""
     private var statusMinute = Long.MIN_VALUE
-    private var statusAt = Long.MIN_VALUE
+    private var cachedTimeFormat: java.text.DateFormat? = null
+    private var cachedScore: Achievements.Score? = null
+    private val staticLayer = RenderNode("companion-static")
+    private var staticDirty = true
+    private var staticStatsLeft = 0f
+    private var staticStatsY = 0f
+    private var timerOnlyTick = false
     private val hideSlider: Runnable = Runnable {
         slider = false
         controlsChanged()
@@ -118,6 +121,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         draw = Studio(activity)
         tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, 1280f, panel.height, colors)
         drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
+        cachedScore = home.achievements.score(item)
         drawerY = Slide(drawerHeight)
         updateShade()
         access = CanvasAccess(this, panel.width, panel.height, ::describe, panel.inset)
@@ -214,6 +218,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         extra = next.extraHeight
         tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, 1280f, panel.height, colors)
         drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
+        cachedScore = home.achievements.score(item)
         drawerY.resize(drawerHeight, atEnd = wasClosed)
         drawer?.resize(extra)
         updateShade()
@@ -255,34 +260,43 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
 
     internal fun invalidateStatus() {
         statusMinute = Long.MIN_VALUE
-        statusAt = Long.MIN_VALUE
+        cachedTimeFormat = null
+        staticDirty = true
+    }
+
+    internal fun tickTimer() {
+        if (activity.sleeping() || quickOpen || infoOpen || badgesOpen || drawer != null || slider) {
+            return
+        }
+        val minute = System.currentTimeMillis() / 60_000L
+        if (minute != statusMinute) {
+            staticDirty = true
+        }
+        timerOnlyTick = true
+        super.invalidate()
+        timerOnlyTick = false
+    }
+
+    override fun invalidate() {
+        if (!timerOnlyTick) {
+            staticDirty = true
+        }
+        super.invalidate()
     }
 
     private fun statusTime(): String {
         val wall = System.currentTimeMillis()
         val minute = wall / 60_000L
-        val now = SystemClock.uptimeMillis()
-        if (minute == statusMinute && statusAt != Long.MIN_VALUE && now - statusAt < 30_000L) {
+        if (minute == statusMinute && statusText.isNotEmpty()) {
             return statusText
         }
         statusMinute = minute
-        statusAt = now
-        statusText = DateFormat.getTimeFormat(context).format(Date(wall))
+        val formatter = cachedTimeFormat ?: DateFormat.getTimeFormat(context).also { cachedTimeFormat = it }
+        statusText = formatter.format(Date(wall))
         return statusText
     }
 
-    private fun currentHardware(): HardwareStatus {
-        val hw = activity.hardwareStatus
-        if (hw.hasBattery) return hw
-        val level =
-            try {
-                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-                    ?: HardwareStatus.UNKNOWN_BATTERY
-            } catch (_: RuntimeException) {
-                HardwareStatus.UNKNOWN_BATTERY
-            }
-        return if (level in 0..100) hw.copy(battery = level) else hw
-    }
+    private fun currentHardware(): HardwareStatus = activity.hardwareStatus
 
     private fun statusLabel(hw: HardwareStatus): String =
         formatStatus(statusTime(), hw.battery)
@@ -293,8 +307,10 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         access.hover(event) || super.dispatchHoverEvent(event)
 
     fun controlsChanged() {
+        cachedScore = home.achievements.score(item)
         if (home.browser.hasShortcuts() != lastHadShortcuts) {
             drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
+        cachedScore = home.achievements.score(item)
             updateShade()
         }
         syncBrightness()
@@ -476,31 +492,70 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             draw.fit(c, item.title, 153f, 79f, 44f, 926f, colors.ink, LEFT)
             draw.glyph(c, "x-bold", 1180f, 64f, 54f, colors.muted)
         } else {
-            if (drawer == null || drawerY.position > 0) {
-                if (item.rom != null && banner != null) {
-                    game(c)
-                } else {
-                    app(c)
+            val useStaticLayer =
+                c.isHardwareAccelerated &&
+                    drawer == null &&
+                    !slider &&
+                    width > 0 &&
+                    height > 0
+            if (useStaticLayer) {
+                if (staticDirty || !staticLayer.hasDisplayList()) {
+                    staticLayer.setPosition(0, 0, width, height)
+                    val rec = staticLayer.beginRecording(width, height)
+                    rec.scale(panel.scale, panel.scale)
+                    rec.translate(panel.inset, 0f)
+                    if (item.rom == null || banner == null) {
+                        draw.bitmap(rec, field, -panel.inset, 0f, 1280f + panel.inset, panel.height, true)
+                    }
+                    if (item.rom != null && banner != null) {
+                        val (sl, sy) = gameStatic(rec)
+                        staticStatsLeft = sl
+                        staticStatsY = sy
+                    } else {
+                        val (sl, sy) = appStatic(rec)
+                        staticStatsLeft = sl
+                        staticStatsY = sy
+                    }
+                    header(rec)
+                    if (home.browser.hasShortcuts()) {
+                        tray.render(rec, 1f, -1, glass)
+                    }
+                    staticLayer.endRecording()
+                    staticDirty = false
                 }
-                header(c)
-            }
-            if (drawer != null) {
-                c.save()
-                c.translate(0f, drawerY.position)
-                c.drawRect(
-                    panelLeft(panel),
-                    0f,
-                    panelRight(panel),
-                    panel.height,
-                    draw.fill(colors.canvas),
-                )
-                draw.bitmap(c, field, panelLeft(panel), 0f, panelRight(panel), panel.height, true)
-                c.clipRect(panelLeft(panel), 0f, panelRight(panel), drawerHeight - drawerY.position)
-                drawer?.render(c)
                 c.restore()
-            }
-            if (home.browser.hasShortcuts()) {
-                tray.render(c, 1f, -1, glass)
+                c.drawRenderNode(staticLayer)
+                c.save()
+                c.scale(panel.scale, panel.scale)
+                c.translate(panel.inset, 0f)
+                stats(c, staticStatsLeft, staticStatsY)
+            } else {
+                if (drawer == null || drawerY.position > 0) {
+                    if (item.rom != null && banner != null) {
+                        game(c)
+                    } else {
+                        app(c)
+                    }
+                    header(c)
+                }
+                if (drawer != null) {
+                    c.save()
+                    c.translate(0f, drawerY.position)
+                    c.drawRect(
+                        panelLeft(panel),
+                        0f,
+                        panelRight(panel),
+                        panel.height,
+                        draw.fill(colors.canvas),
+                    )
+                    draw.bitmap(c, field, panelLeft(panel), 0f, panelRight(panel), panel.height, true)
+                    c.clipRect(panelLeft(panel), 0f, panelRight(panel), drawerHeight - drawerY.position)
+                    drawer?.render(c)
+                    c.restore()
+                }
+                if (home.browser.hasShortcuts()) {
+                    tray.render(c, 1f, -1, glass)
+                }
             }
         }
         c.restore()
@@ -618,7 +673,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         draw.edge(c, l, t, r, b, radius, colors.color(0xdfffffff.toInt(), 0x3effffff), 2f)
     }
 
-    private fun game(c: Canvas) {
+    private fun gameStatic(c: Canvas): Pair<Float, Float> {
         val shift = heroShift()
         val bannerBottom = 774f + extra + shift
         c.save()
@@ -654,20 +709,30 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
             LEFT,
         )
         draw.fit(c, item.title, left, 662f + extra + shift, 61f, 1210 - left, colors.ink, LEFT)
-        stats(c, left, 725f + extra + shift)
+        return left to (725f + extra + shift)
     }
 
-    private fun app(c: Canvas) {
+    private fun game(c: Canvas) {
+        val (left, y) = gameStatic(c)
+        stats(c, left, y)
+    }
+
+    private fun appStatic(c: Canvas): Pair<Float, Float> {
         val shift = heroShift()
         draw.icon(c, home.art, item, glass, colors, 640f, 389f + extra / 2 + shift * .45f, 143f)
         draw.fit(c, item.title, 640f, 632f + extra + shift * .65f, 66f, 1110f, colors.ink, CENTER)
-        stats(c, 0f, 712f + extra + shift * .65f)
+        return 0f to (712f + extra + shift * .65f)
+    }
+
+    private fun app(c: Canvas) {
+        val (left, y) = appStatic(c)
+        stats(c, left, y)
     }
 
     private fun stats(c: Canvas, left: Float, y: Float) {
         var x = left
         val time = PlaySession.elapsed(SystemClock.uptimeMillis() - activity.started)
-        val score = home.achievements.score(item)
+        val score = cachedScore
         val width = 58 + draw.measure(time, 37f, draw.bold)
         val space = maxOf(255f, width + 42)
         if (x == 0f) {

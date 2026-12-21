@@ -35,11 +35,13 @@ class Entry {
     var manual: File? = null
     var video: File? = null
         private set
-    private val mutablePreviews = ArrayList<File>(4)
-    val previews: List<File> get() = mutablePreviews
-    private val mutablePreviewFallbacks = ArrayList<File?>(4)
-    val previewFallbacks: List<File?> get() = mutablePreviewFallbacks
+    private var mutablePreviews: ArrayList<File>? = null
+    val previews: List<File> get() = mutablePreviews ?: emptyList()
+    private var mutablePreviewFallbacks: ArrayList<File?>? = null
+    val previewFallbacks: List<File?> get() = mutablePreviewFallbacks ?: emptyList()
     val screenshots: MutableList<File> = ArrayList()
+    internal var romSize: Long = -1L
+    internal var romLastModified: Long = -1L
     var favorite = false
     var hideLogo = false
         private set
@@ -113,15 +115,18 @@ class Entry {
         originalHero = fallback
         ambient = wash
         originalAmbient = originalWash
-        mutablePreviews.clear()
-        mutablePreviewFallbacks.clear()
+        mutablePreviews?.clear()
+        mutablePreviewFallbacks?.clear()
     }
 
     fun hasPreview(file: File) = file == hero || file in previews
 
     fun addPreview(file: File, fallback: File?) {
-        mutablePreviews.add(file)
-        mutablePreviewFallbacks.add(fallback)
+        val list = mutablePreviews ?: ArrayList<File>(4).also { mutablePreviews = it }
+        val fallbacks =
+            mutablePreviewFallbacks ?: ArrayList<File?>(4).also { mutablePreviewFallbacks = it }
+        list.add(file)
+        fallbacks.add(fallback)
     }
 
     fun previewAt(index: Int) = previews[index]
@@ -169,16 +174,32 @@ class Entry {
         originalsCaptured = true
     }
 
+    internal fun resolvedRomSize(): Long {
+        if (romSize >= 0L) return romSize
+        val file = rom ?: return -1L
+        return file.length().also { romSize = it }
+    }
+
+    internal fun resolvedRomLastModified(): Long {
+        if (romLastModified >= 0L) return romLastModified
+        val file = rom ?: return -1L
+        return file.lastModified().also { romLastModified = it }
+    }
+
     constructor(
         system: Platform,
         rom: File,
         metadata: Map<String, String>,
         relativePath: String = rom.name,
         rootPlayer: String? = null,
+        romSize: Long = -1L,
+        romLastModified: Long = -1L,
     ) {
         this.rom = rom
         this.rootPlayer = rootPlayer
         this.system = system
+        this.romSize = romSize
+        this.romLastModified = romLastModified
         curatedMetadata = metadata
         this.metadata = metadata
         key = system.folder + "/" + relativePath

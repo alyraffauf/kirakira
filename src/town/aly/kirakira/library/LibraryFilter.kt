@@ -50,8 +50,6 @@ internal data class SearchFilter(
 
 /** Fast, accent-insensitive search & filter-chip engine for the library. */
 internal object LibraryFilter {
-    private val GENRE_SPLIT = Regex("[,/;]+")
-    private val NUMBER_PATTERN = Regex("\\d+")
 
     data class IndexedEntry(
         val entry: Entry,
@@ -93,11 +91,18 @@ internal object LibraryFilter {
             ): SearchIndex {
                 val all = ArrayList<IndexedEntry>(library.games.size + library.apps.size + 8)
                 for (game in library.games) {
+                    val tokens = genreTokens(game.field("genre"))
+                    val foldedGenres =
+                        when (tokens.size) {
+                            0 -> emptySet()
+                            1 -> java.util.Collections.singleton(Browser.foldSearch(tokens[0]))
+                            else -> tokens.mapTo(HashSet(tokens.size * 2)) { Browser.foldSearch(it) }
+                        }
                     all.add(
                         IndexedEntry(
                             entry = game,
                             foldedTitle = Browser.foldSearch(game.title),
-                            foldedGenres = genreTokens(game.field("genre")).mapTo(HashSet()) { Browser.foldSearch(it) },
+                            foldedGenres = foldedGenres,
                             multiplayer = isMultiplayer(game.field("players")),
                             isCustomFolder = false,
                         )
@@ -136,23 +141,69 @@ internal object LibraryFilter {
         entry.rom != null && entry.lastPlayed == 0L && entry.playCount == 0 && entry.playtime == 0L
 
     fun isMultiplayer(playersField: String): Boolean {
-        val raw = playersField.trim()
-        if (raw.isEmpty()) return false
-        var maxPlayers = 0
-        for (match in NUMBER_PATTERN.findAll(raw)) {
-            val value = match.value.toIntOrNull() ?: continue
-            if (value > maxPlayers) maxPlayers = value
+        if (playersField.isEmpty()) return false
+        var current = 0L
+        for (i in playersField.indices) {
+            val ch = playersField[i]
+            if (ch in '0'..'9') {
+                current = current * 10L + (ch - '0')
+                if (current >= 2L) return true
+            } else {
+                current = 0L
+            }
         }
-        return maxPlayers >= 2
+        return false
     }
 
     fun genreTokens(genreField: String): List<String> {
-        val raw = genreField.trim()
-        if (raw.isEmpty()) return emptyList()
-        return GENRE_SPLIT.split(raw)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase(Locale.ROOT) }
+        if (genreField.isEmpty()) return emptyList()
+        var out: ArrayList<String>? = null
+        var seen: HashSet<String>? = null
+        var singleToken: String? = null
+        var singleKey: String? = null
+        var start = 0
+        val len = genreField.length
+        while (start <= len) {
+            var end = start
+            while (end < len) {
+                val ch = genreField[end]
+                if (ch == ',' || ch == '/' || ch == ';') break
+                end++
+            }
+            var trimStart = start
+            var trimEnd = end
+            while (trimStart < trimEnd && genreField[trimStart].isWhitespace()) trimStart++
+            while (trimEnd > trimStart && genreField[trimEnd - 1].isWhitespace()) trimEnd--
+            if (trimEnd > trimStart) {
+                val token = genreField.substring(trimStart, trimEnd)
+                val key = token.lowercase(Locale.ROOT)
+                val existingList = out
+                val existingSeen = seen
+                val firstToken = singleToken
+                val firstKey = singleKey
+                if (firstToken == null && existingList == null) {
+                    singleToken = token
+                    singleKey = key
+                } else if (existingList == null) {
+                    if (key != firstKey && firstToken != null && firstKey != null) {
+                        out =
+                            ArrayList<String>(4).apply {
+                                add(firstToken)
+                                add(token)
+                            }
+                        seen =
+                            HashSet<String>(8).apply {
+                                add(firstKey)
+                                add(key)
+                            }
+                    }
+                } else if (existingSeen != null && existingSeen.add(key)) {
+                    existingList.add(token)
+                }
+            }
+            start = end + 1
+        }
+        return out ?: if (singleToken != null) java.util.Collections.singletonList(singleToken) else emptyList()
     }
 
     fun extractGenres(games: List<Entry>, limit: Int = 32): List<String> {
@@ -209,11 +260,71 @@ internal object LibraryFilter {
         return true
     }
 
+    private val cacheLock = Any()
+    private var cachedGenresLibrary: java.lang.ref.WeakReference<Library>? = null
+    private var cachedGenresGameCount: Int = -1
+    private var cachedGenresList: List<String>? = null
+    private var cachedIndexLibrary: java.lang.ref.WeakReference<Library>? = null
+    private var cachedIndexApps: List<Entry>? = null
+    private var cachedIndexCustomFolders: Map<String, String>? = null
+    private var cachedSearchIndex: SearchIndex? = null
+
+    fun cachedGenres(library: Library, limit: Int = 32): List<String> {
+        synchronized(cacheLock) {
+            val cached = cachedGenresList
+            if (
+                cached != null &&
+                    limit == 32 &&
+                    cachedGenresLibrary?.get() === library &&
+                    cachedGenresGameCount == library.games.size
+            ) {
+                return cached
+            }
+        }
+        val computed = extractGenres(library.games, limit)
+        if (limit == 32) {
+            synchronized(cacheLock) {
+                cachedGenresLibrary = java.lang.ref.WeakReference(library)
+                cachedGenresGameCount = library.games.size
+                cachedGenresList = computed
+            }
+        }
+        return computed
+    }
+
+    fun cachedSearchIndex(
+        library: Library,
+        shelf: Shelf,
+        index: Map<String, Entry>,
+    ): SearchIndex {
+        val customNames =
+            shelf.names.filterKeys { shelf.custom(it) && index.containsKey(it) }
+        synchronized(cacheLock) {
+            val cached = cachedSearchIndex
+            if (
+                cached != null &&
+                    cachedIndexLibrary?.get() === library &&
+                    cachedIndexApps === library.apps &&
+                    cachedIndexCustomFolders == customNames
+            ) {
+                return cached
+            }
+        }
+        val built = SearchIndex.build(library, shelf, index)
+        synchronized(cacheLock) {
+            cachedIndexLibrary = java.lang.ref.WeakReference(library)
+            cachedIndexApps = library.apps
+            cachedIndexCustomFolders = customNames
+            cachedSearchIndex = built
+        }
+        return built
+    }
+
     fun filter(
         library: Library,
         shelf: Shelf,
         index: Map<String, Entry>,
         filter: SearchFilter,
         hasAchievements: (Entry) -> Boolean = { false },
-    ): List<Entry> = SearchIndex.build(library, shelf, index).filter(filter, hasAchievements)
+    ): List<Entry> = cachedSearchIndex(library, shelf, index).filter(filter, hasAchievements)
 }

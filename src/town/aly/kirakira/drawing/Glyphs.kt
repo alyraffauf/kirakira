@@ -70,7 +70,7 @@ class Glyphs(context: Context) {
     companion object {
         private const val PORTRAIT_SHADOW_OFFSET_Y = 2.2f
         private const val PORTRAIT_SHADOW_COLOR = 0x341a2638
-        private const val PORTRAIT_CACHE_BYTES = 6 * 1024 * 1024
+        private const val PORTRAIT_CACHE_BYTES = 3 * 1024 * 1024
 
         internal fun radius(height: Int, top: Int, bottom: Int): Float {
             val extent = maxOf(height / 2 - top, bottom - height / 2)
