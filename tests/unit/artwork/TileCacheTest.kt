@@ -340,23 +340,40 @@ object TileCacheTest {
         decoder.checkLoaded(pageItems)
 
         // Flooding transient requests without completing must cap queued transient entries,
-        // drop the oldest entry, and allow resubscribing/re-requesting that dropped entry cleanly.
+        // drop the oldest entry, and allow resubscribing both before and after stale completion.
         val burst = roms("burst", TileCache.MAX_TRANSIENT_SQUARES + 5)
         var droppedFirst = false
         for (item in burst) {
             if (tiles.requestSquare(item) === burst.first()) droppedFirst = true
         }
         check(droppedFirst) { "Expected overflow to report dropped oldest transient entry" }
-        check(!decoder.finish(burst.first())) { "Dropped transient request should be discarded" }
-        decoder.drain()
-        check(tiles[burst.first()] == null) { "Dropped entry must not remain cached" }
 
-        // Resubscribing after overflow must schedule and complete cleanly.
+        // Re-requesting the dropped entry BEFORE its stale decode finishes must preserve the
+        // renewed request (and needsSquare waiter state) so it completes when scheduled.
         tiles.requestSquare(burst.first())
-        check(burst.first() in decoder.pending) { "Resubscribed dropped entry did not schedule" }
-        check(decoder.finish(burst.first())) { "Resubscribed dropped entry was not accepted" }
-        check(tiles[burst.first()] == burst.first().key)
-        check(all.count { tiles[it] != null } + burst.count { tiles[it] != null } <= budget)
+        check(tiles.needsSquare(burst.first()))
+        check(!decoder.finish(burst.first())) { "Dropped stale decode should be discarded" }
+        check(tiles.needsSquare(burst.first())) { "Stale completion cleared renewed waiter demand" }
+        decoder.drain()
+        check(tiles[burst.first()] == burst.first().key) {
+            "Renewed transient request did not complete after stale finish"
+        }
+
+        // Overflow again and resubscribe AFTER stale completion finishes.
+        val burst2 = roms("burst2", TileCache.MAX_TRANSIENT_SQUARES + 5)
+        for (item in burst2) tiles.requestSquare(item)
+        check(!decoder.finish(burst2.first())) { "Dropped transient request should be discarded" }
+        decoder.drain()
+        check(tiles[burst2.first()] == null) { "Dropped entry must not remain cached" }
+        tiles.requestSquare(burst2.first())
+        check(burst2.first() in decoder.pending) { "Resubscribed dropped entry did not schedule" }
+        check(decoder.finish(burst2.first())) { "Resubscribed dropped entry was not accepted" }
+        check(tiles[burst2.first()] == burst2.first().key)
+        check(
+            all.count { tiles[it] != null } +
+                burst.count { tiles[it] != null } +
+                burst2.count { tiles[it] != null } <= budget
+        )
     }
 
     @JvmStatic

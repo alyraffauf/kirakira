@@ -1256,7 +1256,9 @@ class Artwork(
                         maxInner = if (newBox != null) boxTarget else live?.maxInner ?: 0,
                     )
                 if (closed || !icons.complete(item, merged)) {
-                    squareWaiters.remove(item)
+                    if (closed || !icons.needsSquare(item)) {
+                        squareWaiters.remove(item)
+                    }
                     newSquare?.recycle()
                     newBox?.recycle()
                 } else {

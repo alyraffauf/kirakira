@@ -204,8 +204,9 @@ internal class TileCache<Icon : Any>(
         val startedGen = decoding.remove(item)
         check(startedGen != null) { "Unexpected tile completion for ${item.key}" }
         val inWorkingSet = item in requested
-        val wasTransient = transientSquares.remove(item)
-        val keep = startedGen == generation && (inWorkingSet || wasTransient)
+        // Only consume a transient request when a fresh decode completes; a stale completion must
+        // preserve any renewed transient request so schedule() retries it immediately.
+        val keep = startedGen == generation && (inWorkingSet || transientSquares.remove(item))
         if (keep) icons[item] = icon
         schedule()
         return keep
