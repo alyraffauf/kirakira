@@ -1,5 +1,11 @@
 # KiraKira releases
 
+## 0.14.0
+
+- Use the D-pad or left stick to reach the status bar on the artwork screen. Press **Up** from the toolbar, or **Down** from the tray if you swapped screens. Release and press again to cross screens.
+- Press **Start** to see **Now playing** and **Quick controls** above the menu tiles. Press confirm to open **Now playing** when you have a session or **Quick controls** otherwise.
+- Closing either panel returns focus to the button you used. From the status bar, press **B** to return to your tile (**A** if swapped).
+
 ## 0.13.1
 
 - Faster startup, library scans, search, and **Quick Jump**, with a smaller download and install size while keeping every visual and audio effect intact.
