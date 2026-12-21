@@ -20,6 +20,18 @@ object AmbientParticles {
     const val PREF_ENABLED = "appearance.seasonalEffects"
     const val DEFAULT_COUNT = 18
     internal const val MAX_DT_SEC = 0.05f
+    private const val HIGH_REFRESH_THRESHOLD_HZ = 65f
+    private const val TARGET_FRAME_MS = 1000.0 / 60.0
+
+    /**
+     * Returns 0 on 60 Hz panels so [AmbientOverlay] tracks native VSync directly, or a frame delay
+     * on >65 Hz panels to cap ambient animation cadence to ~60 Hz.
+     */
+    internal fun frameIntervalDelayMs(refreshHz: Float): Long {
+        if (!refreshHz.isFinite() || refreshHz <= HIGH_REFRESH_THRESHOLD_HZ) return 0L
+        val vsyncMs = 1000.0 / refreshHz.toDouble()
+        return (TARGET_FRAME_MS - vsyncMs * 0.5).toLong().coerceAtLeast(8L)
+    }
 
     enum class Kind {
         STARLIGHT,
@@ -188,12 +200,17 @@ internal class AmbientOverlay(
     private val kind = AmbientParticles.kindFor(colors.theme)
     private val field = ParticleField(kind, logicalWidth, logicalHeight, count)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shapePath = Path()
-    private val draw = Studio(context)
     private var active = false
     private var lastFrameNs = 0L
+    private var frameDelayMs = 0L
+    private val nextFrame = Runnable {
+        if (active && isAttachedToWindow) {
+            invalidate()
+        }
+    }
 
     init {
+        visibility = GONE
         isFocusable = false
         isFocusableInTouchMode = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -204,14 +221,22 @@ internal class AmbientOverlay(
         if (active == shouldRun) return
         active = shouldRun
         lastFrameNs = 0L
+        removeCallbacks(nextFrame)
         visibility = if (active) VISIBLE else GONE
         if (active && isAttachedToWindow) {
+            refreshCadence()
             postInvalidateOnAnimation()
         }
     }
 
+    private fun refreshCadence() {
+        val hz = display?.refreshRate ?: 60f
+        frameDelayMs = AmbientParticles.frameIntervalDelayMs(hz)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        refreshCadence()
         if (active) {
             lastFrameNs = 0L
             postInvalidateOnAnimation()
@@ -219,6 +244,7 @@ internal class AmbientOverlay(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(nextFrame)
         lastFrameNs = 0L
         super.onDetachedFromWindow()
     }
@@ -234,7 +260,12 @@ internal class AmbientOverlay(
         c.scale(width / logicalWidth, height / logicalHeight)
         drawParticles(c)
         c.restoreToCount(save)
-        postInvalidateOnAnimation()
+        val delay = frameDelayMs
+        if (delay > 0L) {
+            postOnAnimationDelayed(nextFrame, delay)
+        } else {
+            postInvalidateOnAnimation()
+        }
     }
 
     private fun drawParticles(c: Canvas) {
@@ -270,15 +301,11 @@ internal class AmbientOverlay(
                             else -> if (dark) 0xffd36e else 0xd9a028
                         }
                     paint.color = (a shl 24) or base
-                    shapePath.rewind()
-                    shapePath.moveTo(0f, -r)
-                    shapePath.quadTo(r * 0.75f, 0f, 0f, r)
-                    shapePath.quadTo(-r * 0.75f, 0f, 0f, -r)
-                    shapePath.close()
                     c.save()
                     c.translate(px, py)
                     c.rotate(angle)
-                    c.drawPath(shapePath, paint)
+                    c.scale(r, r)
+                    c.drawPath(LEAF_PATH, paint)
                     c.restore()
                 }
                 AmbientParticles.Kind.SNOW -> {
@@ -287,12 +314,47 @@ internal class AmbientOverlay(
                     c.drawCircle(px, py, r, paint)
                 }
                 AmbientParticles.Kind.STARLIGHT -> {
-                    val base =
-                        if (i % 2 == 0) (colors.accent and 0x00ffffff)
-                        else (colors.starGold and 0x00ffffff)
-                    draw.sparkle(c, px, py, r, (a shl 24) or base, angle)
+                    if (r >= 0.8f) {
+                        val base =
+                            if (i % 2 == 0) (colors.accent and 0x00ffffff)
+                            else (colors.starGold and 0x00ffffff)
+                        val color = (a shl 24) or base
+                        c.save()
+                        c.translate(px, py)
+                        if (angle != 0f) c.rotate(angle)
+                        c.scale(r, r)
+                        paint.color = color
+                        c.drawPath(SPARKLE_PATH, paint)
+                        val coreAlpha = (((color ushr 24) * 210) / 255).coerceIn(0, 255)
+                        paint.color = (coreAlpha shl 24) or 0x00ffffff
+                        c.drawCircle(0f, 0f, 0.22f, paint)
+                        c.restore()
+                    }
                 }
             }
         }
+    }
+
+    companion object {
+        // Immutable unit paths so Skia can reuse tessellated geometry across frames.
+        private val LEAF_PATH =
+            Path().apply {
+                moveTo(0f, -1f)
+                quadTo(0.75f, 0f, 0f, 1f)
+                quadTo(-0.75f, 0f, 0f, -1f)
+                close()
+            }
+
+        private val SPARKLE_PATH =
+            Path().apply {
+                val waist = 0.24f
+                val ctrl = waist * 0.55f
+                moveTo(0f, -1f)
+                quadTo(ctrl, -ctrl, 1f, 0f)
+                quadTo(ctrl, ctrl, 0f, 1f)
+                quadTo(-ctrl, ctrl, -1f, 0f)
+                quadTo(-ctrl, -ctrl, 0f, -1f)
+                close()
+            }
     }
 }

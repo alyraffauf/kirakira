@@ -13,7 +13,19 @@ internal class BarFocus(
     private val step: Float,
 ) {
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val emptyClip = Path().apply { addCircle(middle, y, 42f, Path.Direction.CW) }
     private val pillClip = Path()
+    private var cachedHalfWidth = Float.NaN
+
+    private fun clipFor(halfWidth: Float): Path {
+        if (halfWidth != cachedHalfWidth) {
+            val r = PanelLayout.BAR_HEIGHT / 2
+            pillClip.rewind()
+            pillClip.addRoundRect(middle - halfWidth, y - r, middle + halfWidth, y + r, r, r, Path.Direction.CW)
+            cachedHalfWidth = halfWidth
+        }
+        return pillClip
+    }
 
     init {
         glow.shader =
@@ -35,10 +47,8 @@ internal class BarFocus(
 
     fun empty(c: Canvas) {
         val r = 42f
-        pillClip.rewind()
-        pillClip.addCircle(middle, y, r, Path.Direction.CW)
         c.save()
-        c.clipPath(pillClip)
+        c.clipPath(emptyClip)
         glow.alpha = 255
         c.translate(middle, y + 22f)
         c.drawCircle(0f, 0f, 76f, glow)
@@ -69,11 +79,8 @@ internal class BarFocus(
         val active = focused in 0 until count
         val moving = active && previous in 0 until count && previous != focused && t < 1f
         if (active) {
-            val r = PanelLayout.BAR_HEIGHT / 2
-            pillClip.rewind()
-            pillClip.addRoundRect(middle - halfWidth, y - r, middle + halfWidth, y + r, r, r, Path.Direction.CW)
             c.save()
-            c.clipPath(pillClip)
+            c.clipPath(clipFor(halfWidth))
             // Glide between neighbors. Wrapping must never highlight the slots in between.
             if (moving && abs(focused - previous) == 1) {
                 highlight(c, x(previous, count) + (focused - previous) * step * t, 1f)

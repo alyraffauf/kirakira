@@ -158,7 +158,6 @@ class Companion : Activity() {
                             view.panel.heightPx,
                             false,
                             view.colors,
-                            false,
                         ) ?: material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
                     } else null
                 val glass = if (needsGlass) material.glass(false) else null

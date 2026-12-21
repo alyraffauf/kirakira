@@ -60,6 +60,7 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
 
     val results = ArrayList<Entry>()
     val thumbCache = HashMap<String, Bitmap>()
+    val pendingThumbs = HashSet<String>()
     var suppressQueryWatcher = false
 
     lateinit var sheet: ConsoleSheet
@@ -589,7 +590,20 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                                 minimumHeight = maxOf(touchSize(ctx), px(94, scale))
                             }
                         val thumbSize = px(72, scale)
-                        val tileBitmap = thumbCache[item.key] ?: host.art.tile(item)
+                        val cachedThumb = thumbCache[item.key]
+                        val tileBitmap =
+                            cachedThumb
+                                ?: if (pendingThumbs.add(item.key)) {
+                                    host.art.loadTile(item) { square ->
+                                        pendingThumbs.remove(item.key)
+                                        if (!dismissed.get() && sheet.isShowing) {
+                                            thumbCache[item.key] = square
+                                            adapter.notifyDataSetChanged()
+                                        }
+                                    }?.also { pendingThumbs.remove(item.key) }
+                                } else {
+                                    host.art.tile(item)
+                                }
                         if (tileBitmap != null) {
                             thumbCache[item.key] = tileBitmap
                             val iv =

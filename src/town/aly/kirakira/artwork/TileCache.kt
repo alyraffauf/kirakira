@@ -1,8 +1,11 @@
 package town.aly.kirakira
 
-/** UI-owned working set. Only the next missing icon leaves for the single decoder. */
+/** UI-owned working set with bounded concurrent decoding and per-entry invalidation. */
 internal class TileCache<Icon : Any>(
     private val lowRam: Boolean,
+    private val maxInFlight: Int = defaultMaxInFlight(lowRam),
+    private val needsDecode: (Entry, Icon) -> Boolean = { _, _ -> false },
+    private val isSlow: (Entry) -> Boolean = { false },
     private val decode: (Entry) -> Unit,
 ) {
     enum class Preview { GRID, HERO, DRAWER }
@@ -10,9 +13,11 @@ internal class TileCache<Icon : Any>(
     private val icons = LinkedHashMap<Entry, Icon>(64, .75f, true)
     private val visible = linkedSetOf<Entry>()
     private val requested = linkedSetOf<Entry>()
-    private var decoding: Entry? = null
+    private val trayEntries = hashSetOf<Entry>()
+    private val squareDemand = hashSetOf<Entry>()
+    private val transientSquares = linkedSetOf<Entry>()
+    private val decoding = LinkedHashMap<Entry, Int>()
     private var generation = 0
-    private var decodingGeneration = -1
     private var budget = 0
     private var preview: Preview? = null
     private var anchor = -1
@@ -21,6 +26,41 @@ internal class TileCache<Icon : Any>(
     operator fun get(item: Entry): Icon? = icons[item]
 
     fun isVisible(item: Entry) = item in visible || preview != null && item in requested
+
+    fun isRequested(item: Entry): Boolean = item in requested
+
+    fun needsSquare(item: Entry): Boolean =
+        item.rom == null || item in trayEntries || item in squareDemand || item in transientSquares
+
+    fun inFlightCount(): Int = decoding.size
+
+    fun requestSquare(item: Entry): Entry? {
+        if (item.rom == null) return null
+        if (item in requested) {
+            val added = squareDemand.add(item)
+            if (!added && item in decoding) return null
+            schedule()
+            return null
+        }
+        // Keep off-page square requests bounded and separate from the page/tray working set so
+        // scrolling through search results cannot grow the retained cache past `budget`.
+        if (item in transientSquares && item in decoding) return null
+        transientSquares.remove(item)
+        var dropped: Entry? = null
+        while (transientSquares.size >= MAX_TRANSIENT_SQUARES) {
+            val oldest = transientSquares.iterator()
+            if (!oldest.hasNext()) break
+            val candidate = oldest.next()
+            oldest.remove()
+            dropped = candidate
+            if (candidate in decoding && candidate !in requested) {
+                decoding[candidate] = STALE_GENERATION
+            }
+        }
+        transientSquares.add(item)
+        schedule()
+        return dropped
+    }
 
     private fun MutableSet<Entry>.addPage(items: List<Entry>, page: Int, size: Int) {
         val start = page * size
@@ -33,6 +73,8 @@ internal class TileCache<Icon : Any>(
         val floor = size + Shelf.TRAY_SIZE
         val cap = maxOf(if (lowRam) 44 else 64, floor)
         budget = (size * 2 + 12).coerceIn(maxOf(32, floor), cap)
+        trayEntries.clear()
+        trayEntries.addAll(browser.tray)
         visible.clear()
         browser.highlighted()?.let(visible::add)
         visible.addAll(browser.tray)
@@ -66,6 +108,8 @@ internal class TileCache<Icon : Any>(
         this.anchor = anchor
         this.neighbor = neighbor
         preview = Preview.GRID
+        trayEntries.clear()
+        trayEntries.addAll(browser.tray)
         requested.clear()
         browser.highlighted()?.let(requested::add)
         requested.addAll(browser.tray)
@@ -88,6 +132,9 @@ internal class TileCache<Icon : Any>(
     }
 
     fun loadCompanion(item: Entry, tray: List<Entry>) {
+        trayEntries.clear()
+        trayEntries.add(item)
+        trayEntries.addAll(tray)
         visible.clear()
         visible.add(item)
         visible.addAll(tray)
@@ -105,6 +152,9 @@ internal class TileCache<Icon : Any>(
     fun clear() {
         generation++
         visible.clear()
+        trayEntries.clear()
+        squareDemand.clear()
+        transientSquares.clear()
         beginRequests()
         icons.clear()
         budget = 0
@@ -123,16 +173,22 @@ internal class TileCache<Icon : Any>(
             }
         }
         requested.retainAll(keep)
-        if (decoding != null && decoding !in keep) {
-            generation++
+        squareDemand.retainAll(keep)
+        transientSquares.clear()
+        for (entry in decoding.entries) {
+            if (entry.key !in keep) {
+                entry.setValue(STALE_GENERATION)
+            }
         }
         return removed
     }
 
     fun invalidate(item: Entry) {
         icons.remove(item)
-        if (decoding === item) {
-            generation++
+        squareDemand.remove(item)
+        transientSquares.remove(item)
+        if (item in decoding) {
+            decoding[item] = STALE_GENERATION
         }
     }
 
@@ -140,12 +196,16 @@ internal class TileCache<Icon : Any>(
         this.preview = preview
         requested.clear()
         requested.addAll(visible)
+        squareDemand.retainAll(visible)
+        transientSquares.removeAll(requested)
     }
 
     fun complete(item: Entry, icon: Icon): Boolean {
-        check(decoding === item)
-        decoding = null
-        val keep = decodingGeneration == generation && item in requested
+        val startedGen = decoding.remove(item)
+        check(startedGen != null) { "Unexpected tile completion for ${item.key}" }
+        val inWorkingSet = item in requested
+        val wasTransient = transientSquares.remove(item)
+        val keep = startedGen == generation && (inWorkingSet || wasTransient)
         if (keep) icons[item] = icon
         schedule()
         return keep
@@ -157,14 +217,44 @@ internal class TileCache<Icon : Any>(
         val limit = maxOf(budget, requested.size)
         if (icons.size > limit) {
             val entries = icons.keys.iterator()
-            while (icons.size > limit) {
-                if (entries.next() !in requested) entries.remove()
+            while (icons.size > limit && entries.hasNext()) {
+                val candidate = entries.next()
+                if (candidate !in requested) {
+                    entries.remove()
+                    squareDemand.remove(candidate)
+                }
             }
         }
-        if (decoding != null) return
-        val next = requested.firstOrNull { it !in icons } ?: return
-        decoding = next
-        decodingGeneration = generation
-        decode(next)
+        val cap = maxInFlight.coerceAtLeast(1)
+        if (decoding.size >= cap) return
+        var slowInFlight = 0
+        for (entry in decoding.keys) {
+            if (isSlow(entry)) slowInFlight++
+        }
+        fun dispatchFrom(source: Iterable<Entry>) {
+            for (candidate in source) {
+                if (decoding.size >= cap) break
+                if (candidate in decoding) continue
+                val existing = icons[candidate]
+                if (existing != null && !needsDecode(candidate, existing)) continue
+                val slow = isSlow(candidate)
+                if (slow && slowInFlight >= MAX_SLOW_IN_FLIGHT) continue
+                decoding[candidate] = generation
+                if (slow) slowInFlight++
+                decode(candidate)
+            }
+        }
+        dispatchFrom(requested)
+        if (decoding.size < cap && transientSquares.isNotEmpty()) {
+            dispatchFrom(transientSquares)
+        }
+    }
+
+    companion object {
+        private const val STALE_GENERATION = -1
+        private const val MAX_SLOW_IN_FLIGHT = 1
+        internal const val MAX_TRANSIENT_SQUARES = 8
+
+        internal fun defaultMaxInFlight(lowRam: Boolean): Int = if (lowRam) 2 else 3
     }
 }

@@ -319,7 +319,7 @@ internal fun PanelWindow.screenshotViewer(
         statusView.visibility = View.VISIBLE
         host.loader.execute {
             if (closed.get() || generation.get() != reqGen) return@execute
-            val bmp = ImageFiles.decode(file, maxDecode, lowRam = false)
+            val bmp = ImageFiles.decode(file, maxDecode, lowRam = false, allowHardware = true)
             if (closed.get() || generation.get() != reqGen) {
                 bmp?.recycle()
                 return@execute

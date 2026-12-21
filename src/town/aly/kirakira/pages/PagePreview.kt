@@ -52,7 +52,7 @@ internal class PagePreview(
     private class Materials(val colors: Palette, w: Int, h: Int) {
         private val porcelain = Porcelain(colors)
         private val backdropSize = previewBackdropSize(w, h)
-        val paper = porcelain.backdrop(backdropSize.first, backdropSize.second, true, lowRam = false)
+        val paper = porcelain.backdrop(backdropSize.first, backdropSize.second, true, halfScale = false)
         val base = porcelain.glass(false)
         val selected = porcelain.glass(true)
         val halo = porcelain.halo()

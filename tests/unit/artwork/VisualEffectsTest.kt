@@ -9,9 +9,10 @@ object VisualEffectsTest {
         val work = File(args[0], "visual-effects")
         work.mkdirs()
         verifyVideoSnapDefaultsAndRules()
+        verifyVideoSnapLifecycle()
         verifyVideoDiscoveryInLibrary(work)
         verifyAmbientParticles()
-        println("Video snaps (default off, discovery, crop) and seasonal ambient particle tests passed")
+        println("Video snaps (default off, lifecycle, discovery, crop) and seasonal ambient particle tests passed")
     }
 
     private fun verifyVideoSnapDefaultsAndRules() {
@@ -89,6 +90,129 @@ object VisualEffectsTest {
         check(ultraWide[0] > 1.3f && ultraWide[1] == 1f)
         val zero = VideoSnap.centerCropTransform(0f, 1080f, 640, 480)
         check(zero[0] == 1f && zero[1] == 1f)
+
+        // Audio track selection helper matches only MEDIA_TRACK_TYPE_AUDIO (2).
+        val types = intArrayOf(1, 2, 4, 2, 0)
+        check(VideoSnap.audioTrackIndices(types).contentEquals(intArrayOf(1, 3)))
+        check(VideoSnap.audioTrackIndices(intArrayOf(1, 4)).isEmpty())
+    }
+
+    private fun verifyVideoSnapLifecycle() {
+        val mainQueue = ArrayDeque<Runnable>()
+        val workerQueue = ArrayDeque<Runnable>()
+        var scheduledDwell: Runnable? = null
+        val events = mutableListOf<String>()
+        var hostAttached = true
+        var fileExists = true
+        var surfaceReadyOnAttach: String? = null
+        var playingFlag = false
+
+        lateinit var lifecycle: VideoSnapLifecycle<String>
+        lifecycle =
+            VideoSnapLifecycle(
+                scheduleDwell = { _, r ->
+                    scheduledDwell = r
+                    events.add("scheduleDwell")
+                },
+                cancelDwell = { r ->
+                    if (scheduledDwell === r) scheduledDwell = null
+                    events.add("cancelDwell")
+                },
+                postMain = { mainQueue.addLast(it) },
+                postWorker = { workerQueue.addLast(it) },
+                isFileOnWorker = { f ->
+                    events.add("worker:isFile:${f.name}")
+                    fileExists
+                },
+                isHostAttached = { hostAttached },
+                attachSurfaceView = {
+                    events.add("ui:attach")
+                    surfaceReadyOnAttach
+                },
+                detachSurfaceView = {
+                    events.add("ui:detach")
+                    lifecycle.onSurfaceDestroyed("st-1")
+                },
+                startOnWorker = { f, s, _ -> events.add("worker:start:${f.name}:$s") },
+                releaseOnWorker = { events.add("worker:releasePlayer") },
+                releaseSurfaceOnWorker = { s -> events.add("worker:releaseSurface:$s") },
+                onReveal = { events.add("ui:reveal") },
+                onPlayingChanged = { next ->
+                    playingFlag = next
+                    events.add("ui:playing=$next")
+                },
+            )
+
+        fun drainWorker() {
+            while (workerQueue.isNotEmpty()) workerQueue.removeFirst().run()
+        }
+        fun drainMain() {
+            while (mainQueue.isNotEmpty()) mainQueue.removeFirst().run()
+        }
+
+        // 1. schedule() never checks file.isFile synchronously on the UI thread.
+        val clipA = File("clipA.mp4")
+        lifecycle.schedule(clipA)
+        check(events.none { it.startsWith("worker:isFile") }) { "isFile ran synchronously on UI thread" }
+        check(!lifecycle.isAttached() && !lifecycle.isPlaying())
+
+        // 2. Full playback flow: dwell -> worker isFile -> UI attach -> surface available ->
+        // worker start -> rendering start -> stop detaches & releases player before SurfaceTexture.
+        val dwell = checkNotNull(scheduledDwell)
+        dwell.run()
+        drainWorker()
+        drainMain()
+        check(lifecycle.isAttached())
+        lifecycle.onSurfaceAvailable("st-1")
+        val playToken = lifecycle.currentToken()
+        drainWorker()
+        check("worker:start:clipA.mp4:st-1" in events)
+        lifecycle.onRenderingStart(playToken)
+        check(lifecycle.isPlaying() && playingFlag && "ui:reveal" in events)
+
+        events.clear()
+        lifecycle.stop()
+        check(!lifecycle.isAttached() && !lifecycle.isPlaying() && !playingFlag)
+        drainWorker()
+        val releasePlayerIdx = events.indexOf("worker:releasePlayer")
+        val releaseSurfaceIdx = events.indexOf("worker:releaseSurface:st-1")
+        check(releasePlayerIdx >= 0 && releaseSurfaceIdx > releasePlayerIdx) {
+            "Expected MediaPlayer release before SurfaceTexture release, got $events"
+        }
+
+        // Stale rendering start after stop must be ignored.
+        events.clear()
+        lifecycle.onRenderingStart(playToken)
+        check(!lifecycle.isPlaying() && events.isEmpty())
+
+        // 3. Rapid D-pad stop while worker is checking isFile must never attach TextureView.
+        events.clear()
+        val clipB = File("clipB.mp4")
+        lifecycle.schedule(clipB)
+        checkNotNull(scheduledDwell).run()
+        lifecycle.stop()
+        drainWorker()
+        drainMain()
+        check(!lifecycle.isAttached() && "ui:attach" !in events)
+
+        // 4. Missing file must never attach TextureView.
+        events.clear()
+        fileExists = false
+        lifecycle.schedule(File("missing.mp4"))
+        checkNotNull(scheduledDwell).run()
+        drainWorker()
+        drainMain()
+        check(!lifecycle.isAttached() && "ui:attach" !in events)
+        fileExists = true
+
+        // 5. Detached host prevents attaching TextureView.
+        events.clear()
+        hostAttached = false
+        lifecycle.schedule(clipA)
+        checkNotNull(scheduledDwell).run()
+        drainWorker()
+        drainMain()
+        check(!lifecycle.isAttached() && "ui:attach" !in events)
     }
 
     private fun verifyVideoDiscoveryInLibrary(work: File) {
@@ -143,6 +267,15 @@ object VisualEffectsTest {
         check(AmbientParticles.kindFor(Palette.Theme.MADOROMI_AKI_NIGHT) == AmbientParticles.Kind.LEAVES)
         check(AmbientParticles.kindFor(Palette.Theme.MADOROMI_FUYU_NIGHT) == AmbientParticles.Kind.SNOW)
         check(AmbientParticles.kindFor(Palette.Theme.KIRAKIRA_DARK) == AmbientParticles.Kind.STARLIGHT)
+
+        // 60 Hz panels keep native VSync (delay = 0); >65 Hz panels throttle to ~60 Hz.
+        check(AmbientParticles.frameIntervalDelayMs(60f) == 0L)
+        check(AmbientParticles.frameIntervalDelayMs(65f) == 0L)
+        check(AmbientParticles.frameIntervalDelayMs(0f) == 0L)
+        check(AmbientParticles.frameIntervalDelayMs(Float.NaN) == 0L)
+        check(AmbientParticles.frameIntervalDelayMs(90f) in 8L..16L)
+        check(AmbientParticles.frameIntervalDelayMs(120f) == 12L)
+        check(AmbientParticles.frameIntervalDelayMs(144f) in 12L..16L)
 
         for (kind in AmbientParticles.Kind.entries) {
             val field = ParticleField(kind, 1920f, 1080f)

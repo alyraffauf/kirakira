@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -11,13 +12,95 @@ import java.util.zip.CRC32
 
 /** Shared size and memory policy for disk images, independent of the live artwork cache. */
 internal object ImageFiles {
-    fun decode(file: File?, max: Int, lowRam: Boolean = false): Bitmap? =
-        decode(file, lowRam) { width, height -> max.toFloat() / maxOf(width, height) }
+    internal data class CropBounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+        val width: Int get() = right - left
+        val height: Int get() = bottom - top
+    }
 
-    fun decodeCover(file: File?, targetW: Int, targetH: Int, lowRam: Boolean = false): Bitmap? =
-        decode(file, lowRam) { width, height ->
-            maxOf(targetW.toFloat() / width, targetH.toFloat() / height)
+    internal data class CoverDecodePlan(
+        val targetWidth: Int,
+        val targetHeight: Int,
+        val crop: CropBounds?,
+    )
+
+    fun decode(
+        file: File?,
+        max: Int,
+        lowRam: Boolean = false,
+        allowHardware: Boolean = false,
+    ): Bitmap? =
+        decode(file, lowRam, allowHardware) { width, height -> max.toFloat() / maxOf(width, height) }
+
+    fun decodeCover(
+        file: File?,
+        targetW: Int,
+        targetH: Int,
+        lowRam: Boolean = false,
+        allowHardware: Boolean = false,
+    ): Bitmap? {
+        if (file == null || targetW <= 0 || targetH <= 0) return null
+        return try {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                val width = info.size.width
+                val height = info.size.height
+                val plan = coverDecodePlan(width, height, targetW, targetH)
+                if (plan.targetWidth != width || plan.targetHeight != height) {
+                    decoder.setTargetSize(plan.targetWidth, plan.targetHeight)
+                }
+                plan.crop?.let { crop ->
+                    decoder.setCrop(Rect(crop.left, crop.top, crop.right, crop.bottom))
+                }
+                if (lowRam) decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
+                decoder.setAllocator(
+                    if (allowHardware) ImageDecoder.ALLOCATOR_HARDWARE
+                    else ImageDecoder.ALLOCATOR_SOFTWARE
+                )
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: RuntimeException) {
+            null
         }
+    }
+
+    internal fun coverDecodePlan(
+        srcW: Int,
+        srcH: Int,
+        targetW: Int,
+        targetH: Int,
+    ): CoverDecodePlan {
+        val safeW = srcW.coerceAtLeast(1)
+        val safeH = srcH.coerceAtLeast(1)
+        val safeTargetW = targetW.coerceAtLeast(1)
+        val safeTargetH = targetH.coerceAtLeast(1)
+        val scale = maxOf(safeTargetW.toFloat() / safeW, safeTargetH.toFloat() / safeH)
+        val (tw, th) = boundedDecodeSize(safeW, safeH, scale)
+        // ImageDecoder.setCrop operates in post-setTargetSize coordinates. Crop proportionally
+        // to the target aspect ratio even when the source is smaller than the target.
+        val desiredRatio = safeTargetW.toDouble() / safeTargetH.toDouble()
+        val decodedRatio = tw.toDouble() / th.toDouble()
+        val cropW: Int
+        val cropH: Int
+        if (decodedRatio > desiredRatio) {
+            cropH = th
+            cropW = Math.round(th * desiredRatio).toInt().coerceIn(1, tw)
+        } else if (decodedRatio < desiredRatio) {
+            cropW = tw
+            cropH = Math.round(tw / desiredRatio).toInt().coerceIn(1, th)
+        } else {
+            cropW = tw
+            cropH = th
+        }
+        val crop =
+            if (cropW < tw || cropH < th) {
+                val left = (tw - cropW) / 2
+                val top = (th - cropH) / 2
+                CropBounds(left, top, left + cropW, top + cropH)
+            } else {
+                null
+            }
+        return CoverDecodePlan(tw, th, crop)
+    }
 
     private const val MAX_DECODE_PIXELS = 4_194_304L
 
@@ -130,6 +213,7 @@ internal object ImageFiles {
     private inline fun decode(
         file: File?,
         lowRam: Boolean,
+        allowHardware: Boolean,
         crossinline scaleFor: (Int, Int) -> Float,
     ): Bitmap? {
         if (file == null) return null
@@ -142,7 +226,10 @@ internal object ImageFiles {
                     decoder.setTargetSize(tw, th)
                 }
                 if (lowRam) decoder.setMemorySizePolicy(ImageDecoder.MEMORY_POLICY_LOW_RAM)
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+                decoder.setAllocator(
+                    if (allowHardware) ImageDecoder.ALLOCATOR_HARDWARE
+                    else ImageDecoder.ALLOCATOR_SOFTWARE
+                )
             }
         } catch (_: IOException) {
             null

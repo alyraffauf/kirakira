@@ -12,6 +12,7 @@ private constructor(
     private val row: Float,
     private val top: Float,
     private val centered: Boolean,
+    val density: Density = Density.MEDIUM,
 ) {
     enum class Density(val label: String) {
         LARGE("Large"),
@@ -126,27 +127,27 @@ private constructor(
             if (aspect.isFinite() && aspect > 0f) aspect.coerceIn(MIN_BOX_ASPECT, MAX_BOX_ASPECT)
             else 1f
 
-        private val largeHome = TileLayout(3, 2, 236f, 354f, 292f, 284f, true)
-        private val largeWideHome = TileLayout(4, 2, 280f, 406f, 356f, 314f, true)
-        private val largeGames = TileLayout(4, 2, 200f, 278f, 262f, 266f, false)
-        private val largeWideGames = TileLayout(5, 2, 248f, 334f, 330f, 310f, false)
+        private val largeHome = TileLayout(3, 2, 236f, 354f, 292f, 284f, true, Density.LARGE)
+        private val largeWideHome = TileLayout(4, 2, 280f, 406f, 356f, 314f, true, Density.LARGE)
+        private val largeGames = TileLayout(4, 2, 200f, 278f, 262f, 266f, false, Density.LARGE)
+        private val largeWideGames = TileLayout(5, 2, 248f, 334f, 330f, 310f, false, Density.LARGE)
 
-        private val home = TileLayout(4, 2, 224f, 287f, 300f, 304f, true)
-        private val wideHome = TileLayout(5, 2, 264f, 340f, 354f, 327f, true)
-        private val games = TileLayout(5, 2, 181f, 236f, 239f, 267f, false)
-        private val wideGames = TileLayout(7, 3, 168f, 247f, 216f, 237f, false)
+        private val home = TileLayout(4, 2, 224f, 287f, 300f, 304f, true, Density.MEDIUM)
+        private val wideHome = TileLayout(5, 2, 264f, 340f, 354f, 327f, true, Density.MEDIUM)
+        private val games = TileLayout(5, 2, 181f, 236f, 239f, 267f, false, Density.MEDIUM)
+        private val wideGames = TileLayout(7, 3, 168f, 247f, 216f, 237f, false, Density.MEDIUM)
 
-        private val denseHome = TileLayout(6, 3, 137f, 196f, 177f, 264f, true)
-        private val denseWideHome = TileLayout(9, 4, 130f, 197f, 170f, 254f, true)
-        private val denseGames = TileLayout(6, 3, 137f, 196f, 177f, 221f, false)
-        private val denseWideGames = TileLayout(9, 4, 130f, 197f, 169f, 213f, false)
+        private val denseHome = TileLayout(6, 3, 137f, 196f, 177f, 264f, true, Density.COMPACT)
+        private val denseWideHome = TileLayout(9, 4, 130f, 197f, 170f, 254f, true, Density.COMPACT)
+        private val denseGames = TileLayout(6, 3, 137f, 196f, 177f, 221f, false, Density.COMPACT)
+        private val denseWideGames = TileLayout(9, 4, 130f, 197f, 169f, 213f, false, Density.COMPACT)
 
-        private val dockedLargeHome = TileLayout(6, 2, 220f, 286f, 310f, 345f, true)
-        private val dockedLargeGames = TileLayout(6, 3, 172f, 278f, 228f, 249f, false)
-        private val dockedMediumHome = TileLayout(7, 3, 176f, 248f, 236f, 266f, true)
-        private val dockedMediumGames = TileLayout(8, 4, 132f, 218f, 172f, 219f, false)
-        private val dockedCompactHome = TileLayout(10, 5, 110f, 176f, 143f, 206f, true)
-        private val dockedCompactGames = TileLayout(10, 5, 104f, 176f, 135f, 198f, false)
+        private val dockedLargeHome = TileLayout(6, 2, 220f, 286f, 310f, 345f, true, Density.LARGE)
+        private val dockedLargeGames = TileLayout(6, 3, 172f, 278f, 228f, 249f, false, Density.LARGE)
+        private val dockedMediumHome = TileLayout(7, 3, 176f, 248f, 236f, 266f, true, Density.MEDIUM)
+        private val dockedMediumGames = TileLayout(8, 4, 132f, 218f, 172f, 219f, false, Density.MEDIUM)
+        private val dockedCompactHome = TileLayout(10, 5, 110f, 176f, 143f, 206f, true, Density.COMPACT)
+        private val dockedCompactGames = TileLayout(10, 5, 104f, 176f, 135f, 198f, false, Density.COMPACT)
 
         private val hub3x2Narrow = TileLayout(3, 2, 236f, 344f, 292f, 288f, true)
         private val hub3x2Wide = TileLayout(3, 2, 268f, 412f, 346f, 322f, true)

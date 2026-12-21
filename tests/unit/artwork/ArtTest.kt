@@ -227,5 +227,99 @@ object ArtTest {
         check(PagePreview.previewBackdropSize(2560, 1440) == (960 to 540))
         check(PagePreview.previewBackdropSize(1280, 960) == (640 to 480))
         check(PagePreview.previewBackdropSize(400, 300) == (320 to 240))
+
+        verifyGameBoxAsymmetricPaddingAndDensity()
+        verifyImageFilesCoverCrop()
+        verifyScenePosterCap()
+    }
+
+    private fun verifyGameBoxAsymmetricPaddingAndDensity() {
+        check(Studio.gameBoxMaxInner(TileLayout.Density.COMPACT, wideGrid = true, lowRam = false) == 160)
+        check(Studio.gameBoxMaxInner(TileLayout.Density.MEDIUM, wideGrid = true, lowRam = false) == 200)
+        check(Studio.gameBoxMaxInner(TileLayout.Density.LARGE, wideGrid = true, lowRam = false) == 256)
+        check(Studio.gameBoxMaxInner(TileLayout.Density.LARGE, wideGrid = false, lowRam = false) == 224)
+        check(Studio.gameBoxMaxInner(TileLayout.Density.LARGE, wideGrid = true, lowRam = true) == 224)
+
+        for (maxInner in listOf(160, 200, 224, 256)) {
+            for (aspect in listOf(0.68f, 0.72f, 1.0f, 1.38f, 1.44f)) {
+                val m = Studio.gameBoxMetrics(aspect, maxInner)
+                val topMargin = m.cy - m.bodyH * .5f
+                val bottomMargin = m.bmpH - (m.cy + m.bodyH * .5f)
+                val sideMargin = m.cx - m.bodyW * .5f
+                check(topMargin >= Studio.BOX_PAD_TOP - 0.5f && bottomMargin >= Studio.BOX_PAD_BOTTOM - 0.5f) {
+                    "Shadow margins too tight for aspect=$aspect maxInner=$maxInner: top=$topMargin bottom=$bottomMargin"
+                }
+                check(sideMargin >= Studio.BOX_PAD_SIDE - 0.5f) {
+                    "Side margin too tight for aspect=$aspect maxInner=$maxInner: side=$sideMargin"
+                }
+                check(bottomMargin > topMargin + 15f) {
+                    "Expected asymmetric bottom > top shadow margin, got top=$topMargin bottom=$bottomMargin"
+                }
+                check(m.bodyOffsetY > 0f) { "bodyOffsetY must shift bitmap downward when padBottom > padTop" }
+
+                // Verify drawBox alignment: body top/bottom must land symmetrically around y.
+                val y = 420f
+                val boxH = 180f
+                val drawnH = boxH / m.bodyFractionY
+                val bmpTop = y + m.bodyOffsetY * drawnH - drawnH * .5f
+                val scaleY = drawnH / m.bmpH
+                val screenBodyTop = bmpTop + (m.cy - m.bodyH * .5f) * scaleY
+                val screenBodyBottom = bmpTop + (m.cy + m.bodyH * .5f) * scaleY
+                check(kotlin.math.abs(screenBodyTop - (y - boxH * .5f)) < 1e-3f) {
+                    "Body top misaligned: $screenBodyTop vs ${y - boxH * .5f}"
+                }
+                check(kotlin.math.abs(screenBodyBottom - (y + boxH * .5f)) < 1e-3f) {
+                    "Body bottom misaligned: $screenBodyBottom vs ${y + boxH * .5f}"
+                }
+            }
+        }
+        // Compact square box must save >50% pixels compared to legacy 256 + 68 symmetric padding.
+        val compactSq = Studio.gameBoxMetrics(1.0f, 160)
+        val legacyPixels = (256 + 19 + 68) * (256 + 19 + 68)
+        check(compactSq.bmpW * compactSq.bmpH * 2 < legacyPixels) {
+            "Expected >50% pixel reduction on Compact GameBox, got ${compactSq.bmpW}x${compactSq.bmpH}"
+        }
+    }
+
+    private fun verifyImageFilesCoverCrop() {
+        // Larger tall source (4:3) into wide poster (1856x918): crops top/bottom to exact 1856x918.
+        val tall = ImageFiles.coverDecodePlan(4000, 3000, 1856, 918)
+        check(tall.targetWidth == 1856 && tall.targetHeight == 1392)
+        val tallCrop = checkNotNull(tall.crop)
+        check(tallCrop.width == 1856 && tallCrop.height == 918 && tallCrop.left == 0 && tallCrop.top == 237)
+
+        // Larger panoramic source (4:1) into wide poster: crops left/right to exact 1856x918.
+        val wide = ImageFiles.coverDecodePlan(4000, 1000, 1856, 918)
+        check(wide.targetWidth == 3672 && wide.targetHeight == 918)
+        val wideCrop = checkNotNull(wide.crop)
+        check(wideCrop.width == 1856 && wideCrop.height == 918 && wideCrop.top == 0 && wideCrop.left == 908)
+
+        // Matching aspect (16:9 -> 16:9): no crop needed.
+        val exact = ImageFiles.coverDecodePlan(1920, 1080, 1280, 720)
+        check(exact.targetWidth == 1280 && exact.targetHeight == 720 && exact.crop == null)
+
+        // Source smaller than target: never upscales, crops proportionally to target aspect!
+        val smallTall = ImageFiles.coverDecodePlan(600, 800, 1856, 918)
+        check(smallTall.targetWidth == 600 && smallTall.targetHeight == 800)
+        val smallTallCrop = checkNotNull(smallTall.crop)
+        check(smallTallCrop.width == 600 && smallTallCrop.height == 297)
+
+        val smallWide = ImageFiles.coverDecodePlan(800, 200, 1280, 960)
+        check(smallWide.targetWidth == 800 && smallWide.targetHeight == 200)
+        val smallWideCrop = checkNotNull(smallWide.crop)
+        check(smallWideCrop.width == 267 && smallWideCrop.height == 200)
+    }
+
+    private fun verifyScenePosterCap() {
+        val (w720, h720) = Artwork.Scene.cappedPosterSize(1856f, 918f, 1280f / 1920f)
+        check(w720 == 1237 && h720 == 612)
+        val (w1080, h1080) = Artwork.Scene.cappedPosterSize(1856f, 918f, 1f)
+        check(w1080 == 1856 && h1080 == 918)
+        // 4K docked display (scale = 2.0) must cap to 1080p budget (1856x918).
+        val (w4k, h4k) = Artwork.Scene.cappedPosterSize(1856f, 918f, 2f)
+        check(w4k == 1856 && h4k == 918)
+        // Ultrawide 4K stays within 1856x918 preserving aspect.
+        val (wUltra, hUltra) = Artwork.Scene.cappedPosterSize(2400f, 918f, 2f)
+        check(wUltra <= 1856 && hUltra <= 918 && wUltra > hUltra)
     }
 }

@@ -15,6 +15,10 @@ class Studio(context: Context) {
     val heavy: Typeface
     private val path = Path()
     private val rect = RectF()
+    private val boxOuterPath = Path()
+    private val boxInnerPath = Path()
+    private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val boxRect = RectF()
     private var hingeShader: Shader? = null
     private var hingeTheme: Palette.Theme? = null
     private val glyphs = Glyphs(context)
@@ -336,13 +340,42 @@ class Studio(context: Context) {
         systemTile.draw(c, x, y, r * 2, colors, base, art.tile(item), inset)
     }
 
+    internal data class GameBoxMetrics(
+        val bmpW: Int,
+        val bmpH: Int,
+        val cx: Float,
+        val cy: Float,
+        val bodyW: Float,
+        val bodyH: Float,
+        val innerW: Float,
+        val innerH: Float,
+        val outerAspect: Float,
+        val bodyFractionX: Float,
+        val bodyFractionY: Float,
+        val bodyOffsetY: Float,
+    )
+
     internal class GameBox(
         val bitmap: Bitmap,
         val outerAspect: Float,
         val bodyFractionX: Float,
         val bodyFractionY: Float,
+        val bodyOffsetY: Float = 0f,
     ) {
         fun recycle() = bitmap.recycle()
+    }
+
+    internal fun gameIcon(
+        c: Canvas,
+        box: GameBox?,
+        colors: Palette,
+        x: Float,
+        y: Float,
+        boxWidth: Float,
+        boxHeight: Float,
+        active: Boolean,
+    ) {
+        systemTile.drawBox(c, x, y, boxWidth, boxHeight, colors, box, active)
     }
 
     internal fun gameIcon(
@@ -469,7 +502,7 @@ class Studio(context: Context) {
         e: Entry,
         cover: Bitmap?,
         palette: Palette,
-        wideGrid: Boolean = false,
+        maxInner: Int = 224,
     ): GameBox {
         val coverAspect =
             if (cover != null && cover.width > 0 && cover.height > 0) {
@@ -477,36 +510,31 @@ class Studio(context: Context) {
             } else {
                 TileLayout.clampBoxAspect(e.system?.boxAspect ?: 1f)
             }
-        val maxInner = if (wideGrid) 256f else 224f
-        val innerW = if (coverAspect >= 1f) maxInner else maxInner * coverAspect
-        val innerH = if (coverAspect >= 1f) maxInner / coverAspect else maxInner
-        val bezel = 9.5f
-        val bodyW = innerW + bezel * 2f
-        val bodyH = innerH + bezel * 2f
-        val pad = 34f
-        val bmpW = maxOf(1, Math.round(bodyW + pad * 2f))
-        val bmpH = maxOf(1, Math.round(bodyH + pad * 2f))
-        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+        val m = gameBoxMetrics(coverAspect, maxInner)
+        val bmp = Bitmap.createBitmap(m.bmpW, m.bmpH, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        val cx = bmpW * .5f
-        val cy = bmpH * .5f
-        val bodyRx = bodyW * .5f
-        val bodyRy = bodyH * .5f
-        val innerRx = innerW * .5f
-        val innerRy = innerH * .5f
+        val cx = m.cx
+        val cy = m.cy
+        val bodyRx = m.bodyW * .5f
+        val bodyRy = m.bodyH * .5f
+        val innerRx = m.innerW * .5f
+        val innerRy = m.innerH * .5f
         val outerCorner = minOf(bodyRx, bodyRy) * BOX_CORNER_RATIO
-        val innerCorner = maxOf(5f, outerCorner - bezel * .72f)
-        val outerPath = Path().apply { boxSquircle(cx, cy, bodyRx, bodyRy, outerCorner) }
-        val innerPath = Path().apply { boxSquircle(cx, cy, innerRx, innerRy, innerCorner) }
-        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val innerCorner = maxOf(5f, outerCorner - BOX_BEZEL * .72f)
+        boxOuterPath.boxSquircle(cx, cy, bodyRx, bodyRy, outerCorner)
+        boxInnerPath.boxSquircle(cx, cy, innerRx, innerRy, innerCorner)
+        val p = boxPaint
+        p.shader = null
+        p.clearShadowLayer()
+        p.alpha = 255
 
         p.style = Paint.Style.FILL
         p.color = palette.color(0x88ffffff.toInt(), 0xe6111318.toInt())
         p.setShadowLayer(18f, 0f, 10f, palette.color(0x4034455d, 0xb8000000.toInt()))
-        c.drawPath(outerPath, p)
+        c.drawPath(boxOuterPath, p)
         p.color = palette.color(0x66ffffff, 0xc00c0d11.toInt())
         p.setShadowLayer(7f, 0f, 3.5f, palette.color(0x2c2d3e56, 0x90000000.toInt()))
-        c.drawPath(outerPath, p)
+        c.drawPath(boxOuterPath, p)
         p.clearShadowLayer()
 
         p.color = Color.WHITE
@@ -520,9 +548,9 @@ class Studio(context: Context) {
                 null,
                 Shader.TileMode.CLAMP,
             )
-        c.drawPath(outerPath, p)
+        c.drawPath(boxOuterPath, p)
         c.save()
-        c.clipPath(outerPath)
+        c.clipPath(boxOuterPath)
         p.shader =
             LinearGradient(
                 0f,
@@ -539,18 +567,19 @@ class Studio(context: Context) {
         p.shader = null
 
         c.save()
-        c.clipPath(innerPath)
+        c.clipPath(boxInnerPath)
         if (cover != null) {
-            val sx = innerW / cover.width.coerceAtLeast(1)
-            val sy = innerH / cover.height.coerceAtLeast(1)
+            val sx = m.innerW / cover.width.coerceAtLeast(1)
+            val sy = m.innerH / cover.height.coerceAtLeast(1)
             val scale = maxOf(sx, sy)
             val dw = cover.width * scale * .5f
             val dh = cover.height * scale * .5f
-            c.drawBitmap(cover, null, RectF(cx - dw, cy - dh, cx + dw, cy + dh), p)
+            boxRect.set(cx - dw, cy - dh, cx + dw, cy + dh)
+            c.drawBitmap(cover, null, boxRect, p)
         } else {
             drawBoxCartridgeFace(c, e.title, cx, cy, innerRx, innerRy, palette)
         }
-        val glazeBottom = cy - innerRy + innerH * .28f
+        val glazeBottom = cy - innerRy + m.innerH * .28f
         p.shader =
             LinearGradient(
                 0f,
@@ -569,7 +598,7 @@ class Studio(context: Context) {
         p.style = Paint.Style.STROKE
         p.strokeWidth = 1.4f
         p.color = palette.color(0x24263548, 0x30ffffff)
-        c.drawPath(innerPath, p)
+        c.drawPath(boxInnerPath, p)
 
         val side = palette.color(0xe8ffffff.toInt(), 0x3affffff)
         val top = palette.color(Color.WHITE, 0x7affffff)
@@ -585,10 +614,18 @@ class Studio(context: Context) {
                 Shader.TileMode.CLAMP,
             )
         p.strokeWidth = 3.2f
-        c.drawPath(outerPath, p)
+        c.drawPath(boxOuterPath, p)
         p.shader = null
-        bmp.prepareToDraw()
-        return GameBox(bmp, TileLayout.clampBoxAspect(bodyW / bodyH), bodyW / bmpW, bodyH / bmpH)
+        // GameBox is drawn only on hardware-accelerated Grid views; promoting to HARDWARE on the
+        // worker frees the CPU ARGB_8888 copy immediately.
+        val hardwareBmp =
+            try {
+                bmp.copy(Bitmap.Config.HARDWARE, false)?.also { bmp.recycle() } ?: bmp
+            } catch (_: RuntimeException) {
+                bmp
+            }
+        if (hardwareBmp === bmp) bmp.prepareToDraw()
+        return GameBox(hardwareBmp, m.outerAspect, m.bodyFractionX, m.bodyFractionY, m.bodyOffsetY)
     }
 
     fun tile(e: Entry, cover: Bitmap?, palette: Palette): Bitmap {
@@ -623,10 +660,9 @@ class Studio(context: Context) {
                 val cl = (244f - cw) * .5f
                 val ct = (244f - ch) * .5f
                 c.save()
-                val innerClip = Path().apply {
-                    addRoundRect(cl, ct, cl + cw, ct + ch, 14f, 14f, Path.Direction.CW)
-                }
-                c.clipPath(innerClip)
+                boxInnerPath.rewind()
+                boxInnerPath.addRoundRect(cl, ct, cl + cw, ct + ch, 14f, 14f, Path.Direction.CW)
+                c.clipPath(boxInnerPath)
                 bitmap(c, cover, cl, ct, cl + cw, ct + ch, false)
                 c.restore()
                 edge(c, cl, ct, cl + cw, ct + ch, 14f, 0x34ffffff, 1.8f)
@@ -642,6 +678,51 @@ class Studio(context: Context) {
     }
 
     companion object {
+        internal const val BOX_BEZEL = 9.5f
+        internal const val BOX_PAD_TOP = 14f
+        internal const val BOX_PAD_SIDE = 24f
+        internal const val BOX_PAD_BOTTOM = 34f
+
+        internal fun gameBoxMaxInner(
+            density: TileLayout.Density,
+            wideGrid: Boolean,
+            lowRam: Boolean,
+        ): Int =
+            when (density) {
+                TileLayout.Density.COMPACT -> 160
+                TileLayout.Density.MEDIUM -> 200
+                TileLayout.Density.LARGE -> if (wideGrid && !lowRam) 256 else 224
+            }
+
+        internal fun gameBoxMetrics(coverAspect: Float, maxInner: Int): GameBoxMetrics {
+            val aspect = TileLayout.clampBoxAspect(coverAspect)
+            val limit = maxInner.coerceAtLeast(32).toFloat()
+            val innerW = if (aspect >= 1f) limit else limit * aspect
+            val innerH = if (aspect >= 1f) limit / aspect else limit
+            val bodyW = innerW + BOX_BEZEL * 2f
+            val bodyH = innerH + BOX_BEZEL * 2f
+            val bmpW = maxOf(1, Math.round(bodyW + BOX_PAD_SIDE * 2f))
+            val bmpH = maxOf(1, Math.round(bodyH + BOX_PAD_TOP + BOX_PAD_BOTTOM))
+            val cx = bmpW * .5f
+            val extraY = (bmpH - (bodyH + BOX_PAD_TOP + BOX_PAD_BOTTOM)) * .5f
+            val cy = BOX_PAD_TOP + extraY + bodyH * .5f
+            val bodyOffsetY = (bmpH * .5f - cy) / bmpH
+            return GameBoxMetrics(
+                bmpW = bmpW,
+                bmpH = bmpH,
+                cx = cx,
+                cy = cy,
+                bodyW = bodyW,
+                bodyH = bodyH,
+                innerW = innerW,
+                innerH = innerH,
+                outerAspect = TileLayout.clampBoxAspect(bodyW / bodyH),
+                bodyFractionX = bodyW / bmpW,
+                bodyFractionY = bodyH / bmpH,
+                bodyOffsetY = bodyOffsetY,
+            )
+        }
+
         internal fun displayFallbackTitle(raw: String): String =
             if ('_' in raw) raw.replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { raw }
             else raw

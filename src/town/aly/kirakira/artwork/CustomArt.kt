@@ -406,7 +406,6 @@ object CustomArt {
         heightPx: Int,
         top: Boolean,
         palette: Palette,
-        lowRam: Boolean = false,
     ): Bitmap? {
         if (file == null || !file.isFile || file.length() <= 0L) return null
         val dims =
@@ -416,15 +415,17 @@ object CustomArt {
                 WALLPAPER_MAX_WIDTH,
                 WALLPAPER_MAX_HEIGHT,
             )
+        // Wallpapers are opaque JPEGs; request low-RAM RGB_565 decoding and draw directly into a
+        // dithered RGB_565 target to avoid intermediate ARGB_8888 allocations and banding.
         val src =
             try {
-                ImageFiles.decodeCover(file, dims.width, dims.height, lowRam)
+                ImageFiles.decodeCover(file, dims.width, dims.height, lowRam = true)
             } catch (_: OutOfMemoryError) {
                 null
             } ?: return null
         var out: Bitmap? = null
         try {
-            val canvasBitmap = Bitmap.createBitmap(dims.width, dims.height, Bitmap.Config.ARGB_8888)
+            val canvasBitmap = Bitmap.createBitmap(dims.width, dims.height, Bitmap.Config.RGB_565)
             out = canvasBitmap
             val canvas = Canvas(canvasBitmap)
             canvas.drawColor(palette.canvas)
@@ -438,19 +439,6 @@ object CustomArt {
             )
             drawWallpaperScrim(canvas, dims.width.toFloat(), dims.height.toFloat(), top, palette)
             canvasBitmap.setHasAlpha(false)
-            val compact =
-                try {
-                    canvasBitmap.copy(Bitmap.Config.RGB_565, false)
-                } catch (_: OutOfMemoryError) {
-                    null
-                }
-            if (compact != null) {
-                canvasBitmap.recycle()
-                out = null
-                compact.setHasAlpha(false)
-                if (!top) compact.prepareToDraw()
-                return compact
-            }
             if (!top) canvasBitmap.prepareToDraw()
             out = null
             return canvasBitmap
