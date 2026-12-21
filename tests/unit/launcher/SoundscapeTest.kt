@@ -292,13 +292,16 @@ object SoundscapeTest {
         check(!videoSnap.shouldPlay && videoSnap.releaseWhenSilent && videoSnap.fadeMs == AmbientBgm.FADE_OUT_MS)
 
         val silentMode = AmbientBgm.evaluate(baseInputs().copy(ringerNormal = false))
-        check(!silentMode.shouldPlay)
+        check(!silentMode.shouldPlay && silentMode.releaseWhenSilent)
 
         val externalMusic = AmbientBgm.evaluate(baseInputs().copy(externalMusicActive = true))
-        check(!externalMusic.shouldPlay)
+        check(!externalMusic.shouldPlay && externalMusic.releaseWhenSilent)
+
+        val focusLostPerm = AmbientBgm.evaluate(baseInputs().copy(focusState = AmbientBgm.FocusState.LOST))
+        check(!focusLostPerm.shouldPlay && focusLostPerm.releaseWhenSilent)
 
         val focusLost = AmbientBgm.evaluate(baseInputs().copy(focusState = AmbientBgm.FocusState.LOST_TRANSIENT))
-        check(!focusLost.shouldPlay)
+        check(!focusLost.shouldPlay && !focusLost.releaseWhenSilent)
 
         val background = AmbientBgm.evaluate(baseInputs().copy(foreground = false))
         check(!background.shouldPlay && background.releaseWhenSilent)

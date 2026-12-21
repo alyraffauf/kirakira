@@ -44,7 +44,7 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
     val indexSnapshot = HashMap(browser.index)
     val systems = LibraryFilter.extractSystems(library.systems)
     val systemTitles = systems.toMap()
-    val genres = LibraryFilter.extractGenres(library.games)
+    val genres = LibraryFilter.cachedGenres(library)
 
     var filter = browser.searchFilter
     var keyboardVisible = true
@@ -153,7 +153,7 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
             if (dismissed.get() || filterGeneration.get() != reqGen) return@execute
             val searchIdx =
                 preparedIndex.get()
-                    ?: LibraryFilter.SearchIndex.build(library, shelf, indexSnapshot).also {
+                    ?: LibraryFilter.cachedSearchIndex(library, shelf, indexSnapshot).also {
                         preparedIndex.set(it)
                     }
             val currentRa = matchedRaKeys.get()

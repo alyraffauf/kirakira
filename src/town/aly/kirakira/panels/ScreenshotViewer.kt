@@ -64,6 +64,12 @@ internal fun PanelWindow.screenshotViewer(
     }
 
     var loadForCurrent: (() -> Unit)? = null
+    var displayedBitmap: Bitmap? = null
+    fun recycleDeferred(stale: Bitmap?) {
+        if (stale != null && !stale.isRecycled) {
+            host.main.postDelayed({ if (!stale.isRecycled) stale.recycle() }, 96L)
+        }
+    }
 
     fun step(delta: Int) {
         if (shots.size <= 1) {
@@ -88,6 +94,9 @@ internal fun PanelWindow.screenshotViewer(
             onDismiss = {
                 closed.set(true)
                 generation.incrementAndGet()
+                stageImage.setImageDrawable(null)
+                recycleDeferred(displayedBitmap)
+                displayedBitmap = null
                 onClosed()
             },
         ) { ctx, sheet ->
@@ -330,10 +339,16 @@ internal fun PanelWindow.screenshotViewer(
                     return@post
                 }
                 if (bmp != null) {
+                    val previous = displayedBitmap
+                    displayedBitmap = bmp
                     stageImage.setImageBitmap(bmp)
+                    recycleDeferred(previous)
                     statusView.visibility = View.GONE
                 } else {
+                    val previous = displayedBitmap
+                    displayedBitmap = null
                     stageImage.setImageDrawable(null)
+                    recycleDeferred(previous)
                     statusView.text = "Could not load screenshot"
                     statusView.visibility = View.VISIBLE
                 }

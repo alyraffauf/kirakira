@@ -335,9 +335,19 @@ class ManualSession(
                     return
                 }
                 val rendered = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                bitmap = rendered
-                rendered.eraseColor(Color.WHITE)
-                page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                try {
+                    rendered.eraseColor(Color.WHITE)
+                    page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    // PdfRenderer requires ARGB_8888; store the opaque white-backed page in
+                    // dithered RGB_565 to cut resident manual bitmap RAM in half (max 8 MiB).
+                    val compact = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+                    Canvas(compact).drawBitmap(rendered, 0f, 0f, Paint(Paint.DITHER_FLAG))
+                    compact.setHasAlpha(false)
+                    compact.prepareToDraw()
+                    bitmap = compact
+                } finally {
+                    rendered.recycle()
+                }
             } finally {
                 page.close()
             }
@@ -504,7 +514,11 @@ class ManualPageView(
     fun currentZoom(): Float = zoom
 
     fun setPageBitmap(next: Bitmap?) {
+        val previous = bitmap
         bitmap = next
+        if (previous != null && previous !== next && !previous.isRecycled) {
+            postDelayed({ if (!previous.isRecycled) previous.recycle() }, 96L)
+        }
         zoom = CompanionManual.MIN_ZOOM
         panX = 0f
         panY = 0f
@@ -674,6 +688,11 @@ class ManualPageView(
     override fun onDetachedFromWindow() {
         velocity?.recycle()
         velocity = null
+        val stale = bitmap
+        bitmap = null
+        if (stale != null && !stale.isRecycled) {
+            postDelayed({ if (!stale.isRecycled) stale.recycle() }, 96L)
+        }
         super.onDetachedFromWindow()
     }
 }

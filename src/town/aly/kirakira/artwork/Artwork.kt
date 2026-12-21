@@ -312,6 +312,44 @@ class Artwork(
                         ?.takeIf { it != primary }
                         ?.let { ImageFiles.decode(it, maxDecode, false) }
 
+            // Fast pre-blurred soft backdrop for SessionPreview (replaces full-screen GPU RenderEffect).
+            internal fun blurBackdrop(source: Bitmap): Bitmap {
+                val maxSide = 200
+                val scale = minOf(1f, maxSide.toFloat() / maxOf(source.width, source.height).coerceAtLeast(1))
+                val w = maxOf(1, Math.round(source.width * scale))
+                val h = maxOf(1, Math.round(source.height * scale))
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = Canvas(out)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                val softSource =
+                    if (source.config == Bitmap.Config.HARDWARE) {
+                        source.copy(Bitmap.Config.ARGB_8888, false)
+                    } else {
+                        null
+                    }
+                try {
+                    val drawSource = softSource ?: source
+                    c.drawBitmap(drawSource, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), p)
+                } finally {
+                    softSource?.recycle()
+                }
+                val pixels = IntArray(w * h)
+                val tmp = IntArray(w * h)
+                out.getPixels(pixels, 0, w, 0, 0, w, h)
+                val hasAlpha = source.hasAlpha()
+                if (hasAlpha) {
+                    boxBlurArgb(pixels, tmp, w, h, 6)
+                    boxBlurArgb(pixels, tmp, w, h, 6)
+                } else {
+                    boxBlur(pixels, tmp, w, h, 6)
+                    boxBlur(pixels, tmp, w, h, 6)
+                }
+                out.setPixels(pixels, 0, w, 0, 0, w, h)
+                out.setHasAlpha(hasAlpha)
+                out.prepareToDraw()
+                return out
+            }
+
             // Fast 32 KB pre-blurred ambient wash that feathers cleanly to transparent at the
             // top overlay boundary so the status bar surface never needs a redraw.
             private fun ambientWash(file: File?, palette: Palette): Bitmap? {
@@ -415,6 +453,69 @@ class Artwork(
                         sr += ((inC ushr 16) and 0xff) - ((outC ushr 16) and 0xff)
                         sg += ((inC ushr 8) and 0xff) - ((outC ushr 8) and 0xff)
                         sb += (inC and 0xff) - (outC and 0xff)
+                    }
+                }
+            }
+
+            private fun boxBlurArgb(pixels: IntArray, tmp: IntArray, w: Int, h: Int, r: Int) {
+                val span = r * 2 + 1
+                // Horizontal pass with alpha-weighted RGB so transparent edges do not darken.
+                for (y in 0 until h) {
+                    val row = y * w
+                    var sa = 0
+                    var sr = 0
+                    var sg = 0
+                    var sb = 0
+                    for (k in -r..r) {
+                        val c = pixels[row + k.coerceIn(0, w - 1)]
+                        val a = (c ushr 24) and 0xff
+                        sa += a
+                        sr += ((c ushr 16) and 0xff) * a
+                        sg += ((c ushr 8) and 0xff) * a
+                        sb += (c and 0xff) * a
+                    }
+                    for (x in 0 until w) {
+                        val avgA = sa / span
+                        tmp[row + x] =
+                            if (sa == 0) 0
+                            else (avgA shl 24) or ((sr / sa) shl 16) or ((sg / sa) shl 8) or (sb / sa)
+                        val outC = pixels[row + (x - r).coerceIn(0, w - 1)]
+                        val outA = (outC ushr 24) and 0xff
+                        val inC = pixels[row + (x + r + 1).coerceIn(0, w - 1)]
+                        val inA = (inC ushr 24) and 0xff
+                        sa += inA - outA
+                        sr += ((inC ushr 16) and 0xff) * inA - ((outC ushr 16) and 0xff) * outA
+                        sg += ((inC ushr 8) and 0xff) * inA - ((outC ushr 8) and 0xff) * outA
+                        sb += (inC and 0xff) * inA - (outC and 0xff) * outA
+                    }
+                }
+                // Vertical pass.
+                for (x in 0 until w) {
+                    var sa = 0
+                    var sr = 0
+                    var sg = 0
+                    var sb = 0
+                    for (k in -r..r) {
+                        val c = tmp[k.coerceIn(0, h - 1) * w + x]
+                        val a = (c ushr 24) and 0xff
+                        sa += a
+                        sr += ((c ushr 16) and 0xff) * a
+                        sg += ((c ushr 8) and 0xff) * a
+                        sb += (c and 0xff) * a
+                    }
+                    for (y in 0 until h) {
+                        val avgA = sa / span
+                        pixels[y * w + x] =
+                            if (sa == 0) 0
+                            else (avgA shl 24) or ((sr / sa) shl 16) or ((sg / sa) shl 8) or (sb / sa)
+                        val outC = tmp[(y - r).coerceIn(0, h - 1) * w + x]
+                        val outA = (outC ushr 24) and 0xff
+                        val inC = tmp[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                        val inA = (inC ushr 24) and 0xff
+                        sa += inA - outA
+                        sr += ((inC ushr 16) and 0xff) * inA - ((outC ushr 16) and 0xff) * outA
+                        sg += ((inC ushr 8) and 0xff) * inA - ((outC ushr 8) and 0xff) * outA
+                        sb += (inC and 0xff) * inA - (outC and 0xff) * outA
                     }
                 }
             }
@@ -1095,16 +1196,33 @@ class Artwork(
         clearScratchPool()
         recyclePaper(wallpaper)
         wallpaper = null
+        val staleBitmaps = ArrayList<Bitmap>(4)
+        litGlass?.let(staleBitmaps::add)
+        halo?.let(staleBitmaps::add)
         litGlass = null
         halo = null
         if (!keepCompanion || !palette.dark) {
+            field?.let(staleBitmaps::add)
+            glass?.let(staleBitmaps::add)
             field = null
             fieldSlot = null
             glass = null
         }
         releaseScenes()
         squareWaiters.clear()
-        if (!keepCompanion) icons.clear()
+        val clearedIcons = if (!keepCompanion) icons.clear() else emptyList()
+        if (staleBitmaps.isNotEmpty() || clearedIcons.isNotEmpty()) {
+            // Wait past in-flight HWUI RenderThread frames before recycling cleared bitmaps.
+            main.postDelayed(
+                {
+                    for (bmp in staleBitmaps) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                    }
+                    for (icon in clearedIcons) icon.recycle()
+                },
+                96L,
+            )
+        }
     }
 
     private fun changed() {
@@ -1172,6 +1290,8 @@ class Artwork(
     fun loadApps(apps: List<Entry>, pages: AppPages) = icons.loadApps(apps, pages)
 
     internal fun mayHaveEmbeddedArt(item: Entry): Boolean = embedded.mayHaveAny(item)
+
+    internal fun mayHaveEmbeddedHero(item: Entry): Boolean = embedded.mayHaveHero(item)
 
     internal fun coverFile(item: Entry): File? = embedded.coverFor(item)
 
@@ -1467,8 +1587,8 @@ class Artwork(
             }
         }
 
-        internal fun appIcon(context: Context, packageName: String): Bitmap? =
-            loadHighResAppIcon(context, null, packageName, 320)
+        internal fun appIcon(context: Context, packageName: String, sizePx: Int = 320): Bitmap? =
+            loadHighResAppIcon(context, null, packageName, sizePx)
 
         fun decodeEntryCover(item: Entry, max: Int, lowRam: Boolean = false): Bitmap? =
             ImageFiles.decode(item.cover, max, lowRam)

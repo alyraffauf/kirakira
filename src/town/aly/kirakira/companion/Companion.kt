@@ -36,6 +36,7 @@ class Companion : Activity() {
     private var trackerId = 0L
     private var suppressFinishOnDestroy = false
     private var infoOverlay: FrameLayout? = null
+    private var infoCoverView: ImageView? = null
     private var quickOverlay: FrameLayout? = null
     private var quickSheet: QuickControlsSheet? = null
     private var quickNetwork: NetworkStatus = NetworkStatus.Offline
@@ -113,7 +114,136 @@ class Companion : Activity() {
             .withEndAction { root.overlay.remove(art) }
     }
 
-    internal fun transitionBanner(): Bitmap? = view.banner ?: view.cover
+    private var ownsField = false
+    private var ownsGlass = false
+    private var artworkGeneration = 0
+    private var artworkLoading = false
+    private var transitionHandedOff = false
+
+    internal fun transitionBanner(): Bitmap? {
+        val art = view.banner ?: view.cover
+        if (art != null) transitionHandedOff = true
+        return art
+    }
+
+    private fun releaseOwnedArtwork() {
+        artworkGeneration++
+        artworkLoading = false
+        infoCoverView?.setImageDrawable(null)
+        if (!::view.isInitialized) return
+        val stale = ArrayList<Bitmap>(4)
+        val banner = view.banner
+        val cover = view.cover
+        val handoff = if (transitionHandedOff) (banner ?: cover) else null
+        if (banner != null && banner !== handoff) stale.add(banner)
+        if (cover != null && cover !== handoff) stale.add(cover)
+        if (ownsField) view.field?.let(stale::add)
+        if (ownsGlass) view.glass?.let(stale::add)
+        view.banner = null
+        view.cover = null
+        if (ownsField) view.field = null
+        if (ownsGlass) view.glass = null
+        ownsField = false
+        ownsGlass = false
+        if (stale.isNotEmpty()) {
+            handler.postDelayed(
+                {
+                    for (bmp in stale) {
+                        if (!bmp.isRecycled) bmp.recycle()
+                    }
+                },
+                96L,
+            )
+        }
+    }
+
+    private fun loadCompanionArtwork() {
+        if (artworkLoading) return
+        val gen = ++artworkGeneration
+        if (home.palette.dark) {
+            if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER && view.field == null) {
+                view.field = home.art.field
+                ownsField = false
+            }
+            if (view.glass == null) {
+                view.glass = home.art.glass
+                ownsGlass = false
+            }
+        }
+        val needsField = view.field == null
+        val needsGlass = view.glass == null
+        val needsBanner =
+            view.banner == null &&
+                (item.hero != null || item.originalHero != null || home.art.mayHaveEmbeddedHero(item))
+        val needsCover =
+            view.cover == null &&
+                (item.cover != null || item.originalCover != null || home.art.mayHaveEmbeddedArt(item))
+        if (!needsField && !needsGlass && !needsBanner && !needsCover) return
+        artworkLoading = true
+        home.loader.execute {
+            val material = Porcelain(view.colors)
+            val field =
+                if (needsField) {
+                    val lowerFile =
+                        CustomArt.resolveWallpaper(
+                            CustomArt.WallpaperSlot.LOWER,
+                            home.prefs,
+                            CustomArt.dir(this),
+                        )
+                    CustomArt.renderWallpaper(
+                        lowerFile,
+                        view.panel.widthPx,
+                        view.panel.heightPx,
+                        false,
+                        view.colors,
+                    ) ?: material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
+                } else null
+            val glass = if (needsGlass) material.glass(false) else null
+            val banner =
+                if (needsBanner) {
+                    Artwork.decodeEntryHero(item, 1280, 774, true)
+                        ?: ImageFiles.decodeCover(home.art.heroFile(item), 1280, 774, true)
+                } else null
+            val cover =
+                if (needsCover) {
+                    Artwork.decodeEntryCover(item, 280, true)
+                        ?: ImageFiles.decode(home.art.coverFile(item), 280, true)
+                } else null
+            banner?.prepareToDraw()
+            cover?.prepareToDraw()
+            handler.post {
+                if (gen == artworkGeneration) {
+                    artworkLoading = false
+                }
+                if (isDestroyed() || isFinishing() || gen != artworkGeneration) {
+                    field?.recycle()
+                    glass?.recycle()
+                    banner?.recycle()
+                    cover?.recycle()
+                    return@post
+                }
+                if (field != null) {
+                    view.field = field
+                    ownsField = true
+                }
+                if (glass != null) {
+                    view.glass = glass
+                    ownsGlass = true
+                }
+                if (banner != null) view.banner = banner
+                if (cover != null) {
+                    view.cover = cover
+                    val infoCover = infoCoverView
+                    if (infoCover != null) {
+                        infoCover.setImageBitmap(cover)
+                    } else if (infoOverlay != null && infoTab == CompanionManual.Tab.INFO) {
+                        renderInfoContent()
+                    }
+                }
+                refresh()
+            }
+        }
+    }
 
     private fun showArt() {
         view = CompanionView(this)
@@ -125,69 +255,7 @@ class Companion : Activity() {
             handler.postDelayed(::settleArtwork, 800L)
         }
         home.art.loadCompanion(item, home.browser.tray)
-        if (home.palette.dark) {
-            if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER) {
-                view.field = home.art.field
-            }
-            view.glass = home.art.glass
-        }
-        val needsField = view.field == null
-        val needsGlass = view.glass == null
-        if (
-            item.hero != null ||
-                item.originalHero != null ||
-                item.cover != null ||
-                item.originalCover != null ||
-                home.art.mayHaveEmbeddedArt(item) ||
-                needsField ||
-                needsGlass
-        ) {
-            home.loader.execute {
-                val material = Porcelain(view.colors)
-                val field =
-                    if (needsField) {
-                        val lowerFile =
-                            CustomArt.resolveWallpaper(
-                                CustomArt.WallpaperSlot.LOWER,
-                                home.prefs,
-                                CustomArt.dir(this),
-                            )
-                        CustomArt.renderWallpaper(
-                            lowerFile,
-                            view.panel.widthPx,
-                            view.panel.heightPx,
-                            false,
-                            view.colors,
-                        ) ?: material.backdrop(view.panel.widthPx, view.panel.heightPx, false)
-                    } else null
-                val glass = if (needsGlass) material.glass(false) else null
-                val banner =
-                    Artwork.decodeEntryHero(item, 1280, 774, true)
-                        ?: ImageFiles.decodeCover(home.art.heroFile(item), 1280, 774, true)
-                val cover =
-                    Artwork.decodeEntryCover(item, 280, true)
-                        ?: ImageFiles.decode(home.art.coverFile(item), 280, true)
-                if (banner != null) {
-                    banner.prepareToDraw()
-                }
-                if (cover != null) {
-                    cover.prepareToDraw()
-                }
-                handler.post {
-                    if (!isDestroyed() && !isFinishing()) {
-                        if (needsField) {
-                            view.field = field
-                        }
-                        if (needsGlass) {
-                            view.glass = glass
-                        }
-                        view.banner = banner
-                        view.cover = cover
-                        refresh()
-                    }
-                }
-            }
-        }
+        loadCompanionArtwork()
     }
 
     override fun onStart() {
@@ -199,6 +267,9 @@ class Companion : Activity() {
             return
         }
         visible = true
+        if (!sleeping) {
+            loadCompanionArtwork()
+        }
         hardwareStatus = hardwareMonitor.start()
         if (quickOverlay != null) {
             startQuickNetworkMonitor()
@@ -266,6 +337,14 @@ class Companion : Activity() {
         super.onStop()
     }
 
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!visible && level >= TRIM_MEMORY_UI_HIDDEN || sleeping && level >= TRIM_MEMORY_RUNNING_LOW) {
+            releaseOwnedArtwork()
+        }
+    }
+
     override fun onDestroy() {
         if (isFinishing() && !isChangingConfigurations() && !suppressFinishOnDestroy) {
             finishSession()
@@ -274,10 +353,12 @@ class Companion : Activity() {
         }
         closeManualSession()
         loading = false
+        releaseOwnedArtwork()
         handler.removeCallbacksAndMessages(null)
         badgeScroll = null
         list = null
         infoOverlay = null
+        infoCoverView = null
         quickOverlay = null
         quickSheet = null
         clearManualViews()
@@ -340,20 +421,20 @@ class Companion : Activity() {
                             if (changed) {
                                 controlsChanged()
                                 list?.setText(PanelStyle.badgeLabels(text, view.colors, view.draw.bold))
+                                refresh()
                             }
-                            refresh()
                         } else if (badges.isNullOrEmpty() && text.isNotEmpty()) {
                             val changed = text != badgeError
                             badgeError = text
                             if (changed) {
                                 list?.setText(PanelStyle.badgeLabels(text, view.colors, view.draw.bold))
+                                refresh()
                             }
-                            refresh()
                         }
                     }
                 }
-                if (!reading()) {
-                    refresh()
+                if (!reading() && ::view.isInitialized) {
+                    view.tickTimer()
                 }
                 handler.postDelayed(this, (1000 - Math.floorMod(now - started, 1000)).toLong())
             }
@@ -365,6 +446,23 @@ class Companion : Activity() {
         badgeScroll?.visibility = overlayVisibility
         infoOverlay?.visibility = overlayVisibility
         quickOverlay?.visibility = overlayVisibility
+        if (sleeping) {
+            closeManualSession()
+            stopQuickNetworkMonitor()
+        } else {
+            loadCompanionArtwork()
+            if (quickOverlay != null) {
+                startQuickNetworkMonitor()
+            }
+            if (
+                infoOverlay != null &&
+                    infoTab == CompanionManual.Tab.MANUAL &&
+                    manualSession == null &&
+                    CompanionManual.hasManual(item)
+            ) {
+                openManualSession()
+            }
+        }
         light.apply()
         handler.removeCallbacks(tick)
         if (!sleeping) {
@@ -486,6 +584,7 @@ class Companion : Activity() {
         val overlay = infoOverlay ?: return
         root.removeView(overlay)
         infoOverlay = null
+        infoCoverView = null
         clearManualViews()
         view.infoOpen = false
         controlsChanged()
@@ -760,6 +859,7 @@ class Companion : Activity() {
     private fun renderInfoContent() {
         val container = infoOverlay ?: return
         container.removeAllViews()
+        infoCoverView = null
         clearManualViews()
         if (infoTab == CompanionManual.Tab.MANUAL && CompanionManual.hasManual(item)) {
             container.addView(buildManualView(), FrameLayout.LayoutParams(-1, -1))
@@ -822,6 +922,7 @@ class Companion : Activity() {
                 }
             val coverParams = LinearLayout.LayoutParams(px(164), -2)
             coverParams.marginEnd = px(32)
+            infoCoverView = coverView
             heroRow.addView(coverView, coverParams)
         }
 

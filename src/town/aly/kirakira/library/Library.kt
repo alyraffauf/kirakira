@@ -9,7 +9,6 @@ import java.io.*
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.attribute.BasicFileAttributes
-import java.text.Normalizer
 import java.util.*
 import java.util.concurrent.*
 import org.xmlpull.v1.*
@@ -414,16 +413,22 @@ class Library {
             } catch (_: IllegalArgumentException) {
                 file.path
             }
-        return Normalizer.normalize(rel.replace('\\', '/'), Normalizer.Form.NFC)
-            .lowercase(Locale.ROOT)
+        return Screenshots.normalizeKey(rel)
     }
 
-    private fun fileIdentity(file: File): Any? =
+    private fun readAttributes(file: File): BasicFileAttributes? =
         try {
-            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java).fileKey()
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
         } catch (_: IOException) {
             null
         }
+
+    private fun fileIdentity(file: File): Any? = readAttributes(file)?.fileKey()
+
+    private class CandidateScan(
+        val files: List<File>,
+        val attributes: Map<File, BasicFileAttributes>,
+    )
 
     private fun sameFile(a: File, b: File): Boolean =
         a == b ||
@@ -438,7 +443,7 @@ class Library {
         system: Platform,
         metadata: MutableMap<File, Map<String, String>>,
         scanWarnings: MutableList<String>,
-    ): List<File> {
+    ): CandidateScan {
         // Include indexed subfolders without walking emulator data directories on every rescan.
         // On case-insensitive SD cards (exFAT/FUSE), gamelist.xml paths can differ in case or
         // Unicode normalization from listFiles(); collapse identical files and keep their metadata.
@@ -446,12 +451,13 @@ class Library {
         val byKey = hashMapOf<String, MutableList<File>>()
         val byId = hashMapOf<Any, File>()
         val idByFile = hashMapOf<File, Any>()
+        val attrsByFile = hashMapOf<File, BasicFileAttributes>()
         val base = directory.toPath()
         val listedOnly = !system.hasPlayers()
 
-        fun register(file: File, fromMetadata: Boolean) {
+        fun register(file: File, fromMetadata: Boolean, attrs: BasicFileAttributes?) {
             val key = foldKey(base, file)
-            val id = fileIdentity(file)
+            val id = attrs?.fileKey()
             val existing = id?.let(byId::get) ?: byKey[key]?.firstOrNull { sameFile(it, file) }
             if (existing != null) {
                 if (fromMetadata && existing != file) {
@@ -464,6 +470,9 @@ class Library {
             }
             files.add(file)
             byKey.getOrPut(key) { ArrayList(1) }.add(file)
+            if (attrs != null) {
+                attrsByFile[file] = attrs
+            }
             if (id != null) {
                 byId[id] = file
                 idByFile[file] = id
@@ -472,17 +481,23 @@ class Library {
 
         if (!listedOnly) {
             for (file in directory.listFiles().orEmpty()) {
-                if (system.playable(file.name) && (file.isFile || isDirectoryGame(file, system))) {
-                    register(file, false)
+                if (!system.playable(file.name)) continue
+                val attrs = readAttributes(file) ?: continue
+                if (attrs.isRegularFile || (attrs.isDirectory && isDirectoryGame(file, system))) {
+                    register(file, false, attrs)
                 }
             }
         }
         for (file in metadata.keys.toList()) {
+            if (file in files) continue
             if (!file.toPath().startsWith(base)) continue
-            if (!file.isFile && !(file.isDirectory && (listedOnly || isDirectoryGame(file, system))))
-                continue
+            if (!listedOnly && !system.playable(file.name)) continue
             if (file.relativeTo(directory).anyHidden()) continue
-            if (listedOnly || system.playable(file.name)) register(file, true)
+            val attrs = readAttributes(file) ?: continue
+            if (!attrs.isRegularFile && !(attrs.isDirectory && (listedOnly || isDirectoryGame(file, system)))) {
+                continue
+            }
+            register(file, true, attrs)
         }
         val discs = hashSetOf<File>()
         val discIds = hashSetOf<Any>()
@@ -497,14 +512,20 @@ class Library {
                 }
             if (sameFile(ref, owner)) return
             if (discs.add(ref)) {
-                fileIdentity(ref)?.let(discIds::add)
+                (attrsByFile[ref]?.fileKey() ?: fileIdentity(ref))?.let(discIds::add)
                 discKeys.getOrPut(foldKey(base, ref)) { ArrayList(1) }.add(ref)
             }
         }
 
         for (file in files) {
-            if (!file.isFile || file.length() > 1024 * 1024) continue
-            if (file.extension.equals("m3u", true)) {
+            val isM3u = file.extension.equals("m3u", true)
+            val isCue = !isM3u && file.extension.equals("cue", true)
+            if (!isM3u && !isCue) continue
+            val attrs = attrsByFile[file]
+            val isRegular = attrs?.isRegularFile ?: file.isFile
+            val size = attrs?.size() ?: file.length()
+            if (!isRegular || size > 1024 * 1024) continue
+            if (isM3u) {
                 try {
                     file.forEachLine { line ->
                         val name = line.removePrefix("\uFEFF").trim().replace('\\', '/')
@@ -515,7 +536,7 @@ class Library {
                 } catch (_: IOException) {
                     scanWarnings.add("Could not read " + file.name)
                 }
-            } else if (file.extension.equals("cue", true)) {
+            } else {
                 try {
                     file.forEachLine { line ->
                         val track = cueFileTarget(line)
@@ -528,12 +549,14 @@ class Library {
                 }
             }
         }
-        if (discs.isEmpty()) return files.toList()
-        return files.filterNot { candidate ->
-            candidate in discs ||
-                idByFile[candidate]?.let(discIds::contains) == true ||
-                discKeys[foldKey(base, candidate)]?.any { sameFile(it, candidate) } == true
-        }
+        if (discs.isEmpty()) return CandidateScan(files.toList(), attrsByFile)
+        val filtered =
+            files.filterNot { candidate ->
+                candidate in discs ||
+                    idByFile[candidate]?.let(discIds::contains) == true ||
+                    discKeys[foldKey(base, candidate)]?.any { sameFile(it, candidate) } == true
+            }
+        return CandidateScan(filtered, attrsByFile)
     }
 
     private fun File.anyHidden() = path.split(File.separatorChar).any { it.startsWith('.') }
@@ -550,7 +573,8 @@ class Library {
         if (!directory.isDirectory) return
         val gameList = parse(romRoot, system, directory, parsers, out.warnings)
         val metadata = gameList.records
-        val files = candidates(directory, system, metadata, out.warnings)
+        val scan = candidates(directory, system, metadata, out.warnings)
+        val files = scan.files
         if (files.isEmpty()) return
         val covers = artwork(system, "icon", ScraperStore.Slot.COVER, "covers", "miximages", "3dboxes")
         val heroes = artwork(system, "hero", null, "fanart")
@@ -584,8 +608,17 @@ class Library {
             // A patch release beside its extracted executable isn't another game.
             if (!allowUnlistedZip && file.extension.equals("zip", true) && file !in metadata)
                 continue
+            val attrs = scan.attributes[file]
             val item =
-                Entry(system, file, metadata[file].orEmpty(), relative, rootPlayer = gameList.preferred)
+                Entry(
+                    system,
+                    file,
+                    metadata[file].orEmpty(),
+                    relative,
+                    rootPlayer = gameList.preferred,
+                    romSize = attrs?.size() ?: -1L,
+                    romLastModified = attrs?.lastModifiedTime()?.toMillis() ?: -1L,
+                )
             scrapedMeta[relative]?.let(item::mergeMetadata)
             if ("true" == item.field("hidden")) continue
             val seenIds = HashSet<Any>(4)

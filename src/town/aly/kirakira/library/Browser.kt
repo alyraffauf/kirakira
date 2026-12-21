@@ -22,9 +22,40 @@ class Browser {
 
         private val COMBINING_MARKS = Regex("\\p{InCombiningDiacriticalMarks}+")
 
-        internal fun foldSearch(text: String): String =
-            COMBINING_MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "")
-                .lowercase(Locale.ROOT)
+        private val TITLE_COMPARATOR: Comparator<Entry> =
+            compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+        private val RECENT_COMPARATOR: Comparator<Entry> =
+            compareByDescending<Entry> { it.lastPlayed }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+        private val PLAYTIME_COMPARATOR: Comparator<Entry> =
+            compareByDescending<Entry> { it.playtime }
+                .thenByDescending { it.playCount }
+                .thenByDescending { it.lastPlayed }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+
+        internal fun foldSearch(text: String): String {
+            var needsLower = false
+            for (i in text.indices) {
+                val c = text[i]
+                if (c.code >= 0x80) {
+                    return COMBINING_MARKS.replace(
+                        Normalizer.normalize(text, Normalizer.Form.NFD),
+                        "",
+                    ).lowercase(Locale.ROOT)
+                }
+                if (c in 'A'..'Z') needsLower = true
+            }
+            if (!needsLower) return text
+            val chars = CharArray(text.length)
+            for (i in text.indices) {
+                val c = text[i]
+                chars[i] = if (c in 'A'..'Z') (c.code + 32).toChar() else c
+            }
+            return String(chars)
+        }
 
         internal fun sortKey(entry: Entry): String = entry.field("sortname").ifEmpty { entry.title }
     }
@@ -35,6 +66,8 @@ class Browser {
     val tray = mutableListOf<Entry>()
     var quick = -1
     private val gamesBySystem = IdentityHashMap<Platform, MutableList<Entry>>()
+    internal var itemsVersion: Int = 0
+        private set
 
     fun find(key: String): Entry? = index[key]
 
@@ -271,6 +304,7 @@ class Browser {
     /** Returns whether legacy pin migration needs to be saved. */
     fun rebuild(library: Library = this.library): Boolean {
         this.library = library
+        itemsVersion++
         index.clear()
         gamesBySystem.clear()
         for (game in library.games) {
@@ -328,6 +362,7 @@ class Browser {
         }
         apps.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         library.apps = apps
+        itemsVersion++
         var refreshTab = tab == APPS || tab == FAVORITES || tab == SEARCH || overview()
         for ((key, pins) in shelf.rows) {
             if (key == Shelf.HOME || key == Shelf.TRAY || pins.none { it in affected }) continue
@@ -361,6 +396,10 @@ class Browser {
         if (!loaded()) return emptyList()
         val refreshed = ArrayList<Entry>()
         for (existing in folders()) {
+            val sys = existing.system
+            if (sys != null && item.system !== sys && item.key !in shelf.order(existing.key)) {
+                continue
+            }
             val entries = contents(existing.key)
             if (entries.none { it === item || it.key == item.key }) continue
             val fresh = Entry(existing.key, existing.title, existing.system)
@@ -386,6 +425,7 @@ class Browser {
             // Refresh snapshots in place. A move preview can differ from the saved order.
             items.replaceAll { index[it.key] ?: it }
             cursor = cursor.coerceIn(0, maxOf(0, items.size - 1))
+            itemsVersion++
         }
         return refreshed
     }
@@ -398,19 +438,9 @@ class Browser {
 
     private fun itemComparator(): Comparator<Entry> =
         when (sortOrder) {
-            SortOrder.TITLE ->
-                compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
-            SortOrder.RECENT ->
-                compareByDescending<Entry> { it.lastPlayed }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
-            SortOrder.PLAYTIME ->
-                compareByDescending<Entry> { it.playtime }
-                    .thenByDescending { it.playCount }
-                    .thenByDescending { it.lastPlayed }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { sortKey(it) }
-                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
+            SortOrder.TITLE -> TITLE_COMPARATOR
+            SortOrder.RECENT -> RECENT_COMPARATOR
+            SortOrder.PLAYTIME -> PLAYTIME_COMPARATOR
         }
 
     fun contents(folder: String): List<Entry> {
@@ -434,6 +464,7 @@ class Browser {
         positions.put(tab, cursor)
         tab = target
         items.clear()
+        itemsVersion++
         when (target) {
             Shelf.HOME -> items.addAll(shelf.resolve(Shelf.HOME, index))
             APPS -> items.addAll(library.apps)
@@ -531,6 +562,7 @@ class Browser {
         if (destination < 0 || destination >= items.size || destination == cursor) return
         if (moving()) {
             items.add(destination, items.removeAt(cursor))
+            itemsVersion++
         }
         cursor = destination
     }

@@ -281,6 +281,11 @@ internal class QuickControlsSheet(
         fun onAction(action: QuickControls.Action)
     }
 
+    private var lastMuted: Boolean? = null
+    private var lastLinkHighlighted: Boolean? = null
+    private var lastWifiOffline: Boolean? = null
+    private val lastTileSpecs = HashMap<QuickControls.Action, QuickControls.TileSpec>()
+
     private val scrollView = ScrollView(ctx)
     private lateinit var batteryChip: TextView
     private lateinit var deviceStatusRow: TextView
@@ -969,10 +974,13 @@ internal class QuickControlsSheet(
 
         val volText = QuickControls.volumeReadout(state.hardware)
         volumeValue.text = volText
-        muteButton.text = if (state.hardware.muted) "Unmute" else "Mute"
-        muteButton.background = pillChipSurface(highlighted = state.hardware.muted)
-        muteButton.setTextColor(if (state.hardware.muted) colors.accentInk else colors.ink)
-        muteButton.contentDescription = if (state.hardware.muted) "Unmute volume" else "Mute volume"
+        if (lastMuted != state.hardware.muted) {
+            lastMuted = state.hardware.muted
+            muteButton.text = if (state.hardware.muted) "Unmute" else "Mute"
+            muteButton.background = pillChipSurface(highlighted = state.hardware.muted)
+            muteButton.setTextColor(if (state.hardware.muted) colors.accentInk else colors.ink)
+            muteButton.contentDescription = if (state.hardware.muted) "Unmute volume" else "Mute volume"
+        }
         if (!draggingVolume) {
             volumeBar.progress = state.hardware.volumePercent
         }
@@ -986,8 +994,11 @@ internal class QuickControlsSheet(
         val showLink = state.inCompanion || state.hasSecondDisplay || !state.canWriteBrightness
         linkButton.visibility = if (showLink) View.VISIBLE else View.GONE
         val linkHighlighted = state.linkedBrightness && (state.inCompanion || state.hasSecondDisplay)
-        linkButton.background = pillChipSurface(highlighted = linkHighlighted)
-        linkButton.setTextColor(if (linkHighlighted) colors.accentInk else colors.ink)
+        if (lastLinkHighlighted != linkHighlighted) {
+            lastLinkHighlighted = linkHighlighted
+            linkButton.background = pillChipSurface(highlighted = linkHighlighted)
+            linkButton.setTextColor(if (linkHighlighted) colors.accentInk else colors.ink)
+        }
         linkButton.contentDescription =
             when {
                 state.inCompanion && state.linkedBrightness -> "Both screens, unlink brightness"
@@ -1004,16 +1015,31 @@ internal class QuickControlsSheet(
 
         val nextActions = QuickControls.availableActions(state)
         if (nextActions != currentActions) {
+            lastTileSpecs.clear()
+            lastWifiOffline = null
             rebuildActionGrid(nextActions, state)
         }
+        val wifiOffline = state.network.access == NetworkStatus.Access.OFFLINE
         for ((action, holder) in tileViews) {
             val spec = QuickControls.tileSpec(action, state)
+            val prev = lastTileSpecs[action]
+            val wifiIconChanged =
+                action == QuickControls.Action.WIFI && lastWifiOffline != wifiOffline
+            if (prev == spec && !wifiIconChanged) continue
+            lastTileSpecs[action] = spec
+            if (action == QuickControls.Action.WIFI) {
+                lastWifiOffline = wifiOffline
+            }
             holder.title.text = spec.title
             holder.subtitle.text = spec.subtitle
-            holder.subtitle.setTextColor(if (spec.active) colors.accentInk else colors.muted)
-            holder.subtitle.typeface = if (spec.active) type.bold else type.regular
-            holder.icon.background = tileIcon(action, spec.active)
-            holder.container.background = cardBackground(spec.active)
+            if (prev == null || prev.active != spec.active) {
+                holder.subtitle.setTextColor(if (spec.active) colors.accentInk else colors.muted)
+                holder.subtitle.typeface = if (spec.active) type.bold else type.regular
+                holder.icon.background = tileIcon(action, spec.active)
+                holder.container.background = cardBackground(spec.active)
+            } else if (wifiIconChanged) {
+                holder.icon.background = tileIcon(action, spec.active)
+            }
             holder.container.contentDescription = "${spec.title}, ${spec.subtitle}"
         }
     }

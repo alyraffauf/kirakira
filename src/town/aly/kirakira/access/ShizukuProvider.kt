@@ -20,14 +20,10 @@ class ShizukuProvider : ContentProvider() {
 
     override fun onCreate(): Boolean {
         val appContext = context
-        val pkg = appContext?.packageName
         if (appContext != null) {
             try {
                 BuiltInBridge.bind(appContext)
             } catch (_: Throwable) {}
-        }
-        if (!pkg.isNullOrEmpty()) {
-            ShizukuBridge.tryInitSui(pkg)
         }
         return true
     }

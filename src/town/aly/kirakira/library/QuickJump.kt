@@ -20,16 +20,48 @@ internal object QuickJump {
             browser.items.size > 1
 
     fun bucketIndex(text: String): Int {
-        val folded = Browser.foldSearch(text)
-        for (i in folded.indices) {
-            val ch = folded[i]
+        for (i in text.indices) {
+            val ch = text[i]
             if (ch in 'a'..'z') return 1 + (ch - 'a')
+            if (ch in 'A'..'Z') return 1 + (ch - 'A')
             if (ch in '0'..'9') return 0
+            if (ch.code >= 0x80) {
+                val folded = Browser.foldSearch(text.substring(i))
+                for (j in folded.indices) {
+                    val fc = folded[j]
+                    if (fc in 'a'..'z') return 1 + (fc - 'a')
+                    if (fc in '0'..'9') return 0
+                }
+                return 0
+            }
         }
         return 0
     }
 
     fun bucketFor(entry: Entry): Int = bucketIndex(Browser.sortKey(entry))
+
+    private var cachedBrowser: java.lang.ref.WeakReference<Browser>? = null
+    private var cachedVersion: Int = Int.MIN_VALUE
+    private var cachedItemCount: Int = -1
+    private var cachedIndex: QuickJumpIndex? = null
+
+    fun indexFor(browser: Browser): QuickJumpIndex {
+        val current = cachedIndex
+        if (
+            current != null &&
+                cachedBrowser?.get() === browser &&
+                cachedVersion == browser.itemsVersion &&
+                cachedItemCount == browser.items.size
+        ) {
+            return current
+        }
+        val built = QuickJumpIndex.build(browser.items)
+        cachedBrowser = java.lang.ref.WeakReference(browser)
+        cachedVersion = browser.itemsVersion
+        cachedItemCount = browser.items.size
+        cachedIndex = built
+        return built
+    }
 
     fun bucketForKeyCode(keyCode: Int): Int =
         when {

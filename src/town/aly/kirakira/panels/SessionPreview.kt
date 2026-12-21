@@ -2,8 +2,6 @@ package town.aly.kirakira
 
 import android.graphics.Bitmap
 import android.graphics.Typeface
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -46,7 +44,6 @@ internal class SessionPreview(
     private val backdrop = ImageView(host.context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         alpha = if (colors.dark) .32f else .22f
-        setRenderEffect(RenderEffect.createBlurEffect(30f, 30f, Shader.TileMode.CLAMP))
     }
     private val content = LinearLayout(host.context).apply {
         orientation = LinearLayout.VERTICAL
@@ -96,6 +93,9 @@ internal class SessionPreview(
         host.addView(frame, lp)
     }
 
+    private var nonRomBlurredKey: String? = null
+    private var nonRomBlurredBitmap: Bitmap? = null
+
     fun show(session: SuspendedGame, artwork: Bitmap?) {
         if (selected != session.entryKey) {
             selected = session.entryKey
@@ -106,7 +106,22 @@ internal class SessionPreview(
                 }
             }
         }
-        if (!session.isRom) backdrop.setImageBitmap(artwork)
+        if (!session.isRom) {
+            if (artwork != null && nonRomBlurredKey != session.entryKey) {
+                val previous = nonRomBlurredBitmap
+                val blurred = Artwork.Scene.blurBackdrop(artwork)
+                nonRomBlurredKey = session.entryKey
+                nonRomBlurredBitmap = blurred
+                backdrop.setImageBitmap(blurred)
+                if (previous != null && !previous.isRecycled) {
+                    host.postDelayed({ if (!previous.isRecycled) previous.recycle() }, 96L)
+                }
+            } else if (artwork == null) {
+                backdrop.setImageDrawable(null)
+            } else {
+                backdrop.setImageBitmap(nonRomBlurredBitmap)
+            }
+        }
         cover.setImageBitmap(artwork)
         cover.visibility = if (artwork == null) View.GONE else View.VISIBLE
         title.text = session.title
@@ -115,6 +130,14 @@ internal class SessionPreview(
 
     fun remove() {
         selected = null
+        backdrop.setImageDrawable(null)
+        cover.setImageDrawable(null)
+        val stale = nonRomBlurredBitmap
+        nonRomBlurredBitmap = null
+        nonRomBlurredKey = null
+        if (stale != null && !stale.isRecycled) {
+            host.postDelayed({ if (!stale.isRecycled) stale.recycle() }, 96L)
+        }
         host.removeView(frame)
     }
 }

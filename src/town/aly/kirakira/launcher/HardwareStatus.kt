@@ -195,8 +195,11 @@ internal class HardwareStatusMonitor(
                 when (intent.action) {
                     Intent.ACTION_BATTERY_CHANGED -> updateFromBatteryIntent(intent)
                     HardwareStatus.ACTION_VOLUME_CHANGED,
-                    HardwareStatus.ACTION_STREAM_MUTE_CHANGED,
-                    AudioManager.ACTION_AUDIO_BECOMING_NOISY -> refresh()
+                    HardwareStatus.ACTION_STREAM_MUTE_CHANGED -> updateVolume()
+                    AudioManager.ACTION_AUDIO_BECOMING_NOISY -> {
+                        updateBluetooth()
+                        updateVolume()
+                    }
                 }
             }
         }
@@ -204,26 +207,26 @@ internal class HardwareStatusMonitor(
     private val audioCallback =
         object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
-                if (started) refresh()
+                if (started) updateBluetooth()
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
-                if (started) refresh()
+                if (started) updateBluetooth()
             }
         }
 
     private val inputListener =
         object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(deviceId: Int) {
-                if (started) refresh()
+                if (started) updateControllers()
             }
 
             override fun onInputDeviceRemoved(deviceId: Int) {
-                if (started) refresh()
+                if (started) updateControllers()
             }
 
             override fun onInputDeviceChanged(deviceId: Int) {
-                if (started) refresh()
+                if (started) updateControllers()
             }
         }
 
@@ -288,6 +291,33 @@ internal class HardwareStatusMonitor(
         publish(current.copy(battery = level, charging = charging))
     }
 
+    private fun updateVolume() {
+        val (volume, maxVolume, muted) = readVolume()
+        publish(current.copy(volume = volume, maxVolume = maxVolume, muted = muted))
+    }
+
+    private fun updateBluetooth() {
+        val (btAudio, btName) = readBluetoothAudio()
+        publish(current.copy(bluetoothAudio = btAudio, bluetoothDeviceName = btName))
+    }
+
+    fun refreshControllers(): HardwareStatus {
+        updateControllers()
+        return current
+    }
+
+    private fun updateControllers() {
+        val controllers = readExternalControllers()
+        publish(
+            current.copy(
+                externalControllers = controllers.count,
+                controllerBattery = controllers.battery,
+                controllerCharging = controllers.charging,
+                controllerName = controllers.name,
+            )
+        )
+    }
+
     private fun publish(next: HardwareStatus) {
         if (next.volume > 0 && !next.muted) {
             lastNonZeroVolume = next.volume
@@ -318,15 +348,16 @@ internal class HardwareStatusMonitor(
     }
 
     private fun readBattery(intent: Intent?): Pair<Int, Boolean> {
-        val rawFallback =
-            try {
-                batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-                    ?: HardwareStatus.UNKNOWN_BATTERY
-            } catch (_: RuntimeException) {
-                HardwareStatus.UNKNOWN_BATTERY
-            }
-        val fallback =
-            if (rawFallback in 0..100) rawFallback else HardwareStatus.UNKNOWN_BATTERY
+        fun fallbackCapacity(): Int {
+            val raw =
+                try {
+                    batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                        ?: HardwareStatus.UNKNOWN_BATTERY
+                } catch (_: RuntimeException) {
+                    HardwareStatus.UNKNOWN_BATTERY
+                }
+            return if (raw in 0..100) raw else HardwareStatus.UNKNOWN_BATTERY
+        }
         if (intent == null) {
             val charging =
                 try {
@@ -334,11 +365,15 @@ internal class HardwareStatusMonitor(
                 } catch (_: RuntimeException) {
                     false
                 }
-            return fallback to charging
+            return fallbackCapacity() to charging
         }
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val fallback =
+            if (level >= 0 && scale > 0) HardwareStatus.UNKNOWN_BATTERY else fallbackCapacity()
         return HardwareStatus.parseBatteryIntent(
-            level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
-            scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1),
+            level = level,
+            scale = scale,
             status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1),
             plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
             fallbackLevel = fallback,
@@ -433,7 +468,7 @@ internal class HardwareStatusMonitor(
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
             }
             am.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0)
-            refresh()
+            updateVolume()
             true
         } catch (_: SecurityException) {
             false
@@ -456,7 +491,7 @@ internal class HardwareStatusMonitor(
             repeat(abs(delta)) {
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
             }
-            refresh()
+            updateVolume()
             true
         } catch (_: SecurityException) {
             false
@@ -485,7 +520,7 @@ internal class HardwareStatusMonitor(
                 if (vol > 0) lastNonZeroVolume = vol
                 am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
             }
-            refresh()
+            updateVolume()
             true
         } catch (_: SecurityException) {
             false

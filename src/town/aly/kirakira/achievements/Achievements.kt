@@ -327,12 +327,27 @@ class Achievements(
         forceRehash: Boolean,
     ): Int {
         val local = hashMapOf<String, MutableList<Entry>>()
-        for (item in games) {
-            if (item.system !== system || item.rom == null) continue
-            if (ticket != generation) return 0
-            if (Thread.interrupted()) throw InterruptedException()
-            val hash = resolveRomHash(system, item.key, item.rom, hashes, forceRehash) ?: continue
-            local.getOrPut(hash) { ArrayList() }.add(item)
+        var hashEdits: SharedPreferences.Editor? = null
+        try {
+            for (item in games) {
+                if (item.system !== system || item.rom == null) continue
+                if (ticket != generation) return 0
+                if (Thread.interrupted()) throw InterruptedException()
+                val hash =
+                    resolveRomHash(
+                        system = system,
+                        key = item.key,
+                        rom = item.rom,
+                        hashes = hashes,
+                        forceRehash = forceRehash,
+                        romSize = item.rom.length(),
+                        romLastModified = item.rom.lastModified(),
+                        batchEditor = { hashEdits ?: hashes.edit().also { hashEdits = it } },
+                    ) ?: continue
+                local.getOrPut(hash) { ArrayList() }.add(item)
+            }
+        } finally {
+            hashEdits?.apply()
         }
         if (ticket != generation) return 0
         val save = ids.edit()
@@ -762,8 +777,7 @@ class Achievements(
         internal fun libraryFingerprint(games: List<Entry>): String =
             fingerprint(
                 games.map { game ->
-                    val rom = game.rom
-                    RomStamp(game.key, rom?.length() ?: -1L, rom?.lastModified() ?: -1L)
+                    RomStamp(game.key, game.resolvedRomSize(), game.resolvedRomLastModified())
                 }
             )
 
@@ -798,8 +812,16 @@ class Achievements(
             return out.toString()
         }
 
-        private fun hashStamp(system: Platform?, key: String, rom: File): String {
-            val stamp = "$key/${rom.length()}/${rom.lastModified()}"
+        private fun hashStamp(
+            system: Platform?,
+            key: String,
+            rom: File,
+            romSize: Long = -1L,
+            romLastModified: Long = -1L,
+        ): String {
+            val size = if (romSize >= 0L) romSize else rom.length()
+            val modified = if (romLastModified >= 0L) romLastModified else rom.lastModified()
+            val stamp = "$key/$size/$modified"
             // Only these platforms need rehashing after correcting header handling.
             return when (system?.let { RomHash.canonicalSystem(it.folder) }) {
                 "atarilynx", "pcengine" -> "$stamp/v2"
@@ -813,18 +835,28 @@ class Achievements(
             rom: File,
             hashes: SharedPreferences,
             forceRehash: Boolean,
+            romSize: Long = -1L,
+            romLastModified: Long = -1L,
+            batchEditor: (() -> SharedPreferences.Editor)? = null,
         ): String? {
-            val stamp = hashStamp(system, key, rom)
+            val stamp = hashStamp(system, key, rom, romSize, romLastModified)
             var hash = if (forceRehash) null else hashes.getString(stamp, null)
             if (hash == null) {
                 hash =
                     try {
                         RomHash.compute(system, rom)
                     } catch (_: IOException) {
-                        if (forceRehash) hashes.edit().remove(stamp).apply()
+                        if (forceRehash) {
+                            if (batchEditor != null) batchEditor().remove(stamp)
+                            else hashes.edit().remove(stamp).apply()
+                        }
                         return null
                     }
-                hashes.edit().putString(stamp, hash).apply()
+                if (batchEditor != null) {
+                    batchEditor().putString(stamp, hash)
+                } else {
+                    hashes.edit().putString(stamp, hash).apply()
+                }
             }
             return hash
         }
