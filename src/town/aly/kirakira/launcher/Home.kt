@@ -33,8 +33,9 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     val pad =
         Pad(
             main,
-            { code ->
-                val press = KeyEvent(KeyEvent.ACTION_DOWN, code).also {
+            { code, repeating ->
+                val now = SystemClock.uptimeMillis()
+                val press = KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, if (repeating) 1 else 0).also {
                     it.source = InputDevice.SOURCE_DPAD
                 }
                 if (this@Home.panels.open()) {
@@ -226,7 +227,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
 
     private lateinit var grid: Grid
     private var hero: Hero? = null
-    internal val sessionPreviewHost get() = hero?.frame
+    internal val sessionPreviewHost get() = pages.artwork
     internal val sessionPreviewPanel get() = hero?.panel
     private var swapped = false
     val isSwapped: Boolean
@@ -1169,6 +1170,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     private fun redrawStatus() {
+        if (pages.page == Page.MENU) pages.statusChanged(Page.MENU)
         hero?.controlsChanged()
         pages.invalidate()
         hero?.bind()
@@ -1237,6 +1239,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     fun focusTray(index: Int) {
+        clearStatusFocus()
         tool = -1
         emptyTrayFocused = false
         browser.focusTray(index)
@@ -1256,10 +1259,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     internal fun leaveGrid() {
-        emptyTrayFocused = false
         grid.cancelGesture()
         hero?.selectionChanged()
-        if (tool >= 0) toolbar(-1)
     }
 
     fun controlsChanged() {
@@ -1290,6 +1291,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     fun toolbar(index: Int) {
+        clearStatusFocus()
         if (index >= 0) emptyTrayFocused = false
         val previous = tool
         tool = index
@@ -1452,6 +1454,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     fun page(direction: Int) {
+        clearStatusFocus()
         bumpUiInteraction()
         var movedFocus = false
         if (emptyTrayFocused) {
@@ -1476,8 +1479,49 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         soundPage(direction)
     }
 
-    fun move(delta: Int) {
+    internal val statusFocused get() = hero?.statusFocus != null
+
+    internal fun clearStatusFocus() {
+        if (!statusFocused) return
+        hero?.focusStatus(null)
+        grid.assetsReady()
+        grid.describeFocus()
+    }
+
+    private fun moveStatus(delta: Int, repeated: Boolean): Boolean {
+        val display = hero ?: return false
+        val current = display.statusFocus
+        val vertical = abs(delta) > 1
+        val towardStatus = if (swapped) delta > 1 else delta < -1
+        if (current == null) {
+            val atEdge = if (swapped) {
+                browser.inTray() || emptyTrayFocused ||
+                    (tool < 0 && browser.selected() == null && !browser.hasShortcuts())
+            } else tool >= 0
+            if (!atEdge || !towardStatus || browser.moving()) return false
+            // Auto-repeat can reach the edge, but crossing displays takes a fresh press.
+            if (repeated) return true
+            val x = grid.statusOrigin() * display.panel.width
+            display.focusStatus(display.statusTargets().minBy { abs(it.center - x) })
+            grid.assetsReady()
+            grid.getAccessibilityNodeProvider().changed()
+        } else if (!vertical) {
+            val targets = display.statusTargets()
+            val index = targets.indexOfFirst { it.action == current }
+            display.focusStatus(targets[Math.floorMod(index + delta, targets.size)])
+        } else if (!towardStatus) {
+            clearStatusFocus()
+        } else {
+            if (!repeated) soundBump()
+            return true
+        }
+        soundFocus(delta)
+        return true
+    }
+
+    fun move(delta: Int, repeated: Boolean = false) {
         bumpUiInteraction()
+        if (moveStatus(delta, repeated)) return
         if (emptyTrayFocused) {
             if (delta < -1) {
                 emptyTrayFocused = false
@@ -1551,6 +1595,11 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             pages.back()
             return
         }
+        if (statusFocused) {
+            focusTray(-1)
+            soundBack()
+            return
+        }
         if (emptyTrayFocused) {
             emptyTrayFocused = false
             changed()
@@ -1618,6 +1667,24 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     }
 
     fun launch() {
+        hero?.statusFocus?.let { action ->
+            when (action) {
+                StatusAction.HOME -> {
+                    soundConfirm()
+                    tab(Shelf.HOME)
+                }
+                StatusAction.NOW_PLAYING -> {
+                    soundConfirm()
+                    panels.nowPlaying()
+                }
+                StatusAction.QUICK_CONTROLS -> {
+                    soundConfirm()
+                    panels.quickControls()
+                }
+                StatusAction.SETTINGS -> pages.settings()
+            }
+            return
+        }
         if (tool >= 0) {
             shortcut(tool)
             return
@@ -1835,8 +1902,8 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         when {
             code == KEYCODE_DPAD_LEFT -> move(-1)
             code == KEYCODE_DPAD_RIGHT -> move(1)
-            code == KEYCODE_DPAD_UP -> move(-grid.navColumns())
-            code == KEYCODE_DPAD_DOWN -> move(grid.navColumns())
+            code == KEYCODE_DPAD_UP -> move(-grid.navColumns(), event.repeatCount > 0)
+            code == KEYCODE_DPAD_DOWN -> move(grid.navColumns(), event.repeatCount > 0)
             isConfirm(code) -> launch()
             isCancel(code) -> back()
             code == KEYCODE_BUTTON_L1 -> page(-1)
@@ -1844,11 +1911,11 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             code == KEYCODE_BUTTON_L2 || code == KEYCODE_BUTTON_R2 ->
                 pad.digitalTrigger(event, ::page)
             code == KEYCODE_BUTTON_X -> {
-                if (tool < 0) {
+                if (tool < 0 && !statusFocused) {
                     details()
                 }
             }
-            code == KEYCODE_BUTTON_Y -> panels.organize()
+            code == KEYCODE_BUTTON_Y -> if (!statusFocused) panels.organize()
             code == KEYCODE_BUTTON_START || code == KEYCODE_MENU -> pages.menu()
             code == KEYCODE_BUTTON_SELECT -> swap()
             code == KEYCODE_BUTTON_THUMBL ->
@@ -1867,7 +1934,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
                 }
             else -> {
                 val quickBucket =
-                    if (tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
+                    if (!statusFocused && tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
                         QuickJump.bucketForKeyCode(code)
                     } else -1
                 if (quickBucket >= 0) {
@@ -1888,7 +1955,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             return super.dispatchGenericMotionEvent(event)
         if (!panels.open() && !pages.showing && browser.loaded()) {
             pad.trigger(event) { page(it) }
-            if (tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
+            if (!statusFocused && tool < 0 && !browser.inTray() && !emptyTrayFocused && QuickJump.isAvailable(browser)) {
                 pad.rightStick(event) { quickJumpStep(it) }
             }
         }

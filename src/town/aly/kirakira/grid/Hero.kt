@@ -717,7 +717,26 @@ class Hero internal constructor(
         )
     }
 
+    internal val statusFocus get() = touchLayer.focusedTarget?.action
+
+    internal fun focusStatus(target: StatusTarget?) {
+        touchLayer.focusedTarget = target
+        touchLayer.focusStarted = SystemClock.uptimeMillis()
+        touchLayer.invalidate()
+        touchLayer.access.changed()
+        touchLayer.access.announceSelection()
+    }
+
+    internal fun statusTargets() = touchLayer.statusTargets()
+
     fun controlsChanged() {
+        statusFocus?.let { action ->
+            // The clock can change width, or the last session can disappear while a sheet is open.
+            val targets = statusTargets()
+            touchLayer.focusedTarget = targets.firstOrNull { it.action == action }
+                ?: targets.first { it.action == StatusAction.QUICK_CONTROLS }
+            touchLayer.invalidate()
+        }
         touchLayer.access.changed()
     }
 
@@ -804,6 +823,42 @@ class Hero internal constructor(
             return pill to bounds
         }
 
+        var focusedTarget: StatusTarget? = null
+        var focusStarted = 0L
+
+        fun statusTargets(): List<StatusTarget> {
+            val layout = measureStatusLayout()
+            return layout.targets(activeNowPlayingPillLayout(layout)?.second)
+        }
+
+        private fun drawStatusFocus(c: Canvas) {
+            val target = focusedTarget ?: return
+            if (home.pages.showing || home.panels.open()) return
+            val action = target.action
+            val y = if (wide) 69f else 60f
+            val r = if (wide) 41f else 36f
+            val t = if (ValueAnimator.areAnimatorsEnabled()) {
+                ((drawingTime - focusStarted) / 145f).coerceIn(0f, 1f)
+            } else 1f
+            if (t < 1f) postInvalidateOnAnimation()
+            val spread = (1f - t) * 7f
+            val x = target.center
+            c.save()
+            c.scale(width / w, height / h)
+            painter.edge(
+                c, target.left - spread, y - r - spread, target.right + spread,
+                y + r + spread, r, Palette.withAlpha(colors.accent, 80), 12f,
+            )
+            painter.edge(c, target.left, y - r, target.right, y + r, r, colors.accentInk, 4f)
+            painter.jellyPill(c, x - 19f, y + r - 4f, x + 19f, y + r + 4f, colors.accent, colors.accentGlow)
+            val tipWidth = painter.measure(action.label, 28f, painter.bold) + 44f
+            val tipX = x.coerceIn(tipWidth / 2 + 16f, w - tipWidth / 2 - 16f)
+            val tipY = y + r + 40f
+            painter.box(c, tipX - tipWidth / 2, tipY - 25f, tipX + tipWidth / 2, tipY + 25f, 25f, colors.panel)
+            painter.center(c, action.label, tipX, tipY + 10f, 28f, colors.ink)
+            c.restore()
+        }
+
         private fun describe(out: CanvasAccess) {
             val b = home.browser
             if (home.pages.showing || home.panels.open() || !b.loaded() || b.moving()) return
@@ -822,6 +877,7 @@ class Hero internal constructor(
                     top,
                     { home.tab(Shelf.HOME) },
                 )
+                .selected(focusedTarget?.action == StatusAction.HOME)
                 .extra("Menu", home.pages::menu)
             if (pillMatch != null) {
                 val (nowPlayingPill, pillBounds) = pillMatch
@@ -833,7 +889,7 @@ class Hero internal constructor(
                     pillBounds.right,
                     top,
                     home.panels::nowPlaying,
-                )
+                ).selected(focusedTarget?.action == StatusAction.NOW_PLAYING)
             }
             out.add(
                 "quickControls",
@@ -843,7 +899,7 @@ class Hero internal constructor(
                 statusLayout.end,
                 top,
                 home.panels::quickControls,
-            )
+            ).selected(focusedTarget?.action == StatusAction.QUICK_CONTROLS)
             out.add(
                 "settings",
                 "Open settings",
@@ -852,7 +908,7 @@ class Hero internal constructor(
                 w,
                 top,
                 home.pages::settings,
-            )
+            ).selected(focusedTarget?.action == StatusAction.SETTINGS)
             val item = b.highlighted()
             if (item == null) {
                 out.add("empty", b.title(), 0f, top, w, h, null)
@@ -934,6 +990,7 @@ class Hero internal constructor(
         }
 
         override fun onDraw(c: Canvas) {
+            drawStatusFocus(c)
             if (!active) {
                 if (videoSnap.isPlaying()) {
                     resumeHint(home.browser.highlighted())?.let { liveHint ->
@@ -1058,6 +1115,7 @@ class Hero internal constructor(
             if (!touch.read(this, event, w, h)) return true
             held = !touch.ended
             if (touch.down) {
+                home.clearStatusFocus()
                 videoSnap.stop()
                 cancelHold()
                 longPressed = false

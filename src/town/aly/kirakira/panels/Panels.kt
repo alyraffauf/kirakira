@@ -115,7 +115,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
     ): ConsoleSheet {
         home.bumpUiInteraction()
         home.pad.stop()
-        if (home.tool >= 0) {
+        if (home.tool >= 0 && !home.statusFocused) {
             home.toolbar(-1)
         }
         val secondary = onSecond ?: (home.hasSecondDisplay() && !home.isSwapped)

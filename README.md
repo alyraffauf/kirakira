@@ -165,6 +165,10 @@ The first build creates a local signing key at `~/.android/kirakira-dev.keystore
 | **L3** / **R3** | Apps / search |
 | **Select** / **Start** | Swap displays / open menu |
 
+On two displays, press **Up** from the toolbar to reach the artwork screen’s status bar. With displays swapped, press **Down** from the tray instead. Release and press again to cross screens. Use **Left / Right** to choose a control, confirm to open it, or cancel to return to your tile.
+
+**Start** selects **Now playing** when you have a session and **Quick controls** otherwise. Both actions appear above the menu tiles when a session is available.
+
 Moving past a row edge keeps the same row on the next page and flows across systems in Home order.
 
 Use the grid button at the far right of the Home toolbar to switch between larger and smaller tiles. Settings uses the same tile size.
@@ -196,7 +200,8 @@ The [android-emulator skill](.agents/skills/android-emulator/SKILL.md) covers in
 
 Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SERIAL` to the handheld. The [test client](tests/device/run.sh) installs temporarily. The Home and companion checks need at least two pages of apps.
 
-- Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**. Use Large on the 1280×960 display to check the Menu dock.
+- Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**. Use Large on the 1280×960 display to check the Menu layout.
+- Run `./tests/device/run.sh status` from the first row of Home with default displays, an empty tray and no sessions. It checks held input, both crossing directions, Quick controls, Settings and focus restoration.
 - On a dual-screen device, run `./tests/device/run.sh swap` from Home to verify that the Settings controls move to the other display. Run it again to swap back.
 - On a test profile, set a disposable wallpaper for each screen. From Home, run `./tests/device/run.sh settings` to check the controller hints and verify that canceling a reset keeps the custom wallpapers.
 - On a test profile with an empty shortcut tray and at least one app, run `./tests/device/run.sh empty-tray` to check accessibility focus after leaving the tray.

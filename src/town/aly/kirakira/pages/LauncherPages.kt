@@ -55,6 +55,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
     override fun screenshotFolder() = home.docs.screenshotFolder()
     override fun blocked() = home.panels.open()
     override fun hasSecondDisplay() = home.hasSecondDisplay()
+    override val statusHint
+        get() = if (home.isSwapped) "Press Down from the tray for status controls"
+            else "Press Up from the toolbar for status controls"
 
     override fun previewInfo(): PreviewInfo? {
         val hero = heroPanel ?: return null
@@ -160,6 +163,15 @@ internal class LauncherPages(private val home: Home) : PageModel {
     private fun display(panel: PanelLayout, grid: Boolean) =
         "${panel.widthPx} × ${panel.heightPx}  ·  " + if (grid) "Grid" else "Artwork"
 
+    override fun menuDetail(item: PageItem): String =
+        if (item.icon == "monitor-play-duotone") {
+            NowPlaying.formatStatusPill(home.nowPlaying.sessions())
+        } else {
+            val hardware = home.hardwareStatus
+            val battery = if (hardware.hasBattery) "${hardware.battery}%  ·  " else ""
+            battery + home.networkStatus.label
+        }
+
     override fun drawStatus(status: StatusBar, c: android.graphics.Canvas, width: Float) {
         val count = home.achievements.total()
         status.draw(
@@ -171,7 +183,8 @@ internal class LauncherPages(private val home: Home) : PageModel {
 
     private var attached = false
     private lateinit var controls: FrameLayout
-    private var artwork: FrameLayout? = null
+    var artwork: FrameLayout? = null
+        private set
     private var heroPanel: PanelLayout? = null
     private var content: PageView? = null
     private var settingsList: SettingsList? = null
@@ -235,8 +248,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
 
     fun menu() {
         if (!showing && !home.browser.moving()) {
-            val start = if (!home.nowPlaying.isEmpty()) 0 else 2
-            enter(Page.MENU, start)
+            enter(Page.MENU, Page.MENU_TILES)
         }
     }
 
@@ -279,12 +291,6 @@ internal class LauncherPages(private val home: Home) : PageModel {
         when (page) {
             Page.MENU ->
                 buildList {
-                    val runningCount = home.nowPlaying.count()
-                    if (runningCount > 0) {
-                        val label =
-                            if (runningCount == 1) "Now playing" else "Now playing ($runningCount)"
-                        add(PageItem("monitor-play-duotone", label) { leave(true, home.panels::nowPlaying) })
-                    }
                     add(PageItem("heart-fill", "Favorites") { leave(true) { home.tab(Browser.FAVORITES) } })
                     add(
                         PageItem("clock-counter-clockwise-bold", "Recent") {
@@ -304,12 +310,11 @@ internal class LauncherPages(private val home: Home) : PageModel {
                             leave(true) { home.panels.nameFolder(null, null) }
                         }
                     )
-                    add(
-                        PageItem("sliders-horizontal", "Quick controls") {
-                            leave(true, home.panels::quickControls)
-                        }
-                    )
                     add(section("gear-six-fill", Page.SETTINGS))
+                    if (!home.nowPlaying.isEmpty()) {
+                        add(PageItem("monitor-play-duotone", "Now playing") { home.panels.nowPlaying() })
+                    }
+                    add(PageItem("sliders-horizontal", "Quick controls") { home.panels.quickControls() })
                 }
             Page.SETTINGS ->
                 buildList {
@@ -942,7 +947,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
             nav.back()
         }
         val current = page
+        val wasQuick = items.getOrNull(index)?.icon == "sliders-horizontal"
         items = current?.let(::options).orEmpty()
+        if (current == Page.MENU && wasQuick) nav.focus(items.lastIndex)
         if (index > items.lastIndex && items.isNotEmpty()) nav.focus(0)
         if (current == null) {
             content?.let(controls::removeView)

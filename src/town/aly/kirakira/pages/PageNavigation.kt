@@ -17,8 +17,16 @@ internal enum class Page(val title: String) {
     val isPalette
         get() = this == LIGHT || this == DARK
 
-    // Menu keeps its final two actions (Quick controls and Settings) in the dock.
-    fun tileCount(count: Int) = if (this == MENU) maxOf(0, count - 2) else count
+    // Menu keeps eight library tiles followed by the actions displayed above them.
+    fun tileCount(count: Int) = if (this == MENU) minOf(count, MENU_TILES) else count
+
+    fun tileY(layout: TileLayout, index: Int, count: Int, panel: PanelLayout) =
+        layout.y(index, count, panel) + if (this == MENU) 120f else 0f
+
+    companion object {
+        const val MENU_TILES = 8
+        const val MENU_ACTION_Y = PanelLayout.BAR_INSET + 140f
+    }
 
     val isGrid
         get() = this == SETTINGS || this == MENU
@@ -72,28 +80,35 @@ internal class PageNavigation {
         }
 
         val tiles = current.page.tileCount(count)
-        val dockCount = count - tiles
+        val actions = count - tiles
         val rows = layout.usedRows(tiles)
-        val dock = index >= tiles
-        val line = if (dock) rows else index / layout.columns
+        val inActions = index >= tiles
+        val line = if (inActions) rows else index / layout.columns
         if (dy != 0) {
-            val totalRows = rows + if (dockCount > 0) 1 else 0
-            val next = Math.floorMod(line + dy, totalRows)
-            if (next == rows && dockCount > 0) {
-                val col = index % layout.columns
-                val rowSize = layout.rowSize(line, tiles)
-                val target = if (dockCount > 1 && col * 2 >= rowSize) tiles + 1 else tiles
-                current.previous = index
-                current.index = target
-            } else {
-                val from =
-                    if (dock) current.previous.coerceIn(0, maxOf(0, tiles - 1))
-                    else index
-                focus(layout.nearest(from, next, tiles))
+            val next = Math.floorMod(line + dy, rows + if (actions > 0) 1 else 0)
+            when {
+                next == rows -> {
+                    val right = layout.x(index, tiles) >= 0f
+                    focus(if (actions == 2 && right) tiles + 1 else tiles)
+                }
+                inActions -> {
+                    // Restore the originating column when possible, otherwise align with the action.
+                    val previous = current.previous
+                    val size = layout.rowSize(next, tiles)
+                    val column = when {
+                        actions == 1 -> size / 2
+                        index == tiles -> size / 4
+                        else -> size - 1 - size / 4
+                    }
+                    val aligned = previous in 0 until tiles &&
+                        (actions == 1 || (layout.x(previous, tiles) >= 0f) == (index > tiles))
+                    focus(if (aligned) layout.nearest(previous, next, tiles) else next * layout.columns + column)
+                }
+                else -> focus(layout.nearest(index, next, tiles))
             }
-        } else if (dock && dockCount > 1) {
-            current.index = tiles + Math.floorMod(index - tiles + dx, dockCount)
-        } else if (!dock) {
+        } else if (inActions) {
+            current.index = tiles + Math.floorMod(index - tiles + dx, actions)
+        } else {
             val first = line * layout.columns
             focus(first + Math.floorMod(index - first + dx, layout.rowSize(line, tiles)))
         }

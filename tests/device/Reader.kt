@@ -41,6 +41,7 @@ class Reader : Instrumentation() {
                 "sessions" -> checkSessions()
                 "settings" -> checkSettingsActions()
                 "swap" -> checkSwapScreens()
+                "status" -> checkStatusControls()
                 "empty-tray" -> checkEmptyTray()
                 else -> checkHome()
             }
@@ -84,7 +85,9 @@ class Reader : Instrumentation() {
                     // On the Thor the accessibility region can omit a pixel at either edge.
                     // Compare the controls with the actual view hierarchy in screen coordinates.
                     val root = window.root ?: continue
-                    collect(root, Rect().also(root::getBoundsInScreen))
+                    // A new presentation can publish its children before the first window layout.
+                    val bounds = Rect().also(root::getBoundsInScreen)
+                    if (!bounds.isEmpty) collect(root, bounds)
                 }
             }
             nodes.firstOrNull(condition)?.let {
@@ -151,6 +154,78 @@ class Reader : Instrumentation() {
         find("Back to Settings").act()
         find("Back to Home").act()
         find("Settings")
+    }
+
+    /** Start on the first grid row with default displays, an empty tray and no sessions. */
+    private fun checkStatusControls() {
+        val grid = find("Settings").window.displayId
+        val art = find("Open settings").window.displayId
+        val tile = await("selected tile") { it.window?.displayId == grid && it.isSelected }.label
+        fun status(display: Int) = await("status focus") {
+            it.window?.displayId == display && it.isSelected
+        }
+        fun selected(name: String) = await(name) { it.label == name && it.isSelected }
+        fun openQuickControls() {
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            await("volume control") { it.label.startsWith("Volume, ") }
+            key(KeyEvent.KEYCODE_BACK)
+        }
+
+        // UiAutomation injects joystick motion on display 0 even when only the other display has focus.
+        if (ui.windowsOnAllDisplays[0]?.any { it.isFocused } == true) {
+            stick(0f, -1f, 650)
+        } else {
+            key(KeyEvent.KEYCODE_DPAD_UP)
+        }
+        val tool = await("toolbar focus") { it.window?.displayId == grid && it.isSelected && it.label != tile }.label
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        var current = status(art)
+        repeat(3) {
+            if (!current.label.startsWith("Quick controls,")) {
+                key(KeyEvent.KEYCODE_DPAD_RIGHT)
+                current = status(art)
+            }
+        }
+        check(current.label.startsWith("Quick controls,"))
+        openQuickControls()
+        check(status(art).label.startsWith("Quick controls,"))
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        selected("Open settings")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        find("Appearance")
+        key(KeyEvent.KEYCODE_BACK)
+        selected("Open settings")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        check(status(art).label.startsWith("Home,"))
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        selected(tool)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        status(art)
+        key(KeyEvent.KEYCODE_BACK)
+        selected(tile)
+
+        key(KeyEvent.KEYCODE_BUTTON_START)
+        val quick = selected("Quick controls")
+        val bounds = Rect().also(quick::getBoundsInScreen)
+        val settings = Rect().also(find("Settings")::getBoundsInScreen)
+        check(bounds.bottom < settings.top)
+        openQuickControls()
+        selected("Quick controls")
+        key(KeyEvent.KEYCODE_BACK)
+        selected(tile)
+
+        key(KeyEvent.KEYCODE_BUTTON_SELECT)
+        await("swapped status") { it.label == "Open settings" && it.window?.displayId == grid }
+        repeat(5) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
+        status(grid)
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        selected("Shortcut options")
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        status(grid)
+        key(KeyEvent.KEYCODE_BACK)
+        selected(tile)
+        key(KeyEvent.KEYCODE_BUTTON_SELECT)
+        await("restored displays") { it.label == "Open settings" && it.window?.displayId == art }
     }
 
     private fun checkSwapScreens() {
@@ -406,6 +481,13 @@ class Reader : Instrumentation() {
     private fun checkSessions() {
         key(KeyEvent.KEYCODE_BUTTON_START)
         await("Now playing menu tile") { it.label.startsWith("Now playing") && it.isSelected }
+        val playing = Rect().also(find("Now playing")::getBoundsInScreen)
+        val quick = Rect().also(find("Quick controls")::getBoundsInScreen)
+        check(playing.right < quick.left && playing.centerY() == quick.centerY())
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        await("Quick controls next to Now playing") { it.label == "Quick controls" && it.isSelected }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        await("Now playing reselected") { it.label == "Now playing" && it.isSelected }
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         find("Session options")
         val count = nodes.count { it.isClickable && it.label.startsWith("Close ") }
@@ -421,7 +503,24 @@ class Reader : Instrumentation() {
         key(KeyEvent.KEYCODE_BACK)
         find("Session options")
         key(KeyEvent.KEYCODE_BACK)
-        await("session switcher dismissed") { nodes.none { it.label == "Session options" } }
+        await("Now playing focus restored") { it.label == "Now playing" && it.isSelected }
+        key(KeyEvent.KEYCODE_BACK)
+        find("Apps")
+        // Single-screen layouts and compact status bars may omit the live pill.
+        val pill = nodes.firstOrNull { it.label.startsWith("Now playing, ") } ?: return
+        if (pill.window.displayId != 0) return
+        // D-pad events follow the focused display even after Android moves focus to a Presentation.
+        repeat(6) { key(KeyEvent.KEYCODE_DPAD_UP) }
+        repeat(4) {
+            val current = await("selected status control") { it.isSelected && it.window?.displayId == 0 }
+            if (current.label != pill.label) key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        }
+        await("focused live session") { it.isSelected && it.label == pill.label }
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        find("Session options")
+        key(KeyEvent.KEYCODE_BACK)
+        await("live session focus restored") { it.isSelected && it.label == pill.label }
+        key(KeyEvent.KEYCODE_BACK)
     }
 
     private fun checkCompanion() {

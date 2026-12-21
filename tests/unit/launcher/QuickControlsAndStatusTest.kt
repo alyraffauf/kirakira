@@ -194,6 +194,12 @@ object QuickControlsAndStatusTest {
             )
         val pill = checkNotNull(wideBar.nowPlaying(480f))
         check(pill.left > wideBar.leftEnd && pill.right < wideBar.right)
+        val targets = wideBar.targets(pill)
+        check(targets.map { it.action } == StatusAction.entries)
+        check(targets.zipWithNext().all { (a, b) -> a.right <= b.left })
+        check(targets.minBy { kotlin.math.abs(it.center - 960f) }.action == StatusAction.NOW_PLAYING)
+        check(wideBar.targets(null).map { it.action } ==
+            listOf(StatusAction.HOME, StatusAction.QUICK_CONTROLS, StatusAction.SETTINGS))
         check(wideBar.contentStart == wideBar.dateStart - allWide)
         check(wideBar.clockScale in 0.55f..1f)
 

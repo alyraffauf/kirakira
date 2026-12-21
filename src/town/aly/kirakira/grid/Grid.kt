@@ -550,7 +550,7 @@ class Grid internal constructor(
             return
         }
         draw.fit(c, state.hint, x, y - 108, 36f, logicalWidth - 120, colors.ink, CENTER)
-        val focused = home.tool < 0
+        val focused = home.tool < 0 && !home.statusFocused
         val pressing = pressedEmpty != null
         c.save()
         if (pressing) {
@@ -725,6 +725,12 @@ class Grid internal constructor(
 
     private fun toolX(i: Int) = toolFocus.x(i, SYMBOLS.size)
 
+    internal fun statusOrigin(): Float = when {
+        home.tool >= 0 -> toolX(home.tool) / logicalWidth
+        browser.inTray() -> tray.x(browser.quick) / logicalWidth
+        else -> .5f
+    }
+
     fun nearestTool(): Int = if (browser.empty()) 0 else toolAt(x(browser.cursor))
 
     private fun toolAt(x: Float): Int {
@@ -771,7 +777,8 @@ class Grid internal constructor(
             }
         }
         val progress = if (home.tool >= 0) barProgress(toolStarted, target) else 1f
-        toolFocus.render(c, toolbarHalf, SYMBOLS.size, home.tool, prevTool, progress) { i, x, cy, scale ->
+        val focusedTool = if (home.statusFocused) -1 else home.tool
+        toolFocus.render(c, toolbarHalf, SYMBOLS.size, focusedTool, prevTool, progress) { i, x, cy, scale ->
             var name = SYMBOLS[i]
             if (i == 0 && !browser.overview()) {
                 name = "arrow-left-bold"
@@ -779,7 +786,7 @@ class Grid internal constructor(
             val baseSize = if (i == 3) 82f else if (i == 0 || i == 6) 65f else 68f
             draw.glyph(c, name, x, cy, baseSize * scale, colors.toolbar[i])
         }
-        if (home.tool in TOOLS.indices) {
+        if (focusedTool in TOOLS.indices) {
             val tipText = toolLabel(home.tool)
             val tipW = draw.measure(tipText, 25f, draw.bold) + 38f
             val tipY = y + 66f
@@ -1077,7 +1084,7 @@ class Grid internal constructor(
                 val key = if (i == 6) "tool/grid" else "tool/$name"
                 val control =
                     out.add(key, name, left, 0f, right, 132f, { home.shortcut(index) })
-                        .selected(home.tool == i)
+                        .selected(!home.statusFocused && home.tool == i)
                 if (index == 0) {
                     control.extra("Menu", home.pages::menu)
                     control.extra("Quick controls", home.panels::quickControls)
@@ -1107,7 +1114,7 @@ class Grid internal constructor(
                     "empty/${state.name}", state.label,
                     emptyButton.left, emptyButton.top, emptyButton.right, emptyButton.bottom,
                     { activateEmpty(state) },
-                ).selected(home.tool < 0)
+                ).selected(home.tool < 0 && !home.statusFocused)
             }
         }
         for (i in start until end) {
@@ -1207,7 +1214,7 @@ class Grid internal constructor(
                     logicalHeight,
                     home.panels::organize,
                 )
-                .selected(home.emptyTrayFocused)
+                .selected(!home.statusFocused && home.emptyTrayFocused)
         } else {
             for (i in 0 until browser.tray.size) {
                 entry(out, browser.shortcutAt(i), true, i, tray.x(i), tray.y, tray.step / 2)
@@ -1228,7 +1235,7 @@ class Grid internal constructor(
         col: Int = -1,
     ) {
         val picked =
-            home.tool < 0 &&
+            !home.statusFocused && home.tool < 0 &&
                 !home.emptyTrayFocused &&
                 if (pin) browser.quick == index else !browser.inTray() && browser.cursor == index
         val preview: () -> Unit = {
@@ -1281,6 +1288,10 @@ class Grid internal constructor(
     }
 
     private fun footer(c: Canvas, target: View) {
+        if (home.statusFocused) {
+            tray.render(c, 1f, -1, home.art.glass)
+            return
+        }
         if (browser.inTray()) {
             tray.render(c, barProgress(trayStarted, target), prevQuick, heldShortcut, home.emptyTrayFocused)
             return
@@ -1562,6 +1573,7 @@ class Grid internal constructor(
         val x = event.x * logicalWidth / width
         val y = event.y * logicalHeight / height
         if (touch.down) {
+            home.clearStatusFocus()
             clearPress()
             val hudBucket = quickJumpBucketAt(x, y)
             if (hudBucket >= 0) {

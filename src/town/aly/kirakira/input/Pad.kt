@@ -61,7 +61,7 @@ internal class TriggerPress {
 }
 
 /** Both Retroid controller profiles are supported. Hat axes take precedence over stick drift. */
-class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
+class Pad(private val handler: Handler, private val step: (Int, Boolean) -> Unit) {
     private var held = 0
     private var generation = 0
     private var rightHeld = 0
@@ -75,7 +75,7 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
             override fun run() {
                 if (held == 0) return
                 val gen = generation
-                step(held)
+                step(held, true)
                 if (held != 0 && generation == gen) {
                     handler.removeCallbacks(this)
                     handler.postDelayed(this, 115L)
@@ -206,7 +206,7 @@ class Pad(private val handler: Handler, private val step: (Int) -> Unit) {
             if (next == 0) continue
             held = next
             val gen = generation
-            step(next)
+            step(next, false)
             if (held != 0 && generation == gen) {
                 handler.removeCallbacks(repeat)
                 handler.postDelayed(repeat, 360L)

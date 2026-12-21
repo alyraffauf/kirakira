@@ -41,12 +41,12 @@ object PageNavigationTest {
             nav.move(1, 0, 6, dense)
             check(nav.index == 0)
             nav.push(Page.MENU, 5)
-            nav.move(0, 1, 8, dense)
-            check(nav.index == 7)
-            nav.move(-1, 0, 8, dense)
-            check(nav.index == 6)
-            nav.move(0, -1, 8, dense)
-            check(nav.index == 5)
+            nav.move(0, -1, 10, dense)
+            check(nav.index == 9)
+            nav.move(-1, 0, 10, dense)
+            check(nav.index == 8)
+            nav.move(0, 1, 10, dense)
+            check(nav.index == dense.rowSize(0, 8) / 4)
             nav.back()
             nav.focus(5)
         }
@@ -80,7 +80,7 @@ object PageNavigationTest {
         }
     }
 
-    private fun menuFitsAboveSettingsDock() {
+    private fun hubGeometry() {
         val panels = listOf(
             PanelLayout(false, 1280, 960),
             PanelLayout(true, 1920, 1080),
@@ -88,8 +88,8 @@ object PageNavigationTest {
         )
         for (panel in panels) {
             for (density in TileLayout.Density.entries) {
-                // Settings has 5 or 6 tiles depending on the display. Menu has 7 or 8.
-                for (count in 5..8) {
+                // Settings has 5 or 6 tiles depending on the display. Menu has 8.
+                for (count in listOf(5, 6, 8)) {
                     val layout = TileLayout.forMenu(panel, density, count)
                     check(layout.capacity() >= count)
                     val expectedCols = if (count <= 6) 3 else 4
@@ -106,10 +106,14 @@ object PageNavigationTest {
                         }
                         check(hits == 1) { "Ambiguous tile $index at $density on $panel" }
                     }
-                    val dockTop = panel.height - PanelLayout.BAR_INSET - 74f
-                    val lastRow = layout.y(count - 1, count, panel)
-                    check(lastRow + radius < dockTop) {
-                        "Menu overlaps Settings at $density on $panel with $count tiles"
+                    val page = if (count == 8) Page.MENU else Page.SETTINGS
+                    val firstTop = page.tileY(layout, 0, count, panel) - radius
+                    val lastBottom = page.tileY(layout, count - 1, count, panel) + radius
+                    if (page == Page.MENU) {
+                        check(firstTop > Page.MENU_ACTION_Y + PanelLayout.BAR_HEIGHT / 2)
+                        check(lastBottom < panel.height)
+                    } else {
+                        check(lastBottom < panel.height - PanelLayout.BAR_INSET - 74f)
                     }
                 }
             }
@@ -119,18 +123,28 @@ object PageNavigationTest {
     @JvmStatic
     fun main(args: Array<String>) {
         grid()
-        menuFitsAboveSettingsDock()
+        hubGeometry()
         val nav = PageNavigation()
-        nav.push(Page.MENU, 2)
-        // The two-action dock (Quick controls | Settings) remembers the tile above it.
-        nav.move(0, -1, 9, small)
-        check(nav.index == 8)
+        // With no sessions, Quick controls occupies the top row alone.
+        nav.push(Page.MENU, Page.MENU_TILES)
         nav.move(-1, 0, 9, small)
-        check(nav.index == 7)
-        nav.move(0, -1, 9, small)
-        check(nav.index == 6)
-        nav.move(0, 1, 9, small)
         check(nav.index == 8)
+        nav.move(0, 1, 9, small)
+        check(nav.index == 2)
+        nav.move(0, -1, 9, small)
+        check(nav.index == 8)
+        // Two actions. Move right to Quick controls, then down to the right half.
+        nav.move(1, 0, 10, small)
+        check(nav.index == 9)
+        nav.move(0, 1, 10, small)
+        check(nav.index == 2)
+        nav.focus(3)
+        nav.move(0, -1, 10, small)
+        check(nav.index == 9)
+        nav.move(0, 1, 10, small)
+        check(nav.index == 3)
+        nav.move(0, 1, 10, small)
+        check(nav.index == 7)
         nav.push(Page.SETTINGS)
         check(nav.parent == Page.MENU)
         nav.move(-1, 0, 6, small)
@@ -143,7 +157,7 @@ object PageNavigationTest {
         nav.back()
         check(nav.page == Page.SETTINGS && nav.index == 5)
         nav.back()
-        check(nav.page == Page.MENU && nav.index == 8)
+        check(nav.page == Page.MENU && nav.index == 7)
         nav.close()
         check(nav.page == null && nav.parent == null)
 

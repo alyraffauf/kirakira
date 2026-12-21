@@ -4,6 +4,17 @@ import android.graphics.Canvas
 import android.graphics.Paint.Align.*
 import android.graphics.Path
 
+internal enum class StatusAction(val label: String) {
+    HOME("Home"),
+    NOW_PLAYING("Now playing"),
+    QUICK_CONTROLS("Quick controls"),
+    SETTINGS("Settings"),
+}
+
+internal data class StatusTarget(val action: StatusAction, val left: Float, val right: Float) {
+    val center get() = (left + right) / 2
+}
+
 /** Each rendering thread owns its own Studio and paints. Read only the supplied status snapshot. */
 internal class StatusBar(private val draw: Studio, private val colors: Palette, private val wide: Boolean) {
     private val signalClip = Path()
@@ -200,6 +211,14 @@ internal class StatusBar(private val draw: Studio, private val colors: Palette, 
         val contentStart = dateStart - hardwareWidth
         val clockScale = (end - right) / (end - contentStart)
         val centerSpace = 2 * minOf(width / 2 - leftEnd, right - width / 2) - 112f
+
+        fun targets(pill: NowPlayingPillLayout?): List<StatusTarget> = buildList {
+            val margin = width - end - 66f
+            add(StatusTarget(StatusAction.HOME, margin, leftEnd))
+            if (pill != null) add(StatusTarget(StatusAction.NOW_PLAYING, pill.left, pill.right))
+            add(StatusTarget(StatusAction.QUICK_CONTROLS, right, end - 12f))
+            add(StatusTarget(StatusAction.SETTINGS, end - 12f, width - margin))
+        }
 
         fun nowPlaying(labelWidth: Float): NowPlayingPillLayout? {
             if (centerSpace <= 90f) return null

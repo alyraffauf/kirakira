@@ -36,6 +36,8 @@ internal interface PageModel {
     val dim: Boolean
     val customBgmLabel: String?
         get() = null
+    val statusHint: String
+    fun menuDetail(item: PageItem): String
     fun previewInfo(): PreviewInfo?
     fun scraperStatus(): String
     fun screenshotFolder(): String
