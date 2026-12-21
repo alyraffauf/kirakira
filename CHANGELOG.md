@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.13.1
+
+- Faster startup, library scans, search, and **Quick Jump**, with a smaller download and install size while keeping every visual and audio effect intact.
+- Smoother browsing across game grids, toolbars, Settings previews, and **Now playing**, with parallel artwork decoding and off-UI video snap setup.
+- Lower memory use while browsing, switching themes, reading PDF manuals, or leaving KiraKira in the background during play.
+- Lighter lower-screen companion updates during play, with quieter 1 Hz timer redraws, lower audio overhead when muted or paused by other media, and snappier **Quick controls** slider response.
+
 ## 0.13.0
 
 - Game tiles on **Home**, in folders, and in collections now take the shape of each game's cover art instead of shrinking wide or tall boxes inside bars. Console tiles, folders, apps, and shortcut tray pins stay square.
