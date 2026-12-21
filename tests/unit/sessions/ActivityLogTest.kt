@@ -502,7 +502,6 @@ object ActivityLogTest {
     }
 
     private fun verifyMenuNavigationWithActivityLog() {
-        // Page.MENU now has 7 tiles (including Activity log at index 5) + 1 Settings dock (index 7).
         val layouts =
             listOf(
                 TileLayout.forPanel(wide = false, dense = false, overview = true),
@@ -513,12 +512,10 @@ object ActivityLogTest {
         for (layout in layouts) {
             val nav = PageNavigation()
             nav.push(Page.MENU, 2)
-            // Pressing Up from row 0 reaches the Menu dock (Quick controls = 7, Settings = 8).
             nav.move(0, -1, 9, layout)
-            check(nav.index in 7..8) { "Expected dock index 7 or 8, got ${nav.index}" }
-            // Pressing Down from dock wraps back to row 0.
+            check(nav.index == 8)
             nav.move(0, 1, 9, layout)
-            check(nav.index in 0..6) { "Expected tile index after leaving dock, got ${nav.index}" }
+            check(nav.index == 2)
             // Focusing Activity log (index 5) and stepping right stays on the same row.
             nav.focus(5)
             nav.move(1, 0, 9, layout)

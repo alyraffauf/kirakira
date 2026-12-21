@@ -43,7 +43,7 @@ placeholder or grant, prefix the live command with `KIRAKIRA_FIRST_RUN=1`.
 ## Drive and verify the change
 
 Start with a concrete expectation. For example, opening Menu from Home
-should show All games selected on the grid panel. To reproduce without a
+should show Quick controls selected on a fresh install. To reproduce without a
 persistent terminal, run a command like this and inspect the saved PNGs.
 
 ```sh
@@ -63,7 +63,7 @@ the default display can miss the entire grid.
 - Send controller events with `adb shell input keyevent KEYCODE_DPAD_RIGHT`,
   `KEYCODE_BUTTON_A`, `KEYCODE_BACK` or `KEYCODE_BUTTON_SELECT` (swap).
 - Take coordinates from the current PNG. For example, with the default
-  Menu on the secondary panel, `adb shell input -d "$SECONDARY_DISPLAY" tap 640 880`
+  Menu on the secondary panel, `adb shell input -d "$SECONDARY_DISPLAY" tap 1070 714`
   opens Settings. Use `-d 0` for primary taps. The capture helper resolves
   the separate SurfaceFlinger ID for screenshots.
 - Check focus with `adb shell dumpsys window | grep mCurrentFocus` and

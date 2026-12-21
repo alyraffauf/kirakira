@@ -136,7 +136,17 @@ internal class PageView(
 
     private fun tileX(i: Int, count: Int) = 640f + pages.layout.x(i, count)
 
-    private fun tileY(i: Int, count: Int) = pages.layout.y(i, count, panel) - offsetY
+    private fun tileY(i: Int, count: Int) =
+        checkNotNull(pages.page).tileY(pages.layout, i, count, panel) - offsetY
+
+    private val actionY = Page.MENU_ACTION_Y - offsetY
+
+    private fun menuBounds(index: Int): RectF {
+        val pair = pages.items.size == Page.MENU_TILES + 2
+        val half = if (panel.wide) 320f else 248f
+        val x = if (!pair) 640f else if (index == Page.MENU_TILES) 640f - half - 10f else 640f + half + 10f
+        return RectF(x - half, actionY - 56f, x + half, actionY + 56f)
+    }
 
     private val confirmToken
         get() = pages.buttonStyle.token(PromptButton.CONFIRM, pages.buttons)
@@ -197,7 +207,7 @@ internal class PageView(
             selection.move(
                 if (grid) pages.index else -1,
                 if (grid) tileX(pages.index, count) else 640f,
-                if (grid) tileY(pages.index, count) else footerY,
+                if (grid) tileY(pages.index, count) else actionY,
                 SystemClock.uptimeMillis(),
                 jump,
                 animate = grid,
@@ -236,7 +246,9 @@ internal class PageView(
             val text = help.joinToString(". ") { (token, title) -> "${token.spoken}, $title" }
             val selectToken = pages.buttonStyle.token(PromptButton.SELECT, pages.buttons)
             val startToken = pages.buttonStyle.token(PromptButton.START, pages.buttons)
-            val swapHint = if (pages.hasSecondDisplay()) "${selectToken.spoken}, swap screens. " else ""
+            val swapHint = if (pages.hasSecondDisplay()) {
+                "${selectToken.spoken}, swap screens. ${pages.statusHint}. "
+            } else ""
             targets +=
                 Target(
                     "guide",
@@ -273,17 +285,11 @@ internal class PageView(
         }
         if (!page.isGrid) return
         for ((i, item) in pages.items.withIndex()) {
-            val rect = when {
-                page == Page.MENU && i == count ->
-                    RectF(244f, footerY - 74, 678f, footerY + 74)
-                page == Page.MENU && i == count + 1 ->
-                    RectF(682f, footerY - 74, 1036f, footerY + 74)
-                else -> {
-                    val x = tileX(i, count)
-                    val y = tileY(i, count)
-                    val r = pages.layout.tile * .61f
-                    RectF(x - r, y - r, x + r, y + r)
-                }
+            val rect = if (i >= count) menuBounds(i) else {
+                val x = tileX(i, count)
+                val y = tileY(i, count)
+                val r = pages.layout.tile * .61f
+                RectF(x - r, y - r, x + r, y + r)
             }
             targets += Target(
                 item.label, item.label, rect,
@@ -362,25 +368,26 @@ internal class PageView(
                 }
             }
             if (page == Page.MENU) {
-                dock.draw(c, 640f, footerY, 792f)
-                if (pressed?.index == count) {
-                    c.drawRoundRect(252f, footerY - 50, 672f, footerY + 50, 50f, 50f, pressFill)
-                } else if (pages.index == count) {
-                    c.drawRoundRect(252f, footerY - 50, 672f, footerY + 50, 50f, 50f, focus)
-                    tick(c, 462f, footerY + 50, 60f)
-                }
-                if (pressed?.index == count + 1) {
-                    c.drawRoundRect(688f, footerY - 50, 1028f, footerY + 50, 50f, 50f, pressFill)
-                } else if (pages.index == count + 1) {
-                    c.drawRoundRect(688f, footerY - 50, 1028f, footerY + 50, 50f, 50f, focus)
-                    tick(c, 858f, footerY + 50, 60f)
-                }
-                icon(c, "sliders-horizontal", 316f, footerY, 52f, highlight)
-                label(c, "Quick controls", 364f, footerY, 42f, ink, LEFT)
-                studio.box(c, 679f, footerY - 28, 681f, footerY + 28, 1f, colors.hairline)
-                icon(c, "gear-six-fill", 748f, footerY, 52f, muted)
-                label(c, "Settings", 796f, footerY, 42f, ink, LEFT)
+                for (i in count until pages.items.size) menuAction(c, i)
             }
+        }
+
+    private fun menuAction(c: Canvas, index: Int) =
+        with(paint) {
+            val item = pages.items[index]
+            val bounds = menuBounds(index)
+            val x = bounds.centerX()
+            dock.draw(c, x, actionY, bounds.width())
+            bounds.inset(6f, 6f)
+            if (pressed?.index == index || pages.index == index) {
+                c.drawRoundRect(bounds, 50f, 50f, if (pressed?.index == index) pressFill else focus)
+            }
+            if (pages.index == index) tick(c, x, bounds.bottom, 60f)
+            icon(c, item.icon, bounds.left + 62f, actionY, 58f, highlight)
+            val textX = bounds.left + 112f
+            val available = bounds.right - textX - 32f
+            studio.fit(c, item.label, textX, actionY - 4f, 39f, available, ink, LEFT)
+            studio.fit(c, pages.menuDetail(item), textX, actionY + 32f, 29f, available, muted, LEFT)
         }
 
     private fun cap(c: Canvas, x: Float, y: Float, token: ButtonToken, title: String) =
@@ -446,7 +453,7 @@ internal class PageView(
             }
             val hint =
                 if (single) gestures
-                else "Up for tools   ·   Down for the dock   ·   Drag to rearrange"
+                else pages.statusHint
             studio.fit(c, hint, 640f, 774f, 36f, right - left, muted, CENTER)
         }
 }

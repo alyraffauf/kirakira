@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 case "${1:-home}" in
-  home|settings|swap|details|item-menu|options|sessions|companion|empty-tray|--build-only) ;;
-  *) echo "Usage: $0 [home|settings|swap|details|item-menu|options|sessions|companion|empty-tray|--build-only]" >&2; exit 2 ;;
+  home|settings|status|swap|details|item-menu|options|sessions|companion|empty-tray|--build-only) ;;
+  *) echo "Usage: $0 [home|settings|status|swap|details|item-menu|options|sessions|companion|empty-tray|--build-only]" >&2; exit 2 ;;
 esac
 . ./android.sh
 export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"

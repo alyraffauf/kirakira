@@ -8,6 +8,12 @@ Open **KiraKira** from the Android app drawer. To make it the default launcher, 
 
 With KiraKira set as Home, swipe up and hold on the upper screen to open Android's task switcher. The lower screen goes black while you switch away from Home. Returning to Home restores both screens. If another app or the in-game companion is already using the lower screen, it stays visible.
 
+## Status bar and Start menu
+
+On the toolbar, release **Up** and press it again to reach the artwork screen. If you swapped displays, press **Down** from the tray instead. Holding a direction stops at the edge. Move **Left / Right** between **Home**, **Now playing** when visible, **Quick controls** and **Settings**. Confirm to open a control. Press toward the grid to return to the toolbar or tray, or cancel to go straight to the selected tile.
+
+Press **Start** from the library to open the menu. Its top row shows **Quick controls** with battery and network status. When a session is available, **Now playing** appears beside it with the app or game title. Press confirm immediately to open **Now playing** if available or **Quick controls** otherwise. Closing either panel restores focus to the button you used.
+
 The upper-left indicator shows your connection type. On Wi-Fi, the arcs show signal strength and the label shows the band (such as **5 GHz**) when available. **Sign in** means the network requires a login. **Limited** means Android hasn’t confirmed internet access. **Offline** means there’s no active network.
 
 With one display, the grid and tray fill the available screen. Press **X** on a game for details. With two displays, the upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
