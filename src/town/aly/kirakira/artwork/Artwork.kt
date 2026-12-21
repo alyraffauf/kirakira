@@ -880,7 +880,7 @@ class Artwork(
 
     private var currentDensity = TileLayout.Density.MEDIUM
     private var targetMaxInner = Studio.gameBoxMaxInner(currentDensity, wideGrid = false, lowRam = lowRam)
-    private val squareWaiters = IdentityHashMap<Entry, MutableList<(Bitmap) -> Unit>>()
+    private val squareWaiters = IdentityHashMap<Entry, IdentityHashMap<Any, (Bitmap) -> Unit>>()
     private val icons =
         TileCache<CachedIcon>(
             lowRam = lowRam,
@@ -1122,13 +1122,14 @@ class Artwork(
 
     /**
      * Return a cached square icon immediately if available, or trigger a lazy square decode and
-     * invoke [onReady] on the UI thread when it finishes. Intended for one-shot ImageView callers.
+     * invoke [onReady] on the UI thread when it finishes. Keyed by [consumer] so repeated bindings
+     * deduplicate without separate caller tracking and dropped transient requests can resubscribe.
      */
-    fun loadTile(item: Entry, onReady: (Bitmap) -> Unit): Bitmap? {
+    fun loadTile(item: Entry, consumer: Any, onReady: (Bitmap) -> Unit): Bitmap? {
         val cached = icons[item]
         if (cached?.square != null) return cached.square
         if (item.rom != null) {
-            squareWaiters.getOrPut(item) { ArrayList(1) }.add(onReady)
+            squareWaiters.getOrPut(item) { IdentityHashMap(1) }[consumer] = onReady
             icons.requestSquare(item)?.let(squareWaiters::remove)
         }
         return null
@@ -1261,7 +1262,7 @@ class Artwork(
                 } else {
                     val readySquare = merged.square
                     if (readySquare != null) {
-                        squareWaiters.remove(item)?.forEach { it(readySquare) }
+                        squareWaiters.remove(item)?.values?.forEach { it(readySquare) }
                     }
                     if (item === wanted && current?.usesTile != false) {
                         changed()

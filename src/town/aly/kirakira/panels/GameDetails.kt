@@ -91,7 +91,7 @@ internal fun PanelWindow.details(item: Entry) {
             PanelStyle.applySquircleFrame(image, colors.tile, colors.hairline, px(2, scale))
             var coverLoaded = false
             val initialTile =
-                host.art.loadTile(item) { square ->
+                host.art.loadTile(item, sheet) { square ->
                     if (!dismissed.get() && !coverLoaded && image.isAttachedToWindow) {
                         image.setImageBitmap(square)
                     }

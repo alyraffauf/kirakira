@@ -339,13 +339,23 @@ object TileCacheTest {
         }
         decoder.checkLoaded(pageItems)
 
-        // Flooding transient requests without completing must cap queued transient entries and
-        // evict the oldest in-flight transient request rather than growing unboundedly.
+        // Flooding transient requests without completing must cap queued transient entries,
+        // drop the oldest entry, and allow resubscribing/re-requesting that dropped entry cleanly.
         val burst = roms("burst", TileCache.MAX_TRANSIENT_SQUARES + 5)
-        for (item in burst) tiles.requestSquare(item)
-        // First item was pushed out of the bounded transient queue and marked stale.
+        var droppedFirst = false
+        for (item in burst) {
+            if (tiles.requestSquare(item) === burst.first()) droppedFirst = true
+        }
+        check(droppedFirst) { "Expected overflow to report dropped oldest transient entry" }
         check(!decoder.finish(burst.first())) { "Dropped transient request should be discarded" }
         decoder.drain()
+        check(tiles[burst.first()] == null) { "Dropped entry must not remain cached" }
+
+        // Resubscribing after overflow must schedule and complete cleanly.
+        tiles.requestSquare(burst.first())
+        check(burst.first() in decoder.pending) { "Resubscribed dropped entry did not schedule" }
+        check(decoder.finish(burst.first())) { "Resubscribed dropped entry was not accepted" }
+        check(tiles[burst.first()] == burst.first().key)
         check(all.count { tiles[it] != null } + burst.count { tiles[it] != null } <= budget)
     }
 
