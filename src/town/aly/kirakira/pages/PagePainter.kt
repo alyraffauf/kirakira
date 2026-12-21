@@ -28,10 +28,17 @@ internal class PagePainter(private val draw: Studio, colors: Palette) {
     val highlight
         get() = colors.accentInk
 
-    fun retheme(next: Palette) {
+    fun retheme(next: Palette, recycleDeferred: (List<Bitmap>) -> Unit = {}) {
         if (colors === next) return
         colors = next
+        clearFaces(recycleDeferred)
+    }
+
+    fun clearFaces(recycleDeferred: (List<Bitmap>) -> Unit = {}) {
+        if (faces.isEmpty()) return
+        val stale = faces.values.toList()
         faces.clear()
+        recycleDeferred(stale)
     }
 
     fun label(

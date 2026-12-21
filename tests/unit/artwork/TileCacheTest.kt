@@ -129,6 +129,41 @@ object TileCacheTest {
         check(apps.none { tiles[it] != null })
     }
 
+    private fun trimToVisibleEvictsOffScreenAndCancelsOffScreenDecode() {
+        val browser = Browser()
+        browser.resize(wide = true, density = TileLayout.Density.MEDIUM)
+        val size = browser.capacity()
+        browser.items.addAll(apps("page", 3 * size))
+        browser.tray.addAll(apps("tray", 2))
+        val decoder = Decoder(lowRam = false)
+        val tiles = decoder.tiles
+        tiles.loadPage(browser, 1)
+        decoder.drain()
+
+        val visible = browser.items.take(size) + browser.tray
+        val offscreen = browser.items.drop(size)
+        check(offscreen.any { tiles[it] != null }) { "Expected prefetched off-screen tiles before trim" }
+
+        val evicted = tiles.trimToVisible()
+        check(evicted.isNotEmpty())
+        decoder.checkLoaded(visible)
+        check(offscreen.none { tiles[it] != null }) { "Off-screen tiles survived trimToVisible" }
+        check(tiles.trimToVisible().isEmpty()) { "Second trimToVisible should be a no-op" }
+
+        // An in-flight decode of an off-screen tile is cancelled by trimToVisible.
+        val folder = apps("folder", 4)
+        tiles.warmFolder(folder, 0, folder.size)
+        tiles.trimToVisible()
+        check(!decoder.finishNext()) { "Accepted off-screen warmFolder tile after trimToVisible" }
+        check(folder.none { tiles[it] != null })
+
+        // During a grid page preview, icons from both previewed pages survive trimToVisible.
+        tiles.previewPage(browser, 0, 1)
+        decoder.drain()
+        check(tiles.trimToVisible().isEmpty())
+        decoder.checkLoaded(browser.items.take(2 * size) + browser.tray)
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
         visibleIconsSurvivePrefetch(lowRam = true, docked = false)
@@ -138,6 +173,7 @@ object TileCacheTest {
         folderWarmupYieldsToNewDemand()
         lateResultsFollowTheCurrentPage()
         drawerKeepsGameAndTray()
-        println("Visible icons survive prefetch, cancellation, drawer paging and late results")
+        trimToVisibleEvictsOffScreenAndCancelsOffScreenDecode()
+        println("Visible icons survive prefetch, cancellation, drawer paging, trim and late results")
     }
 }

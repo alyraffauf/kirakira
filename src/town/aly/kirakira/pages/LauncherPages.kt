@@ -169,6 +169,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
         )
     }
 
+    private var attached = false
     private lateinit var controls: FrameLayout
     private var artwork: FrameLayout? = null
     private var heroPanel: PanelLayout? = null
@@ -212,8 +213,24 @@ internal class LauncherPages(private val home: Home) : PageModel {
         content = null
         settingsList = null
         preview = null
+        attached = true
         if (showing) refresh()
         return controls to artwork
+    }
+
+    /** Detach page views when Home stops while preserving [nav] so onStart() restores the page. */
+    fun detach() {
+        attached = false
+        if (::controls.isInitialized) {
+            content?.let(controls::removeView)
+            settingsList?.let(controls::removeView)
+        }
+        content = null
+        settingsList = null
+        artwork?.let { root -> preview?.let(root::removeView) }
+        preview = null
+        artwork = null
+        heroPanel = null
     }
 
     fun menu() {
@@ -342,7 +359,9 @@ internal class LauncherPages(private val home: Home) : PageModel {
                     val haptics = Haptics.isEnabled(home.prefs)
                     add(
                         PageItem("vibrate-duotone", "Haptic feedback", haptics, visual = PreviewVisual.HAPTICS) {
-                            Haptics.setEnabled(home.prefs, !haptics)
+                            val next = !haptics
+                            Haptics.setEnabled(home.prefs, next)
+                            home.soundscape.onHapticsPreferenceChanged(next)
                             refresh()
                         }
                     )
@@ -918,7 +937,7 @@ internal class LauncherPages(private val home: Home) : PageModel {
     }
 
     fun refresh() {
-        if (!::controls.isInitialized) return
+        if (!attached || !::controls.isInitialized) return
         while (page == Page.COMPANION && !home.hasSecondDisplay()) {
             nav.back()
         }

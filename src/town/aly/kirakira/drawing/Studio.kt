@@ -28,6 +28,8 @@ class Studio(context: Context) {
 
     fun portrait(c: Canvas, system: Platform) = glyphs.system(c, system)
 
+    internal fun portrait(c: Canvas, name: String) = glyphs.portrait(c, name)
+
     fun ellipsize(value: String, size: Float, width: Float): String {
         text.typeface = bold
         text.letterSpacing = -.012f

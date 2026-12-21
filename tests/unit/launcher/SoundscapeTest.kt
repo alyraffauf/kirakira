@@ -193,6 +193,14 @@ object SoundscapeTest {
                 nowUptimeMs = 1500L,
             )
         check(ducked.play && ducked.volume < unducked.volume * 0.5f)
+
+        // External media detection discounts KiraKira's own BGM and VideoSnap media streams.
+        check(!Soundscape.isExternalMedia(activeMediaStreams = 0, bgmAudible = false, videoSnapActive = false))
+        check(Soundscape.isExternalMedia(activeMediaStreams = 1, bgmAudible = false, videoSnapActive = false))
+        check(!Soundscape.isExternalMedia(activeMediaStreams = 1, bgmAudible = true, videoSnapActive = false))
+        check(Soundscape.isExternalMedia(activeMediaStreams = 2, bgmAudible = true, videoSnapActive = false))
+        check(!Soundscape.isExternalMedia(activeMediaStreams = 2, bgmAudible = true, videoSnapActive = true))
+        check(Soundscape.isExternalMedia(activeMediaStreams = 3, bgmAudible = true, videoSnapActive = true))
     }
 
     private fun verifyHapticPreferencesGateAndPlans() {
@@ -236,6 +244,13 @@ object SoundscapeTest {
         val stepOneShot = Haptics.planFor(HapticCue.STEP, ampOnly) as Haptics.HapticPlan.OneShot
         val bumpOneShot = Haptics.planFor(HapticCue.BUMP, ampOnly) as Haptics.HapticPlan.OneShot
         check(bumpOneShot.amplitude > stepOneShot.amplitude && bumpOneShot.durationMs > stepOneShot.durationMs)
+
+        // Batched arePrimitivesSupported mapping matches PRIMITIVE_QUERY_IDS order and handles short arrays.
+        check(Haptics.PRIMITIVE_QUERY_IDS.size == 5)
+        val mapped = Haptics.capabilitiesFrom(booleanArrayOf(true, false, true, false, true), amplitudeControl = true)
+        check(mapped.lowTick && !mapped.tick && mapped.click && !mapped.thud && mapped.quickRise && mapped.amplitudeControl)
+        val emptyMapped = Haptics.capabilitiesFrom(booleanArrayOf(), amplitudeControl = false)
+        check(emptyMapped == Haptics.PrimitiveCapabilities())
     }
 
     private fun verifyBgmLifecycleFadesAndCustomFiles(work: File) {

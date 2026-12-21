@@ -110,6 +110,25 @@ internal class TileCache<Icon : Any>(
         budget = 0
     }
 
+    /** Drop off-screen prefetched icons under memory pressure while retaining the visible set. */
+    fun trimToVisible(): List<Icon> {
+        val keep = if (preview != null) requested else visible
+        val removed = ArrayList<Icon>()
+        val entries = icons.entries.iterator()
+        while (entries.hasNext()) {
+            val entry = entries.next()
+            if (entry.key !in keep) {
+                removed.add(entry.value)
+                entries.remove()
+            }
+        }
+        requested.retainAll(keep)
+        if (decoding != null && decoding !in keep) {
+            generation++
+        }
+        return removed
+    }
+
     fun invalidate(item: Entry) {
         icons.remove(item)
         if (decoding === item) {

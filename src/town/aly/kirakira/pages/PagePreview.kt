@@ -47,17 +47,21 @@ internal class PagePreview(
     private val statusBars =
         mutableMapOf(pages.palette.theme to StatusBar(studio, pages.palette, wide))
     private var status = statusBars.getValue(pages.palette.theme)
-    private var samples: List<Bitmap> = emptyList()
+    private var samplesReady = false
 
     private class Materials(val colors: Palette, w: Int, h: Int) {
         private val porcelain = Porcelain(colors)
-        val paper = porcelain.backdrop(w.coerceIn(640, 1920), h.coerceIn(480, 1440), true)
+        private val backdropSize = previewBackdropSize(w, h)
+        val paper = porcelain.backdrop(backdropSize.first, backdropSize.second, true, lowRam = false)
         val base = porcelain.glass(false)
         val selected = porcelain.glass(true)
         val halo = porcelain.halo()
         var drawn = false
+        private var recycled = false
 
         fun recycle() {
+            if (recycled) return
+            recycled = true
             paper.recycle()
             base.recycle()
             selected.recycle()
@@ -68,26 +72,31 @@ internal class PagePreview(
     @Volatile private var requested: Palette.Theme? = null
     private var preview: Materials? = null
 
+    private fun disposeMaterials(materials: Materials) {
+        if (!materials.drawn) {
+            materials.recycle()
+        } else {
+            // Wait past in-flight HWUI RenderThread frames before freeing native pixels.
+            main.postDelayed({ materials.recycle() }, RECYCLE_BARRIER_MS)
+        }
+    }
+
+    private fun deferRecycleBitmaps(bitmaps: List<Bitmap>) {
+        if (bitmaps.isEmpty()) return
+        main.postDelayed({ for (bmp in bitmaps) bmp.recycle() }, RECYCLE_BARRIER_MS)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        // Use bundled portraits even on devices with no ROMs or storage permission.
+        // Pre-warm bundled portraits in Glyphs' shared cache without allocating duplicate 240px bitmaps.
         renderer.execute {
-            val glyphs = Glyphs(context)
-            val portraits =
-                listOf("gba", "gbc", "n3ds").map { key ->
-                    val b = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(b)
-                    canvas.translate(120f, 120f)
-                    canvas.scale(1.15f, 1.15f)
-                    glyphs.portrait(canvas, key)
-                    b
-                }
+            for (key in SAMPLE_PORTRAITS) {
+                Glyphs.preloadPortrait(context, key)
+            }
             main.post {
                 if (isAttachedToWindow) {
-                    samples = portraits
+                    samplesReady = true
                     invalidate()
-                } else {
-                    for (b in portraits) b.recycle()
                 }
             }
         }
@@ -95,23 +104,24 @@ internal class PagePreview(
 
     override fun onDetachedFromWindow() {
         requested = null
+        samplesReady = false
         val stale = preview
         preview = null
-        if (stale != null && !stale.drawn) {
-            stale.recycle()
-        }
+        stale?.let(::disposeMaterials)
+        paint.clearFaces(::deferRecycleBitmaps)
+        statusBars.clear()
         super.onDetachedFromWindow()
     }
 
     private fun display(materials: Materials?) {
         val previous = preview
         preview = materials
-        if (previous != null && previous !== materials && !previous.drawn) {
-            previous.recycle()
+        if (previous != null && previous !== materials) {
+            disposeMaterials(previous)
         }
         val colors = materials?.colors ?: pages.palette
         if (paint.colors !== colors) {
-            paint.retheme(colors)
+            paint.retheme(colors, ::deferRecycleBitmaps)
             status = statusBars.getOrPut(colors.theme) { StatusBar(studio, colors, wide) }
         }
         invalidate()
@@ -354,7 +364,14 @@ internal class PagePreview(
 
     private fun card(c: Canvas, i: Int, x: Float, y: Float, size: Float, active: Boolean) {
         tile(c, x, y, size, active)
-        paint.bitmap(c, samples.getOrNull(i), x, y - size * .128f, size * .65f)
+        if (samplesReady && i in SAMPLE_PORTRAITS.indices) {
+            c.save()
+            c.translate(x, y - size * .128f)
+            val portraitScale = (size * .65f / 240f) * 1.15f
+            c.scale(portraitScale, portraitScale)
+            studio.portrait(c, SAMPLE_PORTRAITS[i])
+            c.restore()
+        }
         val name =
             when (i) {
                 0 -> "GBA"
@@ -478,4 +495,12 @@ internal class PagePreview(
                 )
             }
         }
+
+    companion object {
+        internal const val RECYCLE_BARRIER_MS = 96L
+        private val SAMPLE_PORTRAITS = listOf("gba", "gbc", "n3ds")
+
+        internal fun previewBackdropSize(widthPx: Int, heightPx: Int): Pair<Int, Int> =
+            (widthPx / 2).coerceIn(320, 960) to (heightPx / 2).coerceIn(240, 540)
+    }
 }

@@ -210,5 +210,22 @@ object ArtTest {
 
         check(Studio.displayFallbackTitle("mario_kart_super_circuit") == "mario kart super circuit")
         check(Studio.displayFallbackTitle("Chrono Trigger") == "Chrono Trigger")
+
+        // Bloom 3-slice metrics cover the full downward shadow and blur margin for every capsule height.
+        for (h in listOf(72f, 78f, 82f, 84f, 96f, PanelLayout.BAR_HEIGHT)) {
+            val m = Bloom.sliceMetrics(h)
+            val blur = h * 0.095f * 2.5f
+            check(m.padX >= 1f + blur) { "padX ${m.padX} clipped shadow for height $h" }
+            check(m.padBottom >= 5f + h * 0.085f + blur) { "padBottom ${m.padBottom} clipped shadow for height $h" }
+            check(m.padTop >= 4) { "padTop ${m.padTop} too small for rim stroke at height $h" }
+            check(m.bitmapWidth == m.padX * 2 + m.cap * 2 + m.centerPad * 2 + m.centerSlice)
+            check(m.bitmapHeight >= m.padTop + h.toInt() + m.padBottom)
+        }
+
+        // PagePreview renders backdrops at half-res ARGB_8888 clamped to 960x540 (-75% RAM).
+        check(PagePreview.previewBackdropSize(1920, 1080) == (960 to 540))
+        check(PagePreview.previewBackdropSize(2560, 1440) == (960 to 540))
+        check(PagePreview.previewBackdropSize(1280, 960) == (640 to 480))
+        check(PagePreview.previewBackdropSize(400, 300) == (320 to 240))
     }
 }

@@ -4,7 +4,7 @@ import android.graphics.*
 import kotlin.math.abs
 
 /** A small persistent row. Focus never changes the grid's remembered position. */
-class QuickTray(
+class QuickTray internal constructor(
     private val browser: Browser,
     private val art: Artwork,
     private val nowPlaying: NowPlayingStore,
@@ -12,6 +12,8 @@ class QuickTray(
     width: Float,
     height: Float,
     private val colors: Palette,
+    private val glass: Bloom = Bloom(colors, PanelLayout.BAR_HEIGHT),
+    private val empty: Bloom = Bloom(colors, 84f),
 ) {
     private val tilePainter = SystemTile(draw)
     private val folderSrc = Rect()
@@ -65,8 +67,6 @@ class QuickTray(
     val middle = width / 2
     val y = height - PanelLayout.BAR_INSET
     val step = if (width > 1400) 116f else 105f
-    private val glass = Bloom(colors, PanelLayout.BAR_HEIGHT)
-    private val empty = Bloom(colors, 84f)
     private val focus = BarFocus(draw, colors, middle, y, step)
 
     fun x(i: Int): Float = focus.x(i, browser.tray.size)

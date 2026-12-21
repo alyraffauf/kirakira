@@ -3,8 +3,11 @@ package town.aly.kirakira
 import android.content.Context
 import android.graphics.*
 import android.graphics.drawable.BitmapDrawable
+import android.util.LruCache
 import java.io.*
 import java.util.*
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /** Tinted duotone masks. Phosphor Icons, MIT, see assets/Phosphor-MIT.txt. */
 class Glyphs(context: Context) {
@@ -21,34 +24,11 @@ class Glyphs(context: Context) {
     }
 
     internal fun portrait(canvas: Canvas, portrait: String) {
-        val icon = decodeAsset(context, "systems/" + portrait)
-        try {
-            // Fit the visible silhouette, not its transparent square, above the label.
-            val radius = portraitRadius(portrait, icon)
-            val shadowBlur = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
-            }
-            val offset = IntArray(2)
-            val alpha = icon.extractAlpha(shadowBlur, offset)
-            try {
-                val sx = (2f * radius) / icon.width.coerceAtLeast(1)
-                val sy = (2f * radius) / icon.height.coerceAtLeast(1)
-                val left = -radius + offset[0] * sx
-                val top = -radius + offset[1] * sy + 2.2f
-                box.set(left, top, left + alpha.width * sx, top + alpha.height * sy)
-                paint.colorFilter = null
-                paint.color = 0x341a2638
-                canvas.drawBitmap(alpha, null, box, paint)
-            } finally {
-                alpha.recycle()
-            }
-            box.set(-radius, -radius, radius, radius)
-            paint.colorFilter = null
-            paint.color = Color.WHITE
-            canvas.drawBitmap(icon, null, box, paint)
-        } finally {
-            icon.recycle()
-        }
+        val cached = cachedPortrait(context, portrait)
+        box.set(cached.drawLeft, cached.drawTop, cached.drawRight, cached.drawBottom)
+        paint.colorFilter = null
+        paint.color = Color.WHITE
+        canvas.drawBitmap(cached.bitmap, null, box, paint)
     }
 
     fun draw(c: Canvas, name: String, x: Float, y: Float, size: Float, color: Int) {
@@ -66,13 +46,84 @@ class Glyphs(context: Context) {
         return result
     }
 
+    internal data class PortraitLayout(
+        val width: Int,
+        val height: Int,
+        val iconX: Int,
+        val iconY: Int,
+        val shadowX: Float,
+        val shadowY: Float,
+        val drawLeft: Float,
+        val drawTop: Float,
+        val drawRight: Float,
+        val drawBottom: Float,
+    )
+
+    private class CachedPortrait(
+        val bitmap: Bitmap,
+        val drawLeft: Float,
+        val drawTop: Float,
+        val drawRight: Float,
+        val drawBottom: Float,
+    )
+
     companion object {
+        private const val PORTRAIT_SHADOW_OFFSET_Y = 2.2f
+        private const val PORTRAIT_SHADOW_COLOR = 0x341a2638
+        private const val PORTRAIT_CACHE_BYTES = 6 * 1024 * 1024
+
         internal fun radius(height: Int, top: Int, bottom: Int): Float {
             val extent = maxOf(height / 2 - top, bottom - height / 2)
             return minOf(100f, 78f * height / (2 * extent.coerceAtLeast(1)))
         }
 
+        internal fun portraitLayout(
+            iconWidth: Int,
+            iconHeight: Int,
+            radius: Float,
+            offsetX: Int,
+            offsetY: Int,
+            alphaWidth: Int,
+            alphaHeight: Int,
+        ): PortraitLayout {
+            val safeW = iconWidth.coerceAtLeast(1)
+            val safeH = iconHeight.coerceAtLeast(1)
+            val sx = (2f * radius) / safeW
+            val sy = (2f * radius) / safeH
+            val shadowShiftY = offsetY + PORTRAIT_SHADOW_OFFSET_Y / sy
+            val minPxX = minOf(0, offsetX)
+            val minPxY = minOf(0, floor(shadowShiftY).toInt())
+            val maxPxX = maxOf(safeW, offsetX + alphaWidth)
+            val maxPxY = maxOf(safeH, ceil(shadowShiftY + alphaHeight).toInt())
+            return PortraitLayout(
+                width = (maxPxX - minPxX).coerceAtLeast(1),
+                height = (maxPxY - minPxY).coerceAtLeast(1),
+                iconX = -minPxX,
+                iconY = -minPxY,
+                shadowX = (offsetX - minPxX).toFloat(),
+                shadowY = shadowShiftY - minPxY,
+                drawLeft = -radius + minPxX * sx,
+                drawTop = -radius + minPxY * sy,
+                drawRight = -radius + maxPxX * sx,
+                drawBottom = -radius + maxPxY * sy,
+            )
+        }
+
         private val portraitRadii = hashMapOf<String, Float>()
+        private val portraitLock = Any()
+
+        // Evicted portraits may still be referenced by HWUI RenderThread display lists;
+        // let GC reclaim them rather than calling recycle().
+        @Volatile private var portraitsInstance: LruCache<String, CachedPortrait>? = null
+
+        private fun portraitCache(): LruCache<String, CachedPortrait> =
+            portraitsInstance ?: synchronized(portraitLock) {
+                portraitsInstance
+                    ?: object : LruCache<String, CachedPortrait>(PORTRAIT_CACHE_BYTES) {
+                        override fun sizeOf(key: String, value: CachedPortrait): Int =
+                            value.bitmap.allocationByteCount.coerceAtLeast(1)
+                    }.also { portraitsInstance = it }
+            }
 
         @Synchronized
         private fun portraitRadius(key: String, icon: Bitmap): Float {
@@ -93,16 +144,95 @@ class Glyphs(context: Context) {
             return result
         }
 
+        private fun cachedPortrait(context: Context, key: String): CachedPortrait {
+            val store = portraitCache()
+            store.get(key)?.let { return it }
+            val built = compositePortrait(context, key)
+            val winner =
+                synchronized(portraitLock) {
+                    val existing = store.get(key)
+                    if (existing != null) {
+                        existing
+                    } else {
+                        store.put(key, built)
+                        built
+                    }
+                }
+            if (winner !== built) {
+                built.bitmap.recycle()
+            }
+            return winner
+        }
+
+        private fun compositePortrait(context: Context, key: String): CachedPortrait {
+            val icon = decodeAsset(context, "systems/" + key)
+            try {
+                // Fit the visible silhouette, not its transparent square, above the label.
+                val radius = portraitRadius(key, icon)
+                val shadowBlur = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
+                }
+                val offset = IntArray(2)
+                val alpha = icon.extractAlpha(shadowBlur, offset)
+                try {
+                    val layout =
+                        portraitLayout(
+                            iconWidth = icon.width,
+                            iconHeight = icon.height,
+                            radius = radius,
+                            offsetX = offset[0],
+                            offsetY = offset[1],
+                            alphaWidth = alpha.width,
+                            alphaHeight = alpha.height,
+                        )
+                    val composite =
+                        Bitmap.createBitmap(layout.width, layout.height, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(composite)
+                    val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                    drawPaint.color = PORTRAIT_SHADOW_COLOR
+                    canvas.drawBitmap(alpha, layout.shadowX, layout.shadowY, drawPaint)
+                    drawPaint.color = Color.WHITE
+                    canvas.drawBitmap(icon, layout.iconX.toFloat(), layout.iconY.toFloat(), drawPaint)
+                    composite.prepareToDraw()
+                    return CachedPortrait(
+                        bitmap = composite,
+                        drawLeft = layout.drawLeft,
+                        drawTop = layout.drawTop,
+                        drawRight = layout.drawRight,
+                        drawBottom = layout.drawBottom,
+                    )
+                } finally {
+                    alpha.recycle()
+                }
+            } finally {
+                icon.recycle()
+            }
+        }
+
+        fun preloadPortrait(context: Context, portrait: String) {
+            cachedPortrait(context.applicationContext, portrait)
+        }
+
+        fun trimPortraits() {
+            portraitsInstance?.evictAll()
+        }
+
         private val cache = hashMapOf<String, Bitmap>()
 
         private fun decodeAsset(context: Context, file: String): Bitmap {
-            try {
-                context.assets.open(file + ".png").use { streamIn ->
-                    return BitmapFactory.decodeStream(streamIn) ?: throw IOException(file)
+            val assets = context.assets
+            val extensions = arrayOf(".webp", ".png")
+            var lastError: IOException? = null
+            for (ext in extensions) {
+                try {
+                    assets.open(file + ext).use { streamIn ->
+                        return BitmapFactory.decodeStream(streamIn) ?: throw IOException(file + ext)
+                    }
+                } catch (missing: IOException) {
+                    lastError = missing
                 }
-            } catch (invalid: IOException) {
-                throw IllegalStateException("Missing packaged image " + file, invalid)
             }
+            throw IllegalStateException("Missing packaged image " + file, lastError)
         }
 
         @Synchronized
