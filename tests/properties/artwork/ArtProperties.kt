@@ -20,6 +20,65 @@ object ArtProperties {
                 lists().of(integers().between(0, 39)).ofSizeBetween(1, 10),
             )
             .checkAssert(ArtProperties::history)
+
+        // ImageFiles.coverDecodePlan invariants across wide/tall/tiny/huge source & target sizes.
+        qt()
+            .withFixedSeed(seed + 1L)
+            .withExamples(cases)
+            .forAll(
+                integers().between(1, 8000),
+                integers().between(1, 8000),
+                integers().between(32, 3840),
+                integers().between(32, 2160),
+            )
+            .checkAssert { srcW, srcH, targetW, targetH ->
+                val plan = ImageFiles.coverDecodePlan(srcW, srcH, targetW, targetH)
+                check(plan.targetWidth in 1..srcW && plan.targetHeight in 1..srcH) {
+                    "Upscaled ${srcW}x$srcH -> ${plan.targetWidth}x${plan.targetHeight}"
+                }
+                check(plan.targetWidth.toLong() * plan.targetHeight.toLong() <= 4_194_304L) {
+                    "Exceeded MAX_DECODE_PIXELS: ${plan.targetWidth}x${plan.targetHeight}"
+                }
+                val crop = plan.crop
+                if (crop != null) {
+                    check(
+                        crop.left >= 0 &&
+                            crop.top >= 0 &&
+                            crop.right <= plan.targetWidth &&
+                            crop.bottom <= plan.targetHeight &&
+                            crop.width > 0 &&
+                            crop.height > 0
+                    ) {
+                        "Invalid crop $crop for target ${plan.targetWidth}x${plan.targetHeight}"
+                    }
+                    check(crop.width < plan.targetWidth || crop.height < plan.targetHeight) {
+                        "No-op crop should be null: $crop"
+                    }
+                }
+            }
+
+        // Studio.gameBoxMetrics asymmetric padding and body-center alignment invariants.
+        qt()
+            .withFixedSeed(seed + 2L)
+            .withExamples(cases)
+            .forAll(
+                integers().between(25, 400),
+                integers().between(0, 2),
+            )
+            .checkAssert { aspectPct, densityIdx ->
+                val density = TileLayout.Density.entries[densityIdx]
+                val maxInner = Studio.gameBoxMaxInner(density, wideGrid = true, lowRam = false)
+                val m = Studio.gameBoxMetrics(aspectPct / 100f, maxInner)
+                check(m.bmpW > 0 && m.bmpH > 0)
+                check(m.bodyFractionX in 0.1f..1f && m.bodyFractionY in 0.1f..1f)
+                check(m.bodyOffsetY > 0f)
+                val drawnH = 200f / m.bodyFractionY
+                val bmpTop = 500f + m.bodyOffsetY * drawnH - drawnH * .5f
+                val bodyCenterOnScreen = bmpTop + (m.cy / m.bmpH) * drawnH
+                check(kotlin.math.abs(bodyCenterOnScreen - 500f) < 1e-3f) {
+                    "GameBox body center drifted: $bodyCenterOnScreen"
+                }
+            }
     }
 
     // The scanner matches art by stem. A zipped and a raw ROM can share both images.

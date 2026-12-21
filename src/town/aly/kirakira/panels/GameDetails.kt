@@ -89,11 +89,18 @@ internal fun PanelWindow.details(item: Entry) {
             image.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             image.scaleType = ImageView.ScaleType.CENTER_CROP
             PanelStyle.applySquircleFrame(image, colors.tile, colors.hairline, px(2, scale))
-            image.setImageBitmap(host.art.tile(item))
+            var coverLoaded = false
+            val initialTile =
+                host.art.loadTile(item, sheet) { square ->
+                    if (!dismissed.get() && !coverLoaded && image.isAttachedToWindow) {
+                        image.setImageBitmap(square)
+                    }
+                }
+            image.setImageBitmap(initialTile)
             card.addView(image, coverSize, coverSize)
             host.loader.execute {
                 if (dismissed.get()) return@execute
-                val cover = ImageFiles.decode(host.art.coverFile(item), 640) ?: return@execute
+                val cover = ImageFiles.decode(host.art.coverFile(item), 640, allowHardware = true) ?: return@execute
                 if (dismissed.get()) {
                     cover.recycle()
                     return@execute
@@ -114,6 +121,7 @@ internal fun PanelWindow.details(item: Entry) {
                     }
                 host.main.post {
                     if (!dismissed.get() && image.isAttachedToWindow) {
+                        coverLoaded = true
                         image.outlineProvider = ViewOutlineProvider.BACKGROUND
                         image.background =
                             surface(colors.tile, px(24, scale)).apply {
@@ -420,7 +428,7 @@ internal fun PanelWindow.details(item: Entry) {
         host.loader.execute {
             for (i in thumbViews.indices) {
                 if (dismissed.get()) break
-                val bmp = ImageFiles.decode(shots[i], thumbMax, lowRam = true) ?: continue
+                val bmp = ImageFiles.decode(shots[i], thumbMax, lowRam = true, allowHardware = true) ?: continue
                 if (dismissed.get()) {
                     bmp.recycle()
                     break

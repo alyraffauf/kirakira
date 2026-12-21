@@ -1222,7 +1222,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
         if (!home.browser.loaded()) return
         val entry = home.browser.find(key) ?: return
         home.loader.execute {
-            val image = ImageFiles.decode(home.art.heroFile(entry), 800) ?: return@execute
+            val image = ImageFiles.decode(home.art.heroFile(entry), 800, allowHardware = true) ?: return@execute
             home.main.post { ready(image) }
         }
     }
@@ -1470,7 +1470,7 @@ class Panels(private val home: Home) : PanelWindow(home) {
             }
             home.loader.execute {
                 val image =
-                    entry?.let { ImageFiles.decode(home.art.coverFile(it), 384) }
+                    entry?.let { ImageFiles.decode(home.art.coverFile(it), 384, allowHardware = true) }
                         ?: Artwork.appIcon(home, session.packageName)
                         ?: return@execute
                 home.main.post {

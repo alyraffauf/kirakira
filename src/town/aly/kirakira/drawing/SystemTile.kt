@@ -55,7 +55,30 @@ internal const val BOX_CORNER_RATIO = .38f
  * Home, Menu, Settings and the dock share a face and glass. Focus scales the whole tile as a unit.
  */
 internal class SystemTile(private val studio: Studio) {
-    private val path = Path()
+    private val squirclePath = Path()
+    private var cachedSquircleR = Float.NaN
+    private val boxPath = Path()
+    private var cachedBoxRx = Float.NaN
+    private var cachedBoxRy = Float.NaN
+    private var cachedBoxCorner = Float.NaN
+
+    private fun cachedSquircle(radius: Float): Path {
+        if (radius != cachedSquircleR) {
+            squirclePath.squircle(0f, 0f, radius)
+            cachedSquircleR = radius
+        }
+        return squirclePath
+    }
+
+    private fun cachedBox(rx: Float, ry: Float, corner: Float): Path {
+        if (rx != cachedBoxRx || ry != cachedBoxRy || corner != cachedBoxCorner) {
+            boxPath.boxSquircle(0f, 0f, rx, ry, corner)
+            cachedBoxRx = rx
+            cachedBoxRy = ry
+            cachedBoxCorner = corner
+        }
+        return boxPath
+    }
 
     /**
      * Paint the foreground once at the requested resolution. Icon coordinates are center-relative.
@@ -98,8 +121,7 @@ internal class SystemTile(private val studio: Studio) {
         return face(label, size, colors, accent) { c ->
             when {
                 cover != null -> {
-                    path.squircle(0f, 0f, 84f)
-                    c.clipPath(path)
+                    c.clipPath(cachedSquircle(84f))
                     studio.bitmap(c, cover, -84f, -84f, 84f, 84f, true)
                 }
                 system?.portrait != null -> studio.portrait(c, system)
@@ -123,8 +145,10 @@ internal class SystemTile(private val studio: Studio) {
             val edge = r * 1.25f
             studio.bitmap(c, glass, x - edge, y - edge, x + edge, y + edge, false)
         } else {
-            path.squircle(x, y, r)
-            c.drawPath(path, studio.fill(colors.tile))
+            c.save()
+            c.translate(x, y)
+            c.drawPath(cachedSquircle(r), studio.fill(colors.tile))
+            c.restore()
         }
         val half = r - inset
         studio.bitmap(c, face, x - half, y - half, x + half, y + half, false)
@@ -144,28 +168,44 @@ internal class SystemTile(private val studio: Studio) {
         val ry = boxHeight * .5f
         val corner = minOf(rx, ry) * BOX_CORNER_RATIO
         if (box != null) {
-            val halfBmpW = rx / box.bodyFractionX
-            val halfBmpH = ry / box.bodyFractionY
-            studio.stretchBitmap(c, box.bitmap, x - halfBmpW, y - halfBmpH, x + halfBmpW, y + halfBmpH)
+            val bmpW = boxWidth / box.bodyFractionX
+            val bmpH = boxHeight / box.bodyFractionY
+            val halfBmpW = bmpW * .5f
+            val halfBmpH = bmpH * .5f
+            val bmpCenterY = y + box.bodyOffsetY * bmpH
+            studio.stretchBitmap(
+                c,
+                box.bitmap,
+                x - halfBmpW,
+                bmpCenterY - halfBmpH,
+                x + halfBmpW,
+                bmpCenterY + halfBmpH,
+            )
         } else {
-            path.boxSquircle(x, y, rx, ry, corner)
-            c.drawPath(path, studio.fill(colors.tile))
-            c.drawPath(path, studio.stroke(colors.hairline, 2f))
+            val outline = cachedBox(rx, ry, corner)
+            c.save()
+            c.translate(x, y)
+            c.drawPath(outline, studio.fill(colors.tile))
+            c.drawPath(outline, studio.stroke(colors.hairline, 2f))
+            c.restore()
         }
         if (active) {
-            path.boxSquircle(x, y, rx, ry, corner)
+            val outline = cachedBox(rx, ry, corner)
             val rimWidth = maxOf(2.8f, minOf(rx, ry) * .044f)
+            c.save()
+            c.translate(x, y)
             c.drawPath(
-                path,
+                outline,
                 studio.stroke(
                     Palette.withAlpha(colors.accent, if (colors.dark) 0xbe else 0x92),
                     rimWidth,
                 ),
             )
             c.drawPath(
-                path,
+                outline,
                 studio.stroke(colors.color(0xe8ffffff.toInt(), 0x5cffffff), 1.4f),
             )
+            c.restore()
         }
     }
 

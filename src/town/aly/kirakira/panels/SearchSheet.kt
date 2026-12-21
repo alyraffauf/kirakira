@@ -589,7 +589,14 @@ internal fun PanelWindow.searchSheet(onApplied: () -> Unit) {
                                 minimumHeight = maxOf(touchSize(ctx), px(94, scale))
                             }
                         val thumbSize = px(72, scale)
-                        val tileBitmap = thumbCache[item.key] ?: host.art.tile(item)
+                        val tileBitmap =
+                            thumbCache[item.key]
+                                ?: host.art.loadTile(item, sheet) { square ->
+                                    if (!dismissed.get() && sheet.isShowing) {
+                                        thumbCache[item.key] = square
+                                        adapter.notifyDataSetChanged()
+                                    }
+                                }
                         if (tileBitmap != null) {
                             thumbCache[item.key] = tileBitmap
                             val iv =

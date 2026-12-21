@@ -59,15 +59,13 @@ class Porcelain(private val colors: Palette) {
         }
     }
 
-    fun backdrop(w: Int, h: Int, top: Boolean, lowRam: Boolean = false): Bitmap {
-        // The lower backdrop uses half resolution for the gradient and small stars
-        // at 1/4 the RAM and GPU bandwidth. The upper backdrop stays in full 32-bit ARGB_8888
-        // on standard devices to prevent 5-6-5 gradient banding across wide washes, falling back
-        // to dithered RGB_565 drawing only on low-RAM hardware.
-        val bw = if (top) w else maxOf(1, w / 2)
-        val bh = if (top) h else maxOf(1, h / 2)
-        val config = if (top && lowRam) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
-        val bitmap = Bitmap.createBitmap(bw, bh, config)
+    fun backdrop(w: Int, h: Int, top: Boolean, halfScale: Boolean = true): Bitmap {
+        // Both backdrops render at half resolution in full 32-bit ARGB_8888, keeping smooth
+        // gradient washes band-free while cutting RAM and software blit bandwidth by 4x.
+        // Callers that already pre-scaled dimensions (e.g. PagePreview) pass halfScale = false.
+        val bw = if (halfScale) maxOf(1, w / 2) else maxOf(1, w)
+        val bh = if (halfScale) maxOf(1, h / 2) else maxOf(1, h)
+        val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         val c = Canvas(bitmap)
         val transform = backdropTransform(bw, bh)
         c.translate(transform.tx, transform.ty)

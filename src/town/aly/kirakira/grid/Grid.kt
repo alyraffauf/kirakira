@@ -60,7 +60,11 @@ class Grid internal constructor(
     private var dragY = 0f
     private var dragMoved = false
     private var edgeDirection = 0
+    private val headerView: View
+    private val footerView: View
     private val focus: View
+    private val quickJumpView: View
+    private var barsReady = false
     private var oldStart = -1
     private var oldTab = ""
     private var prevQuick = -1
@@ -68,6 +72,9 @@ class Grid internal constructor(
     private var trayStarted = 0L
     private var prevTool = -1
     private var toolStarted = 0L
+    private var previewAnchor = -1
+    private var previewNeighbor = -1
+    private val boxHeightCache = HashMap<Int, Float>(16)
     private var cachedTitleItem: Entry? = null
     private var cachedTitleSize = 0f
     private var cachedTitleText = ""
@@ -76,14 +83,20 @@ class Grid internal constructor(
     private var cachedTitleX = 0f
     private var quickJumpIndex: QuickJumpIndex? = null
     private var quickJumpBucket = -1
-    private var quickJumpFadeStart = 0L
     private val quickJumpBar = Bloom(home.palette, 78f)
     private val moveFooterBar = Bloom(home.palette, 84f)
     private val hideQuickJump = Runnable {
         if (quickJumpIndex == null) return@Runnable
+        headerView.visibility = VISIBLE
         if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            quickJumpFadeStart = SystemClock.uptimeMillis()
-            postInvalidateOnAnimation()
+            quickJumpView.animate().cancel()
+            quickJumpView
+                .animate()
+                .alpha(0f)
+                .setDuration(QUICK_JUMP_FADE_MS.toLong())
+                .withLayer()
+                .withEndAction { clearQuickJump() }
+                .start()
         } else {
             clearQuickJump()
         }
@@ -93,7 +106,7 @@ class Grid internal constructor(
         if (focusTight && width > 0 && height > 0) {
             // Return settled tiles to the cached page in the same frame we shrink the child.
             if (selection.finishDepartures()) {
-                invalidate()
+                invalidateGridOnly()
                 focus.invalidate()
             }
             layoutFocus(true)
@@ -119,6 +132,43 @@ class Grid internal constructor(
         toolFocus = BarFocus(draw, colors, logicalWidth / 2, PanelLayout.BAR_INSET, toolStep)
         selection = TileFocus(draw, colors)
         setWillNotDraw(false)
+        headerView =
+            object : View(context) {
+                override fun onDraw(canvas: Canvas) {
+                    if (!browser.loaded()) return
+                    if (
+                        this@Grid.width.toFloat() != logicalWidth ||
+                            this@Grid.height.toFloat() != logicalHeight
+                    ) {
+                        canvas.scale(
+                            this@Grid.width / logicalWidth,
+                            this@Grid.height / logicalHeight,
+                        )
+                    }
+                    header(canvas, this)
+                }
+            }
+        headerView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
+        addView(headerView)
+        footerView =
+            object : View(context) {
+                override fun onDraw(canvas: Canvas) {
+                    if (!browser.loaded()) return
+                    canvas.translate(0f, (-top).toFloat())
+                    if (
+                        this@Grid.width.toFloat() != logicalWidth ||
+                            this@Grid.height.toFloat() != logicalHeight
+                    ) {
+                        canvas.scale(
+                            this@Grid.width / logicalWidth,
+                            this@Grid.height / logicalHeight,
+                        )
+                    }
+                    footer(canvas, this)
+                }
+            }
+        footerView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
+        addView(footerView)
         focus =
             object : View(context) {
                 override fun onDraw(canvas: Canvas) {
@@ -137,10 +187,42 @@ class Grid internal constructor(
             }
         focus.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
         addView(focus)
+        quickJumpView =
+            object : View(context) {
+                override fun onDraw(canvas: Canvas) {
+                    if (quickJumpIndex == null) return
+                    if (
+                        this@Grid.width.toFloat() != logicalWidth ||
+                            this@Grid.height.toFloat() != logicalHeight
+                    ) {
+                        canvas.scale(
+                            this@Grid.width / logicalWidth,
+                            this@Grid.height / logicalHeight,
+                        )
+                    }
+                    drawQuickJumpHud(canvas)
+                }
+            }
+        quickJumpView.visibility = GONE
+        quickJumpView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
+        addView(quickJumpView)
+        barsReady = true
         access = CanvasAccess(this, logicalWidth, logicalHeight, ::describe)
         setDefaultFocusHighlightEnabled(false)
         setFocusable(true)
         setFocusableInTouchMode(true)
+    }
+
+    override fun invalidate() {
+        super.invalidate()
+        if (barsReady) {
+            headerView.invalidate()
+            footerView.invalidate()
+        }
+    }
+
+    private fun invalidateGridOnly() {
+        super.invalidate()
     }
 
     internal fun launchOrigin(item: Entry): GameTransition.Origin? {
@@ -180,6 +262,8 @@ class Grid internal constructor(
     fun assetsReady() {
         postInvalidateOnAnimation()
         focus.postInvalidateOnAnimation()
+        headerView.postInvalidateOnAnimation()
+        footerView.postInvalidateOnAnimation()
     }
 
     fun selected() {
@@ -188,6 +272,7 @@ class Grid internal constructor(
         tiles = browser.layout
         val folder = oldTab != browser.tab
         val layoutChanged = oldTiles !== tiles
+        if (layoutChanged) boxHeightCache.clear()
         val jump = oldStart != browser.start() || folder || layoutChanged
         val now = SystemClock.uptimeMillis()
         val x = x(browser.cursor)
@@ -233,10 +318,10 @@ class Grid internal constructor(
         invalidate()
     }
 
-    private fun barProgress(started: Long): Float {
+    private fun barProgress(started: Long, target: View): Float {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return 1f
-        val progress = Motion.progress(drawingTime - started, 170)
-        if (progress < 1f) postInvalidateOnAnimation()
+        val progress = Motion.progress(target.drawingTime - started, 170)
+        if (progress < 1f) target.postInvalidateOnAnimation()
         return progress
     }
 
@@ -245,24 +330,15 @@ class Grid internal constructor(
         if (!committing) cancelGesture()
         prevTool = from
         toolStarted = SystemClock.uptimeMillis()
+        headerView.invalidate()
     }
 
     override fun onDraw(c: Canvas) {
-        // dispatchDraw uses this same canvas. The focus child applies the panel scale itself.
+        // dispatchDraw uses this same canvas. Child views apply the panel scale themselves.
         val save = c.save()
         c.scale(width / logicalWidth, height / logicalHeight)
         drawGrid(c)
         c.restoreToCount(save)
-    }
-
-    override fun dispatchDraw(c: Canvas) {
-        super.dispatchDraw(c)
-        if (quickJumpIndex != null) {
-            val save = c.save()
-            c.scale(width / logicalWidth, height / logicalHeight)
-            drawQuickJumpHud(c)
-            c.restoreToCount(save)
-        }
     }
 
     private fun drawGrid(c: Canvas) {
@@ -277,7 +353,6 @@ class Grid internal constructor(
             draw.center(c, "Library", logicalWidth / 2, logicalHeight / 2, 54f, colors.ink)
             return
         }
-        header(c)
         if (arriving) {
             arriving = drawingTime - revealed < if (pageSign == 0) 377 else 190
             if (arriving) {
@@ -304,9 +379,14 @@ class Grid internal constructor(
         }
         if (pager != null && dx != 0f) {
             val step = if (dx < 0) 1 else -1
+            val anchor = pager.page()
             val next = pager.relative(step)
-            home.art.previewPage(browser, pager.page(), next)
-            page(c, pager.page() * browser.capacity(), dx)
+            if (anchor != previewAnchor || next != previewNeighbor) {
+                previewAnchor = anchor
+                previewNeighbor = next
+                home.art.previewPage(browser, anchor, next)
+            }
+            page(c, anchor * browser.capacity(), dx)
             page(c, next * browser.capacity(), dx + step * logicalWidth)
         } else {
             page(c, if (pager == null) browser.start() else pager.page() * browser.capacity(), 0f)
@@ -340,25 +420,29 @@ class Grid internal constructor(
         if (dy != 0f) {
             c.restore()
         }
-        footer(c)
     }
 
     internal fun showQuickJump(index: QuickJumpIndex, bucket: Int) {
         quickJumpIndex = index
         quickJumpBucket = bucket
-        quickJumpFadeStart = 0L
         removeCallbacks(hideQuickJump)
+        quickJumpView.animate().cancel()
+        quickJumpView.alpha = 1f
+        quickJumpView.visibility = VISIBLE
+        quickJumpView.invalidate()
+        headerView.visibility = INVISIBLE
         postDelayed(hideQuickJump, QUICK_JUMP_SHOW_MS)
-        invalidate()
     }
 
     internal fun clearQuickJump() {
         removeCallbacks(hideQuickJump)
-        if (quickJumpIndex != null || quickJumpBucket >= 0) {
+        quickJumpView.animate().cancel()
+        if (quickJumpIndex != null || quickJumpBucket >= 0 || quickJumpView.visibility != GONE) {
             quickJumpIndex = null
             quickJumpBucket = -1
-            quickJumpFadeStart = 0L
-            invalidate()
+            quickJumpView.alpha = 1f
+            quickJumpView.visibility = GONE
+            headerView.visibility = VISIBLE
         }
     }
 
@@ -380,32 +464,8 @@ class Grid internal constructor(
         val index = quickJumpIndex ?: return
         val bucket = quickJumpBucket
         if (bucket !in QuickJump.BUCKETS.indices) return
-        var alpha = 1f
-        if (quickJumpFadeStart > 0L) {
-            val t = Motion.progress(drawingTime - quickJumpFadeStart, QUICK_JUMP_FADE_MS)
-            alpha = 1f - t
-            if (alpha <= 0f) {
-                quickJumpIndex = null
-                quickJumpBucket = -1
-                quickJumpFadeStart = 0L
-                return
-            }
-            postInvalidateOnAnimation()
-        }
         val barW = quickJumpBarWidth()
         val barY = QUICK_JUMP_Y
-        val save =
-            if (alpha < 0.999f) {
-                c.saveLayerAlpha(
-                    0f,
-                    0f,
-                    logicalWidth,
-                    barY + 96f,
-                    (alpha * 255f).toInt().coerceIn(0, 255),
-                )
-            } else {
-                c.save()
-            }
         quickJumpBar.draw(c, logicalWidth * .5f, barY, barW)
         val innerLeft = (logicalWidth - barW) * .5f + 22f
         val step = (barW - 44f) / QuickJump.BUCKETS.size
@@ -470,7 +530,6 @@ class Grid internal constructor(
             1.8f,
         )
         draw.label(c, badgeText, badgeX, badgeY + 8f, 23f, colors.ink, draw.bold, CENTER)
-        c.restoreToCount(save)
     }
 
     private fun drawEmpty(c: Canvas) {
@@ -593,6 +652,18 @@ class Grid internal constructor(
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = (r - l).coerceAtLeast(0)
+        val h = (b - t).coerceAtLeast(0)
+        val sy = h / logicalHeight
+        headerView.layout(0, 0, w, kotlin.math.ceil((HEADER_STRIP_HEIGHT * sy).toDouble()).toInt().coerceIn(0, h))
+        val footerTop = kotlin.math.floor(((logicalHeight - FOOTER_STRIP_HEIGHT) * sy).toDouble()).toInt().coerceIn(0, h)
+        footerView.layout(0, footerTop, w, h)
+        quickJumpView.layout(
+            0,
+            0,
+            w,
+            kotlin.math.ceil(((QUICK_JUMP_Y + 96f) * sy).toDouble()).toInt().coerceIn(0, h),
+        )
         layoutFocus()
     }
 
@@ -663,8 +734,7 @@ class Grid internal constructor(
         return 6
     }
 
-    private fun header(c: Canvas) {
-        if (quickJumpIndex != null && quickJumpFadeStart == 0L) return
+    private fun header(c: Canvas, target: View) {
         if (browser.moving()) {
             toolbar.draw(c, logicalWidth / 2, PanelLayout.BAR_INSET, 280f)
             draw.center(c, "Move", logicalWidth / 2, PanelLayout.BAR_INSET + 16, 46f, colors.ink)
@@ -700,7 +770,7 @@ class Grid internal constructor(
                 )
             }
         }
-        val progress = if (home.tool >= 0) barProgress(toolStarted) else 1f
+        val progress = if (home.tool >= 0) barProgress(toolStarted, target) else 1f
         toolFocus.render(c, toolbarHalf, SYMBOLS.size, home.tool, prevTool, progress) { i, x, cy, scale ->
             var name = SYMBOLS[i]
             if (i == 0 && !browser.overview()) {
@@ -744,8 +814,14 @@ class Grid internal constructor(
     private fun itemAspect(item: Entry): Float =
         if (item.rom != null) home.art.gameBoxAspect(item) else 1f
 
-    private fun itemHeight(item: Entry, aspect: Float): Float =
-        if (item.rom != null) tiles.boxHeight(panel, aspect) else tile
+    private fun itemHeight(item: Entry, aspect: Float): Float {
+        if (item.rom == null) return tile
+        val key = aspect.toRawBits()
+        boxHeightCache[key]?.let { return it }
+        val computed = tiles.boxHeight(panel, aspect)
+        if (boxHeightCache.size < 64) boxHeightCache[key] = computed
+        return computed
+    }
 
     private fun game(c: Canvas, index: Int, zoom: Float) {
         val item = browser.itemAt(index)
@@ -757,13 +833,14 @@ class Grid internal constructor(
                 !home.emptyTrayFocused &&
                 index == browser.cursor
         if (item.rom != null) {
-            val aspect = itemAspect(item)
+            val box = home.art.gameBox(item)
+            val aspect = box?.outerAspect ?: TileLayout.clampBoxAspect(item.system?.boxAspect ?: 1f)
             val boxH = itemHeight(item, aspect) * zoom
             val boxW = boxH * aspect
             val rx = boxW * .5f
             val ry = boxH * .5f
             val minR = minOf(rx, ry)
-            draw.gameIcon(c, home.art, item, colors, x, y, boxW, boxH, active)
+            draw.gameIcon(c, box, colors, x, y, boxW, boxH, active)
             if (home.nowPlaying.isSuspended(item.key)) {
                 val badgeSize = minOf(19f, minR * .32f)
                 val insetX = minOf(10f, minR * .15f)
@@ -1203,9 +1280,9 @@ class Grid internal constructor(
         }
     }
 
-    private fun footer(c: Canvas) {
+    private fun footer(c: Canvas, target: View) {
         if (browser.inTray()) {
-            tray.render(c, barProgress(trayStarted), prevQuick, heldShortcut, home.emptyTrayFocused)
+            tray.render(c, barProgress(trayStarted, target), prevQuick, heldShortcut, home.emptyTrayFocused)
             return
         }
         if (browser.moving()) {
@@ -1349,6 +1426,8 @@ class Grid internal constructor(
     }
 
     private fun finishPreview() {
+        previewAnchor = -1
+        previewNeighbor = -1
         if (pager == null) return
         pager = null
         home.art.finishPreview()
@@ -1417,7 +1496,7 @@ class Grid internal constructor(
                 home.soundscape.bump(this)
             }
         }
-        invalidate()
+        invalidateGridOnly()
     }
 
     private fun pullMenu() {
@@ -1443,7 +1522,7 @@ class Grid internal constructor(
                 }
             }
         }
-        invalidate()
+        invalidateGridOnly()
     }
 
     private fun reorder(x: Float, y: Float) {
@@ -1572,6 +1651,8 @@ class Grid internal constructor(
         private const val QUICK_JUMP_SHOW_MS = 1400L
         private const val QUICK_JUMP_FADE_MS = 220
         private const val QUICK_JUMP_Y = 68f
+        private const val HEADER_STRIP_HEIGHT = 176f
+        private const val FOOTER_STRIP_HEIGHT = 160f
 
         internal fun edgeZone(width: Float): Float = minOf(width * 0.09f, 150f)
 

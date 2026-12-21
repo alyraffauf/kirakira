@@ -32,6 +32,7 @@ class Hero internal constructor(
     private val w = panel.width
     private val h = panel.height
     val frame: FrameLayout
+    private val artworkView: SurfaceView
     private val videoSnap: VideoSnapPlayer
     private val ambientOverlay: AmbientOverlay
     private val touchLayer: TouchLayer
@@ -40,6 +41,8 @@ class Hero internal constructor(
     private var shown = false
     private var zooming = false
     private var strip = 0
+    private var artWidth = 0
+    private var artHeight = 0
     private var previous: Status? = null
     private var previousSurface: Surface? = null
     private var previousOverlay: Surface? = null
@@ -47,7 +50,8 @@ class Hero internal constructor(
     private var layer: Surface? = null
     private var transaction: SurfaceControl.Transaction? = null
     private val vsync: Choreographer = Choreographer.getInstance()
-    @Volatile private var live = false
+    @Volatile private var statusLive = false
+    @Volatile private var artLive = false
     @Volatile private var pending: Snapshot? = null
     @Volatile private var visible: Entry? = null
 
@@ -55,17 +59,57 @@ class Hero internal constructor(
         colors = home.palette
         draw = Studio(context)
         statusBar = StatusBar(draw, colors, wide)
-        frame = FrameLayout(context)
+        strip = (panel.heightPx * panel.statusHeight / h).toInt().coerceIn(1, panel.heightPx)
+        artWidth = panel.widthPx
+        artHeight = (panel.heightPx - strip).coerceAtLeast(1)
+        frame =
+            object : FrameLayout(context) {
+                override fun onSizeChanged(newW: Int, newH: Int, oldW: Int, oldH: Int) {
+                    super.onSizeChanged(newW, newH, oldW, oldH)
+                    if (newW <= 0 || newH <= 0) return
+                    val newStrip = (newH * panel.statusHeight / h).toInt().coerceIn(1, newH)
+                    if (newStrip != strip) {
+                        strip = newStrip
+                        (this@Hero.layoutParams as? LayoutParams)?.let { lp ->
+                            if (lp.height != newStrip) {
+                                lp.height = newStrip
+                                this@Hero.layoutParams = lp
+                            }
+                        }
+                        (artworkView.layoutParams as? LayoutParams)?.let { lp ->
+                            if (lp.topMargin != newStrip) {
+                                lp.topMargin = newStrip
+                                artworkView.layoutParams = lp
+                            }
+                        }
+                    }
+                }
+            }
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO)
-        frame.addView(this)
+        frame.addView(
+            this,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                strip,
+                Gravity.TOP,
+            ),
+        )
+        artworkView =
+            SurfaceView(context).apply {
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+        frame.addView(
+            artworkView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ).apply {
+                topMargin = strip
+            },
+        )
         val marginPx = Math.round((if (wide) 32f else 26f) * panel.scale)
         val topPx = Math.round((panel.statusHeight + 2f) * panel.scale)
         val cornerPx = (if (wide) 64f else 50f) * panel.scale
-        videoSnap = VideoSnapPlayer(context, cornerPx) {
-            syncAmbient()
-            home.syncSoundscape()
-            touchLayer.invalidate()
-        }
         val videoLp =
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -73,12 +117,60 @@ class Hero internal constructor(
             ).apply {
                 setMargins(marginPx, topPx, marginPx, marginPx)
             }
-        frame.addView(videoSnap.view, videoLp)
         ambientOverlay = AmbientOverlay(context, colors, w, h)
         frame.addView(ambientOverlay)
         touchLayer = TouchLayer(context)
         frame.addView(touchLayer)
+        videoSnap =
+            VideoSnapPlayer(context, frame, ambientOverlay, videoLp, cornerPx) {
+                syncAmbient()
+                home.syncSoundscape()
+                touchLayer.invalidate()
+            }
         getHolder().addCallback(this)
+        artworkView.holder.addCallback(
+            object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    artLive = true
+                }
+
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    artWidth = width
+                    artHeight = height
+                    if (overlay != null) {
+                        releaseOverlay()
+                    }
+                    try {
+                        val surfaceControl =
+                            SurfaceControl.Builder()
+                                .setName("KiraKira artwork")
+                                .setParent(artworkView.surfaceControl)
+                                .setBufferSize(width, height)
+                                .setFormat(PixelFormat.RGBX_8888)
+                                .setOpaque(true)
+                                .setHidden(true)
+                                .build()
+                        overlay = surfaceControl
+                        layer = Surface(surfaceControl)
+                        val tx = SurfaceControl.Transaction()
+                        transaction = tx
+                        tx.setLayer(surfaceControl, 5).setPosition(surfaceControl, 0f, 0f).apply()
+                    } catch (failure: RuntimeException) {
+                        android.util.Log.w("KiraKira", "Direct artwork transitions unavailable", failure)
+                        releaseOverlay()
+                    }
+                    bind()
+                }
+
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    artLive = false
+                    pending = null
+                    visible = null
+                    pauseEffects()
+                    releaseOverlay()
+                }
+            }
+        )
     }
 
     private data class Status(
@@ -136,42 +228,20 @@ class Hero internal constructor(
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        live = true
+        statusLive = true
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        strip = (height * panel.statusHeight / h).toInt()
-        if (overlay != null) {
-            releaseOverlay()
-        }
-        if (ValueAnimator.areAnimatorsEnabled()) {
-            try {
-                val overlay =
-                    SurfaceControl.Builder()
-                        .setName("KiraKira artwork")
-                        .setParent(getSurfaceControl())
-                        .setBufferSize(width, height - strip)
-                        .setFormat(PixelFormat.RGBX_8888)
-                        .setOpaque(true)
-                        .setHidden(true)
-                        .build()
-                this.overlay = overlay
-                layer = Surface(overlay)
-                val transaction = SurfaceControl.Transaction()
-                this.transaction = transaction
-                transaction.setLayer(overlay, 5).setPosition(overlay, 0f, strip.toFloat()).apply()
-            } catch (failure: RuntimeException) {
-                android.util.Log.w("KiraKira", "Direct artwork transitions unavailable", failure)
-                releaseOverlay()
-            }
-        }
+        strip = height
+        previous = null
+        previousSurface = null
         bind()
     }
 
     private fun releaseOverlay() {
         vsync.removeFrameCallback(this)
         zooming = false
-        shown = zooming
+        shown = false
         overlay?.let { surface ->
             transaction?.let {
                 it.reparent(surface, null).apply()
@@ -192,11 +262,14 @@ class Hero internal constructor(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        live = false
-        pending = null
-        visible = null
-        pauseEffects()
-        releaseOverlay()
+        statusLive = false
+        previous = null
+        previousSurface = null
+        if (!artLive) {
+            pending = null
+            visible = null
+            pauseEffects()
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -240,12 +313,12 @@ class Hero internal constructor(
     }
 
     override fun doFrame(nanos: Long) {
-        if (!live) return
+        if (!artLive) return
         val overlay = overlay ?: return
         val transaction = transaction ?: return
         val zoom = Motion.artworkZoom(nanos / 1000000 - transitionStart)
         transaction
-            .setPosition(overlay, -width * zoom * .5f, strip.toFloat())
+            .setPosition(overlay, -artWidth * zoom * .5f, 0f)
             .setScale(overlay, 1 + zoom, 1 + zoom)
             .apply()
         zooming = zoom > 0f
@@ -255,7 +328,7 @@ class Hero internal constructor(
     }
 
     private fun present(snapshot: Snapshot) {
-        if (!live || snapshot !== pending) return
+        if (!artLive || snapshot !== pending) return
         val now = SystemClock.uptimeMillis()
         val animate =
             !touchLayer.active &&
@@ -281,7 +354,7 @@ class Hero internal constructor(
     }
 
     fun bind() {
-        if (!live) return
+        if (!statusLive && !artLive) return
         val snapshot = Snapshot()
         val item = snapshot.item
         if (
@@ -295,68 +368,82 @@ class Hero internal constructor(
         }
         pending = snapshot
         val target = layer
-        val height = strip
+        val stripHeight = strip
+        val fullHeight = maxOf(stripHeight + artHeight, panel.heightPx)
+        val drawStatus = statusLive
+        val drawArt = artLive
         if (home.heroRenderer.isShutdown()) {
             snapshot.release()
             return
         }
         home.heroRenderer.execute {
             try {
-                if (!live || snapshot !== pending) return@execute
-                val holder = getHolder()
-                val baseSurface = holder.surface
-                if (
-                    snapshot.status != previous ||
-                        baseSurface !== previousSurface ||
-                        target !== previousOverlay ||
-                        target == null
-                ) {
-                    val c = holder.lockCanvas()
-                    if (c == null) return@execute
-                    try {
-                        if (target != null) {
-                            c.clipRect(0, 0, c.width, height)
+                if ((!statusLive && !artLive) || snapshot !== pending) return@execute
+                if (drawStatus && statusLive) {
+                    val statusHolder = getHolder()
+                    val baseSurface = statusHolder.surface
+                    if (
+                        snapshot.status != previous ||
+                            baseSurface !== previousSurface ||
+                            target !== previousOverlay
+                    ) {
+                        val c = statusHolder.lockCanvas()
+                        if (c != null) {
+                            try {
+                                c.scale(c.width / w, fullHeight / h)
+                                if (snapshot.status.paper == null) {
+                                    c.drawColor(colors.canvas)
+                                } else {
+                                    draw.bitmap(c, snapshot.status.paper, 0f, 0f, w, h, true)
+                                }
+                                status(c, snapshot.status)
+                            } finally {
+                                statusHolder.unlockCanvasAndPost(c)
+                            }
+                            previous = snapshot.status
+                            previousSurface = baseSurface
+                            previousOverlay = target
                         }
-                        c.scale(c.width / w, c.height / h)
-                        if (snapshot.status.paper == null) {
-                            c.drawColor(colors.canvas)
-                        } else {
-                            draw.bitmap(c, snapshot.status.paper, 0f, 0f, w, h, true)
-                        }
-                        status(c, snapshot.status)
-                        if (target == null) {
-                            content(c, snapshot)
-                        }
-                    } finally {
-                        holder.unlockCanvasAndPost(c)
                     }
-                    previous = snapshot.status
-                    previousSurface = baseSurface
-                    previousOverlay = target
                 }
-                if (target != null) {
-                    var canvas: Canvas
-                    try {
-                        canvas = target.lockCanvas(null)
-                    } catch (failure: RuntimeException) {
-                        home.main.post {
-                            if (live && layer === target) {
-                                releaseOverlay()
-                                bind()
+                if (drawArt && artLive) {
+                    if (target != null) {
+                        val canvas: Canvas
+                        try {
+                            canvas = target.lockCanvas(null)
+                        } catch (failure: RuntimeException) {
+                            home.main.post {
+                                if (artLive && layer === target) {
+                                    releaseOverlay()
+                                    bind()
+                                }
+                            }
+                            return@execute
+                        }
+                        try {
+                            canvas.translate(0f, (-stripHeight).toFloat())
+                            canvas.scale(canvas.width / w, (canvas.height + stripHeight) / h)
+                            drawOverlayBackdrop(canvas, snapshot)
+                            content(canvas, snapshot)
+                        } finally {
+                            target.unlockCanvasAndPost(canvas)
+                        }
+                    } else {
+                        val artHolder = artworkView.holder
+                        val canvas = artHolder.lockCanvas()
+                        if (canvas != null) {
+                            try {
+                                canvas.translate(0f, (-stripHeight).toFloat())
+                                canvas.scale(canvas.width / w, (canvas.height + stripHeight) / h)
+                                drawOverlayBackdrop(canvas, snapshot)
+                                content(canvas, snapshot)
+                            } finally {
+                                artHolder.unlockCanvasAndPost(canvas)
                             }
                         }
-                        return@execute
                     }
-                    try {
-                        canvas.translate(0f, (-height).toFloat())
-                        canvas.scale(canvas.width / w, (canvas.height + height) / h)
-                        drawOverlayBackdrop(canvas, snapshot)
-                        content(canvas, snapshot)
-                    } finally {
-                        target.unlockCanvasAndPost(canvas)
-                    }
+                    home.main.post { present(snapshot) }
                 }
-                home.main.post { present(snapshot) }
             } finally {
                 snapshot.release()
             }
