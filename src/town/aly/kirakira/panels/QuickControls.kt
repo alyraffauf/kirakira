@@ -283,6 +283,7 @@ internal class QuickControlsSheet(
 
     private var lastMuted: Boolean? = null
     private var lastLinkHighlighted: Boolean? = null
+    private var lastWifiOffline: Boolean? = null
     private val lastTileSpecs = HashMap<QuickControls.Action, QuickControls.TileSpec>()
 
     private val scrollView = ScrollView(ctx)
@@ -1015,13 +1016,20 @@ internal class QuickControlsSheet(
         val nextActions = QuickControls.availableActions(state)
         if (nextActions != currentActions) {
             lastTileSpecs.clear()
+            lastWifiOffline = null
             rebuildActionGrid(nextActions, state)
         }
+        val wifiOffline = state.network.access == NetworkStatus.Access.OFFLINE
         for ((action, holder) in tileViews) {
             val spec = QuickControls.tileSpec(action, state)
             val prev = lastTileSpecs[action]
-            if (prev == spec) continue
+            val wifiIconChanged =
+                action == QuickControls.Action.WIFI && lastWifiOffline != wifiOffline
+            if (prev == spec && !wifiIconChanged) continue
             lastTileSpecs[action] = spec
+            if (action == QuickControls.Action.WIFI) {
+                lastWifiOffline = wifiOffline
+            }
             holder.title.text = spec.title
             holder.subtitle.text = spec.subtitle
             if (prev == null || prev.active != spec.active) {
@@ -1029,6 +1037,8 @@ internal class QuickControlsSheet(
                 holder.subtitle.typeface = if (spec.active) type.bold else type.regular
                 holder.icon.background = tileIcon(action, spec.active)
                 holder.container.background = cardBackground(spec.active)
+            } else if (wifiIconChanged) {
+                holder.icon.background = tileIcon(action, spec.active)
             }
             holder.container.contentDescription = "${spec.title}, ${spec.subtitle}"
         }

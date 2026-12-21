@@ -340,8 +340,8 @@ class Achievements(
                         rom = item.rom,
                         hashes = hashes,
                         forceRehash = forceRehash,
-                        romSize = item.resolvedRomSize(),
-                        romLastModified = item.resolvedRomLastModified(),
+                        romSize = item.rom.length(),
+                        romLastModified = item.rom.lastModified(),
                         batchEditor = { hashEdits ?: hashes.edit().also { hashEdits = it } },
                     ) ?: continue
                 local.getOrPut(hash) { ArrayList() }.add(item)

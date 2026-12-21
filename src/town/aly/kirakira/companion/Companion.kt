@@ -36,6 +36,7 @@ class Companion : Activity() {
     private var trackerId = 0L
     private var suppressFinishOnDestroy = false
     private var infoOverlay: FrameLayout? = null
+    private var infoCoverView: ImageView? = null
     private var quickOverlay: FrameLayout? = null
     private var quickSheet: QuickControlsSheet? = null
     private var quickNetwork: NetworkStatus = NetworkStatus.Offline
@@ -116,6 +117,7 @@ class Companion : Activity() {
     private var ownsField = false
     private var ownsGlass = false
     private var artworkGeneration = 0
+    private var artworkLoading = false
     private var transitionHandedOff = false
 
     internal fun transitionBanner(): Bitmap? {
@@ -126,6 +128,8 @@ class Companion : Activity() {
 
     private fun releaseOwnedArtwork() {
         artworkGeneration++
+        artworkLoading = false
+        infoCoverView?.setImageDrawable(null)
         if (!::view.isInitialized) return
         val stale = ArrayList<Bitmap>(4)
         val banner = view.banner
@@ -154,6 +158,7 @@ class Companion : Activity() {
     }
 
     private fun loadCompanionArtwork() {
+        if (artworkLoading) return
         val gen = ++artworkGeneration
         if (home.palette.dark) {
             if (home.art.fieldSlot == CustomArt.WallpaperSlot.LOWER && view.field == null) {
@@ -167,11 +172,14 @@ class Companion : Activity() {
         }
         val needsField = view.field == null
         val needsGlass = view.glass == null
-        val needsBanner = view.banner == null && (item.hero != null || item.originalHero != null)
+        val needsBanner =
+            view.banner == null &&
+                (item.hero != null || item.originalHero != null || home.art.mayHaveEmbeddedHero(item))
         val needsCover =
             view.cover == null &&
                 (item.cover != null || item.originalCover != null || home.art.mayHaveEmbeddedArt(item))
         if (!needsField && !needsGlass && !needsBanner && !needsCover) return
+        artworkLoading = true
         home.loader.execute {
             val material = Porcelain(view.colors)
             val field =
@@ -204,6 +212,9 @@ class Companion : Activity() {
             banner?.prepareToDraw()
             cover?.prepareToDraw()
             handler.post {
+                if (gen == artworkGeneration) {
+                    artworkLoading = false
+                }
                 if (isDestroyed() || isFinishing() || gen != artworkGeneration) {
                     field?.recycle()
                     glass?.recycle()
@@ -220,7 +231,15 @@ class Companion : Activity() {
                     ownsGlass = true
                 }
                 if (banner != null) view.banner = banner
-                if (cover != null) view.cover = cover
+                if (cover != null) {
+                    view.cover = cover
+                    val infoCover = infoCoverView
+                    if (infoCover != null) {
+                        infoCover.setImageBitmap(cover)
+                    } else if (infoOverlay != null && infoTab == CompanionManual.Tab.INFO) {
+                        renderInfoContent()
+                    }
+                }
                 refresh()
             }
         }
@@ -339,6 +358,7 @@ class Companion : Activity() {
         badgeScroll = null
         list = null
         infoOverlay = null
+        infoCoverView = null
         quickOverlay = null
         quickSheet = null
         clearManualViews()
@@ -564,6 +584,7 @@ class Companion : Activity() {
         val overlay = infoOverlay ?: return
         root.removeView(overlay)
         infoOverlay = null
+        infoCoverView = null
         clearManualViews()
         view.infoOpen = false
         controlsChanged()
@@ -838,6 +859,7 @@ class Companion : Activity() {
     private fun renderInfoContent() {
         val container = infoOverlay ?: return
         container.removeAllViews()
+        infoCoverView = null
         clearManualViews()
         if (infoTab == CompanionManual.Tab.MANUAL && CompanionManual.hasManual(item)) {
             container.addView(buildManualView(), FrameLayout.LayoutParams(-1, -1))
@@ -900,6 +922,7 @@ class Companion : Activity() {
                 }
             val coverParams = LinearLayout.LayoutParams(px(164), -2)
             coverParams.marginEnd = px(32)
+            infoCoverView = coverView
             heroRow.addView(coverView, coverParams)
         }
 

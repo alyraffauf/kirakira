@@ -562,6 +562,7 @@ class Browser {
         if (destination < 0 || destination >= items.size || destination == cursor) return
         if (moving()) {
             items.add(destination, items.removeAt(cursor))
+            itemsVersion++
         }
         cursor = destination
     }

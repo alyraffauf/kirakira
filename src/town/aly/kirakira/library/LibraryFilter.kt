@@ -88,8 +88,10 @@ internal object LibraryFilter {
                 library: Library,
                 shelf: Shelf,
                 index: Map<String, Entry>,
+                apps: List<Entry> = library.apps,
+                customFolders: List<Entry>? = null,
             ): SearchIndex {
-                val all = ArrayList<IndexedEntry>(library.games.size + library.apps.size + 8)
+                val all = ArrayList<IndexedEntry>(library.games.size + apps.size + 8)
                 for (game in library.games) {
                     val tokens = genreTokens(game.field("genre"))
                     val foldedGenres =
@@ -108,7 +110,7 @@ internal object LibraryFilter {
                         )
                     )
                 }
-                for (app in library.apps) {
+                for (app in apps) {
                     all.add(
                         IndexedEntry(
                             entry = app,
@@ -119,9 +121,15 @@ internal object LibraryFilter {
                         )
                     )
                 }
-                for (id in shelf.names.keys) {
-                    if (!shelf.custom(id)) continue
-                    val folder = index[id] ?: continue
+                val folders =
+                    customFolders
+                        ?: buildList {
+                            for (id in shelf.names.keys) {
+                                if (!shelf.custom(id)) continue
+                                index[id]?.let(::add)
+                            }
+                        }
+                for (folder in folders) {
                     all.add(
                         IndexedEntry(
                             entry = folder,
@@ -266,8 +274,23 @@ internal object LibraryFilter {
     private var cachedGenresList: List<String>? = null
     private var cachedIndexLibrary: java.lang.ref.WeakReference<Library>? = null
     private var cachedIndexApps: List<Entry>? = null
-    private var cachedIndexCustomFolders: Map<String, String>? = null
+    private var cachedIndexCustomFolders: List<Entry>? = null
     private var cachedSearchIndex: SearchIndex? = null
+
+    fun invalidateCache() {
+        synchronized(cacheLock) {
+            cachedGenresList = null
+            cachedSearchIndex = null
+        }
+    }
+
+    private fun sameCustomFolderEntries(a: List<Entry>?, b: List<Entry>): Boolean {
+        if (a == null || a.size != b.size) return false
+        for (i in b.indices) {
+            if (a[i] !== b[i]) return false
+        }
+        return true
+    }
 
     fun cachedGenres(library: Library, limit: Int = 32): List<String> {
         synchronized(cacheLock) {
@@ -297,24 +320,29 @@ internal object LibraryFilter {
         shelf: Shelf,
         index: Map<String, Entry>,
     ): SearchIndex {
-        val customNames =
-            shelf.names.filterKeys { shelf.custom(it) && index.containsKey(it) }
+        val apps = library.apps
+        val customFolders = ArrayList<Entry>()
+        for (id in shelf.names.keys) {
+            if (!shelf.custom(id)) continue
+            val folder = index[id] ?: continue
+            customFolders.add(folder)
+        }
         synchronized(cacheLock) {
             val cached = cachedSearchIndex
             if (
                 cached != null &&
                     cachedIndexLibrary?.get() === library &&
-                    cachedIndexApps === library.apps &&
-                    cachedIndexCustomFolders == customNames
+                    cachedIndexApps === apps &&
+                    sameCustomFolderEntries(cachedIndexCustomFolders, customFolders)
             ) {
                 return cached
             }
         }
-        val built = SearchIndex.build(library, shelf, index)
+        val built = SearchIndex.build(library, shelf, index, apps, customFolders)
         synchronized(cacheLock) {
             cachedIndexLibrary = java.lang.ref.WeakReference(library)
-            cachedIndexApps = library.apps
-            cachedIndexCustomFolders = customNames
+            cachedIndexApps = apps
+            cachedIndexCustomFolders = customFolders
             cachedSearchIndex = built
         }
         return built

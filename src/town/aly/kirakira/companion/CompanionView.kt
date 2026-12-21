@@ -52,6 +52,8 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private var statusText = ""
     private var statusMinute = Long.MIN_VALUE
     private var cachedTimeFormat: java.text.DateFormat? = null
+    private var cachedTimeFormat24: Boolean? = null
+    private var cachedTimeZoneId: String? = null
     private var cachedScore: Achievements.Score? = null
     private val staticLayer = RenderNode("companion-static")
     private var staticDirty = true
@@ -280,6 +282,7 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     override fun invalidate() {
         if (!timerOnlyTick) {
             staticDirty = true
+            cachedScore = home.achievements.score(item)
         }
         super.invalidate()
     }
@@ -287,11 +290,31 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
     private fun statusTime(): String {
         val wall = System.currentTimeMillis()
         val minute = wall / 60_000L
-        if (minute == statusMinute && statusText.isNotEmpty()) {
+        val is24 = DateFormat.is24HourFormat(context)
+        val tz = java.util.TimeZone.getDefault()
+        val tzId = tz.id
+        if (
+            minute == statusMinute &&
+                statusText.isNotEmpty() &&
+                cachedTimeFormat24 == is24 &&
+                cachedTimeZoneId == tzId
+        ) {
             return statusText
         }
         statusMinute = minute
-        val formatter = cachedTimeFormat ?: DateFormat.getTimeFormat(context).also { cachedTimeFormat = it }
+        val existing = cachedTimeFormat
+        val formatter =
+            if (existing != null && cachedTimeFormat24 == is24) {
+                existing.timeZone = tz
+                existing
+            } else {
+                DateFormat.getTimeFormat(context).also {
+                    it.timeZone = tz
+                    cachedTimeFormat = it
+                }
+            }
+        cachedTimeFormat24 = is24
+        cachedTimeZoneId = tzId
         statusText = formatter.format(Date(wall))
         return statusText
     }
@@ -310,7 +333,6 @@ class CompanionView(private val activity: GameCompanion) : View(activity) {
         cachedScore = home.achievements.score(item)
         if (home.browser.hasShortcuts() != lastHadShortcuts) {
             drawerHeight = if (!home.browser.hasShortcuts()) panel.height else panel.height - 149f
-        cachedScore = home.achievements.score(item)
             updateShade()
         }
         syncBrightness()

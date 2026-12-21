@@ -65,6 +65,7 @@ internal class HomeControls(
     private var lastTimeFormat24: Boolean? = null
     private var cachedTimeFormat: java.text.DateFormat? = null
     private var cachedDateLocale: Locale? = null
+    private var cachedDateTimeZoneId: String? = null
     private var cachedDatePattern: String = ""
     private var cachedDateDay: Long = Long.MIN_VALUE
 
@@ -93,20 +94,24 @@ internal class HomeControls(
         val nowMs = System.currentTimeMillis()
         val now = Date(nowMs)
         val is24 = android.text.format.DateFormat.is24HourFormat(context)
+        val tz = java.util.TimeZone.getDefault()
+        val tzId = tz.id
         val existingFormat = cachedTimeFormat
         val formatter =
             if (existingFormat != null && lastTimeFormat24 == is24) {
+                existingFormat.timeZone = tz
                 existingFormat
             } else {
                 android.text.format.DateFormat.getTimeFormat(context).also {
+                    it.timeZone = tz
                     cachedTimeFormat = it
                     lastTimeFormat24 = is24
                 }
             }
         clock = formatter.format(now)
         val locale = Locale.getDefault()
-        val localDay = (nowMs + java.util.TimeZone.getDefault().getOffset(nowMs)) / 86_400_000L
-        if (locale != cachedDateLocale || localDay != cachedDateDay) {
+        val localDay = (nowMs + tz.getOffset(nowMs)) / 86_400_000L
+        if (locale != cachedDateLocale || localDay != cachedDateDay || tzId != cachedDateTimeZoneId) {
             if (locale != cachedDateLocale) {
                 cachedDatePattern =
                     android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
@@ -114,10 +119,12 @@ internal class HomeControls(
             }
             date = android.text.format.DateFormat.format(cachedDatePattern, now).toString()
             cachedDateDay = localDay
+            cachedDateTimeZoneId = tzId
         }
     }
 
     fun refresh(): HardwareStatus {
+        status = monitor.refreshControllers()
         refreshClock()
         return status
     }

@@ -321,14 +321,31 @@ class Artwork(
                 val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 val c = Canvas(out)
                 val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                c.drawBitmap(source, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), p)
+                val softSource =
+                    if (source.config == Bitmap.Config.HARDWARE) {
+                        source.copy(Bitmap.Config.ARGB_8888, false)
+                    } else {
+                        null
+                    }
+                try {
+                    val drawSource = softSource ?: source
+                    c.drawBitmap(drawSource, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), p)
+                } finally {
+                    softSource?.recycle()
+                }
                 val pixels = IntArray(w * h)
                 val tmp = IntArray(w * h)
                 out.getPixels(pixels, 0, w, 0, 0, w, h)
-                boxBlur(pixels, tmp, w, h, 6)
-                boxBlur(pixels, tmp, w, h, 6)
+                val hasAlpha = source.hasAlpha()
+                if (hasAlpha) {
+                    boxBlurArgb(pixels, tmp, w, h, 6)
+                    boxBlurArgb(pixels, tmp, w, h, 6)
+                } else {
+                    boxBlur(pixels, tmp, w, h, 6)
+                    boxBlur(pixels, tmp, w, h, 6)
+                }
                 out.setPixels(pixels, 0, w, 0, 0, w, h)
-                out.setHasAlpha(false)
+                out.setHasAlpha(hasAlpha)
                 out.prepareToDraw()
                 return out
             }
@@ -436,6 +453,69 @@ class Artwork(
                         sr += ((inC ushr 16) and 0xff) - ((outC ushr 16) and 0xff)
                         sg += ((inC ushr 8) and 0xff) - ((outC ushr 8) and 0xff)
                         sb += (inC and 0xff) - (outC and 0xff)
+                    }
+                }
+            }
+
+            private fun boxBlurArgb(pixels: IntArray, tmp: IntArray, w: Int, h: Int, r: Int) {
+                val span = r * 2 + 1
+                // Horizontal pass with alpha-weighted RGB so transparent edges do not darken.
+                for (y in 0 until h) {
+                    val row = y * w
+                    var sa = 0
+                    var sr = 0
+                    var sg = 0
+                    var sb = 0
+                    for (k in -r..r) {
+                        val c = pixels[row + k.coerceIn(0, w - 1)]
+                        val a = (c ushr 24) and 0xff
+                        sa += a
+                        sr += ((c ushr 16) and 0xff) * a
+                        sg += ((c ushr 8) and 0xff) * a
+                        sb += (c and 0xff) * a
+                    }
+                    for (x in 0 until w) {
+                        val avgA = sa / span
+                        tmp[row + x] =
+                            if (sa == 0) 0
+                            else (avgA shl 24) or ((sr / sa) shl 16) or ((sg / sa) shl 8) or (sb / sa)
+                        val outC = pixels[row + (x - r).coerceIn(0, w - 1)]
+                        val outA = (outC ushr 24) and 0xff
+                        val inC = pixels[row + (x + r + 1).coerceIn(0, w - 1)]
+                        val inA = (inC ushr 24) and 0xff
+                        sa += inA - outA
+                        sr += ((inC ushr 16) and 0xff) * inA - ((outC ushr 16) and 0xff) * outA
+                        sg += ((inC ushr 8) and 0xff) * inA - ((outC ushr 8) and 0xff) * outA
+                        sb += (inC and 0xff) * inA - (outC and 0xff) * outA
+                    }
+                }
+                // Vertical pass.
+                for (x in 0 until w) {
+                    var sa = 0
+                    var sr = 0
+                    var sg = 0
+                    var sb = 0
+                    for (k in -r..r) {
+                        val c = tmp[k.coerceIn(0, h - 1) * w + x]
+                        val a = (c ushr 24) and 0xff
+                        sa += a
+                        sr += ((c ushr 16) and 0xff) * a
+                        sg += ((c ushr 8) and 0xff) * a
+                        sb += (c and 0xff) * a
+                    }
+                    for (y in 0 until h) {
+                        val avgA = sa / span
+                        pixels[y * w + x] =
+                            if (sa == 0) 0
+                            else (avgA shl 24) or ((sr / sa) shl 16) or ((sg / sa) shl 8) or (sb / sa)
+                        val outC = tmp[(y - r).coerceIn(0, h - 1) * w + x]
+                        val outA = (outC ushr 24) and 0xff
+                        val inC = tmp[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                        val inA = (inC ushr 24) and 0xff
+                        sa += inA - outA
+                        sr += ((inC ushr 16) and 0xff) * inA - ((outC ushr 16) and 0xff) * outA
+                        sg += ((inC ushr 8) and 0xff) * inA - ((outC ushr 8) and 0xff) * outA
+                        sb += (inC and 0xff) * inA - (outC and 0xff) * outA
                     }
                 }
             }
@@ -1210,6 +1290,8 @@ class Artwork(
     fun loadApps(apps: List<Entry>, pages: AppPages) = icons.loadApps(apps, pages)
 
     internal fun mayHaveEmbeddedArt(item: Entry): Boolean = embedded.mayHaveAny(item)
+
+    internal fun mayHaveEmbeddedHero(item: Entry): Boolean = embedded.mayHaveHero(item)
 
     internal fun coverFile(item: Entry): File? = embedded.coverFor(item)
 

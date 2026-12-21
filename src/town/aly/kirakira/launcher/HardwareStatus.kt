@@ -301,6 +301,11 @@ internal class HardwareStatusMonitor(
         publish(current.copy(bluetoothAudio = btAudio, bluetoothDeviceName = btName))
     }
 
+    fun refreshControllers(): HardwareStatus {
+        updateControllers()
+        return current
+    }
+
     private fun updateControllers() {
         val controllers = readExternalControllers()
         publish(

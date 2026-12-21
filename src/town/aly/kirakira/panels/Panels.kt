@@ -1545,7 +1545,13 @@ class Panels(private val home: Home) : PanelWindow(home) {
             home.loader.execute {
                 val iconTarget = if (preview != null) 320 else 192
                 val image =
-                    entry?.let { ImageFiles.decode(home.art.coverFile(it), iconTarget, allowHardware = true) }
+                    entry?.let {
+                        ImageFiles.decode(
+                            home.art.coverFile(it),
+                            iconTarget,
+                            allowHardware = session.isRom,
+                        )
+                    }
                         ?: Artwork.appIcon(home, session.packageName, iconTarget)
                         ?: return@execute
                 home.main.post {

@@ -196,6 +196,44 @@ object ConsoleControlsTest {
         check("Favorites" in browser.title() && "Multiplayer" in browser.title())
         browser.applySearch(SearchFilter(), hasRa)
         check(browser.tab == Browser.ALL && browser.items.size == 3)
+
+        // LibraryFilter caches invalidate on metadata mutation and custom folder snapshot rebuild.
+        val tetris = Entry(Fixtures.ADVANCE, File("Tetris.gba"), mapOf("name" to "Tetris"))
+        library.games.add(tetris)
+        browser.rebuild(library)
+        check("Puzzle" !in LibraryFilter.cachedGenres(library))
+        tetris.mergeMetadata(mapOf("genre" to "Puzzle", "players" to "2"))
+        LibraryFilter.invalidateCache()
+        check("Puzzle" in LibraryFilter.cachedGenres(library))
+        check(
+            LibraryFilter.filter(library, browser.shelf, browser.index, SearchFilter(genre = "puzzle")) ==
+                listOf(tetris)
+        )
+        val folderKey = browser.shelf.create("Favorites Bin")
+        browser.rebuild(library)
+        val initialFolder = checkNotNull(browser.index[folderKey])
+        check(
+            LibraryFilter.filter(library, browser.shelf, browser.index, SearchFilter(query = "favorites bin"))
+                .single() === initialFolder
+        )
+        browser.addToFolder(folderKey, pokemon)
+        browser.addToFolder(folderKey, metroid)
+        browser.rebuild(library)
+        val updatedFolder = checkNotNull(browser.index[folderKey])
+        check(updatedFolder !== initialFolder)
+        check(
+            LibraryFilter.filter(library, browser.shelf, browser.index, SearchFilter(query = "favorites bin"))
+                .single() === updatedFolder
+        )
+
+        // QuickJump.indexFor invalidates when moving items reorders the open custom folder.
+        browser.open(folderKey)
+        browser.focus(pokemon.key)
+        check(QuickJump.indexFor(browser).indexForBucket(QuickJump.bucketIndex(metroid.title)) == 1)
+        browser.beginMove()
+        browser.go(1)
+        browser.finishMove(true)
+        check(QuickJump.indexFor(browser).indexForBucket(QuickJump.bucketIndex(metroid.title)) == 0)
     }
 
     private fun controllerKeyboardNavigationAndEditing() {

@@ -1759,7 +1759,10 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
             scraper::canReplace,
         )
         if (changed) CustomArt.apply(target, prefs, customDir)
-        if (result.metadataUpdated) target.mergeMetadata(result.metadata)
+        if (result.metadataUpdated) {
+            target.mergeMetadata(result.metadata)
+            LibraryFilter.invalidateCache()
+        }
     }
 
     private fun applyScrapeResult(
