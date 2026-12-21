@@ -20,15 +20,16 @@ if [[ ${1:-} == --strict ]]; then linkOptions+=(--debug-mode); fi
 . ./kotlin.sh
 compile_kotlin "$work/classes" "$platform:$stdlib" src
 jar cf "$work/kirakira.jar" -C "$work/classes" .
-"$tools/d8" --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/kirakira.jar" "$stdlib"
+java -cp "$tools/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 33 --lib "$platform" \
+  --pg-conf proguard-rules.pro --output "$work/dex" "$work/kirakira.jar" "$stdlib"
 (
   cd "$work/dex"
   shopt -s nullglob
   dex=(classes*.dex)
-  (( ${#dex[@]} > 0 )) || { echo "d8 produced no dex files" >&2; exit 1; }
-  zip -q ../base.apk "${dex[@]}"
+  (( ${#dex[@]} > 0 )) || { echo "R8 produced no dex files" >&2; exit 1; }
+  zip -0 -q ../base.apk "${dex[@]}"
 )
-"$tools/zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
+"$tools/zipalign" -p -f 4 "$work/base.apk" "$work/aligned.apk"
 if [[ ${1:-} == --unsigned ]]; then
   mv "$work/aligned.apk" build/kirakira-unsigned.apk
   echo "$PWD/build/kirakira-unsigned.apk"

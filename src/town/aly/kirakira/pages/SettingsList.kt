@@ -27,6 +27,7 @@ internal class SettingsList(
     private val list = ListView(context)
     private val caption = label(36, colors.muted)
     private val rowHeight = px(if (page.isPalette) 124 else 136)
+    private var syncingSelection = false
     private val rows = object : BaseAdapter() {
         override fun getCount() = pages.items.size
         override fun getItem(position: Int) = pages.items[position]
@@ -58,7 +59,9 @@ internal class SettingsList(
         list.setOnItemClickListener { _, _, position, _ -> pages.activate(position) }
         list.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
-                if (isAttachedToWindow && pages.page == page && pages.index != position) pages.focus(position)
+                if (!syncingSelection && isAttachedToWindow && pages.page == page && pages.index != position) {
+                    pages.focus(position)
+                }
             }
 
             override fun onNothingSelected(parent: AdapterView<*>) = Unit
@@ -74,11 +77,18 @@ internal class SettingsList(
 
     fun refresh(message: String?) {
         status(message)
-        rows.notifyDataSetChanged()
-        if (list.selectedItemPosition != pages.index || !list.hasFocus()) {
-            list.requestFocusFromTouch()
-            val offset = if (pages.index < 3) pages.index * rowHeight else 0
-            list.setSelectionFromTop(pages.index, offset)
+        val target = pages.index
+        syncingSelection = true
+        try {
+            rows.notifyDataSetChanged()
+            if (list.selectedItemPosition != target || !list.hasFocus()) {
+                val offset = if (target < 3) target * rowHeight else 0
+                list.setSelectionFromTop(target, offset)
+                list.requestFocusFromTouch()
+                list.setSelectionFromTop(target, offset)
+            }
+        } finally {
+            syncingSelection = false
         }
     }
 

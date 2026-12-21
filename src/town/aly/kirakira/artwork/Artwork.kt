@@ -948,6 +948,11 @@ class Artwork(
                 cache.remove(key)
             }
         }
+        val evictedTiles = icons.trimToVisible()
+        if (evictedTiles.isNotEmpty()) {
+            // Wait past in-flight HWUI RenderThread frames before recycling evicted tile bitmaps.
+            main.postDelayed({ for (icon in evictedTiles) icon.recycle() }, 96L)
+        }
     }
 
     fun stopHome(keepCompanion: Boolean = false) {

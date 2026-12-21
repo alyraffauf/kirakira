@@ -104,7 +104,18 @@ class Grid internal constructor(
         colors = home.palette
         this.browser = home.browser
         draw = Studio(context)
-        tray = QuickTray(home.browser, home.art, home.nowPlaying, draw, logicalWidth, logicalHeight, colors)
+        tray =
+            QuickTray(
+                home.browser,
+                home.art,
+                home.nowPlaying,
+                draw,
+                logicalWidth,
+                logicalHeight,
+                colors,
+                glass = toolbar,
+                empty = moveFooterBar,
+            )
         toolFocus = BarFocus(draw, colors, logicalWidth / 2, PanelLayout.BAR_INSET, toolStep)
         selection = TileFocus(draw, colors)
         setWillNotDraw(false)

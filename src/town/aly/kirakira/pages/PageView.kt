@@ -3,6 +3,8 @@ package town.aly.kirakira
 import android.content.Context
 import android.graphics.*
 import android.graphics.Paint.Align.*
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -98,6 +100,17 @@ internal class PageView(
             pressed = next
             invalidate()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        pressed = null
+        paint.clearFaces { stale ->
+            Handler(Looper.getMainLooper()).postDelayed(
+                { for (bmp in stale) bmp.recycle() },
+                PagePreview.RECYCLE_BARRIER_MS,
+            )
+        }
+        super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

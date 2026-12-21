@@ -292,6 +292,13 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         }
     }
 
+    private val prepareSoundscapeAfterFirstFrame =
+        Choreographer.FrameCallback {
+            if (visible && !isDestroyed()) {
+                soundscape.prepareAfterFirstFrame()
+            }
+        }
+
     private var refreshingApps = false
     private val libraryChanges = LibraryChanges()
     private val libraryObserver = LibraryObserver(main, libraryChanges, ::refreshLibraryChanges)
@@ -564,6 +571,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         backup.restore(prefs)
         restoreSettings(browser.query)
         soundscape.onSfxPreferenceChanged(Soundscape.isSfxEnabled(prefs))
+        soundscape.onHapticsPreferenceChanged(Haptics.isEnabled(prefs))
         soundscape.invalidateCustomBgm()
         prepareUi()
         if (visible) attach()
@@ -682,6 +690,7 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         hardware.start()
         displays.registerDisplayListener(this, main)
         attach()
+        Choreographer.getInstance().postFrameCallback(prepareSoundscapeAfterFirstFrame)
         tick.run()
         if (
             !browser.loaded() ||
@@ -1070,14 +1079,19 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
         hardware.stop()
         visible = false
         launchingGame = false
+        Choreographer.getInstance().removeFrameCallback(prepareSoundscapeAfterFirstFrame)
         soundscape.onStop()
         remember()
         main.removeCallbacks(tick)
         main.removeCallbacks(warmFolder)
         main.removeCallbacks(displaySync)
         displays.unregisterDisplayListener(this)
+        pages.detach()
         second?.dismiss()
         second = null
+        hero = null
+        singleAmbient = null
+        findViewById<ViewGroup>(android.R.id.content)?.removeAllViews()
         attachedSecondaryId = Display.INVALID_DISPLAY
         attachedSecondaryWidth = 0
         attachedSecondaryHeight = 0
@@ -1089,10 +1103,16 @@ class Home : CompanionHost(), DisplayManager.DisplayListener {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (!hasArtwork()) return
-        if (!visible && level >= TRIM_MEMORY_BACKGROUND) {
-            art.stopHome(companion != null || games.launchingCompanion)
-        } else if (visible && level >= TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            Glyphs.trimPortraits()
+            Bloom.trimCache()
+            if (::soundscape.isInitialized) {
+                soundscape.trimMemory()
+            }
+            if (!visible && hasArtwork()) {
+                art.stopHome(companion != null || games.launchingCompanion)
+            }
+        } else if (visible && level >= TRIM_MEMORY_RUNNING_LOW && hasArtwork()) {
             art.trimVisible()
         }
     }

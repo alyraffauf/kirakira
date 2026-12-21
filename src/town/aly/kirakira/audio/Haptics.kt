@@ -2,6 +2,7 @@ package town.aly.kirakira
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.database.ContentObserver
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -61,6 +62,28 @@ object Haptics {
         val quickRise: Boolean = false,
         val amplitudeControl: Boolean = false,
     )
+
+    internal val PRIMITIVE_QUERY_IDS =
+        intArrayOf(
+            VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+            VibrationEffect.Composition.PRIMITIVE_TICK,
+            VibrationEffect.Composition.PRIMITIVE_CLICK,
+            VibrationEffect.Composition.PRIMITIVE_THUD,
+            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+        )
+
+    internal fun capabilitiesFrom(
+        supported: BooleanArray,
+        amplitudeControl: Boolean,
+    ): PrimitiveCapabilities =
+        PrimitiveCapabilities(
+            lowTick = supported.getOrElse(0) { false },
+            tick = supported.getOrElse(1) { false },
+            click = supported.getOrElse(2) { false },
+            thud = supported.getOrElse(3) { false },
+            quickRise = supported.getOrElse(4) { false },
+            amplitudeControl = amplitudeControl,
+        )
 
     internal data class PrimitiveStep(val primitiveId: Int, val scale: Float, val delayMs: Int = 0)
 
@@ -253,36 +276,70 @@ internal class HapticEngine(context: Context, private val prefs: SharedPreferenc
         } catch (_: RuntimeException) {
             null
         }
-    private val hasHardware: Boolean =
-        try {
-            vibrator?.hasVibrator() == true
-        } catch (_: RuntimeException) {
-            false
-        }
+    @Volatile private var hasHardware: Boolean = false
+    @Volatile private var hardwareProbed: Boolean = false
+    @Volatile private var systemHapticsEnabled: Boolean = true
+    @Volatile private var effects: Array<VibrationEffect?>? = null
+    private var settingObserver: ContentObserver? = null
+
     private val touchAttributes: VibrationAttributes by lazy {
         VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
     }
-    private val effects: Array<VibrationEffect?> by lazy { buildEffects() }
 
-    private fun buildEffects(): Array<VibrationEffect?> {
-        val v = vibrator ?: return arrayOfNulls(HapticCue.entries.size)
+    @Suppress("DEPRECATION")
+    fun registerObserver() {
+        if (settingObserver != null) return
+        val uri = Settings.System.getUriFor(Settings.System.HAPTIC_FEEDBACK_ENABLED) ?: return
+        // Null handler dispatches onChange on a Binder thread, keeping settings reads off UI thread.
+        val observer =
+            object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) {
+                    refreshSystemSetting()
+                }
+            }
+        try {
+            appContext.contentResolver.registerContentObserver(uri, false, observer)
+            settingObserver = observer
+        } catch (_: RuntimeException) {
+            settingObserver = null
+        }
+    }
+
+    fun unregisterObserver() {
+        val observer = settingObserver ?: return
+        settingObserver = null
+        try {
+            appContext.contentResolver.unregisterContentObserver(observer)
+        } catch (_: RuntimeException) {}
+    }
+
+    fun refreshSystemSetting() {
+        systemHapticsEnabled = Haptics.isSystemHapticsEnabled(appContext)
+    }
+
+    /** Run off the main thread during onStart() to avoid startup and first-press Binder IPCs. */
+    fun probeHardwareAndSettings() {
+        refreshSystemSetting()
+        if (hardwareProbed) return
+        val v = vibrator
+        val present =
+            try {
+                v?.hasVibrator() == true
+            } catch (_: RuntimeException) {
+                false
+            }
+        if (present && v != null) {
+            effects = buildEffects(v)
+        }
+        hasHardware = present
+        hardwareProbed = true
+    }
+
+    private fun buildEffects(v: Vibrator): Array<VibrationEffect?> {
         val caps =
             try {
-                Haptics.PrimitiveCapabilities(
-                    lowTick =
-                        v.areAllPrimitivesSupported(
-                            VibrationEffect.Composition.PRIMITIVE_LOW_TICK
-                        ),
-                    tick = v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK),
-                    click =
-                        v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK),
-                    thud = v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD),
-                    quickRise =
-                        v.areAllPrimitivesSupported(
-                            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE
-                        ),
-                    amplitudeControl = v.hasAmplitudeControl(),
-                )
+                val supported = v.arePrimitivesSupported(*Haptics.PRIMITIVE_QUERY_IDS)
+                Haptics.capabilitiesFrom(supported, v.hasAmplitudeControl())
             } catch (_: RuntimeException) {
                 Haptics.PrimitiveCapabilities()
             }
@@ -309,13 +366,12 @@ internal class HapticEngine(context: Context, private val prefs: SharedPreferenc
     }
 
     fun perform(cue: HapticCue, nowUptimeMs: Long, view: View? = null) {
-        val prefEnabled = Haptics.isEnabled(prefs)
-        val systemEnabled = Haptics.isSystemHapticsEnabled(appContext)
-        if (!gate.shouldFire(cue, prefEnabled, systemEnabled, hasHardware, nowUptimeMs)) {
+        if (!hasHardware || !systemHapticsEnabled || !Haptics.isEnabled(prefs)) return
+        if (!gate.shouldFire(cue, prefEnabled = true, systemEnabled = true, hasVibrator = true, nowUptimeMs = nowUptimeMs)) {
             return
         }
         val v = vibrator
-        val effect = effects[cue.ordinal]
+        val effect = effects?.get(cue.ordinal)
         if (v != null && effect != null) {
             try {
                 v.vibrate(effect, touchAttributes)

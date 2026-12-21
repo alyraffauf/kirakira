@@ -33,6 +33,7 @@
             cargo
             rustc
             curl
+            libwebp
             perl
             python3
             resvg

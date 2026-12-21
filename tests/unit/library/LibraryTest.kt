@@ -413,13 +413,13 @@ object LibraryTest {
         }
         for (system in Fixtures.values()) {
             check(
-                Files.size(Path.of("assets", "systems", system.folder + ".png")) > 0,
+                Files.size(Path.of("assets", "systems", system.folder + ".webp")) > 0,
                 "missing system artwork for " + system.folder,
             )
         }
         for (name in icons) {
             check(
-                Files.size(Path.of("assets", "glyphs", name + ".png")) > 0,
+                Files.size(Path.of("assets", "glyphs", name + ".webp")) > 0,
                 "missing menu icon " + name,
             )
         }
