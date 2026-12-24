@@ -147,7 +147,7 @@ impl Downloads {
         self.pending.clear();
         self.flush = false;
         if !changed.is_empty() {
-            home.b.changed(&changed);
+            home.b.metadata_changed(&changed);
             home.refresh_layout();
         }
     }

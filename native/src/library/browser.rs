@@ -591,9 +591,25 @@ impl Browser {
             })
         });
     }
-    pub fn changed(&mut self, keys: &[impl AsRef<str>]) {
-        self.refresh_containers(keys);
-        self.refresh();
+    // Metadata edits and downloads can add pictures. Use art_changed for
+    // removals, which must also clear a folder's last picture.
+    pub fn metadata_changed(&mut self, keys: &[impl AsRef<str>]) {
+        let pictured: Vec<_> = keys
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|&key| {
+                self.index
+                    .get(key)
+                    .is_some_and(|e| e.art.box_art().exists() || e.art.logo.is_some())
+            })
+            .collect();
+        self.refresh_containers(&pictured);
+        if self.sortable() {
+            // Reopening a manually ordered grid would undo an in-progress move.
+            self.refresh_illustration();
+        } else {
+            self.refresh();
+        }
     }
     pub fn art_changed(&mut self, key: &str) {
         self.refresh_containers(&[key]);
@@ -973,19 +989,21 @@ mod tests {
         assert!(Arc::ptr_eq(&source.catalog, &lower.catalog));
     }
     #[test]
-    fn a_companion_favorite_updates_the_banner_without_canceling_a_move() {
+    fn new_covers_and_favorites_update_the_banner_without_canceling_a_move() {
         let mut b = sample();
-        for key in ["gba/Ace.bin", "gba/Zoo.bin"] {
-            b.entry_mut(key).unwrap().art.cover.path = Some(key.into());
-        }
-        b.rebuild();
-        let banner = |b: &Browser| b.entry("gba").unwrap().art.hero.path.clone();
-        assert_eq!(banner(&b), Some("gba/Ace.bin".into()));
-
         b.open(HOME);
         b.begin_move();
         b.go(1);
         let order = b.items.clone();
+        let covers = ["gba/Ace.bin", "gba/Zoo.bin"];
+        for key in covers {
+            b.entry_mut(key).unwrap().art.cover.path = Some(key.into());
+        }
+        b.metadata_changed(&covers);
+        let banner = |b: &Browser| b.entry("gba").unwrap().art.hero.path.clone();
+        assert_eq!(banner(&b), Some("gba/Ace.bin".into()));
+        assert!(b.moving());
+
         b.favorite(&mut Prefs::default(), "gba/Zoo.bin");
         assert_eq!(banner(&b), Some("gba/Zoo.bin".into()));
         assert!(b.moving());

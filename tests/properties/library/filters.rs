@@ -185,7 +185,7 @@ proptest! {
                     prefs.set(format!("playtime/{key}"), model.playtime_ms[i]);
                     prefs.set(format!("plays/{key}"), model.plays[i]);
                     browser.entry_mut(key).unwrap().refresh_stats(&prefs);
-                    browser.changed(&[key]);
+                    browser.metadata_changed(&[key]);
                 }
                 Change::Sort(order) => {
                     model.order = order;

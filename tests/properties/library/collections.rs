@@ -66,7 +66,7 @@ proptest! {
                     recent.insert(0, key.clone());
                     prefs.set(format!("play/{key}"), t as i64 + 1);
                     b.index.get_mut(key).unwrap().refresh_stats(&prefs);
-                    b.changed(&[key]);
+                    b.metadata_changed(&[key]);
                 }
                 4 => b.install(fixture(), &mut prefs, false),
                 5 => b.focus_tray(Some(i)),
