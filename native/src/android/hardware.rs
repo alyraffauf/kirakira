@@ -268,7 +268,11 @@ pub fn resolver<'a>(env: &mut Env<'a>, ctx: &JObject) -> Result<JObject<'a>> {
     .l()
 }
 pub fn brightness(env: &mut Env, ctx: &JObject, value: i32) -> Result<bool> {
-    brightness_raw(env, ctx, (value.clamp(2, 100) * 255 + 50) / 100)
+    brightness_raw(
+        env,
+        ctx,
+        (value.clamp(Hardware::MIN_BRIGHTNESS, 100) * 255 + 50) / 100,
+    )
 }
 pub fn brightness_raw(env: &mut Env, ctx: &JObject, n: i32) -> Result<bool> {
     if !static_call!(
@@ -377,7 +381,8 @@ pub fn snapshot(env: &mut Env, ctx: &JObject) -> Hardware {
             Int(128)
         )?
         .i()?;
-        hw.brightness = ((level as f32 * 100. / 255.).round() as i32).clamp(2, 100);
+        hw.brightness =
+            ((level as f32 * 100. / 255.).round() as i32).clamp(Hardware::MIN_BRIGHTNESS, 100);
         hw.write_settings = static_call!(
             env,
             "android/provider/Settings$System",

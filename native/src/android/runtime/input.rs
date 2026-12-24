@@ -288,8 +288,10 @@ impl Runtime {
         }
         let slider = if action == 0 { hit } else { self.touch.hit };
         if matches!(slider, Hit::Slider(_)) && (action == 0 || self.touch.down) {
-            if let Some(n) = surface.tree.nodes.iter().find(|n| n.hit == slider) {
-                let value = ((x - n.rect.l) * 100. / n.rect.w()).round().clamp(0., 100.) as i32;
+            if let Some(n) = surface.tree.nodes.iter().find(|n| n.hit == slider)
+                && let Some(level) = n.value
+            {
+                let value = level.at((x - n.rect.l) / n.rect.w());
                 self.touch = Pointer {
                     down: matches!(action, 0 | 2),
                     slot,

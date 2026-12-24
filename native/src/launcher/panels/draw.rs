@@ -667,7 +667,12 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
             format!("{name}, {value}")
         };
         let slider = Node::new(Hit::Slider(i), zone, label).selected(selected);
-        d.slider(slider, percent, color, (18., p.tile));
+        let minimum = if audio {
+            0
+        } else {
+            crate::device::Hardware::MIN_BRIGHTNESS
+        };
+        d.slider(slider, Slider { minimum, percent }, color, (18., p.tile));
         let dual = h.dual || q.companion;
         let text = if audio {
             if hw.muted { "Unmute" } else { "Mute" }
@@ -1205,6 +1210,27 @@ mod tests {
             sheets.key(&mut h, Key::Confirm),
             ResultAction::Command(Command::Quick(quick::Action::Screenshot), String::new())
         );
+    }
+
+    #[test]
+    fn sliders_advertise_only_adjustments_they_can_make() {
+        let mut h = home(true);
+        h.hw.brightness = 2;
+        h.hw.volume = 0;
+        let mut sheets = Sheets::default();
+        sheets.route(&mut h, Route::Quick);
+        let t = overlay(&h, &mut sheets);
+        for (i, minimum) in [0, 2].into_iter().enumerate() {
+            let n = t.nodes.iter().find(|n| n.hit == Hit::Slider(i)).unwrap();
+            assert_eq!(n.scroll, Some((false, true)));
+            let value = n.value.unwrap();
+            assert_eq!(value.minimum, minimum);
+            assert_eq!(value.fraction(), 0.);
+            for percent in minimum..=100 {
+                let level = Slider { percent, minimum };
+                assert_eq!(level.at(level.fraction()), percent);
+            }
+        }
     }
 
     #[test]

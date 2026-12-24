@@ -155,7 +155,7 @@ impl Controls {
             ))
         } else {
             run(Action::Brightness(
-                (h.hw.brightness + 5 * delta).clamp(2, 100),
+                (h.hw.brightness + 5 * delta).clamp(crate::device::Hardware::MIN_BRIGHTNESS, 100),
             ))
         }
     }
@@ -185,7 +185,9 @@ impl Controls {
                         return run(if i == 0 {
                             Action::Volume(h.hw.volume_index(p))
                         } else {
-                            Action::Brightness(p.clamp(2, 100))
+                            Action::Brightness(
+                                p.clamp(crate::device::Hardware::MIN_BRIGHTNESS, 100),
+                            )
                         });
                     }
                     Gesture::Adjust(d) | Gesture::Page(d) => return self.step(h, d),

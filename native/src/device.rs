@@ -157,6 +157,7 @@ impl Default for Hardware {
     }
 }
 impl Hardware {
+    pub const MIN_BRIGHTNESS: i32 = 2;
     pub fn battery(
         level: i32,
         scale: i32,

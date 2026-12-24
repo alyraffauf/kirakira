@@ -469,15 +469,15 @@ impl Surface {
                 obj(&cell)
             )?;
         }
-        if let Some((v, max)) = n.value {
+        if let Some(value) = n.value {
             let range = new!(
                 env,
                 "android/view/accessibility/AccessibilityNodeInfo$RangeInfo",
                 "(IFFF)V",
                 Int(0),
-                Float(0.),
-                Float(max as f32),
-                Float(v as f32)
+                Float(value.minimum as f32),
+                Float(100.),
+                Float(value.percent as f32)
             )?;
             call!(
                 env,
@@ -512,7 +512,7 @@ impl Surface {
     }
     pub fn focus(&self, which: i32) -> i32 {
         if which == 1 {
-            self.tree.active().map_or(self.focused, |n| n.id)
+            self.tree.active().map_or(HOST, |n| n.id)
         } else {
             self.focused
         }
@@ -543,8 +543,12 @@ impl Surface {
                 .map_or(HOST, |n| n.id)
         };
         if self.hovered != next {
-            self.event(env, next, 128)?;
-            self.event(env, self.hovered, 256)?;
+            if next != HOST {
+                self.event(env, next, 128)?;
+            }
+            if self.hovered != HOST {
+                self.event(env, self.hovered, 256)?;
+            }
             self.hovered = next;
         }
         Ok(next != HOST || action == 10)
@@ -565,9 +569,13 @@ impl Surface {
             if (code == GAIN) == (self.focused == id) {
                 return Ok(None);
             }
-            self.event(env, self.focused, 0x10000)?;
+            if self.focused != HOST {
+                self.event(env, self.focused, 0x10000)?;
+            }
             self.focused = if code == GAIN { id } else { HOST };
-            self.event(env, self.focused, 0x8000)?;
+            if self.focused != HOST {
+                self.event(env, self.focused, 0x8000)?;
+            }
             return Ok(Some((Hit::None, Gesture::Tap)));
         }
         if matches!(code, FORWARD | BACK) {

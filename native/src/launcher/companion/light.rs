@@ -42,7 +42,7 @@ impl Light {
         }
     }
     pub fn percent(&self) -> i32 {
-        (self.level * 100.).round().clamp(1., 100.) as i32
+        ((self.level * 100.).round() as i32).clamp(crate::device::Hardware::MIN_BRIGHTNESS, 100)
     }
     pub fn follow(&mut self, top: f32, bottom: Option<f32>, linked: bool) -> bool {
         if self.pending.is_some() || self.dragging {
@@ -86,7 +86,7 @@ impl Light {
     pub fn slide(&mut self, percent: i32, now: i64) {
         self.wake(now);
         self.overriding = true;
-        self.level = percent.clamp(2, 100) as f32 / 100.;
+        self.level = percent.clamp(crate::device::Hardware::MIN_BRIGHTNESS, 100) as f32 / 100.;
         if self.linked {
             let raw = 1 + (self.level * 254.).round() as i32;
             self.level = primary(raw);

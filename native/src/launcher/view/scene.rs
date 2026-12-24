@@ -140,6 +140,19 @@ impl Role {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slider {
+    pub minimum: i32,
+    pub percent: i32,
+}
+impl Slider {
+    pub fn fraction(self) -> f32 {
+        (self.percent - self.minimum) as f32 / (100 - self.minimum) as f32
+    }
+    pub fn at(self, fraction: f32) -> i32 {
+        self.minimum + (fraction.clamp(0., 1.) * (100 - self.minimum) as f32).round() as i32
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub id: i32,
@@ -156,7 +169,7 @@ pub struct Node {
     pub extra: Vec<&'static str>,
     pub parent: Option<usize>,
     pub scroll: Option<(bool, bool)>,
-    pub value: Option<(i32, i32)>,
+    pub value: Option<Slider>,
     pub cell: Option<(usize, usize)>,
 }
 impl Node {
@@ -230,10 +243,10 @@ impl Node {
         self.cell = Some((row, col));
         self
     }
-    pub fn slider(mut self, v: i32, max: i32) -> Self {
-        self.value = Some((v, max));
+    pub fn slider(mut self, value: Slider) -> Self {
+        self.value = Some(value);
         self.role = Role::Slider;
-        self.scroll(v > 0, v < max)
+        self.scroll(value.percent > value.minimum, value.percent < 100)
     }
     pub fn clickable(&self) -> bool {
         self.enabled

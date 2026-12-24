@@ -196,10 +196,9 @@ impl Draw<'_> {
         self.round(Rect::centered(x, y, 3., h), 1.5, alpha(self.p.ink, 87));
     }
     /// Draw and publish the same range and bounds for touch and screen readers.
-    pub fn slider(&mut self, node: Node, percent: i32, color: Color, thumb: (f32, Color)) {
+    pub fn slider(&mut self, node: Node, value: Slider, color: Color, thumb: (f32, Color)) {
         let zone = node.rect;
-        let percent = percent.clamp(0, 100);
-        let x = zone.l + zone.w() * percent as f32 * 0.01;
+        let x = zone.l + zone.w() * value.fraction();
         let track = Rect::centered(zone.x(), zone.y(), zone.w(), 16.);
         let base = if node.selected {
             alpha(WHITE, 80)
@@ -213,7 +212,7 @@ impl Draw<'_> {
         let (radius, center) = thumb;
         self.circle(x, zone.y(), radius, color);
         self.circle(x, zone.y(), radius - 9., center);
-        self.node(node.slider(percent, 100));
+        self.node(node.slider(value));
     }
     pub fn toggle_switch(&mut self, right: f32, y: f32, enabled: bool, selected: bool) {
         let p = self.p;
