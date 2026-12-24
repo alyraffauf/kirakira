@@ -738,14 +738,8 @@ impl Pages {
     pub fn focus(&mut self, h: &Home, i: usize) {
         let rows = self.rows(h);
         if let Some(pos) = self.path.last_mut() {
-            let i = i.min(self.items.len().saturating_sub(1));
             pos.index = i;
-            if i < pos.first {
-                pos.first = i;
-            } else if i >= pos.first.saturating_add(rows.count) {
-                pos.first = i + 1 - rows.count;
-            }
-            pos.first = pos.first.min(self.items.len().saturating_sub(rows.count));
+            Rows::reveal(&mut pos.first, &mut pos.index, self.items.len(), rows.count);
         }
     }
     pub fn key(&mut self, h: &mut Home, k: Key) -> Option<Output> {
@@ -792,6 +786,10 @@ impl Pages {
     pub fn scroll(&mut self, h: &mut Home, delta: i32) {
         if self.open() {
             let count = self.rows(h).count;
+            if self.items.len() <= count {
+                h.sound(Cue::Bump, 0);
+                return;
+            }
             let step = delta as isize * count as isize;
             let index = self.index().saturating_add_signed(step);
             if let Some(position) = self.path.last_mut() {
@@ -920,6 +918,19 @@ impl Pages {
 mod tests {
     use super::*;
     use crate::{library::browser, testing::home};
+    #[test]
+    fn a_short_page_cannot_scroll_to_another_control() {
+        for page in [Page::Controls, Page::Browse] {
+            let mut h = home(true);
+            let mut pages = Pages::default();
+            pages.enter(&mut h, page);
+            assert!(pages.items.len() <= pages.rows(&h).count);
+            let before = (pages.first(), pages.index());
+            pages.key(&mut h, Key::Next);
+            assert_eq!((pages.first(), pages.index()), before);
+            assert!(matches!(h.cue, Some((Cue::Bump, _))));
+        }
+    }
     #[test]
     fn companion_and_quick_controls_use_the_same_brightness_link() {
         let mut h = home(true);

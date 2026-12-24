@@ -244,6 +244,9 @@ impl Runtime {
                 .unwrap_or_default()
         });
         self.h.attach(metrics, self.displays[1].is_some());
+        if self.pages.open() {
+            self.pages.refresh(&self.h);
+        }
     }
     fn restore(&mut self, env: &mut Env, saved: &JObject) -> Result<()> {
         if !saved.is_null() {

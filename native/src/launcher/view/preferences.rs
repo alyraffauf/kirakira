@@ -146,6 +146,26 @@ mod tests {
     use crate::testing::{example, home, render, screen};
 
     #[test]
+    fn appearance_keeps_the_confirm_target_visible_on_a_shorter_screen() {
+        let mut h = home(false);
+        let mut pages = Pages::default();
+        h.attach([screen(1280, 800); 2], false);
+        pages.enter(&mut h, Page::Appearance);
+        let i = pages
+            .items
+            .iter()
+            .position(|item| item.name == "Haptic feedback")
+            .unwrap();
+        pages.focus(&h, i);
+        h.attach([screen(1280, 720); 2], false);
+        pages.refresh(&h);
+        let t = render(h.panel(), h.palette(), h.now, |d| pages.draw(&mut h, d, 0));
+        assert_eq!(t.active().unwrap().hit, Hit::Settings(i));
+        pages.key(&mut h, crate::input::Key::Confirm);
+        assert!(!h.prefs.flag("appearance.haptics", true));
+    }
+
+    #[test]
     fn library_fits_all_six_rows_while_scanning_and_changing_order() {
         for (w, height, dual) in [(1280, 960, false), (1920, 1080, false), (1280, 960, true)] {
             let mut h = home(dual);

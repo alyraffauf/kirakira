@@ -23,6 +23,51 @@ pub struct Pointer {
     held: bool,
     pub(super) down: bool,
 }
+impl Pointer {
+    fn drag_sheet(
+        &mut self,
+        s: &mut crate::launcher::panels::Sheet,
+        panel: Panel,
+        tree: &Tree,
+        editing: bool,
+        x: f32,
+        y: f32,
+    ) {
+        use crate::launcher::panels::Body;
+        match &mut s.body {
+            Body::Viewer(v) if v.zoom > 1. => {
+                let w = 0.5 * panel.w * (v.zoom - 1.);
+                let h = 0.5 * panel.h * (v.zoom - 1.);
+                v.x = (v.x + x - self.last_x).clamp(-w, w);
+                v.y = (v.y + y - self.last_y).clamp(-h, h);
+            }
+            Body::Details { strip } if self.horizontal && matches!(self.hit, Hit::Gallery(_)) => {
+                *strip = (*strip + self.last_x - x).max(0.);
+            }
+            Body::Details { .. } | Body::Article { .. } if self.vertical => {
+                s.offset = (s.offset + self.last_y - y).max(0.)
+            }
+            _ if self.vertical => {
+                let Some(list) = tree.nodes.iter().find(|n| n.hit == Hit::List) else {
+                    return;
+                };
+                let count = match &s.body {
+                    Body::Search(f) if !editing => f.visible(panel),
+                    Body::Search(_) => 6,
+                    _ => s.rows(panel).count,
+                };
+                let height = list.rect.h() / count as f32;
+                let delta = ((self.y - y) / height) as isize;
+                if delta != 0 {
+                    s.pan_rows(self.hit, count, delta);
+                    self.y -= height * delta as f32;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn sample(env: &mut Env, event: &JObject, device: i32, historical: Option<i32>) -> Result<Axes> {
     let time = if let Some(i) = historical {
         call!(env, event, "getHistoricalEventTime", "(I)J", Int(i))?.j()?
@@ -88,11 +133,18 @@ impl Runtime {
         }
         Ok(true)
     }
+    fn accepts_pointer(&self, slot: usize) -> bool {
+        if self.sheets.open() {
+            slot == self.sheets.slot(&self.h)
+        } else {
+            !self.pages.open() || slot == self.h.grid_slot()
+        }
+    }
     pub fn motion(&mut self, env: &mut Env, slot: usize, event: &JObject) -> Result<bool> {
         let source = call!(env, event, "getSource", "()I")?.i()?;
         let action = call!(env, event, "getActionMasked", "()I")?.i()?;
         if action == 8 {
-            if self.sheets.open() && slot != self.sheets.slot(&self.h) {
+            if !self.accepts_pointer(slot) {
                 return Ok(true);
             }
             let v = call!(env, event, "getAxisValue", "(I)F", Int(9))?.f()?;
@@ -183,7 +235,7 @@ impl Runtime {
     pub fn pointer(&mut self, env: &mut Env, slot: usize, event: &JObject) -> Result<bool> {
         let action = call!(env, event, "getActionMasked", "()I")?.i()?;
         let modal = self.sheets.open();
-        if modal && slot != self.sheets.slot(&self.h) {
+        if !self.accepts_pointer(slot) {
             return Ok(true);
         }
         if action == 0 && self.touch.down {
@@ -384,39 +436,8 @@ impl Runtime {
                     c.info_scroll = (c.info_scroll + t.last_y - y).clamp(0., c.info_max);
                 }
             }
-            if modal && let Some(s) = self.sheets.current_mut() {
-                use crate::launcher::panels::Body;
-                match &mut s.body {
-                    Body::Viewer(v) if v.zoom > 1. => {
-                        let p = self.h.panel();
-                        let w = 0.5 * p.w * (v.zoom - 1.);
-                        let h = 0.5 * p.h * (v.zoom - 1.);
-                        v.x = (v.x + x - t.last_x).clamp(-w, w);
-                        v.y = (v.y + y - t.last_y).clamp(-h, h);
-                    }
-                    Body::Details { strip } if t.horizontal && matches!(t.hit, Hit::Gallery(_)) => {
-                        *strip = (*strip + t.last_x - x).max(0.);
-                    }
-                    Body::Details { .. } | Body::Article { .. } if t.vertical => {
-                        s.offset = (s.offset + t.last_y - y).max(0.)
-                    }
-                    Body::Search(f) if t.vertical => {
-                        let n = (-dy / 77.) as isize;
-                        if n != 0 {
-                            f.scroll(self.h.panel(), n);
-                            t.y -= n as f32 * 77.;
-                        }
-                    }
-                    _ if t.vertical => {
-                        let height = s.rows(self.h.panel()).height;
-                        let n = (-dy / height) as isize;
-                        if n != 0 && s.list_body() {
-                            s.focus(self.h.panel(), s.index.saturating_add_signed(n));
-                            t.y -= height * n as f32;
-                        }
-                    }
-                    _ => (),
-                }
+            if let Some(s) = self.sheets.current_mut() {
+                t.drag_sheet(s, panel, &surface.tree, self.editor.is_some(), x, y);
             }
             if time > t.time {
                 let step = if t.vertical {
@@ -474,22 +495,22 @@ impl Runtime {
                     {
                         v.step(if dx < 0. { 1 } else { -1 });
                     }
-                } else if !modal && let Some(c) = &mut self.companion {
-                    if c.overlay == Overlay::Manual && t.hit == Hit::Manual {
-                        if t.horizontal || t.vertical {
-                            let step = c.manual.swipe(dx, dy, t.velocity, 16.);
-                            if step != 0 {
-                                c.step(&mut self.h, step);
-                            }
-                        } else if time - c.manual.last_tap < 320 {
-                            let next = if c.manual.zoom > 1.05 { 1. } else { 2. };
-                            c.manual.zoom_at(next, x, y);
-                            c.manual.last_tap = 0;
-                        } else {
-                            c.manual.last_tap = time;
+                } else if !modal
+                    && let Some(c) = &mut self.companion
+                    && c.overlay == Overlay::Manual
+                    && t.hit == Hit::Manual
+                {
+                    if t.horizontal || t.vertical {
+                        let step = c.manual.swipe(dx, dy, t.velocity, 16.);
+                        if step != 0 {
+                            c.step(&mut self.h, step);
                         }
-                    } else if !t.horizontal && !t.vertical && hit == t.hit && hit != Hit::None {
-                        self.activate(env, slot, hit, Gesture::Tap, false)?;
+                    } else if time - c.manual.last_tap < 320 {
+                        let next = if c.manual.zoom > 1.05 { 1. } else { 2. };
+                        c.manual.zoom_at(next, x, y);
+                        c.manual.last_tap = 0;
+                    } else {
+                        c.manual.last_tap = time;
                     }
                 } else if t.vertical && dy.abs() > 65. && self.pages.open() {
                     self.pages.scroll(&mut self.h, if dy < 0. { 1 } else { -1 });

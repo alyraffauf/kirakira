@@ -338,14 +338,27 @@ impl Sheet {
     pub fn focus(&mut self, panel: Panel, index: usize) {
         let count = self.rows(panel).count;
         let len = self.options.len() + self.fields();
-        self.index = index.min(len.saturating_sub(1));
-        if self.index < self.first {
-            self.first = self.index;
+        self.index = index;
+        Rows::reveal(&mut self.first, &mut self.index, len, count);
+    }
+    pub fn pan_rows(&mut self, hit: Hit, count: usize, delta: isize) {
+        if !matches!(
+            hit,
+            Hit::List | Hit::Option(_) | Hit::SessionOptions(_) | Hit::CloseSession(_)
+        ) {
+            return;
         }
-        if self.index >= self.first + count {
-            self.first = self.index + 1 - count;
+        if let Body::Search(s) = &mut self.body {
+            Rows::pan(&mut s.first, &mut s.result, s.results.len(), count, delta);
+        } else if self.list_body() {
+            Rows::pan(
+                &mut self.first,
+                &mut self.index,
+                self.options.len(),
+                count,
+                delta,
+            );
         }
-        self.first = self.first.min(len.saturating_sub(count));
     }
     pub fn list_body(&self) -> bool {
         matches!(self.body, Body::List | Body::Activity | Body::Sessions)
@@ -579,7 +592,9 @@ impl Sheets {
             if k.vertical() {
                 if fields > 0 {
                     if delta > 0 {
-                        sheet.index = (index + 1).min(fields);
+                        if index < fields {
+                            sheet.index += 1;
+                        }
                     } else {
                         sheet.index = index.min(fields).saturating_sub(1);
                     }
@@ -647,12 +662,9 @@ impl Sheets {
                 if let Gesture::Page(delta) = g {
                     if matches!(sheet.body, Body::Details { .. } | Body::Article { .. }) {
                         sheet.offset = (sheet.offset + delta as f32 * 125.).max(0.);
-                    } else {
-                        let step = sheet.rows(h.panel()).count as isize;
-                        sheet.focus(
-                            h.panel(),
-                            sheet.index.saturating_add_signed(delta as isize * step),
-                        );
+                    } else if sheet.list_body() {
+                        let count = sheet.rows(h.panel()).count;
+                        sheet.pan_rows(hit, count, delta as isize * count as isize);
                     }
                 }
             }

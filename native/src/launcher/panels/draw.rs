@@ -1513,6 +1513,63 @@ mod tests {
         }
     }
     #[test]
+    fn a_single_row_drag_moves_the_viewport_and_keeps_visible_focus() {
+        for n in [3, 12] {
+            let mut sheet = Sheet::list(
+                "Choose",
+                (0..n)
+                    .map(|i| Choice::new("", i.to_string(), Command::Back))
+                    .collect(),
+            );
+            sheet.index = 2;
+            sheet.pan_rows(Hit::Option(2), 5, 1);
+            assert_eq!(sheet.first, usize::from(n > 5));
+            assert_eq!(sheet.index, 2);
+            sheet.pan_rows(Hit::List, 5, 40);
+            assert_eq!(
+                (sheet.first, sheet.index),
+                if n > 5 { (7, 7) } else { (0, 2) }
+            );
+        }
+    }
+
+    #[test]
+    fn the_search_list_does_not_consume_keyboard_and_filter_drags() {
+        let h = home(true);
+        let mut sheet = search::sheet(&h);
+        for hit in [Hit::Keyboard(3), Hit::Action(1), Hit::Option(0)] {
+            sheet.pan_rows(hit, 3, 1);
+            let Body::Search(s) = &sheet.body else {
+                unreachable!()
+            };
+            assert_eq!(s.section, 1);
+            let first = usize::from(hit == Hit::Option(0));
+            assert_eq!((s.first, s.result), (first, first));
+        }
+    }
+
+    #[test]
+    fn down_on_cancel_keeps_the_secondary_action_selected() {
+        let mut h = home(false);
+        for count in [1, 2] {
+            let mut sheets = Sheets::default();
+            sheets.push(
+                &mut h,
+                Sheet::form(
+                    "Location",
+                    Form::FolderPath,
+                    vec![Field::new("Path", ""); count],
+                    "Save",
+                ),
+            );
+            sheets.current_mut().unwrap().index = count + 1;
+            sheets.key(&mut h, Key::Down);
+            assert_eq!(sheets.current().unwrap().index, count + 1);
+            assert!(matches!(h.cue, Some((Cue::Bump, _))));
+        }
+    }
+
+    #[test]
     fn search_cycles_one_cursor_between_keys_results_and_filters() {
         for dual in [false, true] {
             let mut h = home(dual);

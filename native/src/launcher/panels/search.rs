@@ -154,14 +154,8 @@ impl Search {
             self.section = 2;
         }
         let count = self.visible(p);
-        self.result = self
-            .result
-            .saturating_add_signed(delta)
-            .min(self.results.len().saturating_sub(1));
-        self.first = self
-            .first
-            .min(self.result)
-            .max((self.result + 1).saturating_sub(count));
+        self.result = self.result.saturating_add_signed(delta);
+        Rows::reveal(&mut self.first, &mut self.result, self.results.len(), count);
     }
     fn area(&mut self, delta: i32) {
         let mut next = self.section;
@@ -240,7 +234,8 @@ pub fn hit(sheet: &mut Sheet, h: &mut Home, hit: Hit, g: Gesture) -> ResultActio
         }
         Hit::List => {
             if let Gesture::Page(d) = g {
-                s.scroll(h.panel(), d as isize * s.visible(h.panel()) as isize);
+                let count = s.visible(h.panel());
+                sheet.pan_rows(hit, count, d as isize * count as isize);
             }
             return ResultAction::Changed;
         }

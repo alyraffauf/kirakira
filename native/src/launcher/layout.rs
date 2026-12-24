@@ -460,6 +460,21 @@ pub struct Rows {
     pub count: usize,
 }
 impl Rows {
+    // Key navigation moves the cursor first. A drag moves the viewport
+    // first and leaves the cursor alone while the same row is visible.
+    pub fn reveal(first: &mut usize, index: &mut usize, len: usize, count: usize) {
+        *index = (*index).min(len.saturating_sub(1));
+        *first = (*first)
+            .min(len.saturating_sub(count))
+            .clamp((*index + 1).saturating_sub(count), *index);
+    }
+    pub fn pan(first: &mut usize, index: &mut usize, len: usize, count: usize, delta: isize) {
+        if len <= count || delta == 0 {
+            return;
+        }
+        *first = first.saturating_add_signed(delta).min(len - count);
+        *index = (*index).clamp(*first, *first + count - 1);
+    }
     pub fn choices(panel: Panel, len: usize, width: f32, extra: f32, fields: bool) -> Self {
         let height = if fields {
             panel.pick(124., 114.)
