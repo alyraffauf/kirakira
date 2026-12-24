@@ -6,6 +6,14 @@ use crate::{
 };
 
 const HEADER: f32 = 118.;
+fn info_label(e: &Entry) -> &'static str {
+    match (e.art.manual.is_some(), e.rom().is_some()) {
+        (true, true) => "Game info and manual",
+        (true, false) => "Info and manual",
+        (false, true) => "Game info",
+        (false, false) => "App info",
+    }
+}
 fn header_item(d: &mut Draw, id: usize, zone: Rect, icon: &str, label: &str, color: Color) {
     d.glyph(
         icon,
@@ -119,7 +127,7 @@ fn tray(d: &mut Draw, h: &Home, e: &Entry, playing: bool) {
                 } else {
                     "Info"
                 },
-                Companion::label(e),
+                info_label(e),
             ),
         ]
         .into_iter()

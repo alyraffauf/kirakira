@@ -545,8 +545,7 @@ impl<'a> Draw<'a> {
     pub fn restore(&mut self) {
         self.painter.draw(Op::Restore);
     }
-    /// The adjacent page is visible while dragging but must not publish
-    /// a second set of touch and accessibility targets.
+    /// Only a stationary page publishes touch and accessibility targets.
     pub fn sliding_pages(
         &mut self,
         swipe: &crate::launcher::interaction::Swipe,

@@ -5,7 +5,6 @@ use crate::{
     launcher::home::Home,
     launcher::interaction::{Drawer, Gesture, Hit},
     launcher::panels::quick,
-    library::entry::Entry,
 };
 use light::Light;
 use manual::Manual;
@@ -66,21 +65,22 @@ impl Companion {
             && !self.reading(modal)
             && now.saturating_sub(self.start.max(self.last_score)) >= 60_000
     }
+    fn drawer_capacity(h: &Home) -> usize {
+        super::layout::Layout::apps(h.panel(), h.density, h.b.app_keys().len()).capacity()
+    }
     pub fn drawer_pages(&self, h: &Home) -> usize {
-        let count = h.b.app_keys().len();
-        let layout = super::layout::Layout::apps(h.panel(), h.density, count);
-        count.div_ceil(layout.capacity()).max(1)
+        h.b.app_keys()
+            .len()
+            .div_ceil(Self::drawer_capacity(h))
+            .max(1)
+    }
+    fn visible_app(&self, h: &Home, i: usize) -> bool {
+        self.overlay == Overlay::Drawer
+            && self.drawer.swipe.settled()
+            && i / Self::drawer_capacity(h) == self.drawer.page
     }
     pub fn reading(&self, modal: bool) -> bool {
         modal || self.overlay != Overlay::Playing
-    }
-    pub fn label(e: &Entry) -> &'static str {
-        match (e.art.manual.is_some(), e.rom().is_some()) {
-            (true, true) => "Game info and manual",
-            (true, false) => "Info and manual",
-            (false, true) => "Game info",
-            (false, false) => "App info",
-        }
     }
     fn show_drawer(&mut self) {
         self.drawer.reset_motion();
@@ -156,12 +156,7 @@ impl Companion {
             }
             Hit::Tray(i) | Hit::App(i) => {
                 let key = if matches!(hit, Hit::App(_)) {
-                    let layout =
-                        super::layout::Layout::apps(h.panel(), h.density, h.b.app_keys().len());
-                    if self.overlay != Overlay::Drawer
-                        || !self.drawer.swipe.settled()
-                        || i / layout.capacity() != self.drawer.page
-                    {
+                    if !self.visible_app(h, i) {
                         return Action::None;
                     }
                     h.b.app_keys().get(i)

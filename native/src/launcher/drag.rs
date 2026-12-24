@@ -72,26 +72,11 @@ impl Home {
         })
     }
     fn drag_edge(&self, x: f32) -> i32 {
-        let layout = self.layout();
-        let w = layout.panel.w;
-        let left = if layout.side() {
-            layout.panel.art_edge()
-        } else {
-            0.
-        };
-        // A full row bounds every shorter, centered row. Leave the middle
-        // of each outer tile available for dropping, even on dense grids.
-        let last = layout.grid.columns as usize - 1;
-        let first_x = layout.center(0, layout.capacity()).0;
-        let last_x = layout.center(last, layout.capacity()).0;
-        let zone = ((w - left) * 0.09).min(150.);
         let page = self.b.page_index();
-        if x < (left + zone).min(first_x - layout.size * 0.25) && page > 0 {
-            -1
-        } else if x > (w - zone).max(last_x + layout.size * 0.25) && page + 1 < self.b.pages() {
-            1
-        } else {
-            0
+        match self.layout().page_edge(x) {
+            -1 if page > 0 => -1,
+            1 if page + 1 < self.b.pages() => 1,
+            _ => 0,
         }
     }
     /// Return a new timer deadline only on entering a page edge.
@@ -287,21 +272,26 @@ mod tests {
         let count = h.b.items_count();
         h.b.go(count - 1);
         h.focus.artwork.drag(width, -0.6 * width);
-        let tree = crate::testing::tree(&mut h, top);
-        assert_eq!(
-            tree.nodes.iter().filter(|n| n.hit == Hit::Artwork).count(),
-            1
-        );
+        let artwork_targets = |h: &mut Home| {
+            crate::testing::tree(h, top)
+                .nodes
+                .into_iter()
+                .filter(|n| n.hit == Hit::Artwork)
+                .map(|n| n.key)
+                .collect::<Vec<_>>()
+        };
+        // Neither of the two moving pictures is safe to activate.
+        assert!(artwork_targets(&mut h).is_empty());
         h.finish_artwork(width, None);
         assert_eq!(h.b.cursor, count - 1);
         h.now += 500;
-        let _ = crate::testing::tree(&mut h, top);
+        assert_eq!(artwork_targets(&mut h), [h.b.items[count - 1].clone()]);
         h.focus.artwork.drag(width, -0.6 * width);
         h.finish_artwork(width, Some(0.));
         assert_eq!(h.b.tab, "sys0");
         assert_eq!(h.b.cursor, 0);
         h.now += 500;
-        let _ = crate::testing::tree(&mut h, top);
+        assert_eq!(artwork_targets(&mut h), [h.b.items[0].clone()]);
         h.focus.artwork.drag(width, 0.1 * width);
         h.finish_artwork(width, Some(1200.));
         assert_eq!(h.b.cursor, count - 1);

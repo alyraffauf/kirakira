@@ -379,6 +379,27 @@ impl Layout {
     pub fn side(self) -> bool {
         self.shift > 0.
     }
+    pub(super) fn page_edge(self, x: f32) -> i32 {
+        let w = self.panel.w;
+        let left = if self.side() {
+            self.panel.art_edge()
+        } else {
+            0.
+        };
+        // A full row bounds every shorter, centered row. Leave the middle
+        // of each outer tile available for dropping, even on dense grids.
+        let last = self.grid.columns as usize - 1;
+        let first_x = self.center(0, self.capacity()).0;
+        let last_x = self.center(last, self.capacity()).0;
+        let zone = ((w - left) * 0.09).min(150.);
+        if x < (left + zone).min(first_x - self.size * 0.25) {
+            -1
+        } else if x > (w - zone).max(last_x + self.size * 0.25) {
+            1
+        } else {
+            0
+        }
+    }
     pub fn center(self, i: usize, len: usize) -> (f32, f32) {
         let page = i / self.capacity() * self.capacity();
         let n = len.saturating_sub(page).min(self.capacity());
