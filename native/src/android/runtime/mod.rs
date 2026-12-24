@@ -473,8 +473,8 @@ impl Runtime {
                 self.visible = true;
                 if self.role == 0 {
                     self.attach(env)?;
-                    if self.h.prefs.take_shelf_recovery() {
-                        self.message(env, "Could not read your Home layout. A backup was saved and the default layout restored.")?;
+                    if let Some(notice) = self.h.prefs.take_recovery_notice() {
+                        self.message(env, notice)?;
                     }
                     self.restore_view();
                 }

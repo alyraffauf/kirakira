@@ -85,11 +85,13 @@ impl Prefs {
             return saved;
         }
         self.set("shelf.v1.backup", raw.to_owned());
+        self.remove(SHELF);
         self.recovered_shelf = true;
         Shelf::default()
     }
-    pub fn take_shelf_recovery(&mut self) -> bool {
+    pub fn take_recovery_notice(&mut self) -> Option<&'static str> {
         std::mem::take(&mut self.recovered_shelf)
+            .then_some("Could not read your Home layout. KiraKira kept a backup and restored the default layout.")
     }
     pub fn save_shelf(&mut self, shelf: &Shelf) {
         self.store(SHELF, shelf);
