@@ -81,6 +81,9 @@ impl Pages {
                 d.p = theme;
                 d.backdrop(true);
             }
+            if home::seasonal_effects(h) {
+                d.particles(panel.below_header(), 18);
+            }
             if let Some(Action::Link(pages::Link::Prompt(pages::Prompt::Wallpaper(upper)))) =
                 item.map(|i| &i.action)
                 && let Some(path) = &h.wallpapers[usize::from(*upper)]
@@ -123,9 +126,6 @@ impl Pages {
                         detail.push_str(&line);
                     }
                 }
-            }
-            if home::seasonal_effects(h) {
-                d.particles(panel.below_header(), 18);
             }
             false
         };

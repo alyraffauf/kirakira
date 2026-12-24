@@ -329,6 +329,9 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
     let panel = d.panel;
     let b = &h.b;
     let rects = Controls::library(layout).rects;
+    if seasonal_effects(h) {
+        d.particles(Rect::new(0., rects[0].b, panel.w, panel.dock() - 2.), 18);
+    }
     if layout.side()
         && let Some(item) = b.highlighted()
     {
@@ -336,9 +339,6 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
         if b.moving() {
             d.tree.nodes.clear();
         }
-    }
-    if seasonal_effects(h) {
-        d.particles(Rect::new(0., rects[0].b, panel.w, panel.dock() - 2.), 18);
     }
     if b.items_count() == 0 && d.show_focus {
         empty(d, h, layout);
@@ -433,6 +433,9 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
 fn artwork(d: &mut Draw, h: &Home) {
     let b = &h.b;
     let panel = d.panel;
+    if seasonal_effects(h) {
+        d.particles(panel.below_header(), 18);
+    }
     let (row, current) = b.highlighted_row();
     let count = row.len();
     let mut over_photo = false;
@@ -454,9 +457,6 @@ fn artwork(d: &mut Draw, h: &Home) {
     } else {
         // The grid owns the instructions and action. Keep the folder here.
         hero::collection(d, &b.title(), b.entry(&b.tab), collection_icon(&b.tab));
-    }
-    if seasonal_effects(h) {
-        d.particles(panel.below_header(), 18);
     }
     d.upper_status(h, None, over_photo);
 }
