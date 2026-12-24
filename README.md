@@ -200,7 +200,7 @@ Run `nix develop .#emulator -c ./tests/device/emulator.sh` to build and install 
 - On x86-64 Linux, the emulator uses an x86-64 image and needs read and write access to `/dev/kvm`.
 - On Apple Silicon macOS, it uses an ARM64 image and Hypervisor.framework.
 
-To check an in-place upgrade, set `KIRAKIRA_UPGRADE_FROM` to an older APK signed with the same local key and run the emulator command above. The [Rust test client](tests/device/reader) sets a favorite, pins a game to Home, adds a folder and game to the tray, changes the grid size and swaps the screens in the old app. The runner installs the new build over it and verifies those choices. This test uses the disposable emulator's sample library.
+To check an in-place upgrade, set `KIRAKIRA_UPGRADE_FROM` to an older APK signed with the same local key and run the emulator command above. The [Rust test client](tests/device/reader) sets a favorite, pins a game to Home, adds a folder and game to the tray, changes the grid size and swaps the screens in the old app. The runner installs the new build over it and verifies those choices. See [Home and Settings before and after the upgrade](docs/screenshots/upgrade/README.md) with the disposable emulator’s sample library.
 
 Set `KIRAKIRA_FIRST_RUN=1` instead to start without a sample library or file permission and check first-run setup. To test the Android ROM provider, image decoding and Android Keystore round trips, run `nix develop .#emulator -c ./tests/device/emulator.sh ./tests/device/run.sh platform`. That scenario uses synthetic files and accounts in the test APK's own storage.
 
