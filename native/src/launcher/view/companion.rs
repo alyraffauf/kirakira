@@ -282,7 +282,7 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
 fn drawer(d: &mut Draw, h: &Home, c: &mut Companion, e: &Entry) {
     let keys = h.b.app_keys();
     let len = keys.len();
-    let layout = Companion::drawer_layout(h);
+    let layout = h.drawer_layout();
     let capacity = layout.capacity();
     let count = len.div_ceil(capacity).max(1);
     // Gestures must start from the page still visible after a resize or removal.
@@ -568,7 +568,7 @@ mod tests {
         c.drawer
             .finish_swipe(c.drawer_pages(&h), panel.w, Some(0.), h.now, true);
         assert_eq!(c.drawer.page, 1);
-        let capacity = Companion::drawer_layout(&h).capacity();
+        let capacity = h.drawer_layout().capacity();
         for _ in 0..4 {
             h.now += 16;
             assert!(app(&h, &mut c).is_none());

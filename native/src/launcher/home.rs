@@ -219,6 +219,9 @@ impl Home {
         }
         layout
     }
+    pub(super) fn drawer_layout(&self) -> Layout {
+        Layout::apps(self.panel(), self.density, self.b.app_keys().len())
+    }
     pub fn page_width(&self) -> f32 {
         self.panel().w - 2. * self.layout().shift
     }
