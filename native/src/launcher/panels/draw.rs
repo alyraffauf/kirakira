@@ -1163,7 +1163,7 @@ mod tests {
                 ..Default::default()
             };
             sheets.replace(&mut h, sessions::list(&[session], 0, 0));
-            let screen = (sheets.serial, None);
+            let screen = screen_id(&h, &sheets, &Default::default());
             let old = prior
                 .nodes
                 .iter()

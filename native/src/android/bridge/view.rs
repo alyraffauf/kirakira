@@ -211,7 +211,7 @@ pub(super) fn action<'a>(
             || !display.surface.tree.accepts(
                 node,
                 &rt.h.b,
-                crate::ui::screen_id(&rt.sheets, &rt.pages),
+                crate::ui::screen_id(&rt.h, &rt.sheets, &rt.pages),
             )
         {
             return Ok(false);

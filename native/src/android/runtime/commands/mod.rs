@@ -15,6 +15,10 @@ use crate::{
 pub(super) use editor::Editor;
 impl Runtime {
     pub fn dispatch_key(&mut self, env: &mut Env, k: Key, repeat: bool) -> Result<()> {
+        if self.editor.is_some() {
+            self.editing_key(env, k, true)?;
+            return Ok(());
+        }
         self.h.now = now(env)?;
         self.h.focus.touch_at = None;
         if self.h.dragging() {

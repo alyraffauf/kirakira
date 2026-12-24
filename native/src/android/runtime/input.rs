@@ -69,6 +69,9 @@ impl Runtime {
         let k = Key::from_code(code, self.h.prefs.flag("swapAB", false));
         if self.editor.is_some() {
             let down = call!(env, event, "getAction", "()I")?.i()? == 0;
+            if k == Key::Confirm && call!(env, event, "getRepeatCount", "()I")?.i()? > 0 {
+                return Ok(true);
+            }
             return self.editing_key(env, k, down);
         }
         if matches!(k, Key::Other(_)) {
@@ -88,10 +91,10 @@ impl Runtime {
     pub fn motion(&mut self, env: &mut Env, slot: usize, event: &JObject) -> Result<bool> {
         let source = call!(env, event, "getSource", "()I")?.i()?;
         let action = call!(env, event, "getActionMasked", "()I")?.i()?;
-        if action == 0 && self.touch.down {
-            self.cancel_touch();
-        }
         if action == 8 {
+            if self.sheets.open() && slot != self.sheets.slot(&self.h) {
+                return Ok(true);
+            }
             let v = call!(env, event, "getAxisValue", "(I)F", Int(9))?.f()?;
             if v != 0. {
                 self.activate(
@@ -179,6 +182,10 @@ impl Runtime {
     }
     pub fn pointer(&mut self, env: &mut Env, slot: usize, event: &JObject) -> Result<bool> {
         let action = call!(env, event, "getActionMasked", "()I")?.i()?;
+        let modal = self.sheets.open();
+        if modal && slot != self.sheets.slot(&self.h) {
+            return Ok(true);
+        }
         if action == 0 && self.touch.down {
             self.cancel_touch();
         }
@@ -196,16 +203,12 @@ impl Runtime {
         if !x.is_finite() || !y.is_finite() {
             return Ok(false);
         }
-        let screen = screen_id(&self.sheets, &self.pages);
+        let screen = screen_id(&self.h, &self.sheets, &self.pages);
         if surface.tree.screen != screen {
             self.cancel_touch();
             return Ok(true);
         }
         let (hit, node) = surface.tree.target(x, y);
-        let modal = self.sheets.open();
-        if modal && slot != self.sheets.slot(&self.h) {
-            return Ok(true);
-        }
         let library = self.role == 0 && !self.pages.open() && !modal;
         let grid = library && slot == self.h.grid_slot();
         let artwork = library && !grid && !self.h.b.moving();
@@ -297,7 +300,7 @@ impl Runtime {
                                 !display.surface.tree.accepts(
                                     t.node_id,
                                     &rt.h.b,
-                                    screen_id(&rt.sheets, &rt.pages),
+                                    screen_id(&rt.h, &rt.sheets, &rt.pages),
                                 )
                             }) {
                                 rt.cancel_touch();

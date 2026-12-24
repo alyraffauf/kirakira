@@ -217,20 +217,20 @@ mod tests {
         let mut tree = render(h.panel(), h.palette(), h.now, |d| {
             pages.draw(&mut h, d, slot)
         });
-        let screen = |pages: &Pages| screen_id(&Default::default(), pages);
-        tree.screen = screen(&pages);
+        let screen = |h: &Home, pages: &Pages| screen_id(h, &Default::default(), pages);
+        tree.screen = screen(&h, &pages);
         tree.assign(&Tree::default(), &mut 0);
         let browse = tree.active().unwrap();
         assert_eq!(browse.label, "Browse");
         let (hit, node) = tree.target(browse.rect.x(), browse.rect.y());
         let id = node.unwrap().id;
         pages.refresh(&h);
-        assert!(tree.accepts(id, &h.b, screen(&pages)));
+        assert!(tree.accepts(id, &h.b, screen(&h, &pages)));
 
         h.running = Default::default();
         pages.refresh(&h);
         let tap = tree
-            .accepts(id, &h.b, screen(&pages))
+            .accepts(id, &h.b, screen(&h, &pages))
             .then(|| pages.hit(&mut h, hit, Gesture::Tap));
         assert_eq!(tap, None);
 
@@ -250,21 +250,21 @@ mod tests {
         let mut tree = render(h.panel(), h.palette(), h.now, |d| {
             pages.draw(&mut h, d, slot)
         });
-        let screen = |pages: &Pages| screen_id(&Default::default(), pages);
-        tree.screen = screen(&pages);
+        let screen = |h: &Home, pages: &Pages| screen_id(h, &Default::default(), pages);
+        tree.screen = screen(&h, &pages);
         tree.assign(&Tree::default(), &mut 0);
         let cancel = tree.active().unwrap();
         assert_eq!(cancel.label, "Cancel downloads");
         h.info.scrape_status = "Checking 1 / 2…".into();
         pages.refresh(&h);
-        assert!(tree.accepts(cancel.id, &h.b, screen(&pages)));
+        assert!(tree.accepts(cancel.id, &h.b, screen(&h, &pages)));
 
         h.info.scraping = false;
         h.info.scrape_status = "Finished".into();
         pages.refresh(&h);
         assert_eq!(pages.item().unwrap().name, "Find missing artwork");
         let tap = tree
-            .accepts(cancel.id, &h.b, screen(&pages))
+            .accepts(cancel.id, &h.b, screen(&h, &pages))
             .then(|| pages.hit(&mut h, cancel.hit, Gesture::Tap));
         assert_eq!(tap, None);
     }

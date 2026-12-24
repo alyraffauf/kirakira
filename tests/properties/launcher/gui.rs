@@ -107,7 +107,7 @@ impl Gui {
                 paint(&mut d);
                 d.tree
             };
-            frame.screen = screen_id(sheets, pages);
+            frame.screen = screen_id(h, sheets, pages);
             frame.assign(prev, next);
             if sheets.open() && slot != sheets.slot(h) {
                 assert!(frame.nodes.is_empty(), "controls behind a modal");

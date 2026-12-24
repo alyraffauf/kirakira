@@ -2,6 +2,7 @@
 //! a View or a bitmap. A renderer can replay these operations on any panel.
 use super::Hit;
 use crate::launcher::{
+    home::Home,
     interaction::DockButton,
     layout::*,
     pages::{Page, Pages},
@@ -243,16 +244,25 @@ impl Node {
             )
     }
 }
-pub type ScreenId = (u64, Option<(Page, u64)>);
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScreenId {
+    serial: u64,
+    page: Option<(Page, u64)>,
+    grid_display: Option<usize>,
+}
 
-pub fn screen_id(sheets: &Sheets, pages: &Pages) -> ScreenId {
+pub fn screen_id(h: &Home, sheets: &Sheets, pages: &Pages) -> ScreenId {
     // A sheet owns the controls while it covers a page.
     let page = if sheets.open() {
         None
     } else {
         pages.identity()
     };
-    (sheets.serial, page)
+    ScreenId {
+        serial: sheets.serial,
+        page,
+        grid_display: h.dual.then(|| h.grid_slot()),
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -766,6 +776,23 @@ mod tests {
         home.b.go(1);
         assert_ne!(home.b.key_at(0, false), Some(&key));
         assert!(!tree.accepts(id, &home.b, tree.screen));
+    }
+    #[test]
+    fn swapping_the_grid_invalidates_its_controls_before_the_next_frame() {
+        let mut h = crate::testing::home(true);
+        let sheets = Sheets::default();
+        let pages = Pages::default();
+        for swap in [true, false] {
+            let slot = h.grid_slot();
+            let mut tree = crate::testing::tree(&mut h, slot);
+            tree.screen = screen_id(&h, &sheets, &pages);
+            tree.assign(&Tree::default(), &mut 0);
+            let id = tree.active().unwrap().id;
+            assert!(tree.accepts(id, &h.b, tree.screen));
+            h.prefs.set("swap", swap);
+            h.refresh_layout();
+            assert!(!tree.accepts(id, &h.b, screen_id(&h, &sheets, &pages)));
+        }
     }
     #[test]
     fn pin_to_tray_rejects_the_previous_tile_before_redraw() {

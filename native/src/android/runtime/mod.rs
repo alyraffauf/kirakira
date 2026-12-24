@@ -339,7 +339,7 @@ impl Runtime {
             && self.displays[self.touch.slot]
                 .as_ref()
                 .is_none_or(|display| {
-                    display.surface.tree.screen != screen_id(&self.sheets, &self.pages)
+                    display.surface.tree.screen != screen_id(&self.h, &self.sheets, &self.pages)
                 })
         {
             self.cancel_touch();
@@ -688,7 +688,7 @@ impl Runtime {
         time: i64,
     ) -> Result<()> {
         let panel = self.h.panels[slot];
-        let screen = screen_id(&self.sheets, &self.pages);
+        let screen = screen_id(&self.h, &self.sheets, &self.pages);
         let mut frame = Frame {
             env,
             canvas,
