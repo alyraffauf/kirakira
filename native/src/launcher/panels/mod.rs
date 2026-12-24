@@ -610,10 +610,17 @@ impl Sheets {
             Hit::Gallery(i) => {
                 return ResultAction::Command(Command::Gallery(i), sheet.key.clone());
             }
-            Hit::Session(i) if matches!(sheet.body, Body::Sessions) && i < sheet.options.len() => {
+            Hit::SessionOptions(i) | Hit::CloseSession(i)
+                if matches!(sheet.body, Body::Sessions) && i < sheet.options.len() =>
+            {
                 sheet.focus(h.panel(), i);
                 if g != Gesture::Preview {
-                    return ResultAction::Command(Command::CloseSession(i), sheet.key.clone());
+                    let command = if hit == Hit::CloseSession(i) {
+                        Command::CloseSession(i)
+                    } else {
+                        Command::SessionOption(i)
+                    };
+                    return ResultAction::Command(command, sheet.key.clone());
                 }
             }
             Hit::Option(i) | Hit::Action(i) => {

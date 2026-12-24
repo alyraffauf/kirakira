@@ -258,7 +258,7 @@ mod tests {
         sheets.key(&mut h, Key::Cancel);
         assert_eq!(sheets.current().unwrap().index, 2);
         assert_eq!(
-            sheets.hit(&mut h, Hit::Session(1), Gesture::Tap),
+            sheets.hit(&mut h, Hit::CloseSession(1), Gesture::Tap),
             ResultAction::Command(Command::CloseSession(1), String::new())
         );
     }

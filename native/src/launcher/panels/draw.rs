@@ -178,15 +178,20 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
             let close = Rect::new(row.r - 92., row.t, row.r, row.b).intersection(area);
             row.r -= 95.;
             if close.h() > 20. {
-                let (icon, action) = if h.info.access == crate::launcher::pages::Access::Ready {
-                    ("x-bold", "Close")
+                let (hit, icon, action) = if h.info.access == crate::launcher::pages::Access::Ready
+                {
+                    (Hit::CloseSession(i), "x-bold", "Close")
                 } else {
-                    ("dots-three-bold", "Session options for")
+                    (
+                        Hit::SessionOptions(i),
+                        "dots-three-bold",
+                        "Session options for",
+                    )
                 };
                 d.circle(close.x(), row.y(), 30., d.p.hairline);
                 d.glyph(icon, close.x(), row.y(), 30., d.p.muted);
                 d.node(
-                    Node::new(Hit::Session(i), close, format!("{action} {}", item.name))
+                    Node::new(hit, close, format!("{action} {}", item.name))
                         .key(item.artwork.as_deref().unwrap_or_default())
                         .parent(parent),
                 );
@@ -1108,6 +1113,41 @@ mod tests {
     }
 
     #[test]
+    fn a_session_options_press_cannot_turn_into_close_when_access_changes() {
+        use crate::{launcher::pages::Access, sessions::now::Session};
+        let mut h = home(true);
+        let mut sheets = Sheets::default();
+        let session = Session {
+            key: "game".into(),
+            title: "Game".into(),
+            ..Default::default()
+        };
+        sheets.push(&mut h, sessions::list(&[session], 0, 0));
+        h.info.access = Access::NotInstalled;
+        let mut next = 0;
+        let mut before = overlay(&h, &mut sheets);
+        before.assign(&Tree::default(), &mut next);
+        let options = before
+            .nodes
+            .iter()
+            .find(|n| n.hit == Hit::SessionOptions(0))
+            .unwrap();
+        h.info.access = Access::Ready;
+        assert_eq!(
+            sheets.hit(&mut h, options.hit, Gesture::Tap),
+            ResultAction::Command(Command::SessionOption(0), String::new())
+        );
+        let mut after = overlay(&h, &mut sheets);
+        after.assign(&before, &mut next);
+        assert!(!after.accepts(options.id, &h.b, after.screen));
+        let close = after.hit(options.rect.x(), options.rect.y());
+        assert_eq!(
+            sheets.hit(&mut h, close, Gesture::Tap),
+            ResultAction::Command(Command::CloseSession(0), String::new())
+        );
+    }
+
+    #[test]
     fn session_replacement_rejects_the_previous_close_button_even_before_redraw() {
         use crate::sessions::now::Session;
         let mut h = home(true);
@@ -1127,7 +1167,7 @@ mod tests {
             let old = prior
                 .nodes
                 .iter()
-                .find(|n| n.hit == Hit::Session(0))
+                .find(|n| n.hit == Hit::CloseSession(0))
                 .map(|n| n.id);
             let mut tree = overlay(&h, &mut sheets);
             tree.screen = screen;
@@ -1139,7 +1179,7 @@ mod tests {
             let close = tree
                 .nodes
                 .iter()
-                .find(|n| n.hit == Hit::Session(0))
+                .find(|n| n.hit == Hit::CloseSession(0))
                 .unwrap();
             assert_eq!(close.key, key);
             assert!(tree.accepts(close.id, &h.b, screen));
