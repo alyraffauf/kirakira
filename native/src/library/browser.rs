@@ -605,9 +605,21 @@ impl Browser {
         self.version += 1;
     }
     pub fn favorite(&mut self, prefs: &mut Prefs, key: &str) {
-        if let Some(e) = self.index.get_mut(key) {
-            e.set_favorite(prefs, !e.favorite);
-            self.changed(&[key]);
+        let Some(e) = self.index.get_mut(key) else {
+            return;
+        };
+        e.set_favorite(prefs, !e.favorite);
+        // Only games with pictures can change a folder's choice of banner.
+        if e.art.box_art().exists() {
+            self.refresh_containers(&[key]);
+        } else {
+            self.search_revision += 1;
+        }
+        // Favorites affect membership in these lists, never the sort order.
+        if self.tab == FAVORITES || (self.tab == SEARCH && self.filter.favorites) {
+            self.refresh();
+        } else {
+            self.version += 1;
         }
     }
     pub fn refresh_tray(&mut self) {
@@ -960,6 +972,26 @@ mod tests {
         assert!(lower.find_app("net.example").is_some());
         assert!(Arc::ptr_eq(&source.catalog, &lower.catalog));
     }
+    #[test]
+    fn a_companion_favorite_updates_the_banner_without_canceling_a_move() {
+        let mut b = sample();
+        for key in ["gba/Ace.bin", "gba/Zoo.bin"] {
+            b.entry_mut(key).unwrap().art.cover.path = Some(key.into());
+        }
+        b.rebuild();
+        let banner = |b: &Browser| b.entry("gba").unwrap().art.hero.path.clone();
+        assert_eq!(banner(&b), Some("gba/Ace.bin".into()));
+
+        b.open(HOME);
+        b.begin_move();
+        b.go(1);
+        let order = b.items.clone();
+        b.favorite(&mut Prefs::default(), "gba/Zoo.bin");
+        assert_eq!(banner(&b), Some("gba/Zoo.bin".into()));
+        assert!(b.moving());
+        assert_eq!(b.items, order);
+    }
+
     #[test]
     fn refreshing_one_hero_keeps_the_current_order_and_focus() {
         let mut b = sample();

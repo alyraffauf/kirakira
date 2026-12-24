@@ -416,9 +416,9 @@ impl Runtime {
                         let enable = !e.favorite;
                         e.favorite = enable;
                         self.post_home(env, move |env, home| {
-                            if let Some(e) = home.h.b.entry_mut(&key) {
-                                e.set_favorite(&mut home.h.prefs, enable);
-                                home.h.b.changed(&[key]);
+                            if home.h.b.entry(&key).is_some_and(|e| e.favorite != enable) {
+                                home.h.b.favorite(&mut home.h.prefs, &key);
+                                home.h.refresh_layout();
                             }
                             home.changed(env)
                         })?;
