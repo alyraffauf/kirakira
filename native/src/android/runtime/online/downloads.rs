@@ -69,6 +69,7 @@ pub(super) struct Downloads {
     batch: Option<Cancel>,
     singles: Vec<Cancel>,
     pending: Vec<Download>,
+    flush: bool,
 }
 struct Download {
     key: String,
@@ -82,7 +83,7 @@ impl Downloads {
         if self.pending.is_empty()
             || home.reading
             || home.b.moving()
-            || (self.batch.is_some() && self.pending.len() < 64)
+            || (!self.flush && self.batch.is_some() && self.pending.len() < 64)
         {
             return;
         }
@@ -144,9 +145,24 @@ impl Downloads {
             }
         }
         self.pending.clear();
+        self.flush = false;
         if !changed.is_empty() {
             home.b.changed(&changed);
             home.refresh_layout();
+        }
+    }
+    fn record(&mut self, manual: bool, ticket: &Cancel, entry: Entry, changes: scraper::Changes) {
+        // Cancellation retires the progress UI. The worker may already have
+        // replaced a file, so publish that change even after a disconnect.
+        if changes.updated()
+            && let Some(rom) = entry.rom()
+        {
+            self.flush |= manual || ticket.cancelled();
+            self.pending.push(Download {
+                rom: rom.to_owned(),
+                key: entry.key,
+                changes,
+            });
         }
     }
     fn cancel_all(&mut self) {
@@ -319,19 +335,9 @@ impl Runtime {
                 let t = ticket.clone();
                 main.post(env, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
-                        if !rt.online.downloads.contains(manual, &t) {
-                            return Ok(());
-                        }
-                        if changes.updated()
-                            && let Some(rom) = entry.rom()
-                        {
-                            rt.online.downloads.pending.push(Download {
-                                rom: rom.to_owned(),
-                                key: entry.key,
-                                changes,
-                            });
-                        }
-                        if !manual && !t.cancelled() {
+                        let downloads = &mut rt.online.downloads;
+                        downloads.record(manual, &t, entry, changes);
+                        if !manual && !t.cancelled() && downloads.contains(manual, &t) {
                             rt.h.info.scrape_status = label;
                         }
                         rt.changed(env)
@@ -374,6 +380,50 @@ mod tests {
         testing::{example, home},
     };
 
+    fn revised_title() -> scraper::Changes {
+        scraper::Changes {
+            fields: [("desc".into(), "Revised".into())].into(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn disconnect_does_not_hide_a_write_completed_before_cancellation() {
+        let mut home = home(false);
+        let entry = home.b.games().next().unwrap().clone();
+        let key = entry.key.clone();
+        let batch = Cancel::default();
+        let mut jobs = Downloads {
+            batch: Some(batch.clone()),
+            ..Default::default()
+        };
+        jobs.cancel_all();
+        jobs.record(false, &batch, entry, revised_title());
+        jobs.publish(&mut home, &mut graphics::Cache::new(1024));
+        assert!(!jobs.contains(false, &batch));
+        assert_eq!(home.b.entry(&key).unwrap().field("desc"), "Revised");
+    }
+    #[test]
+    fn a_manual_result_is_visible_even_if_a_batch_has_been_queued() {
+        let mut home = home(false);
+        let entry = home.b.games().next().unwrap().clone();
+        let key = entry.key.clone();
+        let ticket = Cancel::default();
+        let batch = Cancel::default();
+        let mut jobs = Downloads {
+            singles: vec![ticket.clone()],
+            batch: Some(batch.clone()),
+            ..Default::default()
+        };
+        let mut images = graphics::Cache::new(1024);
+        jobs.record(false, &batch, entry.clone(), revised_title());
+        jobs.publish(&mut home, &mut images);
+        assert_eq!(jobs.pending.len(), 1);
+        jobs.record(true, &ticket, entry, revised_title());
+        jobs.publish(&mut home, &mut images);
+        assert_eq!(home.b.entry(&key).unwrap().field("desc"), "Revised");
+        assert!(jobs.pending.is_empty());
+        assert!(jobs.contains(false, &batch));
+    }
     #[test]
     fn shared_covers_refresh_together_but_metadata_belongs_to_one_game() {
         let mut home = home(false);

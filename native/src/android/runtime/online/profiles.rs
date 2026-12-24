@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    launcher::{pages::Link, panels::accounts},
+    launcher::{home::Info, pages::Link, panels::accounts},
+    library::prefs::Prefs,
     services::{
         account::{Account, Login},
         achievements,
@@ -14,32 +15,41 @@ impl Online {
             ticket.cancel();
         }
     }
-    pub fn read_profiles(
+    pub fn read_profiles(&mut self, env: &mut Env, context: &JObject, info: &mut Info) {
+        for account in [Account::Retro, Account::SteamGrid] {
+            self.read_profile(env, context, info, account);
+        }
+    }
+    fn read_profile(
         &mut self,
         env: &mut Env,
         context: &JObject,
-        info: &mut crate::launcher::home::Info,
+        info: &mut Info,
+        account: Account,
     ) {
-        let stored = |e: &mut Env, a: Account| {
-            maybe(e, |env| system::prefs(env, context, a.file())).unwrap_or_default()
-        };
-        let a = stored(env, Account::Retro);
-        info.account = a.string("name").into();
-        info.achievement_status = if info.account.is_empty() {
-            "Connect RetroAchievements".into()
+        let prefs =
+            maybe(env, |env| system::prefs(env, context, account.file())).unwrap_or_default();
+        self.apply_profile(info, account, &prefs);
+    }
+    fn apply_profile(&mut self, info: &mut Info, account: Account, p: &Prefs) {
+        if account == Account::Retro {
+            info.account = p.string("name").into();
+            info.achievement_status = if info.account.is_empty() {
+                "Connect RetroAchievements".into()
+            } else {
+                format!("RetroAchievements  ·  {}", info.account)
+            };
         } else {
-            format!("RetroAchievements  ·  {}", info.account)
-        };
-        let p = stored(env, Account::SteamGrid);
-        info.steam = Account::SteamGrid.connected(&p);
-        info.scraper_user = p.string("ss_user").into();
-        self.developer = p.string("ss_devid").into();
+            info.steam = Account::SteamGrid.connected(p);
+            info.scraper_user = p.string("ss_user").into();
+            self.developer = p.string("ss_devid").into();
+        }
     }
 }
 impl Runtime {
-    fn load_profiles(&mut self, env: &mut Env) {
+    fn load_profile(&mut self, env: &mut Env, a: Account) {
         self.online
-            .read_profiles(env, &self.context, &mut self.h.info);
+            .read_profile(env, &self.context, &mut self.h.info, a);
     }
     pub fn profile_link(&mut self, env: &mut Env, link: Link) -> Result<()> {
         match link {
@@ -110,7 +120,7 @@ impl Runtime {
                         if a != Account::Retro {
                             rt.stop_downloads();
                         }
-                        rt.load_profiles(env);
+                        rt.load_profile(env, a);
                         if a == Account::Retro {
                             rt.online.stop_sync();
                             if !previous.eq_ignore_ascii_case(&rt.h.info.account) {
@@ -138,7 +148,7 @@ impl Runtime {
             self.stop_downloads();
         }
         self.sheets.clear();
-        self.load_profiles(env);
+        self.load_profile(env, a);
         if a == Account::Retro {
             self.online.stop_sync();
             self.forget_progress(env, &previous)?;
@@ -159,6 +169,24 @@ impl Runtime {
             Ok(())
         })
     }
+}
+
+#[test]
+fn changing_scrapers_preserves_achievement_progress() {
+    let mut online = Online::default();
+    let mut info = Info::default();
+    let mut account = Prefs::default();
+    account.set("name", "player");
+    online.apply_profile(&mut info, Account::Retro, &account);
+    info.achievement_status = "Syncing RetroAchievements…".into();
+    for provider in [Account::SteamGrid, Account::ScreenScraper] {
+        online.apply_profile(&mut info, provider, &Prefs::default());
+        assert_eq!(info.account, "player");
+        assert_eq!(info.achievement_status, "Syncing RetroAchievements…");
+    }
+    online.apply_profile(&mut info, Account::Retro, &Prefs::default());
+    assert!(info.account.is_empty());
+    assert_eq!(info.achievement_status, "Connect RetroAchievements");
 }
 
 #[test]
