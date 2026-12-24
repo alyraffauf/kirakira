@@ -15,6 +15,7 @@ if [[ -n ${KIRAKIRA_UPGRADE_FROM:-} && ( ! -f "$KIRAKIRA_UPGRADE_FROM" || ${KIRA
   echo 'KIRAKIRA_UPGRADE_FROM needs an existing APK and the default sample library.' >&2
   exit 2
 fi
+mkdir -p build
 KIRAKIRA_OUT=$(mktemp -d "$PWD/build/emulator.XXXXXXXX")
 export KIRAKIRA_OUT
 echo "Emulator artifacts: $KIRAKIRA_OUT"
