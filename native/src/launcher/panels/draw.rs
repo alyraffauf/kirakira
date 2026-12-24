@@ -338,6 +338,7 @@ fn field(d: &mut Draw, r: Rect, f: &Field, i: usize, active: bool) {
     }
     // Android's EditText supplies both the text and the only focusable node.
     if d.editing == Some(i) {
+        d.tree.editor = Some(r);
         return;
     }
     let value = if f.value.is_empty() {
@@ -1324,18 +1325,27 @@ mod tests {
         let mut s = Sheets::default();
         s.route(&mut h, Route::Search);
         let input = |n: &Node| matches!(n.hit, Hit::Field(_) | Hit::Keyboard(_));
-        let editing = render(h.panel(), h.palette(), h.now, |d| {
-            d.editing = Some(0);
-            s.draw(&h, d, h.grid_slot());
-        });
-        assert!(!editing.nodes.iter().any(input));
-        assert!(editing.active().is_none());
-        let restored = overlay(&h, &mut s);
-        assert_eq!(
-            restored.nodes.iter().filter(|n| input(n)).count(),
-            1 + KEYS.len()
-        );
-        assert_eq!(restored.active().unwrap().hit, Hit::Keyboard(10));
+        for h in [h, home(false)] {
+            let editing = render(h.panel(), h.palette(), h.now, |d| {
+                d.editing = Some(0);
+                s.draw(&h, d, h.grid_slot());
+            });
+            assert!(!editing.nodes.iter().any(input));
+            assert!(editing.active().is_none());
+            let restored = overlay(&h, &mut s);
+            let field = restored
+                .nodes
+                .iter()
+                .find(|n| n.hit == Hit::Field(0))
+                .unwrap();
+            assert_eq!(editing.editor, Some(field.rect));
+            assert!(restored.editor.is_none());
+            assert_eq!(
+                restored.nodes.iter().filter(|n| input(n)).count(),
+                1 + KEYS.len()
+            );
+            assert_eq!(restored.active().unwrap().hit, Hit::Keyboard(10));
+        }
     }
     #[test]
     fn rescan_retires_missing_game_details_and_its_options_together() {

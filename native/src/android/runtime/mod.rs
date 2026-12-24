@@ -775,6 +775,11 @@ impl Runtime {
         draw.restore();
         draw.tree.screen = screen;
         let (tree, next, focus) = (draw.tree, draw.next_frame, draw.slide);
+        if canvas.is_some()
+            && let (Some(editor), Some(field)) = (&mut self.editor, tree.editor)
+        {
+            editor.reposition(env, field, panel.scale)?;
+        }
         let visible = self.visible;
         if let Some(display) = self.display_mut(slot) {
             if canvas.is_some() {

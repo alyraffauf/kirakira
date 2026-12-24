@@ -282,6 +282,7 @@ pub fn screen_id(h: &Home, sheets: &Sheets, pages: &Pages) -> ScreenId {
 pub struct Tree {
     pub screen: ScreenId,
     pub modal: Option<Rect>,
+    pub editor: Option<Rect>,
     pub nodes: Vec<Node>,
     pub pages: Option<(bool, bool)>,
     pub collection: Option<(usize, usize)>,

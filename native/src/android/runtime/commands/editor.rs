@@ -5,7 +5,7 @@ use crate::android::{runtime::Runtime, *};
 use crate::{
     input::Key,
     launcher::panels::{Body, Command, Field, ResultAction},
-    ui::{Hit, WHITE, Weight},
+    ui::{Hit, Rect, WHITE, Weight},
 };
 use jni::{
     JValue::{Bool, Float, Int},
@@ -15,6 +15,63 @@ pub struct Editor {
     view: Global<JObject<'static>>,
     serial: u64,
     pub(crate) index: usize,
+    bounds: (Rect, f32),
+}
+
+fn editor_layout<'a>(
+    env: &mut Env<'a>,
+    edit: &JObject,
+    r: Rect,
+    scale: f32,
+) -> Result<JObject<'a>> {
+    let params = new!(
+        env,
+        "android/widget/FrameLayout$LayoutParams",
+        "(II)V",
+        Int(r.w().round() as i32),
+        Int(r.h().round() as i32)
+    )?;
+    set_field!(env, &params, "gravity", "I", Int(0x33))?;
+    set_field!(env, &params, "leftMargin", "I", Int(r.l.round() as i32))?;
+    set_field!(env, &params, "topMargin", "I", Int(r.t.round() as i32))?;
+    let pad = (Field::PADDING * scale).round() as i32;
+    call!(
+        env,
+        edit,
+        "setPadding",
+        "(IIII)V",
+        Int(pad),
+        Int(0),
+        Int(pad),
+        Int(0)
+    )?;
+    call!(
+        env,
+        edit,
+        "setTextSize",
+        "(IF)V",
+        Int(0),
+        Float(Field::SIZE * scale)
+    )?;
+    Ok(params)
+}
+
+impl Editor {
+    pub(crate) fn reposition(&mut self, env: &mut Env, field: Rect, scale: f32) -> Result<()> {
+        let bounds = (field.scale(scale), scale);
+        if bounds != self.bounds {
+            let params = editor_layout(env, &self.view, bounds.0, scale)?;
+            call!(
+                env,
+                &*self.view,
+                "setLayoutParams",
+                "(Landroid/view/ViewGroup$LayoutParams;)V",
+                obj(&params)
+            )?;
+            self.bounds = bounds;
+        }
+        Ok(())
+    }
 }
 impl Runtime {
     pub fn stop_edit(&mut self, env: &mut Env) -> Result<()> {
@@ -148,42 +205,13 @@ impl Runtime {
             "(Landroid/widget/TextView$OnEditorActionListener;)V",
             obj(&edit)
         )?;
-        let params = new!(
-            env,
-            "android/widget/FrameLayout$LayoutParams",
-            "(II)V",
-            Int(r.w().round() as i32),
-            Int(r.h().round() as i32)
-        )?;
-        set_field!(env, &params, "gravity", "I", Int(0x33))?;
-        set_field!(env, &params, "leftMargin", "I", Int(r.l.round() as i32))?;
-        set_field!(env, &params, "topMargin", "I", Int(r.t.round() as i32))?;
         call!(env, &edit, "setSaveEnabled", "(Z)V", Bool(false))?;
         call!(env, &edit, "setImportantForAutofill", "(I)V", Int(2))?;
         // Keep the shared focus surface visible through the native editor.
         call!(env, &edit, "setBackgroundColor", "(I)V", Int(0))?;
         call!(env, &edit, "setTextColor", "(I)V", Int(WHITE as i32))?;
         call!(env, &edit, "setHintTextColor", "(I)V", Int(WHITE as i32))?;
-        let pad = (Field::PADDING * scale).round() as i32;
-        call!(
-            env,
-            &edit,
-            "setPadding",
-            "(IIII)V",
-            Int(pad),
-            Int(0),
-            Int(pad),
-            Int(0)
-        )?;
         call!(env, &edit, "setSingleLine", "(Z)V", Bool(!field.multiline))?;
-        call!(
-            env,
-            &edit,
-            "setTextSize",
-            "(IF)V",
-            Int(0),
-            Float(Field::SIZE * scale)
-        )?;
         let input = if field.secret {
             0x80081
         } else if field.multiline {
@@ -224,6 +252,7 @@ impl Runtime {
             "(I)V",
             Int(field.value.encode_utf16().count() as i32)
         )?;
+        let params = editor_layout(env, &edit, r, scale)?;
         call!(
             env,
             &parent,
@@ -248,6 +277,7 @@ impl Runtime {
             view: env.new_global_ref(edit)?,
             index,
             serial: self.sheets.serial,
+            bounds: (r, scale),
         });
         self.redraw(env)
     }
