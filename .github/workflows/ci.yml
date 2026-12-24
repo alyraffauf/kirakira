@@ -84,7 +84,9 @@ jobs:
           retention-days: 14
       - name: Build and verify preview APK
         if: env.SIGN_MAIN != 'true'
-        run: ./build.sh
+        run: |
+          ./build.sh
+          python3 .github/release.py --check-apks build/kirakira.apk build/kirakira-arm64-v8a.apk
       - name: Build and verify Android test client
         if: env.SIGN_MAIN != 'true'
         run: ./tests/device/run.sh --build-only
@@ -101,7 +103,9 @@ jobs:
           retention-days: 14
       - name: Build unsigned APK
         if: *sign-main
-        run: ./build.sh --unsigned
+        run: |
+          ./build.sh --unsigned
+          python3 .github/release.py --check-apks build/kirakira-unsigned.apk build/kirakira-arm64-v8a-unsigned.apk
       - name: Stage aligned APK for signing
         if: *sign-main
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

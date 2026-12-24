@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 
 def check_apks(universal: Path, arm64: Path):
@@ -19,6 +19,15 @@ def check_apks(universal: Path, arm64: Path):
         shared.add("lib/arm64-v8a/libkirakira.so")
         if {s for s in slim.namelist() if not s.startswith("META-INF/")} != shared:
             sys.exit("Unexpected files in the ARM64 APK")
+        # Android loads these entries directly from the APK. zipalign
+        # skips compressed entries, and byte comparisons decompress them.
+        for apk in (full, slim):
+            if "resources.arsc" not in apk.namelist():
+                sys.exit(f"Missing resources.arsc in {apk.filename}")
+            for entry in apk.infolist():
+                if entry.filename in libs or entry.filename == "resources.arsc":
+                    if entry.compress_type != ZIP_STORED or not entry.file_size:
+                        sys.exit(f"{entry.filename} must be nonempty and uncompressed in {apk.filename}")
         for name in shared:
             if slim.read(name) != full.read(name):
                 sys.exit(f"ARM64 APK differs in {name}")
@@ -68,8 +77,11 @@ def notes(name: str, changelog: str) -> str:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--check-apks":
+        check_apks(Path(sys.argv[2]), Path(sys.argv[3]))
+        sys.exit(0)
     if len(sys.argv) not in (3, 4, 5):
-        sys.exit("Usage: release.py OLD.xml NEW.xml | OLD.apk NEW.apk TAG [ARM64.apk]")
+        sys.exit("Usage: release.py OLD.xml NEW.xml | OLD.apk NEW.apk TAG [ARM64.apk] | --check-apks FULL.apk ARM64.apk")
     previous = version(Path(sys.argv[1]))
     candidate = version(Path(sys.argv[2]))
     tag = sys.argv[3] if len(sys.argv) >= 4 else None
