@@ -68,15 +68,7 @@ impl Runtime {
         if slot != self.h.grid_slot()
             && let Hit::Page(dir) = hit
         {
-            let b = &mut self.h.b;
-            if b.tray_focused() {
-                b.step_tray(dir);
-            } else if b.items_count() != 0 {
-                b.go((b.cursor as i32 + dir).rem_euclid(b.items_count() as i32) as usize);
-            }
-            self.h.focus.tool = None;
-            self.h.focus.dock = None;
-            self.h.sound(Cue::Focus, dir);
+            self.h.step_artwork(dir);
             return self.changed(env);
         }
         let route = self.h.activate(hit, gesture, accessibility);

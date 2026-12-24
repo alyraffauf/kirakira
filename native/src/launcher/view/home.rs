@@ -316,13 +316,9 @@ fn draw_page(
             });
         }
         if interactive {
-            d.tile_node(
-                item,
-                Hit::Tile(i),
-                base,
-                active,
-                live,
-                Some(((i - start) / cols, i % cols)),
+            d.node(
+                Node::tile(item, Hit::Tile(i), base, active, live, b.moving())
+                    .cell((i - start) / cols, i % cols),
             );
         }
     }
@@ -337,6 +333,9 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
         && let Some(item) = b.highlighted()
     {
         hero::title_art(d, item);
+        if b.moving() {
+            d.tree.nodes.clear();
+        }
     }
     if seasonal_effects(h) {
         d.particles(Rect::new(0., rects[0].b, panel.w, panel.dock() - 2.), 18);
@@ -485,6 +484,9 @@ pub fn library_screen(d: &mut Draw, h: &mut Home, slot: usize) {
             d.animate();
         }
         artwork(d, h);
+        if h.b.moving() {
+            d.tree = Tree::default();
+        }
         if !d.show_focus {
             return;
         }

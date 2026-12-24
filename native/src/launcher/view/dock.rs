@@ -8,6 +8,7 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     let mid = dock.frame.x();
     let cy = dock.frame.y();
     if b.moving() {
+        d.tree.pages = (b.pages() > 1).then_some((true, true));
         let style = ButtonStyle::read(h);
         for (i, (key, label)) in [(Button::Cancel, "Cancel"), (Button::Confirm, "Place")]
             .into_iter()
@@ -90,7 +91,7 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
                 let visual = Rect::square(r.x(), face.y(), size);
                 let live = h.running.suspended.contains(&item.key);
                 d.tile(item, visual, focused, live);
-                d.tile_node(item, hit, r, focused, live, None);
+                d.node(Node::tile(item, hit, r, focused, live, false));
             }
             _ => unreachable!("not a dock item"),
         }

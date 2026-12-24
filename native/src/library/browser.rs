@@ -388,12 +388,6 @@ impl Browser {
     pub fn focus_tray(&mut self, index: Option<usize>) {
         self.quick = index.filter(|&i| i < self.tray.len());
     }
-    pub fn step_tray(&mut self, delta: i32) {
-        if let Some(i) = self.quick {
-            let n = self.tray.len().max(1) as i64;
-            self.focus_tray(Some((i as i64 + i64::from(delta)).rem_euclid(n) as usize));
-        }
-    }
     pub fn select_order(&mut self, prefs: &mut Prefs, order: Order) {
         self.order = order;
         prefs.set("sortOrder", order.key());
@@ -503,7 +497,6 @@ impl Browser {
             });
         }
         if (!self.items.is_empty() && !self.selected().is_some_and(Entry::is_setup))
-            || self.quick.is_some()
             || (!self.home() && self.tab != ALL)
         {
             return None;

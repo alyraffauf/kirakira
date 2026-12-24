@@ -635,15 +635,16 @@ impl Draw<'_> {
         }
         r
     }
-    pub fn tile_node(
-        &mut self,
+}
+impl Node {
+    pub(super) fn tile(
         item: &Entry,
         hit: Hit,
         rect: Rect,
         selected: bool,
         live: bool,
-        cell: Option<(usize, usize)>,
-    ) {
+        moving: bool,
+    ) -> Self {
         let prefix = if matches!(hit, Hit::Tray(_)) {
             "Tray, "
         } else {
@@ -653,9 +654,11 @@ impl Draw<'_> {
         let label = format!("{prefix}{active}{}", entry_label(item));
         let mut n = Node::new(hit, rect, label)
             .key(item.key.clone())
-            .selected(selected)
-            .preview();
-        n.cell = cell;
+            .selected(selected);
+        if moving {
+            return n;
+        }
+        n = n.preview();
         if !item.is_setup() {
             n = n.hold("Options");
         }
@@ -674,24 +677,20 @@ impl Draw<'_> {
                     "Game details"
                 });
         }
-        self.node(n);
+        n
     }
 }
 pub fn entry_label(item: &Entry) -> String {
-    if item.setting().is_some() || item.is_setup() {
-        return item.title.clone();
-    }
-    let kind = match &item.kind {
-        Kind::Game(g) => g.system.title.clone(),
-        Kind::App(_) => "app".to_string(),
-        _ => format!("folder, {}", item.count_label()),
+    let mut label = match &item.kind {
+        Kind::Game(g) => format!("{}, {}", item.title, g.system.title),
+        Kind::App(_) => format!("{}, app", item.title),
+        _ if item.folder() => format!("{}, folder, {}", item.title, item.count_label()),
+        _ => item.title.clone(),
     };
-    format!(
-        "{}, {}{}",
-        item.title,
-        kind,
-        if item.favorite { ", favorite" } else { "" }
-    )
+    if item.favorite {
+        label.push_str(", favorite");
+    }
+    label
 }
 
 #[cfg(test)]

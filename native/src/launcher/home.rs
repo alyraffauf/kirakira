@@ -455,7 +455,7 @@ impl Home {
         }
     }
     pub fn jump(&mut self, bucket: Option<u8>, delta: i32) {
-        if !self.grid_focus() {
+        if !self.grid_focus() || self.b.moving() {
             return;
         }
         let Some(jumps) = self.b.jumps() else {
@@ -644,11 +644,11 @@ impl Home {
             Key::Previous | Key::Next | Key::LeftTrigger | Key::RightTrigger => {
                 self.page(k.delta())
             }
+            _ if self.b.moving() => return None,
             Key::Details | Key::Options
                 if self.focus.dock.is_none()
                     && self.focus.status.is_none()
-                    && self.focus.tool.is_none()
-                    && !self.b.moving() =>
+                    && self.focus.tool.is_none() =>
             {
                 return Some(if k == Key::Details {
                     Route::Details
@@ -660,7 +660,7 @@ impl Home {
             Key::Swap => return Some(Route::Swap),
             Key::Controls => return Some(Route::Quick),
             Key::Apps => return self.dock_button(DockButton::Apps),
-            Key::Search if !self.b.moving() => {
+            Key::Search => {
                 self.clear_focus();
                 self.sound(Cue::Confirm, 0);
                 return Some(Route::Search);
@@ -675,16 +675,17 @@ impl Home {
             self.page(delta);
             return None;
         }
+        if self.b.moving()
+            && !(g == Gesture::Tap
+                && matches!(hit, Hit::Tile(_) | Hit::Action(0 | 1) | Hit::Page(_)))
+        {
+            return None;
+        }
         match hit {
-            Hit::Tool(0)
-                if g == Gesture::Extra(1)
-                    || self.b.home() && matches!(g, Gesture::Extra(0) | Gesture::Hold) =>
-            {
+            Hit::Tool(0) if g == Gesture::Extra(1) || self.b.home() && g == Gesture::Extra(0) => {
                 Some(Route::Quick)
             }
-            Hit::Tool(0) | Hit::Status(0) if matches!(g, Gesture::Extra(0) | Gesture::Hold) => {
-                Some(Route::Menu)
-            }
+            Hit::Tool(0) | Hit::Status(0) if g == Gesture::Extra(0) => Some(Route::Menu),
             Hit::Tool(i) => self.tool(i),
             Hit::Status(i) => self.status(i),
             Hit::Tile(i) | Hit::Tray(i) => {
@@ -755,6 +756,103 @@ mod tests {
     use super::*;
     use crate::testing::*;
     use Key::*;
+
+    #[test]
+    fn tray_focus_does_not_change_the_empty_grid_action() {
+        let mut h = home(false);
+        h.install(example(0, 0, 1), Default::default());
+        let app = h.b.app_keys()[0].clone();
+        h.b.set_pin(&mut h.prefs, shelf::TRAY, &app, true);
+        h.tab(browser::ALL);
+        h.hw.file_access = false;
+        for reading in [true, false] {
+            h.reading = reading;
+            h.b.focus_tray(Some(0));
+            assert!(h.b.tray_focused());
+            let t = tree(&mut h, 0);
+            let button = t.nodes.iter().find(|n| n.hit == Hit::Empty);
+            if reading {
+                assert!(button.is_none());
+                assert!(
+                    t.nodes
+                        .iter()
+                        .any(|n| n.label.starts_with("Scanning library"))
+                );
+            } else {
+                assert_eq!(button.unwrap().label, Empty::Access.label());
+                assert_eq!(
+                    h.activate(Hit::Empty, Gesture::Tap, false),
+                    Some(Route::Access)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn moving_only_exposes_placement_navigation_and_cancel() {
+        for dual in [true, false] {
+            let mut h = home(dual);
+            h.install(example(54, 1, 0), Default::default());
+            let game = h.b.games().next().unwrap().key.clone();
+            h.b.set_pin(&mut h.prefs, shelf::HOME, &game, true);
+            h.b.focus(&game);
+            h.b.begin_move();
+            h.b.go(0);
+            h.b.finish_move(true);
+            h.b.begin_move();
+            let order = h.b.items.clone();
+            let grid = h.grid_slot();
+            assert!(h.b.pages() > 1 && h.b.moving());
+            for key in [
+                Menu,
+                Apps,
+                Controls,
+                Swap,
+                Search,
+                Character('S'),
+                Details,
+                Options,
+            ] {
+                assert_eq!(h.key(key, false), None, "{key:?}");
+            }
+            for (hit, g) in [
+                (Hit::Artwork, Gesture::Tap),
+                (Hit::Artwork, Gesture::Hold),
+                (Hit::Status(status::QUICK), Gesture::Tap),
+                (Hit::Tile(1), Gesture::Extra(0)),
+                (Hit::Tile(1), Gesture::Extra(1)),
+                (Hit::Tile(1), Gesture::Hold),
+            ] {
+                assert_eq!(h.activate(hit, g, true), None);
+                assert!(h.b.moving());
+                assert_eq!(h.b.items, order);
+            }
+            if dual {
+                let upper = tree(&mut h, 0);
+                assert!(upper.pages.is_none());
+                assert!(
+                    !upper
+                        .nodes
+                        .iter()
+                        .any(|n| matches!(n.hit, Hit::Artwork | Hit::Status(_)))
+                );
+            }
+            let t = tree(&mut h, grid);
+            assert_eq!(t.pages, Some((true, true)));
+            assert!(
+                t.nodes
+                    .iter()
+                    .all(|n| matches!(n.hit, Hit::Action(0 | 1) | Hit::Tile(_))
+                        && n.extra.is_empty()
+                        && n.hold.is_none())
+            );
+            h.activate(Hit::Page(1), Gesture::Tap, true);
+            assert_eq!(h.b.page_index(), 1);
+            h.key(Cancel, false);
+            assert_eq!(h.b.items, order);
+            assert!(!h.b.moving());
+        }
+    }
     #[test]
     fn grid_size_cycles_without_opening_the_tile_underneath() {
         for dual in [false, true] {

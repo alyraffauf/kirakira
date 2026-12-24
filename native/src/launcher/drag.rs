@@ -8,17 +8,20 @@ const EDGE_WAIT: i64 = 450;
 
 impl Home {
     pub fn finish_artwork(&mut self, width: f32, velocity: Option<f32>) {
-        let tray = self.b.tray_focused();
-        let (row, i) = self.b.highlighted_row();
-        let count = row.len();
+        let count = self.b.highlighted_row().0.len();
         let step = self
             .focus
             .artwork
             .release(width, count, velocity, self.now, self.hw.motion);
-        if step == 0 || self.b.moving() || count < 2 {
+        self.step_artwork(step);
+    }
+    pub fn step_artwork(&mut self, step: i32) {
+        let (row, i) = self.b.highlighted_row();
+        if step == 0 || self.b.moving() || row.len() < 2 {
             return;
         }
-        let target = (i as i64 + i64::from(step)).rem_euclid(count as i64) as usize;
+        let target = (i as i64 + i64::from(step)).rem_euclid(row.len() as i64) as usize;
+        let tray = self.b.tray_focused();
         self.clear_focus();
         if tray {
             self.b.focus_tray(Some(target));
@@ -69,12 +72,23 @@ impl Home {
         })
     }
     fn drag_edge(&self, x: f32) -> i32 {
-        let w = self.panel().w;
-        let zone = (w * 0.09).min(150.);
+        let layout = self.layout();
+        let w = layout.panel.w;
+        let left = if layout.side() {
+            layout.panel.art_edge()
+        } else {
+            0.
+        };
+        // A full row bounds every shorter, centered row. Leave the middle
+        // of each outer tile available for dropping, even on dense grids.
+        let last = layout.grid.columns as usize - 1;
+        let first_x = layout.center(0, layout.capacity()).0;
+        let last_x = layout.center(last, layout.capacity()).0;
+        let zone = ((w - left) * 0.09).min(150.);
         let page = self.b.page_index();
-        if x < zone && page > 0 {
+        if x < (left + zone).min(first_x - layout.size * 0.25) && page > 0 {
             -1
-        } else if x > w - zone && page + 1 < self.b.pages() {
+        } else if x > (w - zone).max(last_x + layout.size * 0.25) && page + 1 < self.b.pages() {
             1
         } else {
             0
@@ -146,6 +160,51 @@ mod tests {
 
     fn point(h: &Home, i: usize) -> (f32, f32) {
         h.layout().center(i, h.b.items_count())
+    }
+
+    #[test]
+    fn upper_paging_transfers_focus_and_cannot_reorder_the_grid() {
+        use crate::launcher::interaction::status;
+        let mut h = home(true);
+        h.focus.status = Some(status::QUICK);
+        h.step_artwork(1);
+        assert_eq!(h.b.cursor, 1);
+        assert!(h.grid_focus());
+        h.b.begin_move();
+        h.step_artwork(1);
+        assert_eq!(h.b.cursor, 1);
+    }
+
+    #[test]
+    fn a_drag_turn_starts_at_the_grid_edge_and_never_at_a_tile_center() {
+        use crate::{testing::screen, ui::Density};
+        let mut h = home(false);
+        h.install(example(100, 1, 0), Default::default());
+        for (w, height) in [(640, 480), (1920, 1080), (2520, 1080), (1920, 720)] {
+            h.attach([screen(w, height); 2], false);
+            for density in Density::ALL {
+                for art in [false, true] {
+                    h.density = density;
+                    h.b.has_art = art;
+                    let layout = h.layout();
+                    h.b.resize(layout.grid);
+                    h.b.go(layout.capacity());
+                    h.b.begin_move();
+                    assert!(h.b.pages() >= 3);
+                    for i in 0..layout.capacity() {
+                        assert_eq!(h.drag_edge(point(&h, i).0), 0, "{w} {density:?} {i}");
+                    }
+                    let left = if layout.side() {
+                        h.panel().art_edge()
+                    } else {
+                        0.
+                    };
+                    assert_eq!(h.drag_edge(left + 1.), -1);
+                    assert_eq!(h.drag_edge(h.panel().w - 1.), 1);
+                    h.b.finish_move(false);
+                }
+            }
+        }
     }
 
     #[test]

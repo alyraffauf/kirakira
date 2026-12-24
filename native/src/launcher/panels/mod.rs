@@ -443,7 +443,8 @@ impl Sheets {
         let sheet = match route {
             Route::Quick => quick::sheet(h, quick::Source::Home),
             Route::Search => search::sheet(h),
-            Route::Organize if h.b.moving() || h.focus.tool.is_some() => return None,
+            Route::Organize | Route::Details if h.b.moving() => return None,
+            Route::Organize if h.focus.tool.is_some() => return None,
             Route::Organize | Route::Details => {
                 let Some(e) = h.b.highlighted() else {
                     return Some(Route::Menu);
