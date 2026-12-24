@@ -120,13 +120,10 @@ impl Runtime {
         if !self.h.book.plan(manual, now, &fingerprint).library {
             return Ok(());
         }
-        let ticket = Cancel::default();
-        self.online.syncing = Some((ticket.clone(), manual));
-        self.h.info.achievement_status = "Syncing RetroAchievements…".into();
         let library = Library::snapshot(&self.h.b);
         let (main, id, context) = (self.main.clone(), self.id, self.context.clone());
         let (version, root) = (self.h.version.clone(), self.h.storage.private.clone());
-        self.online.network(env)?.post(env, move |env| {
+        let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let book = (|| -> net::Result<Book> {
                 Ok(Book {
                     sets: saved(env, &context, "sets")?,
@@ -223,7 +220,10 @@ impl Runtime {
                     rt.continue_sync(env)
                 })
             })
-        })
+        })?;
+        self.online.syncing = Some((ticket, manual));
+        self.h.info.achievement_status = "Syncing RetroAchievements…".into();
+        Ok(())
     }
     fn continue_sync(&mut self, env: &mut Env) -> Result<()> {
         if let Some(manual) = self.online.sync_again.take() {
@@ -244,7 +244,10 @@ impl Runtime {
             &mut self.h,
             Sheet::info("Achievements", "Loading achievements…"),
         );
-        self.fetch_badges(env, key, game, Some(self.sheets.serial))?;
+        if let Err(error) = self.fetch_badges(env, key, game, Some(self.sheets.serial)) {
+            self.sheets.pop();
+            return Err(error);
+        }
         self.changed(env)
     }
     pub fn refresh_companion_score(&mut self, env: &mut Env, clock: i64) -> Result<()> {
@@ -312,18 +315,9 @@ impl Runtime {
     ) -> Result<()> {
         let key = key.to_owned();
         let user = self.h.info.account.clone();
-        // Give the requested title priority over a library refresh. Both
-        // writers own the same saved score, so never publish them concurrently.
-        if self.online.syncing.is_some() {
-            self.h.info.achievement_status =
-                format!("RetroAchievements  ·  {}", self.h.info.account);
-        }
-        self.online.prioritize_badges();
-        let ticket = Cancel::default();
-        self.online.badges = Some(ticket.clone());
         let (main, id, ctx) = (self.main.clone(), self.id, self.context.clone());
         let (version, root) = (self.h.version.clone(), self.h.storage.private.clone());
-        self.online.network(env)?.post(env, move |env| {
+        let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let result = account(env, &ctx).and_then(|profile| {
                 if !profile.user.eq_ignore_ascii_case(&user) {
                     return Err(Error::Credentials);
@@ -376,6 +370,15 @@ impl Runtime {
                     rt.continue_sync(env)
                 })
             })
-        })
+        })?;
+        // Give the requested title priority over a library refresh. Both
+        // writers own the same saved score, so never publish them concurrently.
+        if self.online.syncing.is_some() {
+            self.h.info.achievement_status =
+                format!("RetroAchievements  ·  {}", self.h.info.account);
+        }
+        self.online.prioritize_badges();
+        self.online.badges = Some(ticket);
+        Ok(())
     }
 }

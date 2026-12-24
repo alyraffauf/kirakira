@@ -86,12 +86,8 @@ impl Runtime {
             return self.message(env, "Already checking an account.");
         }
         let a = login.account();
-        let ticket = Cancel::default();
-        self.online.checking = Some((a, ticket.clone()));
-        self.sheets.clear();
-        self.checking_status(a, format!("Checking {}…", a.name()));
         let (main, id, version) = (self.main.clone(), self.id, self.h.version.clone());
-        self.online.network(env)?.post(env, move |env| {
+        let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let result = login
                 .verify(&mut Http::new(env, &version, ticket.clone()))
                 .and_then(|_| ticket.check())
@@ -136,6 +132,9 @@ impl Runtime {
                 })
             })
         })?;
+        self.online.checking = Some((a, ticket));
+        self.sheets.clear();
+        self.checking_status(a, format!("Checking {}…", a.name()));
         self.changed(env)
     }
     pub fn disconnect(&mut self, env: &mut Env, a: Account) -> Result<()> {

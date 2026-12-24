@@ -21,18 +21,20 @@ pub struct Online {
     downloads: downloads::Downloads,
     network: Option<jobs::Queue>,
 }
+// Runs on the UI thread. A queue rejection leaves no active request or
+// progress UI behind. Main-thread callbacks run after the caller returns.
+fn request(
+    queue: &jobs::Queue,
+    env: &mut Env,
+    work: impl FnOnce(&mut Env, Cancel) -> Result<()> + Send + 'static,
+) -> Result<Cancel> {
+    let token = Cancel::default();
+    let worker = token.clone();
+    queue.post(env, move |env| work(env, worker))?;
+    Ok(token)
+}
+
 impl Online {
-    fn begin_update(&mut self) -> Option<Cancel> {
-        if self.update.is_some() {
-            return None;
-        }
-        let token = Cancel::default();
-        self.update = Some(token.clone());
-        Some(token)
-    }
-    fn finish_update(&mut self, token: &Cancel) -> bool {
-        self.update.take_if(|c| c.same(token)).is_some()
-    }
     fn network(&mut self, env: &mut Env) -> Result<jobs::Queue> {
         if self.network.is_none() {
             self.network = Some(jobs::Queue::worker(env, 2)?);
@@ -71,19 +73,18 @@ fn release_sheet(current: &str, release: update::Release) -> Sheet {
 }
 impl Runtime {
     pub fn check_updates(&mut self, env: &mut Env) -> Result<()> {
-        let Some(ticket) = self.online.begin_update() else {
+        if self.online.update.is_some() {
             return self.message(env, "Checking for updates…");
-        };
-        self.h.info.update = "Checking for updates…".into();
+        }
         let (main, id, version) = (self.main.clone(), self.id, self.h.version.clone());
-        self.online.network(env)?.post(env, move |env| {
+        let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let result = update::check(&mut Http::new(env, &version, ticket.clone()), &version);
             if ticket.cancelled() {
                 return Ok(());
             }
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if !rt.online.finish_update(&ticket) {
+                    if rt.online.update.take_if(|t| t.same(&ticket)).is_none() {
                         return Ok(());
                     }
                     rt.h.info.update = result.message;
@@ -99,6 +100,8 @@ impl Runtime {
                 })
             })
         })?;
+        self.online.update = Some(ticket);
+        self.h.info.update = "Checking for updates…".into();
         self.changed(env)
     }
     pub fn open_release(&mut self, env: &mut Env, url: &str) -> Result<()> {

@@ -263,8 +263,6 @@ impl Runtime {
             let Some(e) = self.h.b.entry(key).filter(|e| e.rom().is_some()) else {
                 return self.message(env, "Select a game to download artwork.");
             };
-            self.message(env, &format!("Downloading artwork for {}…", e.title))?;
-            self.sheets.clear();
             vec![e.clone()]
         } else {
             self.h
@@ -285,21 +283,15 @@ impl Runtime {
             self.message(env, msg)?;
             return self.changed(env);
         }
-        let ticket = Cancel::default();
+        let title = manual.then(|| items[0].title.clone());
         let state = &mut self.online.downloads;
         if state.queue.is_none() {
             state.queue = Some(jobs::Queue::worker(env, 1)?);
         }
-        if manual {
-            state.singles.push(ticket.clone());
-        } else {
-            self.h.info.scraping = true;
-            self.h.info.scrape_status = format!("Checking 0 / {total}…");
-            state.batch = Some(ticket.clone());
-        }
         let (id, main, context) = (self.id, self.main.clone(), self.context.clone());
         let (root, version) = (self.h.storage.private.clone(), self.h.version.clone());
-        state.queue.as_ref().unwrap().post(env, move |env| {
+        let queue = state.queue.as_ref().unwrap();
+        let ticket = request(queue, env, move |env, ticket| {
             let mut accounts = credentials(env, &context);
             let mut summary = Summary::default();
             if accounts.empty() && accounts.warning.is_none() {
@@ -368,6 +360,15 @@ impl Runtime {
                 })
             })
         })?;
+        if let Some(title) = title {
+            state.singles.push(ticket);
+            self.sheets.clear();
+            self.message(env, &format!("Downloading artwork for {title}…"))?;
+        } else {
+            state.batch = Some(ticket);
+            self.h.info.scraping = true;
+            self.h.info.scrape_status = format!("Checking 0 / {total}…");
+        }
         self.changed(env)
     }
 }
