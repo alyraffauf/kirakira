@@ -560,7 +560,9 @@ impl<'a> Draw<'a> {
             self.translate(x, 0.);
             paint(self, i);
             self.restore();
-            if i != current {
+            // The paint transform does not move virtual controls. A tap
+            // that starts mid-turn must not activate the destination page.
+            if i != current || !swipe.settled() {
                 self.tree.nodes.truncate(nodes);
             }
         }

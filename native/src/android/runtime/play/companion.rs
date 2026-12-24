@@ -10,7 +10,7 @@ use crate::{
         },
         panels::{self, Command, Sheet},
     },
-    library::{browser, entry::Entry},
+    library::entry::Entry,
     players::intent::{Extra, Intent},
     sessions::{self, Destination},
     ui::{Gesture, Hit},
@@ -122,13 +122,8 @@ impl Runtime {
             if !self.h.b.bind_companion(&home.h.b, key) {
                 return Ok(false);
             }
-            if self.h.b.has_achievements(key)
-                && let Some(id) = home.h.book.id(key)
-                && let Some(score) = home.h.book.score(key)
-            {
-                self.h.book.sets.set(key.as_str(), id);
-                score.update(id, &mut self.h.book.sets, &mut self.h.book.earned);
-            }
+            self.h.info.account.clone_from(&home.h.info.account);
+            self.h.book = home.h.book.for_game(key);
             self.h.installed.clone_from(&home.h.installed);
             self.h.reading = false;
             self.h.info.access = home.h.info.access;
@@ -149,7 +144,7 @@ impl Runtime {
             Ok(true)
         })
     }
-    fn post_home(
+    pub(in crate::android::runtime) fn post_home(
         &self,
         env: &mut Env,
         run: impl FnOnce(&mut Env, &mut Runtime) -> Result<()> + Send + 'static,
@@ -178,9 +173,13 @@ impl Runtime {
             hardware::set_window(env, &self.activity, c.light.window(self.active))?;
         }
         self.h.hw.brightness = c.light.percent();
+        let refresh = c.score_due(clock, self.sheets.open());
         if clock - c.last_flushed >= 30_000 {
             c.last_flushed = clock;
             self.flush_play(env, false)?;
+        }
+        if refresh && self.visible {
+            self.refresh_companion_score(env, clock)?;
         }
         Ok(())
     }
@@ -322,20 +321,7 @@ impl Runtime {
         } else {
             string(env, raw)?
         };
-        if let Some(e) = self.h.b.entry(&key) {
-            if e.folder() {
-                self.h.tab(&key);
-            } else {
-                self.h.tab(if e.app().is_some() {
-                    browser::APPS
-                } else {
-                    browser::ALL
-                });
-                self.h.b.focus(&key);
-            }
-        } else {
-            self.h.tab(crate::library::shelf::HOME);
-        }
+        self.h.select_shortcut(&key);
         Ok(())
     }
     fn shortcut(&mut self, env: &mut Env, key: String) -> Result<()> {

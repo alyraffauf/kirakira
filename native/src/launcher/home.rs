@@ -528,6 +528,22 @@ impl Home {
         self.sound(Cue::Back, 0);
         None
     }
+    pub fn select_shortcut(&mut self, key: &str) {
+        let Some(e) = self.b.entry(key) else {
+            return self.tab(shelf::HOME);
+        };
+        if e.folder() {
+            return self.tab(key);
+        }
+        self.tab(if e.setting().is_some() {
+            shelf::SETTINGS
+        } else if e.app().is_some() {
+            browser::APPS
+        } else {
+            browser::ALL
+        });
+        self.b.focus(key);
+    }
     pub fn open_folder(&mut self, key: &str) {
         self.sound(Cue::Folder, 0);
         self.tab(key);
@@ -756,6 +772,27 @@ mod tests {
     use super::*;
     use crate::testing::*;
     use Key::*;
+
+    #[test]
+    fn companion_shortcuts_return_to_the_right_collection() {
+        let mut h = home(true);
+        let app = h.b.app_keys()[0].clone();
+        let game = h.b.games().next().unwrap().key.clone();
+        let setting = crate::library::entry::Setting::Appearance.key();
+        for (key, tab) in [
+            (app.as_str(), browser::APPS),
+            (&game, browser::ALL),
+            (setting, shelf::SETTINGS),
+        ] {
+            h.select_shortcut(key);
+            assert_eq!(h.b.tab, tab);
+            assert_eq!(h.b.selected().unwrap().key, key);
+        }
+        h.select_shortcut(shelf::HOME);
+        assert!(h.b.home());
+        h.select_shortcut(shelf::SETTINGS);
+        assert_eq!(h.b.tab, shelf::SETTINGS);
+    }
 
     #[test]
     fn tray_focus_does_not_change_the_empty_grid_action() {

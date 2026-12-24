@@ -55,10 +55,16 @@ pub struct Companion {
     pub info_scroll: f32,
     pub info_max: f32,
     pub last_flushed: i64,
+    pub last_score: i64,
 }
 impl Companion {
     pub fn elapsed(&self, now: i64) -> i64 {
         now.saturating_sub(self.start).max(0)
+    }
+    pub fn score_due(&self, now: i64, modal: bool) -> bool {
+        !self.blank
+            && !self.reading(modal)
+            && now.saturating_sub(self.start.max(self.last_score)) >= 60_000
     }
     pub fn drawer_pages(&self, h: &Home) -> usize {
         let count = h.b.app_keys().len();
@@ -106,6 +112,9 @@ impl Companion {
             self.blank = false;
             return Action::None;
         }
+        if self.drawer.pull != 0. {
+            return Action::None;
+        }
         match hit {
             Hit::Companion(HOME) => {
                 return if gesture == Gesture::Hold {
@@ -117,7 +126,11 @@ impl Companion {
             Hit::Companion(APPS) => self.show_drawer(),
             Hit::Companion(QUICK) => return Action::Quick(quick::Source::Companion),
             Hit::Companion(BRIGHTNESS) => return Action::Quick(quick::Source::Brightness),
-            Hit::Companion(BADGES) => return Action::Badges,
+            Hit::Companion(BADGES)
+                if self.overlay == Overlay::Playing && h.book.id(&self.key).is_some() =>
+            {
+                return Action::Badges;
+            }
             Hit::Companion(INFO) | Hit::Tab(0) | Hit::Tab(1) => {
                 let manual = h.b.entry(&self.key).is_some_and(|e| e.art.manual.is_some());
                 self.info_scroll = 0.;
@@ -143,6 +156,14 @@ impl Companion {
             }
             Hit::Tray(i) | Hit::App(i) => {
                 let key = if matches!(hit, Hit::App(_)) {
+                    let layout =
+                        super::layout::Layout::apps(h.panel(), h.density, h.b.app_keys().len());
+                    if self.overlay != Overlay::Drawer
+                        || !self.drawer.swipe.settled()
+                        || i / layout.capacity() != self.drawer.page
+                    {
+                        return Action::None;
+                    }
                     h.b.app_keys().get(i)
                 } else {
                     h.b.key_at(i, true)

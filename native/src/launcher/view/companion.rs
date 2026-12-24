@@ -227,7 +227,12 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
     };
     d.glyph("timer-duotone", x + 22., y, 46., p.accent);
     d.fit(&time, x + 58., y + 13., 38., 350., p.ink, Align::Left);
-    let mut summary = format!("Playing {}, elapsed {time}", tiles::entry_label(e));
+    let summary = format!("Playing {}, elapsed {time}", tiles::entry_label(e));
+    d.node(
+        Node::new(Hit::None, area.inset(24.), summary)
+            .role(Role::Text)
+            .key("playing"),
+    );
     if let Some(score) = score {
         let start = x + 117. + d.width(&time, 38.);
         d.glyph("trophy-fill", start, y, 47., p.star_gold);
@@ -253,16 +258,15 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
                 p.star_gold,
             );
         }
-        summary.push_str(&format!(
-            ", Achievements, {} of {} earned",
-            score.earned, score.total
-        ));
+        d.node(
+            Node::new(
+                Hit::Companion(BADGES),
+                Rect::new(start - 42., y - 51., bar.r + 18., y + 51.).intersection(area),
+                format!("Achievements, {} of {} earned", score.earned, score.total),
+            )
+            .key(&e.key),
+        );
     }
-    d.node(
-        Node::new(Hit::None, area.inset(24.), summary)
-            .role(Role::Text)
-            .key("playing"),
-    );
     d.after((1000 - elapsed % 1000) as u32);
     header(d, h);
     tray(d, h, e, true);
@@ -482,24 +486,20 @@ pub fn draw(d: &mut Draw, h: &Home, c: &mut Companion, modal: bool) {
         playing(d, h, c, e);
     }
     if c.overlay == Overlay::Drawer || pulling {
-        let mut behind = None;
         if pulling {
             let offset = if c.overlay == Overlay::Playing {
                 d.panel.h + c.drawer.pull
             } else {
                 c.drawer.pull
             };
-            behind = Some(std::mem::take(&mut d.tree));
             d.local(0., offset, 1.);
             d.background(h, false);
         }
         subheader(d, h, e, Overlay::Drawer);
         drawer(d, h, c, e);
-        if let Some(tree) = behind {
+        if pulling {
             d.restore();
-            if c.overlay == Overlay::Playing {
-                d.tree = tree;
-            }
+            d.tree = Tree::default();
         }
     } else if c.overlay != Overlay::Playing {
         subheader(d, h, e, c.overlay);
@@ -550,24 +550,78 @@ mod tests {
         assert_eq!(c.drawer.finish_pull(panel.h, Some(-1300.)), Some(true));
         c.hit(&mut h, Hit::Companion(APPS), Gesture::Tap);
         c.drawer.swipe.drag(panel.w, -0.6 * panel.w);
-        let preview = frame(&h, &mut c);
-        assert_eq!(
-            preview
+        let app = |h: &Home, c: &mut Companion| {
+            frame(h, c)
                 .nodes
-                .iter()
-                .filter(|n| matches!(n.hit, Hit::App(_)))
-                .count(),
-            Layout::apps(panel, h.density, h.b.app_keys().len()).capacity()
-        );
+                .into_iter()
+                .find(|n| matches!(n.hit, Hit::App(_)))
+        };
+        assert!(app(&h, &mut c).is_none());
         c.drawer
-            .finish_swipe(c.drawer_pages(&h), panel.w, Some(0.), h.now, false);
+            .finish_swipe(c.drawer_pages(&h), panel.w, Some(0.), h.now, true);
         assert_eq!(c.drawer.page, 1);
-        c.drawer.slide(true, 200., panel.h * 0.6, panel.h);
-        assert!(
-            frame(&h, &mut c).nodes.iter().any(|n| n.hit
-                == Hit::App(Layout::apps(panel, h.density, h.b.app_keys().len()).capacity()))
+        let capacity = Layout::apps(panel, h.density, h.b.app_keys().len()).capacity();
+        for _ in 0..4 {
+            h.now += 16;
+            assert!(app(&h, &mut c).is_none());
+            assert_eq!(
+                c.hit(&mut h, Hit::App(capacity), Gesture::Tap),
+                Action::None
+            );
+        }
+        h.now += 500;
+        let target = app(&h, &mut c).unwrap();
+        assert_eq!(target.hit, Hit::App(capacity));
+        assert_eq!(
+            c.hit(&mut h, target.hit, Gesture::Tap),
+            Action::Shortcut(target.key)
         );
+        c.drawer.slide(true, 200., panel.h * 0.6, panel.h);
+        assert!(app(&h, &mut c).is_none());
         assert_eq!(c.drawer.finish_pull(panel.h, Some(0.)), Some(false));
+    }
+
+    #[test]
+    fn score_checks_run_only_for_visible_progress_once_a_minute() {
+        let mut c = Companion {
+            start: 10_000,
+            ..Default::default()
+        };
+        assert!(!c.score_due(69_999, false));
+        assert!(c.score_due(70_000, false));
+        c.last_score = 70_001;
+        assert!(!c.score_due(130_000, false));
+        assert!(!c.score_due(130_001, true));
+        c.blank = true;
+        assert!(!c.score_due(130_001, false));
+        c.blank = false;
+        c.overlay = Overlay::Drawer;
+        assert!(!c.score_due(130_001, false));
+        c.close();
+        assert!(c.score_due(130_001, false));
+    }
+    #[test]
+    fn only_a_matched_title_exposes_the_trophy_and_its_progress() {
+        let mut h = home(true);
+        let key = h.b.games().next().unwrap().key.clone();
+        let mut c = Companion {
+            key: key.clone(),
+            ..Default::default()
+        };
+        let frame = |h: &Home, c: &mut Companion| {
+            render(h.panel(), h.palette(), h.now, |d| draw(d, h, c, false))
+        };
+        let trophy = Hit::Companion(BADGES);
+        assert!(!frame(&h, &mut c).nodes.iter().any(|n| n.hit == trophy));
+        h.info.account = "Player".into();
+        h.book.sets.set(key, 42);
+        h.book.sets.set("total/42", 10);
+        h.book.earned.set("game/42", 3);
+        let tree = frame(&h, &mut c);
+        let n = tree.nodes.iter().find(|n| n.hit == trophy).unwrap();
+        assert!(n.label.contains("3 of 10"));
+        assert_eq!(tree.hit(n.rect.l + 42., n.rect.y()), trophy);
+        assert_eq!(c.hit(&mut h, n.hit, Gesture::Tap), Action::Badges);
     }
 
     #[test]

@@ -210,17 +210,78 @@ impl Runtime {
         else {
             return self.message(env, "No matched achievements for this title.");
         };
-        let title = self
-            .h
-            .b
-            .entry(key)
-            .map(|e| e.title.clone())
-            .unwrap_or_else(|| "Achievements".into());
         self.sheets.push(
             &mut self.h,
             Sheet::info("Achievements", "Loading achievements…"),
         );
-        let serial = self.sheets.serial;
+        self.fetch_badges(env, key, game, Some(self.sheets.serial))?;
+        self.changed(env)
+    }
+    pub fn refresh_companion_score(&mut self, env: &mut Env, clock: i64) -> Result<()> {
+        let Some(c) = self.companion.as_mut() else {
+            return Ok(());
+        };
+        if self.online.badges.is_some()
+            || self.h.info.account.is_empty()
+            || self.h.hw.network.access != crate::device::Access::Online
+        {
+            return Ok(());
+        }
+        let Some(game) = self.h.book.id(&c.key) else {
+            return Ok(());
+        };
+        c.last_score = clock;
+        let key = c.key.clone();
+        self.fetch_badges(env, &key, game, None)
+    }
+    fn publish_score(
+        &mut self,
+        env: &mut Env,
+        game: i32,
+        score: achievements::progress::Score,
+    ) -> Result<()> {
+        let Some(c) = &mut self.companion else {
+            return self.save_score(env, game, &score);
+        };
+        let b = &mut self.h.book;
+        score.update(game, &mut b.sets, &mut b.earned);
+        c.last_score = now(env)?;
+        let key = c.key.clone();
+        let user = self.h.info.account.clone();
+        // The companion holds a single game. Only the matching launcher
+        // has the full account total, and a library refresh owns its writes.
+        self.post_home(env, move |env, home| {
+            if home.h.info.account == user
+                && home.h.book.id(&key) == Some(game)
+                && home.online.syncing.is_none()
+                && home.online.badges.is_none()
+            {
+                home.save_score(env, game, &score)?;
+                home.update_score();
+            }
+            Ok(())
+        })
+    }
+    fn save_score(
+        &mut self,
+        env: &mut Env,
+        game: i32,
+        score: &achievements::progress::Score,
+    ) -> Result<()> {
+        let b = &mut self.h.book;
+        score.update(game, &mut b.sets, &mut b.earned);
+        system::write(env, &self.context, "earned", &mut b.earned)?;
+        system::write(env, &self.context, "sets", &mut b.sets)
+    }
+    fn fetch_badges(
+        &mut self,
+        env: &mut Env,
+        key: &str,
+        game: i32,
+        serial: Option<u64>,
+    ) -> Result<()> {
+        let key = key.to_owned();
+        let user = self.h.info.account.clone();
         // Give the requested title priority over a library refresh. Both
         // writers own the same saved score, so never publish them concurrently.
         self.online.prioritize_badges();
@@ -230,6 +291,9 @@ impl Runtime {
         let (version, root) = (self.h.version.clone(), self.h.storage.private.clone());
         self.online.network(env)?.post(env, move |env| {
             let result = account(env, &ctx).and_then(|profile| {
+                if !profile.user.eq_ignore_ascii_case(&user) {
+                    return Err(Error::Credentials);
+                }
                 cache::badges(
                     &mut Http::new(env, &version, ticket.clone()),
                     &profile,
@@ -250,10 +314,7 @@ impl Runtime {
                     let text = match result {
                         Ok(data) => {
                             if !data.offline {
-                                let b = &mut rt.h.book;
-                                data.score.update(game, &mut b.sets, &mut b.earned);
-                                system::write(env, &rt.context, "earned", &mut b.earned)?;
-                                system::write(env, &rt.context, "sets", &mut b.sets)?;
+                                rt.publish_score(env, game, data.score)?;
                             }
                             if data.text.trim().is_empty() {
                                 "No achievements listed for this game.".into()
@@ -263,7 +324,12 @@ impl Runtime {
                         }
                         Err(e) => achievements::failure(e).into(),
                     };
-                    if rt.sheets.serial == serial {
+                    if serial == Some(rt.sheets.serial) {
+                        let title =
+                            rt.h.b
+                                .entry(&key)
+                                .map_or("Game", |e| e.title.as_str())
+                                .to_owned();
                         rt.sheets.replace(
                             &mut rt.h,
                             Sheet::article(
@@ -276,7 +342,6 @@ impl Runtime {
                     rt.continue_sync(env)
                 })
             })
-        })?;
-        self.changed(env)
+        })
     }
 }

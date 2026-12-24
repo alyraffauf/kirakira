@@ -37,6 +37,15 @@ impl Book {
     pub fn score(&self, key: &str) -> Option<Score> {
         Some(Score::saved(self.id(key)?, &self.sets, &self.earned))
     }
+    /// The companion displays one game and never owns the account totals.
+    pub fn for_game(&self, key: &str) -> Self {
+        let mut book = Self::default();
+        if let Some(id) = self.id(key) {
+            book.sets.set(key, id);
+            Score::saved(id, &self.sets, &self.earned).update(id, &mut book.sets, &mut book.earned);
+        }
+        book
+    }
     pub fn plan(&self, manual: bool, now: i64, fingerprint: &str) -> Plan {
         let prior = self.earned.number("time");
         let time = |p: &Prefs, k: &str| if p.has(k) { p.number(k) } else { prior };
@@ -235,6 +244,33 @@ pub fn failure(e: Error) -> &'static str {
 mod tests {
     use super::*;
     use crate::services::net::Request;
+    #[test]
+    fn a_companion_update_keeps_other_games_in_the_account_total() {
+        let mut owner = Book::default();
+        for (i, key) in [(1, "one"), (2, "two")] {
+            owner.sets.set(key, i);
+            Score {
+                earned: 3,
+                total: 9,
+                ..Default::default()
+            }
+            .update(i, &mut owner.sets, &mut owner.earned);
+        }
+        let mut lower = owner.for_game("one");
+        assert!(lower.score("two").is_none());
+        assert_eq!(owner.score("one"), lower.score("one"));
+        let score = Score {
+            earned: 4,
+            total: 9,
+            ..Default::default()
+        };
+        score.update(1, &mut lower.sets, &mut lower.earned);
+        assert_eq!(owner.count(), Some(6));
+        score.update(1, &mut owner.sets, &mut owner.earned);
+        assert_eq!(owner.count(), Some(7));
+        assert_eq!(owner.score("one"), lower.score("one"));
+    }
+
     #[test]
     fn automatic_sync_only_rechecks_when_stale_or_changed() {
         let mut b = Book::default();

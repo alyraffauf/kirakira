@@ -178,6 +178,9 @@ pub struct Swipe {
     released: i64,
 }
 impl Swipe {
+    pub fn settled(&self) -> bool {
+        self.pager.offset == 0. && self.pager.crossed == 0 && self.pager.duration == 0
+    }
     pub fn drag(&mut self, width: f32, distance: f32) {
         if self.pager.duration != 0 {
             self.pager.grab(width);
