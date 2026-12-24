@@ -42,7 +42,7 @@ enum Picked {
     Exported,
 }
 enum Updated {
-    GameArt,
+    GameArt(String, [Option<PathBuf>; 2]),
     Wallpapers([Option<PathBuf>; 2]),
     Music(String),
 }
@@ -90,10 +90,11 @@ impl Edit {
         Ok(Picked::Media(changes, update))
     }
     fn art_update(art: &Custom, prefs: &Prefs, private: &Path) -> Updated {
-        if matches!(art, Custom::Wallpaper { .. }) {
-            Updated::Wallpapers(media::wallpapers(prefs, private))
-        } else {
-            Updated::GameArt
+        match art {
+            Custom::Wallpaper { .. } => Updated::Wallpapers(media::wallpapers(prefs, private)),
+            Custom::Cover(key) | Custom::Hero(key) => {
+                Updated::GameArt(key.clone(), media::game_art(key, prefs, private))
+            }
         }
     }
 }
@@ -285,9 +286,29 @@ impl Runtime {
                         self.h.wallpapers = paths;
                         self.images.clear();
                     }
-                    Updated::GameArt => {
-                        self.images.clear();
-                        self.scan(env)?;
+                    Updated::GameArt(key, [cover, hero]) => {
+                        // A pending scan or package refresh holds the old media paths.
+                        if self.h.reading {
+                            self.scan(env)?;
+                        } else {
+                            self.scan_generation += 1;
+                        }
+                        if let Some(e) = self.h.b.entry_mut(&key) {
+                            for (picture, path) in
+                                [(&mut e.art.cover, cover), (&mut e.art.hero, hero)]
+                            {
+                                if picture.path == path {
+                                    continue;
+                                }
+                                if let Some(old) =
+                                    picture.replace_custom(&self.h.storage.private, path)
+                                {
+                                    self.images.forget(&old);
+                                }
+                            }
+                            self.h.b.art_changed(&key);
+                            self.h.refresh_layout();
+                        }
                     }
                 }
             }

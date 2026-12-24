@@ -119,11 +119,7 @@ impl Changes {
 // A custom image may have arrived during the request. Keep it visible and
 // update the fallback if the download replaced the previous file format.
 fn download_target<'a>(picture: &'a mut Picture, private: &Path) -> &'a mut Option<PathBuf> {
-    if picture
-        .path
-        .as_ref()
-        .is_some_and(|p| p.starts_with(private.join("custom-art")))
-    {
+    if picture.custom(private) {
         &mut picture.fallback
     } else {
         &mut picture.path

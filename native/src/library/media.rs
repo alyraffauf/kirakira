@@ -105,15 +105,16 @@ pub fn wallpapers(prefs: &Prefs, private: &Path) -> [Option<PathBuf>; 2] {
     std::array::from_fn(|i| Custom::Wallpaper { upper: i == 1 }.resolve(prefs, private))
 }
 
+pub fn game_art(key: &str, prefs: &Prefs, private: &Path) -> [Option<PathBuf>; 2] {
+    [Custom::Cover(key.into()), Custom::Hero(key.into())].map(|art| art.resolve(prefs, private))
+}
 pub fn apply_custom(entry: &mut Entry, prefs: &Prefs, private: &Path) {
     if entry.folder() {
         return;
     }
-    let art = &mut entry.art;
-    art.cover
-        .override_with(Custom::Cover(entry.key.clone()).resolve(prefs, private));
-    art.hero
-        .override_with(Custom::Hero(entry.key.clone()).resolve(prefs, private));
+    let [cover, hero] = game_art(&entry.key, prefs, private);
+    entry.art.cover.override_with(cover);
+    entry.art.hero.override_with(hero);
 }
 pub fn prune_custom(prefs: &Prefs, private: &Path) -> usize {
     let base = private.join("custom-art");
@@ -441,6 +442,28 @@ mod tests {
         let mut matches = Vec::new();
         images(root.path(), 3, 2, |name, _| matches.push(name.to_owned()));
         assert_eq!(matches, ["d", "e"]);
+    }
+    #[test]
+    fn replacing_custom_art_retains_the_latest_original_including_none() {
+        let private = Path::new("/private");
+        let a = private.join("custom-art/a.png");
+        let b = private.join("custom-art/b.png");
+        let downloaded = private.join("scraped_media/gb/covers/G.png");
+        for original in [None, Some(PathBuf::from("/covers/original.png"))] {
+            let mut picture = Picture::file(original.clone());
+            assert_eq!(picture.replace_custom(private, Some(a.clone())), None);
+            assert_eq!(
+                picture.replace_custom(private, Some(b.clone())),
+                Some(a.clone())
+            );
+            assert_eq!(picture.fallback, original);
+            assert_eq!(picture.replace_custom(private, None), Some(b.clone()));
+            assert_eq!(picture, Picture::file(original));
+            picture.replace_custom(private, Some(a.clone()));
+            picture.fallback = Some(downloaded.clone());
+            picture.replace_custom(private, None);
+            assert_eq!(picture, Picture::file(Some(downloaded.clone())));
+        }
     }
     #[test]
     fn fallback_priority_manual_and_video() {

@@ -68,6 +68,25 @@ impl Picture {
             fallback: None,
         }
     }
+    pub fn custom(&self, private: &Path) -> bool {
+        self.path.as_ref().is_some_and(|p| {
+            p.strip_prefix(private)
+                .is_ok_and(|p| p.starts_with("custom-art"))
+        })
+    }
+    pub fn replace_custom(&mut self, private: &Path, next: Option<PathBuf>) -> Option<PathBuf> {
+        if self.custom(private) {
+            // A custom image may have no original, or a download may have
+            // supplied a new original since the picker opened.
+            let original = self.fallback.take();
+            let old = std::mem::replace(&mut self.path, original);
+            self.override_with(next);
+            old
+        } else {
+            self.override_with(next);
+            None
+        }
+    }
     pub fn override_with(&mut self, path: Option<PathBuf>) {
         if let Some(p) = path {
             if self.fallback.is_none() {

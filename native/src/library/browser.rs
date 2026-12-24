@@ -583,14 +583,26 @@ impl Browser {
         folder.count = count;
         folder.illustrated_folder = illustrated;
     }
-    pub fn changed(&mut self, keys: &[impl AsRef<str>]) {
+    fn refresh_containers(&mut self, keys: &[impl AsRef<str>]) {
         self.refresh_folders(|b, id| {
             keys.iter().any(|k| {
                 let key = k.as_ref();
                 b.index.get(key).is_some_and(|e| e.system_id() == id) || b.shelf.contains(id, key)
             })
         });
+    }
+    pub fn changed(&mut self, keys: &[impl AsRef<str>]) {
+        self.refresh_containers(keys);
         self.refresh();
+    }
+    pub fn art_changed(&mut self, key: &str) {
+        self.refresh_containers(&[key]);
+        self.refresh_illustration();
+    }
+    fn refresh_illustration(&mut self) {
+        self.has_art =
+            self.tab != APPS && self.items.iter().any(|k| Self::illustrated(&self.index[k]));
+        self.version += 1;
     }
     pub fn favorite(&mut self, prefs: &mut Prefs, key: &str) {
         if let Some(e) = self.index.get_mut(key) {
@@ -790,11 +802,10 @@ impl Browser {
         if matches!(target, ALL | FAVORITES | SEARCH) {
             self.sort(&mut items);
         }
-        self.has_art = target != APPS && items.iter().any(|k| Self::illustrated(&self.index[k]));
         self.items = items;
         self.cursor = self.position(&self.tab, self.items.len());
         self.jumps.take();
-        self.version += 1;
+        self.refresh_illustration();
     }
     pub fn restore(&mut self, tab: &str, key: &str, filter: Filter) {
         self.filter = filter;
@@ -949,6 +960,24 @@ mod tests {
         assert!(lower.find_app("net.example").is_some());
         assert!(Arc::ptr_eq(&source.catalog, &lower.catalog));
     }
+    #[test]
+    fn refreshing_one_hero_keeps_the_current_order_and_focus() {
+        let mut b = sample();
+        b.open("gba");
+        let key = b.items[1].clone();
+        b.go(1);
+        let order = b.items.clone();
+        for visible in [true, false] {
+            b.entry_mut(&key).unwrap().art.hero.path =
+                visible.then(|| "custom-art/game.jpg".into());
+            b.art_changed(&key);
+            assert_eq!(b.items, order);
+            assert_eq!(b.cursor, 1);
+            assert_eq!(b.has_art, visible);
+            assert_eq!(b.preview("gba").unwrap().has_art, visible);
+        }
+    }
+
     fn sample() -> Browser {
         let mut scan = Scan::default();
         for id in ["gba", "gbc", "snes"] {
