@@ -104,7 +104,6 @@ impl Runtime {
                 display.close(env);
             }
             rt.worker.close(env);
-            rt.documents.close(env);
             rt.images_worker.close(env);
             window::unmonitor(env, &rt.activity, &rt.listener)?;
             rt.persist(env)?;
@@ -145,7 +144,6 @@ pub struct Runtime {
     pub context: Context,
     pub main: Queue,
     pub worker: Queue,
-    pub documents: Queue,
     pub images_worker: Queue,
     pub displays: [Option<Display>; 2],
     pub h: Home,
@@ -472,6 +470,9 @@ impl Runtime {
                 self.visible = true;
                 if self.role == 0 {
                     self.attach(env)?;
+                    if self.h.prefs.take_shelf_recovery() {
+                        self.message(env, "Could not read your Home layout. A backup was saved and the default layout restored.")?;
+                    }
                     self.restore_view();
                 }
                 self.audio_state(env);

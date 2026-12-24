@@ -2,6 +2,7 @@
 //! decoder or file transfer stays off the input thread. Only the resulting
 //! values are installed into the live launcher.
 use crate::android::{
+    jobs::Queue,
     runtime::{PREFS, Runtime},
     *,
 };
@@ -18,12 +19,26 @@ use crate::{
 };
 use anyhow::{Result as Transfer, ensure};
 use jni::objects::Reference;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock},
+};
+
+// A replacement Home must queue behind an import still finishing for its
+// predecessor. Otherwise pruning can delete the other job's unpublished file.
+fn document_queue(env: &mut Env) -> Result<&'static Queue> {
+    static QUEUE: OnceLock<Queue> = OnceLock::new();
+    if let Some(queue) = QUEUE.get() {
+        return Ok(queue);
+    }
+    let worker = Queue::worker(env, 1)?;
+    Ok(QUEUE.get_or_init(|| worker))
+}
 
 enum Picked {
     Folder(Document, PathBuf),
     Media(serde_json::Map<String, serde_json::Value>, Updated),
-    Backup(Vec<u8>),
+    Backup(prefs::Backup),
     Exported,
 }
 enum Updated {
@@ -157,8 +172,7 @@ fn transfer(
             )?
             .l()?;
             let bytes = io::read(env, &input, prefs::MAX_BACKUP_BYTES)?;
-            prefs::decode_backup(&bytes)?;
-            Ok(Picked::Backup(bytes))
+            Ok(Picked::Backup(prefs::decode_backup(&bytes)?))
         }
         Document::Export => {
             let bytes = snapshot
@@ -227,7 +241,7 @@ impl Runtime {
             None
         };
         let private = self.h.storage.private.clone();
-        self.documents.post(env, move |env| {
+        document_queue(env)?.post(env, move |env| {
             let fail = match &doc {
                 Document::Root | Document::Extra => {
                     "Choose a local ROM folder on internal storage or an SD card."
@@ -258,7 +272,7 @@ impl Runtime {
                         "Games and account sign-ins stay in place."
                     ),
                     "Import",
-                    Command::Restore(data),
+                    Command::Restore(Arc::new(data)),
                 );
                 self.sheets.push(&mut self.h, prompt);
             }
@@ -285,7 +299,7 @@ impl Runtime {
     fn clear_media(&self, env: &mut Env, edit: Edit) -> Result<()> {
         let (context, private) = (self.context.clone(), self.h.storage.private.clone());
         let (main, id) = (self.main.clone(), self.id);
-        self.documents.post(env, move |env| {
+        document_queue(env)?.post(env, move |env| {
             let result = edit.save(env, &context, &private).ok();
             clear(env);
             main.post(env, move |env| {
@@ -440,18 +454,15 @@ impl Runtime {
                 self.scan(env)?;
                 return self.setup_folders(env);
             }
-            Restore(bytes) => {
-                if self.h.prefs.restore(&bytes).is_err() {
-                    self.message(env, "Could not apply backup.")?;
-                    return self.changed(env);
-                }
+            Restore(backup) => {
+                self.sheets.clear();
+                self.h.prefs.apply_backup(Arc::unwrap_or_clone(backup));
                 self.h.b = Browser::new(&mut self.h.prefs);
                 self.restore_position = None;
                 self.h.density = Density::read(&self.h.prefs);
                 self.images.clear();
                 self.h.clear_focus();
                 self.pages.close();
-                self.sheets.clear();
                 self.attach(env)?;
                 self.scan(env)?;
                 self.message(env, "Backup imported.")?;

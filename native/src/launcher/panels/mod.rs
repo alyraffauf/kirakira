@@ -118,7 +118,7 @@ pub enum Command {
     Badges,
     Quick(quick::Action),
     ResetWallpapers,
-    Restore(Vec<u8>),
+    Restore(std::sync::Arc<crate::library::prefs::Backup>),
     CloseExtra(PathBuf),
     Root(PathBuf),
     ResetRoot,

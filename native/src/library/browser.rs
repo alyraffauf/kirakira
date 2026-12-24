@@ -174,8 +174,11 @@ impl Browser {
         self.games.clear();
         self.apps.clear();
         self.systems.clear();
+        let updated = !scan.restored.ptr_eq(&prefs.snapshot());
         for mut g in scan.games {
-            g.restore(prefs);
+            if updated {
+                g.restore(prefs);
+            }
             self.by_system
                 .entry(g.system_id().into())
                 .or_default()
@@ -184,7 +187,9 @@ impl Browser {
             self.index.insert(g.key.clone(), g);
         }
         for mut app in scan.apps {
-            app.restore(prefs);
+            if updated {
+                app.restore(prefs);
+            }
             self.apps.push(app.key.clone());
             self.index.insert(app.key.clone(), app);
         }

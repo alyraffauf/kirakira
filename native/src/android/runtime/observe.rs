@@ -355,8 +355,10 @@ impl Runtime {
                                 return rt.changed(env);
                             }
                             if let Some((mut entries, installed)) = results {
-                                for e in &mut entries {
-                                    e.restore(&rt.h.prefs);
+                                if !prefs.snapshot().ptr_eq(&rt.h.prefs.snapshot()) {
+                                    for e in &mut entries {
+                                        e.restore(&rt.h.prefs);
+                                    }
                                 }
                                 rt.h.installed = installed;
                                 if rt.h.b.replace_apps(&changed, entries, &mut rt.h.prefs) {

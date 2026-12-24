@@ -6,6 +6,10 @@ use indexmap::IndexSet;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::sync::{Arc, Weak};
+
+pub type Snapshot = Weak<Map<String, Value>>;
+pub type Backup = Map<String, Value>;
 
 pub const MAX_BACKUP_BYTES: usize = 8 * 1024 * 1024;
 pub const SHELF: &str = "shelf.v1";
@@ -46,16 +50,22 @@ impl HistoryRow {
 
 #[derive(Clone, Default)]
 pub struct Prefs {
-    data: Map<String, Value>,
+    data: Arc<Map<String, Value>>,
+    recovered_shelf: bool,
     dirty: IndexSet<String>,
 }
 
 impl Prefs {
     pub fn new(data: Map<String, Value>) -> Self {
         Self {
-            data,
+            data: Arc::new(data),
             ..Self::default()
         }
+    }
+    // Scans borrow a snapshot identity without retaining past preference maps.
+    // Any edit invalidates it, even when the edit has already been flushed.
+    pub fn snapshot(&self) -> Snapshot {
+        Arc::downgrade(&self.data)
     }
     pub fn keys(&self) -> impl Iterator<Item = &String> {
         self.data.keys()
@@ -75,7 +85,11 @@ impl Prefs {
             return saved;
         }
         self.set("shelf.v1.backup", raw.to_owned());
+        self.recovered_shelf = true;
         Shelf::default()
+    }
+    pub fn take_shelf_recovery(&mut self) -> bool {
+        std::mem::take(&mut self.recovered_shelf)
     }
     pub fn save_shelf(&mut self, shelf: &Shelf) {
         self.store(SHELF, shelf);
@@ -115,12 +129,13 @@ impl Prefs {
         if value.is_null() {
             self.remove(&key);
         } else if self.data.get(&key) != Some(&value) {
-            self.data.insert(key.clone(), value);
+            Arc::make_mut(&mut self.data).insert(key.clone(), value);
             self.dirty.insert(key);
         }
     }
     pub fn remove(&mut self, key: &str) {
-        if self.data.remove(key).is_some() {
+        if self.has(key) {
+            Arc::make_mut(&mut self.data).remove(key);
             self.dirty.insert(key.to_owned());
         }
     }
@@ -138,9 +153,9 @@ impl Prefs {
                 continue;
             }
             if value.is_null() {
-                self.data.remove(&key);
+                Arc::make_mut(&mut self.data).remove(&key);
             } else {
-                self.data.insert(key, value);
+                Arc::make_mut(&mut self.data).insert(key, value);
             }
         }
     }
@@ -170,7 +185,7 @@ impl Prefs {
             root["shelf"] = serde_json::to_value(shelf)?;
         }
         let mut out = Map::new();
-        for (k, v) in &self.data {
+        for (k, v) in self.data.iter() {
             if let Some(t) = portable(k) {
                 validate(k, t, v)?;
                 out.insert(k.clone(), json!({"type":t,"value":v}));
@@ -181,16 +196,18 @@ impl Prefs {
         ensure!(bytes.len() <= MAX_BACKUP_BYTES, "Backup file too large");
         Ok(bytes)
     }
-    /// Finish validation before modifying a single setting.
+    #[cfg(test)]
     pub fn restore(&mut self, bytes: &[u8]) -> Result<()> {
-        let edits = decode_backup(bytes)?;
+        self.apply_backup(decode_backup(bytes)?);
+        Ok(())
+    }
+    pub fn apply_backup(&mut self, edits: Backup) {
         if edits.contains_key("dense") && !edits.contains_key("gridDensity") {
             self.remove("gridDensity");
         }
         for (k, v) in edits {
             self.set(k, v);
         }
-        Ok(())
     }
 }
 
@@ -265,7 +282,7 @@ fn decode_shelf(value: Value) -> Result<Shelf> {
     Ok(serde_json::from_value(value)?)
 }
 
-pub fn decode_backup(bytes: &[u8]) -> Result<Map<String, Value>> {
+pub fn decode_backup(bytes: &[u8]) -> Result<Backup> {
     ensure!(bytes.len() <= MAX_BACKUP_BYTES, "Backup file too large");
     let mut root: Map<String, Value> = serde_json::from_slice(bytes)?;
     ensure!(

@@ -258,7 +258,6 @@ impl Opening {
             context: self.context,
             worker: self.worker,
             // Keep picker imports and resets in order, independent of library scans.
-            documents: Queue::worker(env, 1)?,
             main: self.main,
             images_worker: Queue::worker(env, 2)?,
             displays: [Some(primary), None],

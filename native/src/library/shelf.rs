@@ -355,6 +355,12 @@ mod tests {
         p.set(SHELF, "broken");
         assert_eq!(p.shelf(), Shelf::default());
         assert_eq!(p.string("shelf.v1.backup"), "broken");
+        assert!(p.take_shelf_recovery());
+        assert!(!p.take_shelf_recovery());
+        p.save_shelf(&s);
+        let mut restarted = Prefs::new(p.changes());
+        assert_eq!(restarted.shelf(), s);
+        assert!(!restarted.take_shelf_recovery());
     }
     #[test]
     fn missing_game_is_not_replaced_by_app_and_an_empty_tray_stays_empty() {

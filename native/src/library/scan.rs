@@ -10,7 +10,7 @@ use crate::{
     },
     library::{
         files::{self, extension, name},
-        prefs::Prefs,
+        prefs::{Prefs, Snapshot},
         xml,
     },
 };
@@ -47,6 +47,7 @@ impl Launchable {
 }
 #[derive(Debug, Default)]
 pub struct Scan {
+    pub restored: Snapshot,
     pub roots: Vec<PathBuf>,
     pub catalog: Catalog,
     pub games: Vec<Entry>,
@@ -159,6 +160,7 @@ impl Scan {
             systems,
             warnings,
             fingerprint,
+            restored: prefs.snapshot(),
         }
     }
 }
@@ -633,6 +635,20 @@ mod tests {
         assert_eq!(scan.games[0].key, "gba/Game.gba.ZIP");
     }
 
+    #[test]
+    fn installing_a_scan_keeps_edits_already_flushed_by_home() {
+        use crate::library::browser::Browser;
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "roms/gba/Game.gba", "");
+        let mut prefs = Prefs::default();
+        let mut home = Browser::new(&mut prefs);
+        let scan = Scan::run(&storage::fixture(dir.path()), &prefs.clone(), vec![]);
+        let mut game = scan.games[0].clone();
+        game.set_favorite(&mut prefs, true);
+        prefs.flush(|_| Ok::<_, ()>(())).unwrap();
+        home.install(scan, &mut prefs, false);
+        assert!(home.entry(&game.key).unwrap().favorite);
+    }
     #[test]
     fn legacy_playlist_comments_do_not_expose_individual_tracks() {
         let temp = tempfile::tempdir().unwrap();
