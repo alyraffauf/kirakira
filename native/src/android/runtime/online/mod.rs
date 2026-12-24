@@ -4,7 +4,7 @@ use crate::android::{http::Http, runtime::Runtime, *};
 use crate::{
     launcher::panels::{Choice, Command, Sheet},
     players::intent::{Intent, VIEW},
-    services::{net::Cancel, update},
+    services::{account::Account, net::Cancel, update},
 };
 
 mod downloads;
@@ -13,7 +13,7 @@ mod trophies;
 #[derive(Default)]
 pub struct Online {
     update: Option<Cancel>,
-    checking: Option<Cancel>,
+    checking: Option<(Account, Cancel)>,
     syncing: Option<(Cancel, bool)>,
     badges: Option<Cancel>,
     sync_again: Option<bool>,
@@ -45,7 +45,7 @@ impl Online {
             q.close(env);
         }
         self.stop_sync();
-        if let Some(t) = self.checking.take() {
+        if let Some((_, t)) = self.checking.take() {
             t.cancel();
         }
         if let Some(t) = self.update.take() {

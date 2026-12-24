@@ -9,6 +9,11 @@ use crate::{
 };
 
 impl Online {
+    fn cancel_check(&mut self, account: Account) {
+        if let Some((_, ticket)) = self.checking.take_if(|(a, _)| *a == account) {
+            ticket.cancel();
+        }
+    }
     pub fn read_profiles(
         &mut self,
         env: &mut Env,
@@ -72,7 +77,7 @@ impl Runtime {
         }
         let a = login.account();
         let ticket = Cancel::default();
-        self.online.checking = Some(ticket.clone());
+        self.online.checking = Some((a, ticket.clone()));
         self.sheets.clear();
         self.checking_status(a, format!("Checking {}…", a.name()));
         let (main, id, version) = (self.main.clone(), self.id, self.h.version.clone());
@@ -124,9 +129,7 @@ impl Runtime {
         self.changed(env)
     }
     pub fn disconnect(&mut self, env: &mut Env, a: Account) -> Result<()> {
-        if let Some(t) = self.online.checking.take() {
-            t.cancel();
-        }
+        self.online.cancel_check(a);
         let previous = self.h.info.account.clone();
         if maybe(env, |env| keystore::clear_account(env, &self.context, a)).is_none() {
             return self.message(env, "Could not remove this account.");
@@ -156,6 +159,19 @@ impl Runtime {
             Ok(())
         })
     }
+}
+
+#[test]
+fn disconnect_only_cancels_verification_for_that_account() {
+    let ticket = Cancel::default();
+    let mut online = Online {
+        checking: Some((Account::ScreenScraper, ticket.clone())),
+        ..Default::default()
+    };
+    online.cancel_check(Account::SteamGrid);
+    assert!(!ticket.cancelled() && online.checking.is_some());
+    online.cancel_check(Account::ScreenScraper);
+    assert!(ticket.cancelled() && online.checking.is_none());
 }
 
 fn connection_error(a: Account, e: net::Error) -> String {

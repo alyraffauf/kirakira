@@ -40,6 +40,24 @@ fn saved(env: &mut Env, ctx: &JObject, name: &str) -> net::Result<Prefs> {
 }
 
 #[test]
+fn superseded_hash_progress_is_additive_even_after_pruning() {
+    let mut hashes = Prefs::default();
+    hashes.set("old stamp", "hash");
+    hashes.flush(|_| Ok::<_, ()>(())).unwrap();
+    hashes.set("new stamp", "computed");
+    hashes.remove("old stamp");
+    hashes.discard_removals();
+    hashes
+        .flush(|changes| {
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].0, "new stamp");
+            assert_eq!(changes[0].1, "computed");
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn showing_badges_preserves_manual_sync_priority() {
     for (manual, queued, expected) in [
         (true, None, true),
@@ -161,21 +179,33 @@ impl Runtime {
                 next = Some((job.book, job.hashes));
                 result.map(Some)
             })();
-            if ticket.cancelled() {
-                return Ok(());
-            }
             main.post(env, move |env| {
+                // ROM stamps include file identity, size and modification time.
+                // These results are reusable even if the account or scan changed.
+                if ticket.cancelled() {
+                    if let Some((_, mut hashes)) = next {
+                        hashes.discard_removals();
+                        system::write(env, &context, "hashes", &mut hashes)?;
+                    }
+                    return Ok(());
+                }
                 Runtime::with(env, id, (), |env, rt| {
-                    if ticket.cancelled() {
-                        return Ok(());
-                    }
                     rt.online.syncing = None;
-                    if fingerprint != rt.h.b.fingerprint {
-                        let again = rt.online.sync_again.take().unwrap_or(false);
-                        return rt.sync_trophies(env, manual || again);
+                    let stale = fingerprint != rt.h.b.fingerprint;
+                    if let Some((_, hashes)) = next.as_mut() {
+                        if stale {
+                            hashes.discard_removals();
+                        }
+                        system::write(env, &rt.context, "hashes", hashes)?;
                     }
-                    if let Some((mut book, mut hashes)) = next {
-                        system::write(env, &rt.context, "hashes", &mut hashes)?;
+                    if stale {
+                        let again = rt.online.sync_again.take().unwrap_or(false);
+                        rt.h.info.achievement_status =
+                            format!("RetroAchievements  ·  {}", rt.h.info.account);
+                        rt.sync_trophies(env, manual || again)?;
+                        return rt.changed(env);
+                    }
+                    if let Some((mut book, _)) = next {
                         system::write(env, &rt.context, "sets", &mut book.sets)?;
                         system::write(env, &rt.context, "earned", &mut book.earned)?;
                         rt.h.book = book;
@@ -284,6 +314,10 @@ impl Runtime {
         let user = self.h.info.account.clone();
         // Give the requested title priority over a library refresh. Both
         // writers own the same saved score, so never publish them concurrently.
+        if self.online.syncing.is_some() {
+            self.h.info.achievement_status =
+                format!("RetroAchievements  ·  {}", self.h.info.account);
+        }
         self.online.prioritize_badges();
         let ticket = Cancel::default();
         self.online.badges = Some(ticket.clone());

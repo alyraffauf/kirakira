@@ -122,8 +122,10 @@ impl Runtime {
             if !self.h.b.bind_companion(&home.h.b, key) {
                 return Ok(false);
             }
-            self.h.info.account.clone_from(&home.h.info.account);
-            self.h.book = home.h.book.for_game(key);
+            if self.h.b.has_achievements(key) {
+                self.h.info.account.clone_from(&home.h.info.account);
+                self.h.book = home.h.book.for_game(key);
+            }
             self.h.installed.clone_from(&home.h.installed);
             self.h.reading = false;
             self.h.info.access = home.h.info.access;

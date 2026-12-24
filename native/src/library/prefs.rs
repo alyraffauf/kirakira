@@ -139,6 +139,11 @@ impl Prefs {
             self.dirty.insert(key.to_owned());
         }
     }
+    /// A superseded cache writer may publish additions, but can no longer
+    /// decide which entries are safe to prune.
+    pub fn discard_removals(&mut self) {
+        self.dirty.retain(|key| self.data.contains_key(key));
+    }
     /// Only keys changed by a background document operation are handed back
     /// to Home. Unrelated edits made while the picker was open must survive.
     pub fn changes(&self) -> Map<String, Value> {
