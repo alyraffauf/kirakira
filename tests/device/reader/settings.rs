@@ -131,7 +131,20 @@ impl Driver<'_, '_> {
         self.touch_mode()?;
         self.key(DOWN)?;
         if dual {
-            self.selected("Use second screen")?;
+            let toggle = self.selected("Use second screen")?;
+            if self.sdk >= 34 {
+                let first = self.find("Swap screens")?.bounds;
+                let window = toggle.win_bounds;
+                let y = |px: i32| (px - window.t) as f32 / window.height() as f32;
+                // Drag a little over one row. The toggle should move to the
+                // first position and keep focus while it remains visible.
+                let from = y(toggle.bounds.b - toggle.bounds.height() / 4);
+                let to = y(first.t + first.height() / 2);
+                self.swipe(&toggle, (0.5, from), (0.5, to))?;
+                self.wait_for("selected toggle in the top row", |n| {
+                    n.selected && n.label == toggle.label && (n.bounds.t - first.t).abs() <= 1
+                })?;
+            }
         }
         self.repeat(DOWN, 4 + usize::from(dual) + usize::from(second))?;
         self.hint("Check for updates")?;
