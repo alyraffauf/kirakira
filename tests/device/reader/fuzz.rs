@@ -65,7 +65,14 @@ impl Driver<'_, '_> {
             }
             4 => {
                 self.key(START)?;
-                self.selected("Quick controls")?;
+                self.wait_with("first Start menu action", |n, nodes| {
+                    n.selected
+                        && match n.label.as_str() {
+                            "Now playing" => true,
+                            "Quick controls" => !nodes.iter().any(|row| row.label == "Now playing"),
+                            _ => false,
+                        }
+                })?;
             }
             5 => {
                 self.key(107)?; // R3, open search

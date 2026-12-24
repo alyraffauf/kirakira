@@ -206,7 +206,17 @@ Set `KIRAKIRA_FIRST_RUN=1` instead to start without a sample library or file per
 
 The [android-emulator skill](.agents/skills/android-emulator/SKILL.md) covers interactive ADB sessions, screenshots, and first-run testing.
 
-Run `nix develop .#emulator -c ./tests/device/emulator.sh ./tests/device/run.sh fuzz-46133` for 64 bursts of controller input, stick movement and swipes on a fresh emulator. The test switches between one and two screens and checks Android focus after each burst and return to Home. Replace `46133` with a positive seed of up to nine digits to vary the sequence. Replay the same command to investigate a reported round. The runner restricts this test to disposable emulators.
+The emulator can replay 64 bursts of controller input, stick movement and swipes. Each burst checks Android focus before and after returning to Home. The runner switches between one and two screens and restricts fuzzing to disposable emulators.
+
+```sh
+# Start selects Quick controls on a fresh install.
+nix develop .#emulator -c ./tests/device/emulator.sh ./tests/device/run.sh fuzz-46133
+
+# Start selects Now playing while a stock app is suspended.
+nix develop .#emulator -c ./tests/device/emulator.sh ./tests/device/run.sh open-companion fuzz-20261224
+```
+
+Use a positive seed of up to nine digits. Replay the same command to investigate a reported round.
 
 ### Screen reader and controller checks
 
