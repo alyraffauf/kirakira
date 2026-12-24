@@ -24,6 +24,12 @@ pub struct Pointer {
     pub(super) down: bool,
 }
 impl Pointer {
+    fn row_delta(&mut self, y: f32, height: f32) -> isize {
+        let delta = ((self.y - y) / height) as isize;
+        self.y -= height * delta as f32;
+        delta
+    }
+
     fn drag_sheet(
         &mut self,
         s: &mut crate::launcher::panels::Sheet,
@@ -56,12 +62,8 @@ impl Pointer {
                     Body::Search(_) => 6,
                     _ => s.rows(panel).count,
                 };
-                let height = list.rect.h() / count as f32;
-                let delta = ((self.y - y) / height) as isize;
-                if delta != 0 {
-                    s.pan_rows(self.hit, count, delta);
-                    self.y -= height * delta as f32;
-                }
+                let delta = self.row_delta(y, list.rect.h() / count as f32);
+                s.pan_rows(self.hit, count, delta);
             }
             _ => {}
         }
@@ -438,8 +440,23 @@ impl Runtime {
                     c.info_scroll = (c.info_scroll + t.last_y - y).clamp(0., c.info_max);
                 }
             }
+            let mut preview_changed = false;
             if let Some(s) = self.sheets.current_mut() {
+                use crate::launcher::panels::Body;
                 t.drag_sheet(s, panel, &surface.tree, self.editor.is_some(), x, y);
+                preview_changed = t.vertical
+                    && matches!(s.body, Body::Sessions | Body::Activity | Body::Search(_));
+            } else if t.vertical
+                && self.pages.open()
+                && matches!(
+                    t.hit,
+                    Hit::List | Hit::Settings(_) | Hit::Tab(_) | Hit::Cycle(..)
+                )
+            {
+                let rows = self.pages.rows(&self.h);
+                let before = self.pages.index();
+                self.pages.pan_rows(rows.count, t.row_delta(y, rows.height));
+                preview_changed = self.pages.index() != before;
             }
             if time > t.time {
                 let step = if t.vertical {
@@ -452,7 +469,11 @@ impl Runtime {
             t.last_x = x;
             t.last_y = y;
             t.time = time;
-            self.redraw(env)?;
+            if preview_changed {
+                self.redraw(env)?;
+            } else {
+                surface.invalidate(env)?;
+            }
         } else if matches!(action, 1 | 3 | 5) {
             let cancel = action != 1;
             let t = std::mem::take(&mut self.touch);
@@ -514,8 +535,6 @@ impl Runtime {
                     } else {
                         c.manual.last_tap = time;
                     }
-                } else if t.vertical && dy.abs() > 65. && self.pages.open() {
-                    self.pages.scroll(&mut self.h, if dy < 0. { 1 } else { -1 });
                 } else if t.vertical && grid {
                     let route = self.h.pull_grid(dy);
                     return self.route(env, route).map(|()| true);

@@ -783,6 +783,17 @@ impl Pages {
         }
         None
     }
+    pub fn pan_rows(&mut self, count: usize, delta: isize) {
+        if let Some(pos) = self.path.last_mut() {
+            Rows::pan(
+                &mut pos.first,
+                &mut pos.index,
+                self.items.len(),
+                count,
+                delta,
+            );
+        }
+    }
     pub fn scroll(&mut self, h: &mut Home, delta: i32) {
         if self.open() {
             let count = self.rows(h).count;
@@ -918,6 +929,23 @@ impl Pages {
 mod tests {
     use super::*;
     use crate::{library::browser, testing::home};
+    #[test]
+    fn panning_a_page_scrolls_one_row_and_only_moves_focus_when_clipped() {
+        let mut h = home(true);
+        let mut pages = Pages::default();
+        h.info.physical = true;
+        pages.enter(&mut h, Page::System);
+        let count = pages.rows(&h).count;
+        assert!(pages.items.len() > count);
+        pages.focus(&h, 2);
+        pages.pan_rows(count, 1);
+        assert_eq!((pages.first(), pages.index()), (1, 2));
+        pages.focus(&h, 0);
+        pages.pan_rows(count, 1);
+        assert_eq!((pages.first(), pages.index()), (1, 1));
+        pages.pan_rows(count, -1);
+        assert_eq!((pages.first(), pages.index()), (0, 1));
+    }
     #[test]
     fn a_short_page_cannot_scroll_to_another_control() {
         for page in [Page::Controls, Page::Browse] {

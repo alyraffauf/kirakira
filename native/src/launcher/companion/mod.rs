@@ -65,19 +65,19 @@ impl Companion {
             && !self.reading(modal)
             && now.saturating_sub(self.start.max(self.last_score)) >= 60_000
     }
-    fn drawer_capacity(h: &Home) -> usize {
-        super::layout::Layout::apps(h.panel(), h.density, h.b.app_keys().len()).capacity()
+    pub(super) fn drawer_layout(h: &Home) -> super::layout::Layout {
+        super::layout::Layout::apps(h.panel(), h.density, h.b.app_keys().len())
     }
     pub fn drawer_pages(&self, h: &Home) -> usize {
         h.b.app_keys()
             .len()
-            .div_ceil(Self::drawer_capacity(h))
+            .div_ceil(Self::drawer_layout(h).capacity())
             .max(1)
     }
     fn visible_app(&self, h: &Home, i: usize) -> bool {
         self.overlay == Overlay::Drawer
             && self.drawer.swipe.settled()
-            && i / Self::drawer_capacity(h) == self.drawer.page
+            && i / Self::drawer_layout(h).capacity() == self.drawer.page
     }
     pub fn reading(&self, modal: bool) -> bool {
         modal || self.overlay != Overlay::Playing
