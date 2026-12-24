@@ -2,7 +2,6 @@
 //! decoder or file transfer stays off the input thread. Only the resulting
 //! values are installed into the live launcher.
 use crate::android::{
-    jobs::Queue,
     runtime::{PREFS, Runtime},
     *,
 };
@@ -21,19 +20,12 @@ use anyhow::{Result as Transfer, ensure};
 use jni::objects::Reference;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::Arc,
 };
 
 // A replacement Home must queue behind an import still finishing for its
 // predecessor. Otherwise pruning can delete the other job's unpublished file.
-fn document_queue(env: &mut Env) -> Result<&'static Queue> {
-    static QUEUE: OnceLock<Queue> = OnceLock::new();
-    if let Some(queue) = QUEUE.get() {
-        return Ok(queue);
-    }
-    let worker = Queue::worker(env, 1)?;
-    Ok(QUEUE.get_or_init(|| worker))
-}
+static DOCUMENTS: jobs::Serial = jobs::Serial::new();
 
 enum Picked {
     Folder(Document, PathBuf),
@@ -242,7 +234,7 @@ impl Runtime {
             None
         };
         let private = self.h.storage.private.clone();
-        document_queue(env)?.post(env, move |env| {
+        DOCUMENTS.post(env, move |env| {
             let fail = match &doc {
                 Document::Root | Document::Extra => {
                     "Choose a local ROM folder on internal storage or an SD card."
@@ -320,7 +312,7 @@ impl Runtime {
     fn clear_media(&self, env: &mut Env, edit: Edit) -> Result<()> {
         let (context, private) = (self.context.clone(), self.h.storage.private.clone());
         let (main, id) = (self.main.clone(), self.id);
-        document_queue(env)?.post(env, move |env| {
+        DOCUMENTS.post(env, move |env| {
             let result = edit.save(env, &context, &private).ok();
             clear(env);
             main.post(env, move |env| {

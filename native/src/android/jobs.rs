@@ -8,7 +8,7 @@ use jni::{
 use std::{
     collections::HashMap,
     sync::{
-        Arc, LazyLock, Mutex,
+        Arc, LazyLock, Mutex, OnceLock,
         atomic::{AtomicI64, Ordering},
     },
 };
@@ -44,6 +44,29 @@ pub(super) fn main_handler<'a>(env: &mut Env<'a>) -> Result<JObject<'a>> {
         "(Landroid/os/Looper;)V",
         obj(&looper)
     )
+}
+
+/// Keep related side effects in submission order even when Android
+/// replaces the Activity that submitted them.
+pub struct Serial(OnceLock<Queue>);
+impl Serial {
+    pub const fn new() -> Self {
+        Self(OnceLock::new())
+    }
+    pub fn post(
+        &'static self,
+        env: &mut Env,
+        task: impl FnOnce(&mut Env) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        let queue = match self.0.get() {
+            Some(queue) => queue,
+            None => {
+                let worker = Queue::worker(env, 1)?;
+                self.0.get_or_init(|| worker)
+            }
+        };
+        queue.post(env, task)
+    }
 }
 
 impl Queue {

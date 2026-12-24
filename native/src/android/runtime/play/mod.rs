@@ -24,6 +24,10 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+// Pause cancels a launch ticket, but a stop already sent to Android
+// can still be running. A later launch must wait for that stop.
+static LAUNCHES: jobs::Serial = jobs::Serial::new();
+
 fn main_activity(env: &mut Env, ctx: &JObject, pkg: &str) -> Result<Option<Component>> {
     let intent = launch::intent(
         env,
@@ -169,7 +173,7 @@ impl Runtime {
             entry.rom().is_some() && prefs.flag(crate::sessions::now::AUTO_CLOSE, false)
         });
         let previous = self.games.playing.snapshot();
-        self.worker.post(env, move |env| {
+        LAUNCHES.post(env, move |env| {
             let result = players
                 .intent(&cat, &prefs, &entry, &storage, &app)
                 .map(|i| {
@@ -219,7 +223,8 @@ impl Runtime {
                     }
                     rt.games.sync(&mut rt.h);
                     if !current {
-                        return rt.persist(env);
+                        rt.update_session_list();
+                        return rt.changed(env);
                     }
                     if !rt.visible || !rt.active {
                         return Ok(());
@@ -262,7 +267,7 @@ impl Runtime {
         let ticket = self.preparing(env, &s.key);
         let (id, main, ctx) = (self.id, self.main.clone(), self.context.clone());
         let connection = self.games.management.connection.clone();
-        self.worker.post(env, move |env| {
+        LAUNCHES.post(env, move |env| {
             let dead = connection
                 .as_ref()
                 .and_then(|p| p.alive(env, &std::collections::HashSet::from([s.pkg.clone()])))
@@ -295,6 +300,7 @@ impl Runtime {
 
         self.games.playing.remove(s);
         self.games.sync(&mut self.h);
+        self.update_session_list();
         if can_relaunch(&self.h, s) {
             self.fresh(env, &s.key)
         } else {
@@ -333,7 +339,7 @@ impl Runtime {
             self.games.sync(&mut self.h);
             self.pages.close();
             self.sheets.clear();
-            let queued = self.worker.post(env, move |env| {
+            let queued = LAUNCHES.post(env, move |env| {
                 if !ticket.claim_focus() {
                     return Ok(());
                 }

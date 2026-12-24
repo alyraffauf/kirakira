@@ -135,7 +135,7 @@ impl Runtime {
         self.games.management.closing = true;
         self.games.generation += 1;
         let (id, main, serial) = (self.id, self.main.clone(), self.sheets.serial);
-        self.worker.post(env, move |env| {
+        super::LAUNCHES.post(env, move |env| {
             let result = now::close(&requested, &all, close_apps, &[], |pkg| {
                 provider.stop(env, pkg)
             });
@@ -175,7 +175,7 @@ impl Runtime {
             })
         })
     }
-    fn update_session_list(&mut self) {
+    pub(super) fn update_session_list(&mut self) {
         let Some(view) = self
             .sheets
             .stack
