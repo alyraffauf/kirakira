@@ -9,8 +9,10 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, LazyLock, Mutex, OnceLock,
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicI64, AtomicUsize, Ordering},
+        mpsc,
     },
+    time::Duration,
 };
 type Task = Box<dyn FnOnce(&mut Env) -> Result<()> + Send>;
 static NEXT: AtomicI64 = AtomicI64::new(1);
@@ -66,6 +68,70 @@ impl Serial {
             }
         };
         queue.post(env, task)
+    }
+}
+
+/// A wedged Android service must not hold a serial worker indefinitely.
+/// A timed-out call keeps its slot until it actually exits.
+pub struct TimedCalls {
+    name: &'static str,
+    running: AtomicUsize,
+}
+struct Permit(&'static TimedCalls);
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::Release);
+    }
+}
+
+impl TimedCalls {
+    pub const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            running: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn run(
+        &'static self,
+        env: &mut Env,
+        limit: Duration,
+        work: impl FnOnce(&mut Env) -> Option<()> + Send + 'static,
+    ) -> Option<()> {
+        let vm = env.get_java_vm().ok()?;
+        self.wait(limit, move || {
+            vm.attach_current_thread(|env| -> Result<_> {
+                let result = work(env);
+                clear(env);
+                Ok(result)
+            })
+            .ok()
+            .flatten()
+        })
+    }
+
+    fn wait(
+        &'static self,
+        limit: Duration,
+        work: impl FnOnce() -> Option<()> + Send + 'static,
+    ) -> Option<()> {
+        self.running
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < 2).then_some(n + 1)
+            })
+            .ok()?;
+        let guard = Permit(self);
+        let (tx, rx) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name(self.name.into())
+            .spawn(move || {
+                let result = work();
+                drop(guard);
+                let _ = tx.send(result);
+            })
+            .ok()?;
+        rx.recv_timeout(limit).ok()?
     }
 }
 
@@ -139,5 +205,23 @@ impl Queue {
             let _ = call!(env, &**self.target, "shutdown", "()V");
             clear(env);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stalled_replies_cannot_hold_the_launcher_or_spawn_unbounded_threads() {
+        static CALLS: TimedCalls = TimedCalls::new("test");
+        let (release, wait) = mpsc::channel();
+        let (other, second) = mpsc::channel();
+        let short = Duration::ZERO;
+        assert_eq!(CALLS.wait(short, move || wait.recv().ok()), None);
+        assert_eq!(CALLS.wait(short, move || second.recv().ok()), None);
+        assert_eq!(CALLS.wait(short, || Some(())), None);
+        assert_eq!(CALLS.running.load(Ordering::Acquire), 2);
+        release.send(()).unwrap();
+        other.send(()).unwrap();
     }
 }

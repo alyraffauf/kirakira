@@ -40,6 +40,17 @@ enum Pending {
     Intent(Owned),
     Back,
     Result(i32, i32, Option<Owned>),
+    Media(commands::SavedMedia),
+}
+
+// A successful import outlives its picker. An opening Home may have
+// read the old preferences before the commit reached the main thread.
+pub(super) fn retain_media(saved: &commands::SavedMedia) {
+    STARTING.with(|pending| {
+        for home in pending.borrow_mut().values_mut().filter(|o| o.role == 0) {
+            home.pending.push(Pending::Media(saved.clone()));
+        }
+    });
 }
 struct Opening {
     activity: Owned,
@@ -257,7 +268,6 @@ impl Opening {
             activity: self.activity,
             context: self.context,
             worker: self.worker,
-            // Keep picker imports and resets in order, independent of library scans.
             main: self.main,
             images_worker: Queue::worker(env, 2)?,
             displays: [Some(primary), None],
@@ -321,6 +331,7 @@ impl Opening {
             Runtime::with(env, id, (), |env, rt| match item {
                 Pending::Intent(data) => rt.lifecycle(env, Event::Intent(&data)),
                 Pending::Back => rt.lifecycle(env, Event::Back),
+                Pending::Media(saved) => rt.accept_media(env, saved, false),
                 Pending::Result(request, code, data) => rt.result(
                     env,
                     request,

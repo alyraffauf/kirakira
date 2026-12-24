@@ -29,10 +29,16 @@ static DOCUMENTS: jobs::Serial = jobs::Serial::new();
 
 enum Picked {
     Folder(Document, PathBuf),
-    Media(serde_json::Map<String, serde_json::Value>, Updated),
+    Media(Edit),
     Backup(prefs::Backup),
     Exported,
 }
+#[derive(Clone)]
+pub(in crate::android::runtime) struct SavedMedia {
+    changes: serde_json::Map<String, serde_json::Value>,
+    update: Updated,
+}
+#[derive(Clone)]
 enum Updated {
     GameArt(String, [Option<PathBuf>; 2]),
     Wallpapers([Option<PathBuf>; 2]),
@@ -40,19 +46,88 @@ enum Updated {
 }
 
 enum Edit {
-    Set(Custom, String),
+    Set(Custom, Vec<u8>),
     Remove(Custom, Option<Custom>),
-    Music(Option<track::Track>),
+    Music(Option<Recording>),
+}
+
+struct Recording {
+    name: String,
+    path: Option<PathBuf>,
+    bytes: Vec<u8>,
+}
+
+// The picker may return a pipe backed by a remote provider. Keep those
+// calls off the queue that publishes media, even across Activity restarts.
+#[derive(Default)]
+struct Transfers {
+    next: u64,
+    active: std::collections::HashMap<u64, Option<Document>>,
+}
+thread_local! {
+    static TRANSFERS: std::cell::RefCell<Transfers> = Default::default();
+}
+impl Transfers {
+    fn begin(&mut self, doc: &Document) -> Option<u64> {
+        if self.active.len() >= 2 {
+            return None;
+        }
+        self.cancel(doc);
+        self.next += 1;
+        self.active.insert(self.next, Some(doc.clone()));
+        Some(self.next)
+    }
+    fn cancel(&mut self, doc: &Document) {
+        for older in self.active.values_mut() {
+            if older.as_ref() == Some(doc) {
+                *older = None;
+            }
+        }
+    }
+    fn expire(&mut self, id: u64) -> bool {
+        // An expired worker still occupies a slot until Android returns.
+        self.active.get_mut(&id).and_then(Option::take).is_some()
+    }
+    fn finish(&mut self, id: u64) -> bool {
+        self.active.remove(&id).flatten().is_some()
+    }
+}
+
+struct Destination {
+    id: i32,
+    main: jobs::Queue,
+    context: window::Context,
+    private: PathBuf,
+}
+impl Runtime {
+    fn destination(&self) -> Destination {
+        Destination {
+            id: self.id,
+            main: self.main.clone(),
+            context: self.context.clone(),
+            private: self.h.storage.private.clone(),
+        }
+    }
+    fn save_media(dest: Destination, env: &mut Env, edit: Edit, fail: &'static str) -> Result<()> {
+        DOCUMENTS.post(env, move |env| {
+            let saved = edit.save(env, &dest.context, &dest.private).ok();
+            clear(env);
+            dest.main.post(env, move |env| match saved {
+                Some(saved) => Runtime::media_saved(env, dest.id, saved),
+                None => Runtime::with(env, dest.id, (), |env, rt| rt.message(env, fail)),
+            })
+        })
+    }
 }
 
 impl Edit {
     // Imports, resets and orphan cleanup share a serial worker. Read the
     // latest preferences here so a queued reset sees any preceding import.
-    fn save(self, env: &mut Env, context: &JObject, private: &Path) -> Transfer<Picked> {
+    fn save(self, env: &mut Env, context: &JObject, private: &Path) -> Transfer<SavedMedia> {
         let mut prefs = system::prefs(env, context, PREFS)?;
         let update = match self {
-            Self::Set(art, path) => {
-                prefs.set(art.key(), path);
+            Self::Set(art, bytes) => {
+                prefs.set(art.key(), art.store(private, &bytes)?);
                 Self::art_update(&art, &prefs, private)
             }
             Self::Remove(art, other) => {
@@ -62,7 +137,14 @@ impl Edit {
                 }
                 Self::art_update(&art, &prefs, private)
             }
-            Self::Music(Some(track)) => {
+            Self::Music(Some(recording)) => {
+                let track = track::Track::save(
+                    private,
+                    &recording.name,
+                    recording.path.as_deref(),
+                    &recording.bytes,
+                    |tmp| prepare(env, tmp),
+                )?;
                 let title = format!("Home music: {}", track.label);
                 track.install(&mut prefs);
                 Updated::Music(title)
@@ -79,7 +161,7 @@ impl Edit {
         } else {
             media::prune_custom(&prefs, private);
         }
-        Ok(Picked::Media(changes, update))
+        Ok(SavedMedia { changes, update })
     }
     fn art_update(art: &Custom, prefs: &Prefs, private: &Path) -> Updated {
         match art {
@@ -92,6 +174,16 @@ impl Edit {
 }
 
 fn prepare(env: &mut Env, path: &Path) -> bool {
+    static AUDIO: jobs::TimedCalls = jobs::TimedCalls::new("audio-probe");
+    let path = path.to_path_buf();
+    AUDIO
+        .run(env, std::time::Duration::from_secs(8), move |env| {
+            playable(env, &path).then_some(())
+        })
+        .is_some()
+}
+
+fn playable(env: &mut Env, path: &Path) -> bool {
     maybe(env, |env| {
         let player = new!(env, "android/media/MediaPlayer", "()V")?;
         let valid = maybe(env, |env| {
@@ -117,7 +209,6 @@ fn transfer(
     context: &JObject,
     doc: Document,
     uri: &JObject,
-    private: &Path,
     snapshot: Option<Prefs>,
 ) -> Transfer<Picked> {
     let resolver = hardware::resolver(env, context)?;
@@ -146,14 +237,15 @@ fn transfer(
             )?
             .l()?;
             let bytes = io::read(env, &stream, track::LIMIT)?;
-            let track = track::Track::save(private, &name, path.as_deref(), &bytes, |tmp| {
-                prepare(env, tmp)
-            })?;
-            Edit::Music(Some(track)).save(env, context, private)
+            Ok(Picked::Media(Edit::Music(Some(Recording {
+                name,
+                path,
+                bytes,
+            }))))
         }
         Document::Image(art) => {
-            let path = bitmap::import(env, &resolver, uri, &art, private)?;
-            Edit::Set(art, path).save(env, context, private)
+            let bytes = bitmap::import(env, &resolver, uri, &art)?;
+            Ok(Picked::Media(Edit::Set(art, bytes)))
         }
         Document::Import => {
             let input = call!(
@@ -226,101 +318,136 @@ impl Runtime {
         let uri = env.new_global_ref(uri)?;
         let id = self.id;
         let main = self.main.clone();
-        let ctx = self.context.clone();
+        let dest = self.destination();
         let snapshot = if doc == Document::Export {
             self.h.b.save_shelf(&mut self.h.prefs);
             Some(self.h.prefs.clone())
         } else {
             None
         };
-        let private = self.h.storage.private.clone();
-        DOCUMENTS.post(env, move |env| {
-            let fail = match &doc {
-                Document::Root | Document::Extra => {
-                    "Choose a local ROM folder on internal storage or an SD card."
-                }
-                Document::Screenshots => "Could not resolve that folder. Enter its path manually.",
-                Document::Image(_) => "Could not read that image.",
-                Document::Track => "Choose a playable audio file smaller than 24 MB.",
-                Document::Import => "Could not read the backup. Your settings are unchanged.",
-                Document::Export => "Could not export backup.",
-            };
-            let picked = transfer(env, &ctx, doc, &uri, &private, snapshot).ok();
-            clear(env);
-            main.post(env, move |env| {
-                Runtime::with(env, id, (), |env, rt| rt.picked(env, picked, fail))
-            })
+        let Some(ticket) = TRANSFERS.with_borrow_mut(|jobs| jobs.begin(&doc)) else {
+            return self.message(env, "Waiting for the file provider. Try again later.");
+        };
+        let queued = (|| {
+            let worker = jobs::Queue::worker(env, 1)?;
+            let result = worker.post(env, move |env| {
+                let fail = match &doc {
+                    Document::Root | Document::Extra => {
+                        "Choose a local ROM folder on internal storage or an SD card."
+                    }
+                    Document::Screenshots => {
+                        "Could not resolve that folder. Enter its path manually."
+                    }
+                    Document::Image(_) => "Could not read that image.",
+                    Document::Track => "Choose a playable audio file smaller than 24 MB.",
+                    Document::Import => "Could not read the backup. Your settings are unchanged.",
+                    Document::Export => "Could not export backup.",
+                };
+                let result = transfer(env, &dest.context, doc, &uri, snapshot).ok();
+                clear(env);
+                main.post(env, move |env| {
+                    if !TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket)) {
+                        return Ok(());
+                    }
+                    match result {
+                        Some(Picked::Media(edit)) => Self::save_media(dest, env, edit, fail),
+                        Some(Picked::Folder(doc, path)) => {
+                            Runtime::with(env, id, (), |env, rt| rt.folder_path(env, doc, &path))
+                        }
+                        Some(Picked::Backup(data)) => {
+                            Runtime::with(env, id, (), |env, rt| rt.confirm_backup(env, data))
+                        }
+                        Some(Picked::Exported) => Runtime::with(env, id, (), |env, rt| {
+                            rt.message(env, "Backup exported.")
+                        }),
+                        None => Runtime::with(env, id, (), |env, rt| rt.message(env, fail)),
+                    }
+                })
+            });
+            worker.close(env);
+            result
+        })();
+        if let Err(e) = queued {
+            TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket));
+            return Err(e);
+        }
+        self.main.delay(env, 30_000, move |env| {
+            if TRANSFERS.with_borrow_mut(|jobs| jobs.expire(ticket)) {
+                Runtime::with(env, id, (), |env, rt| {
+                    rt.message(env, "The file provider did not respond.")
+                })?;
+            }
+            Ok(())
         })?;
         self.changed(env)
     }
 
-    fn picked(&mut self, env: &mut Env, picked: Option<Picked>, fail: &str) -> Result<()> {
-        match picked {
-            Some(Picked::Exported) => self.message(env, "Backup exported.")?,
-            Some(Picked::Backup(data)) => {
-                let prompt = Sheet::prompt(
-                    "Import backup?",
-                    concat!(
-                        "Apply saved folders, settings, favorites and play history to this device? ",
-                        "Games and account sign-ins stay in place."
-                    ),
-                    "Import",
-                    Command::Restore(Arc::new(data)),
-                );
-                self.sheets.push(&mut self.h, prompt);
-            }
-            Some(Picked::Folder(doc, path)) => return self.folder_path(env, doc, &path),
-            Some(Picked::Media(changes, update)) => {
-                self.h.prefs.accept_saved(changes);
-                match update {
-                    Updated::Music(msg) => self.message(env, &msg)?,
-                    Updated::Wallpapers(paths) => {
-                        self.h.wallpapers = paths;
-                        self.images.clear();
-                    }
-                    Updated::GameArt(key, [cover, hero]) => {
-                        // A pending scan or package refresh holds the old media paths.
-                        if self.h.reading {
-                            self.scan(env)?;
-                        } else {
-                            self.scan_generation += 1;
-                        }
-                        if let Some(e) = self.h.b.entry_mut(&key) {
-                            for (picture, path) in
-                                [(&mut e.art.cover, cover), (&mut e.art.hero, hero)]
-                            {
-                                if picture.path == path {
-                                    continue;
-                                }
-                                if let Some(old) =
-                                    picture.replace_custom(&self.h.storage.private, path)
-                                {
-                                    self.images.forget(&old);
-                                }
-                            }
-                            self.h.b.art_changed(&key);
-                            self.h.refresh_layout();
-                        }
-                    }
+    pub(in crate::android::runtime) fn accept_media(
+        &mut self,
+        env: &mut Env,
+        saved: SavedMedia,
+        announce: bool,
+    ) -> Result<()> {
+        self.h.prefs.accept_saved(saved.changes);
+        match saved.update {
+            Updated::Music(msg) => {
+                if announce {
+                    self.message(env, &msg)?;
                 }
             }
-            None => self.message(env, fail)?,
+            Updated::Wallpapers(paths) => {
+                self.h.wallpapers = paths;
+                self.images.clear();
+            }
+            Updated::GameArt(key, [cover, hero]) => {
+                // A pending scan or package refresh holds the old media paths.
+                if self.h.reading {
+                    self.scan(env)?;
+                } else {
+                    self.scan_generation += 1;
+                }
+                if let Some(e) = self.h.b.entry_mut(&key) {
+                    for (picture, path) in [(&mut e.art.cover, cover), (&mut e.art.hero, hero)] {
+                        if picture.path == path {
+                            continue;
+                        }
+                        if let Some(old) = picture.replace_custom(&self.h.storage.private, path) {
+                            self.images.forget(&old);
+                        }
+                    }
+                    self.h.b.art_changed(&key);
+                    self.h.refresh_layout();
+                }
+            }
         }
         self.changed(env)
     }
+    fn confirm_backup(&mut self, env: &mut Env, data: prefs::Backup) -> Result<()> {
+        let prompt = Sheet::prompt(
+            "Import backup?",
+            concat!(
+                "Apply saved folders, settings, favorites and play history to this device? ",
+                "Games and account sign-ins stay in place."
+            ),
+            "Import",
+            Command::Restore(Arc::new(data)),
+        );
+        self.sheets.push(&mut self.h, prompt);
 
+        self.changed(env)
+    }
     fn clear_media(&self, env: &mut Env, edit: Edit) -> Result<()> {
-        let (context, private) = (self.context.clone(), self.h.storage.private.clone());
-        let (main, id) = (self.main.clone(), self.id);
-        DOCUMENTS.post(env, move |env| {
-            let result = edit.save(env, &context, &private).ok();
-            clear(env);
-            main.post(env, move |env| {
-                Runtime::with(env, id, (), |env, rt| {
-                    rt.picked(env, result, "Could not reset media.")
-                })
-            })
-        })
+        TRANSFERS.with_borrow_mut(|jobs| match &edit {
+            Edit::Remove(art, other) => {
+                jobs.cancel(&Document::Image(art.clone()));
+                if let Some(other) = other {
+                    jobs.cancel(&Document::Image(other.clone()));
+                }
+            }
+            Edit::Music(_) => jobs.cancel(&Document::Track),
+            Edit::Set(art, _) => jobs.cancel(&Document::Image(art.clone())),
+        });
+        Self::save_media(self.destination(), env, edit, "Could not reset media.")
     }
     pub(super) fn check_folder(
         &self,
@@ -483,5 +610,37 @@ impl Runtime {
             _ => unreachable!(),
         }
         self.changed(env)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_late_file_picker_cannot_undo_a_reset_or_replace_a_newer_choice() {
+        let mut jobs = Transfers::default();
+        let upper = Document::Image(Custom::Wallpaper { upper: true });
+        let lower = Document::Image(Custom::Wallpaper { upper: false });
+        let old = jobs.begin(&upper).unwrap();
+        let other = jobs.begin(&lower).unwrap();
+        jobs.cancel(&upper);
+        assert!(!jobs.finish(old));
+        assert!(jobs.finish(other));
+
+        let first = jobs.begin(&Document::Track).unwrap();
+        let next = jobs.begin(&Document::Track).unwrap();
+        assert!(jobs.finish(next));
+        assert!(!jobs.finish(first));
+    }
+    #[test]
+    fn an_unresponsive_provider_stays_bounded_and_cannot_publish_after_timeout() {
+        let mut jobs = Transfers::default();
+        let stalled = jobs.begin(&Document::Import).unwrap();
+        assert!(jobs.expire(stalled));
+        let other = jobs.begin(&Document::Track).unwrap();
+        assert!(jobs.begin(&Document::Root).is_none());
+        assert!(jobs.finish(other));
+        assert!(!jobs.finish(stalled));
+        assert!(jobs.begin(&Document::Root).is_some());
     }
 }

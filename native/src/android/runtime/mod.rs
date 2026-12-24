@@ -91,6 +91,24 @@ impl Runtime {
         })
     }
 
+    fn media_saved(env: &mut Env, owner: i32, saved: commands::SavedMedia) -> Result<()> {
+        startup::retain_media(&saved);
+        let homes = HOSTS.with(|hosts| {
+            hosts
+                .borrow()
+                .values()
+                .filter(|rt| rt.role == 0)
+                .map(|rt| rt.id)
+                .collect::<Vec<_>>()
+        });
+        for id in homes {
+            Runtime::with(env, id, (), |env, rt| {
+                rt.accept_media(env, saved.clone(), id == owner)
+            })?;
+        }
+        Ok(())
+    }
+
     pub fn destroy(env: &mut Env, id: i32) -> Result<()> {
         if let Some(mut rt) = HOSTS.with(|map| map.borrow_mut().remove(&id)) {
             rt.active = false;

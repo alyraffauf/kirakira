@@ -402,8 +402,7 @@ pub fn import(
     resolver: &JObject,
     uri: &JObject,
     art: &crate::library::media::Custom,
-    private: &Path,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Vec<u8>> {
     use jni::{JValue::Bool, objects::JByteArray};
     let (w, h) = art.size();
     let source = static_call!(
@@ -475,6 +474,5 @@ pub fn import(
     );
     let raw = call!(env, &stream, "toByteArray", "()[B")?.l()?;
     let array = env.cast_local::<JByteArray>(raw)?;
-    let bytes = env.convert_byte_array(&array)?;
-    art.store(private, &bytes)
+    Ok(env.convert_byte_array(&array)?)
 }

@@ -12,6 +12,7 @@ use crate::{
     players::intent::Intent,
     ui::*,
 };
+pub(super) use documents::SavedMedia;
 pub(super) use editor::Editor;
 impl Runtime {
     pub fn dispatch_key(&mut self, env: &mut Env, k: Key, repeat: bool) -> Result<()> {
