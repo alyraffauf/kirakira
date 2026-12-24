@@ -384,10 +384,12 @@ fn candidates(
         {
             continue;
         }
-        let Ok(text) = files::text(owner, 1_048_576) else {
+        let Ok(bytes) = files::read(owner, 1_048_576) else {
             warnings.push(format!("Could not read {}", name(owner)));
             continue;
         };
+        // Legacy comments can contain non-UTF-8 bytes even when all track paths are ASCII.
+        let text = String::from_utf8_lossy(&bytes);
         for line in text.split(['\r', '\n']) {
             let line = line.trim_start_matches('\u{feff}').trim();
             let Some(target) = (if cue { cue_track(line) } else { Some(line) }) else {
@@ -629,6 +631,28 @@ mod tests {
         assert!(scan.warnings.is_empty());
         assert_eq!(scan.games.len(), 1);
         assert_eq!(scan.games[0].key, "gba/Game.gba.ZIP");
+    }
+
+    #[test]
+    fn legacy_playlist_comments_do_not_expose_individual_tracks() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        files::replace(
+            &root.join("roms/psx/Game.cue"),
+            b"TITLE \"Pok\xe9mon\"\nFILE \"Game.bin\" BINARY\n",
+        )
+        .unwrap();
+        put(root, "roms/psx/Game.bin", "");
+        files::replace(&root.join("roms/psx/Set.m3u"), b"# Pok\xe9mon\nGame.cue\n").unwrap();
+        let scan = scan(root);
+        assert!(scan.warnings.is_empty(), "{:?}", scan.warnings);
+        assert_eq!(
+            scan.games
+                .iter()
+                .map(|e| e.key.as_str())
+                .collect::<Vec<_>>(),
+            ["psx/Set.m3u"]
+        );
     }
 
     #[test]

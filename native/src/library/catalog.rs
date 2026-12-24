@@ -388,13 +388,19 @@ impl Catalog {
             let profile = volume.join("ES-DE");
             for name in CONFIG {
                 let path = profile.join("custom_systems").join(name);
-                if path.is_file()
-                    && File::open(&path)
-                        .map_err(anyhow::Error::from)
-                        .and_then(|file| result.layer(file, Some(&profile)))
-                        .is_err()
-                {
-                    result.warnings.push(format!("Could not read {name}"));
+                if !path.is_file() {
+                    continue;
+                }
+                let Ok(file) = File::open(&path) else {
+                    result
+                        .warnings
+                        .push(format!("Could not read {}", path.display()));
+                    continue;
+                };
+                if result.layer(file, Some(&profile)).is_err() {
+                    result
+                        .warnings
+                        .push(format!("Check XML in {}", path.display()));
                 }
             }
         }

@@ -149,9 +149,7 @@ fn empty(d: &mut Draw, h: &Home, layout: Layout) {
     let b = &h.b;
     let p = d.p;
     let panel = d.panel;
-    let empty = b
-        .empty(h.hw.file_access, h.reading)
-        .or_else(|| (!b.loaded).then_some(Empty::Scanning));
+    let empty = b.empty(h.hw.file_access, h.reading);
     let x = panel.w * 0.5 + layout.shift;
     let y = panel.h * 0.40;
     let size = panel.pick(196., 156.);
@@ -189,16 +187,15 @@ fn empty(d: &mut Draw, h: &Home, layout: Layout) {
         p.muted,
         Align::Center,
     );
-    if empty == Some(Empty::Scanning) {
-        d.node(
-            Node::new(
-                Hit::None,
-                Rect::centered(x, y + 95., max, size + 250.),
-                format!("{text} {hint}"),
-            )
-            .role(Role::Text),
-        );
-    } else {
+    d.node(
+        Node::new(
+            Hit::None,
+            Rect::centered(x, y + 95., max, size + 250.),
+            format!("{text} {hint}").trim_end(),
+        )
+        .role(Role::Text),
+    );
+    if empty != Some(Empty::Scanning) {
         let label = empty.map_or(
             match b.tab.as_str() {
                 browser::SEARCH => "Change filters",

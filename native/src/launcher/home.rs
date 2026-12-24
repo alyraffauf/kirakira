@@ -634,7 +634,7 @@ impl Home {
         }
     }
     pub fn key(&mut self, k: Key, repeat: bool) -> Option<Route> {
-        if !self.b.loaded {
+        if !self.b.loaded && k != Key::Confirm {
             return None;
         }
         match k {
@@ -1132,6 +1132,24 @@ mod tests {
             assert!(h.b.home());
             assert_eq!(h.b.cursor, i);
         }
+    }
+    #[test]
+    fn failed_initial_scan_can_retry_without_seeding_an_empty_tray() {
+        use crate::library::entry::{Component, Entry};
+        let mut prefs = Prefs::default();
+        prefs.set("homeFocus", "sys1");
+        let mut h = Home::new("test".into(), prefs, Default::default(), Default::default());
+        h.hw.file_access = true;
+        h.reading = true;
+        assert_eq!(h.key(Confirm, false), None);
+        h.reading = false;
+        assert_eq!(h.key(Confirm, false), Some(Route::Scan));
+        let mut data = crate::testing::example(2, 1, 0);
+        let app = Component::parse("com.android.chrome/.Main").unwrap();
+        data.apps.push(Entry::application(app, "Chrome".into()));
+        h.install(data, Default::default());
+        assert_eq!(h.b.selected().unwrap().key, "sys1");
+        assert_eq!(h.b.tray_keys().len(), 1);
     }
     #[test]
     fn empty_library_keeps_setup_and_the_settings_folder_accessible() {

@@ -488,8 +488,16 @@ impl Browser {
         self.items.len().div_ceil(self.capacity()).max(1)
     }
     pub fn empty(&self, access: bool, reading: bool) -> Option<Empty> {
-        if !self.loaded
-            || (!self.items.is_empty() && !self.selected().is_some_and(Entry::is_setup))
+        if !self.loaded {
+            return Some(if reading {
+                Empty::Scanning
+            } else if access {
+                Empty::Rescan
+            } else {
+                Empty::Access
+            });
+        }
+        if (!self.items.is_empty() && !self.selected().is_some_and(Entry::is_setup))
             || self.quick.is_some()
             || (!self.home() && self.tab != ALL)
         {

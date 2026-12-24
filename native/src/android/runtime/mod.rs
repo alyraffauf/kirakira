@@ -402,9 +402,6 @@ impl Runtime {
                             }
                         }
                     } else {
-                        if !rt.h.b.loaded {
-                            rt.h.install(Scan::default(), Default::default());
-                        }
                         rt.message(
                             env,
                             "Unable to read the library. Check file access and scan again.",
