@@ -205,7 +205,6 @@ impl Runtime {
                 }
                 Link::Update => return self.check_updates(env),
                 Link::RefreshSound => self.sync_music(env),
-                Link::RefreshImages => self.images.clear(),
                 Link::Scrape => return self.scrape(env, None),
             },
             None => {}

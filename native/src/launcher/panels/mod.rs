@@ -366,6 +366,12 @@ pub struct Sheets {
     pub secure_on_primary: bool,
 }
 impl Sheets {
+    pub fn covers_display(&self, h: &Home, slot: usize) -> bool {
+        slot == self.slot(h)
+            && self
+                .current()
+                .is_some_and(|s| matches!(&s.body, Body::Viewer(v) if !v.files.is_empty()))
+    }
     pub fn slot(&self, h: &Home) -> usize {
         if self.secure_on_primary && self.secure() {
             0

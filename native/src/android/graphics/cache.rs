@@ -29,7 +29,8 @@ pub struct Cache {
     frames: [u64; 2],
     preview: IndexSet<Image>,
     plan: Option<Plan>,
-    loading: HashMap<Image, u64>,
+    // Invalidated jobs keep their slot until the worker actually returns.
+    loading: HashMap<u64, Option<Image>>,
     generation: u64,
     used: usize,
     budget: usize,
@@ -78,7 +79,7 @@ impl Cache {
         }
     }
     pub fn next(&mut self) -> Option<(u64, Image)> {
-        // One decoder thread. A short queue bounds work left behind a fast swipe.
+        // A short queue bounds work left behind a fast swipe.
         if self.loading.len() >= 3 {
             return None;
         }
@@ -86,7 +87,7 @@ impl Cache {
             .needed
             .iter()
             .flatten()
-            .find(|k| !self.loading.contains_key(*k));
+            .find(|k| !self.loading.values().any(|v| v.as_ref() == Some(*k)));
         let image = if let Some(image) = visible {
             self.preview.shift_remove(image);
             image.clone()
@@ -102,8 +103,14 @@ impl Cache {
             }
         };
         self.generation = self.generation.wrapping_add(1);
-        self.loading.insert(image.clone(), self.generation);
+        self.loading.insert(self.generation, Some(image.clone()));
         Some((self.generation, image))
+    }
+    pub fn rejected(&mut self, generation: u64) {
+        self.loading.remove(&generation);
+    }
+    pub fn finish_frame(&mut self) {
+        self.prune(self.budget);
     }
     pub fn put(
         &mut self,
@@ -111,10 +118,9 @@ impl Cache {
         image: Image,
         texture: Option<Texture>,
     ) -> Option<[bool; 2]> {
-        if self.loading.get(&image) != Some(&generation) {
+        if self.loading.remove(&generation)?? != image {
             return None;
         }
-        self.loading.remove(&image);
         let redraw = self
             .needed
             .each_mut()
@@ -154,7 +160,11 @@ impl Cache {
             Image::File(p, _) | Image::Cover(p, _) | Image::Blur(p) => p != path,
             _ => true,
         };
-        self.loading.retain(|image, _| keep(image));
+        for request in self.loading.values_mut() {
+            if request.as_ref().is_some_and(|image| !keep(image)) {
+                *request = None;
+            }
+        }
         for pending in &mut self.needed {
             pending.retain(keep);
         }
@@ -167,7 +177,9 @@ impl Cache {
         self.preview.clear();
         self.begin_frame(1);
         self.begin_frame(0);
-        self.loading.clear();
+        for request in self.loading.values_mut() {
+            *request = None;
+        }
         self.items.retain(|k, _| {
             matches!(
                 k,
@@ -303,6 +315,47 @@ mod tests {
         assert!(c.peek(&image(1100)).is_none());
         assert!(c.next().is_none());
     }
+    #[test]
+    fn invalidating_artwork_does_not_free_a_busy_decoder() {
+        let mut cache = Cache::new(1024);
+        let image = Image::Cover("cover.png".into(), 320);
+        let mut pending = Vec::new();
+        for _ in 0..3 {
+            cache.get(&image);
+            pending.push(cache.next().unwrap());
+            cache.clear();
+        }
+        cache.get(&image);
+        assert!(cache.next().is_none());
+        let (id, old) = pending.pop().unwrap();
+        assert!(cache.put(id, old, None).is_none());
+        let (latest, key) = cache.next().unwrap();
+        cache.forget("cover.png".as_ref());
+        cache.get(&image);
+        assert!(cache.next().is_none());
+        assert!(cache.put(latest, key, None).is_none());
+        assert_eq!(cache.next().unwrap().1, image);
+    }
+    #[test]
+    fn a_cache_hit_frame_releases_an_overflow_from_the_last_visible_frame() {
+        let mut cache = Cache::new(1024);
+        // Negative results count toward the entry limit without a platform bitmap.
+        let image = |i| Image::File("art".into(), i);
+        for i in 0..1025 {
+            cache.get(&image(i));
+            let (id, key) = cache.next().unwrap();
+            cache.put(id, key, None);
+        }
+        assert_eq!(cache.items.len(), 1025);
+        cache.begin_frame(0);
+        for i in 1..1025 {
+            cache.get(&image(i));
+        }
+        cache.finish_frame();
+        assert!(!cache.failed(&image(0)));
+        assert!(cache.failed(&image(1)));
+    }
+
     #[test]
     fn worker_backlog_is_bounded() {
         let mut c = Cache::new(1024);

@@ -663,6 +663,7 @@ impl Runtime {
         }
         self.images.begin_frame(slot);
         self.frame(env, slot, Some(&canvas), time)?;
+        self.images.finish_frame();
         self.remember_manual(env)?;
         self.fetch_images(env)
     }
@@ -701,26 +702,31 @@ impl Runtime {
             .filter(|display| display.surface.tree.screen == screen)
             .and_then(|display| display.focus);
         draw.local(0., 0., panel.scale);
-        if let Some(c) = self.companion.as_mut() {
-            crate::ui::companion::draw(&mut draw, &self.h, c, self.sheets.open());
-        } else if self.sheets.open()
-            && slot == self.sheets.slot(&self.h)
-            && slot != self.h.grid_slot()
+        if !self.sheets.covers_display(&self.h, slot)
+            || self.companion.as_ref().is_some_and(|c| c.blank)
         {
-            // Secure forms may be routed to the artwork display.
-            draw.background(&self.h, true);
-        } else if slot != self.h.grid_slot()
-            && let Some(preview) = transition::preview(&self.sheets, &self.games.snapshot, &self.h)
-        {
-            preview.draw(&mut draw, &self.h);
-        } else if self.pages.open() {
-            self.pages.draw(&mut self.h, &mut draw, slot);
-        } else {
-            home::library_screen(&mut draw, &mut self.h, slot);
-            if !self.sheets.open()
-                && let Some(v) = &self.games.transition
+            if let Some(c) = self.companion.as_mut() {
+                crate::ui::companion::draw(&mut draw, &self.h, c, self.sheets.open());
+            } else if self.sheets.open()
+                && slot == self.sheets.slot(&self.h)
+                && slot != self.h.grid_slot()
             {
-                v.draw(&mut draw, &self.h, slot);
+                // Secure forms may be routed to the artwork display.
+                draw.background(&self.h, true);
+            } else if slot != self.h.grid_slot()
+                && let Some(preview) =
+                    transition::preview(&self.sheets, &self.games.snapshot, &self.h)
+            {
+                preview.draw(&mut draw, &self.h);
+            } else if self.pages.open() {
+                self.pages.draw(&mut self.h, &mut draw, slot);
+            } else {
+                home::library_screen(&mut draw, &mut self.h, slot);
+                if !self.sheets.open()
+                    && let Some(v) = &self.games.transition
+                {
+                    v.draw(&mut draw, &self.h, slot);
+                }
             }
         }
         if let Some(n) = self.brightness_override {
@@ -758,7 +764,7 @@ impl Runtime {
             let context = self.context.clone();
             let main = self.main.clone();
             let cache = self.h.storage.cache.clone();
-            self.images_worker.post(env, move |env| {
+            let sent = self.images_worker.post(env, move |env| {
                 let tex = match bitmap::load(env, &context, &cache, &request) {
                     Ok(t) => t,
                     Err(e) => {
@@ -781,12 +787,15 @@ impl Runtime {
                                     display.surface.invalidate(env)?;
                                 }
                             }
-                            rt.fetch_images(env)?;
                         }
-                        Ok(())
+                        rt.fetch_images(env)
                     })
                 })
-            })?;
+            });
+            if let Err(error) = sent {
+                self.images.rejected(generation);
+                return Err(error);
+            }
         }
         Ok(())
     }

@@ -96,7 +96,6 @@ pub enum Link {
     Displays,
     Brightness,
     RefreshSound,
-    RefreshImages,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
@@ -886,7 +885,6 @@ impl Pages {
                     "appearance.uiSounds" | "appearance.haptics" | "appearance.ambientMusic" => {
                         Some(Link::RefreshSound)
                     }
-                    "appearance.videoSnaps" => Some(Link::RefreshImages),
                     _ => None,
                 };
             }

@@ -471,7 +471,12 @@ impl Draw<'_> {
         );
         self.restore();
     }
-    fn draw_face(&mut self, item: &Entry, r: Rect, art: Option<(Image, Size)>) {
+    pub(in crate::launcher) fn draw_face(
+        &mut self,
+        item: &Entry,
+        r: Rect,
+        art: Option<(Image, Size)>,
+    ) {
         if item.is_setup() {
             self.emblem("folder-simple-plus", r, self.p.accent);
             return;

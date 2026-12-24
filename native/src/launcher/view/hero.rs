@@ -486,7 +486,9 @@ pub(crate) fn title_art(d: &mut Draw, item: &Entry) -> bool {
         format!("{action}{}", tiles::entry_label(item)),
     )
     .key(&item.key);
-    if item.art.logo.is_some() && (item.art.hero.exists() || !item.art.screenshots.is_empty()) {
+    if item.art.logo.is_some()
+        && (over_photo || item.art.hero.exists() || !item.art.screenshots.is_empty())
+    {
         node = node.hold(if item.hide_logo {
             "Show logo"
         } else {

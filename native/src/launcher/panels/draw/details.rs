@@ -8,9 +8,7 @@ const FOOTER: f32 = 148.;
 const SHOTS: usize = 24;
 
 fn cover(d: &mut Draw, e: &Entry) -> (Option<Image>, f32, f32) {
-    if let Some(image) = d.picture(e.art.box_art(), 640)
-        && let Some(size) = d.info(&image)
-    {
+    if let Some((image, size)) = d.cover_art(e, 640) {
         let aspect = size.w / size.h;
         let (w, h) = if aspect >= 1. {
             let w = (244. * aspect.powf(0.34)).min(292.);
@@ -170,7 +168,7 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
         d.cover(&img, art, 24.);
         d.edge(art, 24., d.p.hairline, 2.);
     } else {
-        d.face(e, art);
+        d.draw_face(e, art, None);
     }
     let rect = Rect::new(art.r + INSET, top, area.r, top + header);
     let title = heading(d, h, e, rect);

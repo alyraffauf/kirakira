@@ -9,7 +9,7 @@ use crate::launcher::{
     palette::*,
     panels::Sheets,
 };
-use crate::library::entry::{Component, Picture};
+use crate::library::entry::Component;
 use std::{borrow::Cow, path::PathBuf};
 pub const WHITE: Color = 0xffffffff;
 pub const BLACK: Color = 0xff000000;
@@ -592,15 +592,6 @@ impl<'a> Draw<'a> {
             }
         }
         None
-    }
-    pub fn picture(&mut self, p: &Picture, size: u16) -> Option<Image> {
-        self.first_image(
-            p.path
-                .iter()
-                .chain(&p.fallback)
-                .map(|path| Image::File(path.clone(), size)),
-        )
-        .map(|(image, _)| image)
     }
     pub fn contain(&mut self, img: &Image, rect: Rect) -> bool {
         if let Some(size) = self.info(img) {

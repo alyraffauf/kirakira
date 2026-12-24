@@ -584,9 +584,11 @@ impl Browser {
         let items: Vec<_> = entries.iter().filter_map(|k| self.index.get(k)).collect();
         let art = gallery::select(e, &items, &self.shelf);
         let count = entries.len();
+        let illustrated = items.into_iter().any(Self::illustrated);
         let folder = self.index.get_mut(id).unwrap();
         folder.art = art;
         folder.count = count;
+        folder.illustrated_folder = illustrated;
     }
     pub fn changed(&mut self, keys: &[impl AsRef<str>]) {
         self.refresh_folders(|b, id| {
@@ -680,24 +682,30 @@ impl Browser {
             .unwrap_or(0)
             .min(len.saturating_sub(1))
     }
-    fn illustrated(&self, target: &str, items: &[String]) -> bool {
-        target != APPS
-            && items.iter().any(|k| {
-                let e = &self.index[k];
-                e.folder()
-                    || e.setting().is_some()
-                    || e.art.hero.exists()
-                    || e.art.logo.is_some()
-                    || crate::library::embedded::supported(e, true)
-            })
+    fn illustrated(e: &Entry) -> bool {
+        e.folder()
+            || e.setting().is_some()
+            || e.art.hero.exists()
+            || e.art.logo.is_some()
+            || crate::library::embedded::supported(e, true)
     }
-    pub fn preview(&self, id: &str) -> FolderPreview<'_> {
-        let keys = self.contents(id);
-        FolderPreview {
-            cursor: self.position(id, keys.len()),
-            has_art: self.illustrated(id, &keys),
-            keys,
+    // Never sort a large folder just to guess what to decode during a frame.
+    // Title-ordered systems with no pins borrow their existing list at any size.
+    fn cheap_preview(&self, id: &str) -> bool {
+        let pins = self.shelf.row(id).len();
+        (pins == 0 && self.order == Order::Title)
+            || pins + self.by_system.get(id).map_or(0, Vec::len) <= 256
+    }
+    pub fn preview(&self, id: &str) -> Option<FolderPreview<'_>> {
+        if !self.cheap_preview(id) {
+            return None;
         }
+        let keys = self.contents(id);
+        Some(FolderPreview {
+            cursor: self.position(id, keys.len()),
+            has_art: self.index.get(id)?.illustrated_folder,
+            keys,
+        })
     }
     pub fn search_index(&self) -> &search::Index {
         self.search.get_or_init(|| {
@@ -789,7 +797,7 @@ impl Browser {
         if matches!(target, ALL | FAVORITES | SEARCH) {
             self.sort(&mut items);
         }
-        self.has_art = self.illustrated(target, &items);
+        self.has_art = target != APPS && items.iter().any(|k| Self::illustrated(&self.index[k]));
         self.items = items;
         self.cursor = self.position(&self.tab, self.items.len());
         self.jumps.take();
@@ -896,14 +904,8 @@ impl Browser {
         let (grid, count) = if tab == self.tab {
             (self.grid, self.items.len())
         } else {
-            // The order doesn't affect geometry. Avoid sorting the next
-            // folder here and then sorting it again to open or preload it.
-            let art = self
-                .by_system
-                .get(tab)
-                .is_some_and(|games| self.illustrated(tab, games))
-                || self.illustrated(tab, &self.resolve(tab));
-            (folder_grid(art), self.index[tab].count)
+            let folder = &self.index[tab];
+            (folder_grid(folder.illustrated_folder), folder.count)
         };
         (tab, grid.enter(row, delta, count as i32) as usize)
     }
@@ -915,7 +917,7 @@ impl Browser {
         if tab == self.tab {
             self.entry_at(&self.items, i)
         } else {
-            self.entry_at(&self.contents(tab), i)
+            self.entry_at(&self.preview(tab)?.keys, i)
         }
     }
     pub fn step(&mut self, delta: i32, folder_grid: impl FnOnce(bool) -> Grid) {
@@ -1059,14 +1061,28 @@ mod tests {
         assert!(!b.items.contains(&app));
     }
     #[test]
+    fn speculation_never_sorts_a_large_folder_or_changes_its_order() {
+        let mut prefs = Prefs::default();
+        let mut b = Browser::new(&mut prefs);
+        let data = crate::testing::example(1, 1000, 0);
+        let last = data.games.last().unwrap().key.clone();
+        prefs.set(format!("play/{last}"), 500);
+        b.install(data, &mut prefs, false);
+        assert!(matches!(b.preview("sys0").unwrap().keys, Cow::Borrowed(_)));
+        b.select_order(&mut prefs, Order::Recent);
+        assert!(b.preview("sys0").is_none());
+        b.open("sys0");
+        assert_eq!(b.selected().unwrap().key, last);
+    }
+    #[test]
     fn preloads_the_page_that_opening_a_folder_will_restore() {
         let mut b = sample();
         b.open("gba");
         b.go(2);
         b.open(HOME);
-        assert_eq!(b.preview("gba").page(2), ["gba/Zoo.bin"]);
+        assert_eq!(b.preview("gba").unwrap().page(2), ["gba/Zoo.bin"]);
         b.shelf.add("gba", "gba/Zoo.bin");
-        let page = b.preview("gba").page(2).to_vec();
+        let page = b.preview("gba").unwrap().page(2).to_vec();
         b.open("gba");
         assert_eq!(page, b.items[2..]);
     }

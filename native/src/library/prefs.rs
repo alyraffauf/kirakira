@@ -174,6 +174,8 @@ impl Prefs {
             .collect();
         write(&changes)?;
         self.dirty.clear();
+        // A large import should not leave its full pending set in every future snapshot.
+        self.dirty.shrink_to(32);
         Ok(())
     }
     /// Export only explicitly portable keys. Accounts, task handles and grants

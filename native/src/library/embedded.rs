@@ -18,22 +18,26 @@ pub fn supported(entry: &Entry, hero: bool) -> bool {
     let Some(path) = entry.rom() else {
         return false;
     };
-    match files::extension(path).to_ascii_lowercase().as_str() {
-        "pbp" => true,
-        "iso" => entry
+    let ext = files::extension(path);
+    if ext.eq_ignore_ascii_case("pbp") {
+        return true;
+    }
+    if ext.eq_ignore_ascii_case("iso") {
+        return entry
             .system_id()
             .get(..3)
-            .is_some_and(|id| id.eq_ignore_ascii_case("psp")),
-        "zip" => {
-            !hero
-                && ["nds", "ndsna", "dsi"]
-                    .iter()
-                    .any(|id| entry.system_id().eq_ignore_ascii_case(id))
-        }
-        "nds" => !hero,
-        "png" => !hero && files::name(path).to_ascii_lowercase().ends_with(".p8.png"),
-        _ => false,
+            .is_some_and(|id| id.eq_ignore_ascii_case("psp"));
     }
+    if hero {
+        return false;
+    }
+    ext.eq_ignore_ascii_case("nds")
+        || ext.eq_ignore_ascii_case("zip")
+            && ["nds", "ndsna", "dsi"]
+                .iter()
+                .any(|id| entry.system_id().eq_ignore_ascii_case(id))
+        || ext.eq_ignore_ascii_case("png")
+            && files::name(path).to_ascii_lowercase().ends_with(".p8.png")
 }
 fn read_png(path: &Path) -> Option<Vec<u8>> {
     let data = files::read(path, MAX_PNG).ok()?;

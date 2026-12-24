@@ -54,8 +54,9 @@ impl Plan {
         let mut out = Vec::new();
         match self.action {
             Action::Folder(panel, density) => {
-                if let Some(folder) = b.selected() {
-                    let preview = b.preview(&folder.key);
+                if let Some(folder) = b.selected()
+                    && let Some(preview) = b.preview(&folder.key)
+                {
                     let layout = Layout::folder_preview(panel, density, preview.has_art);
                     for e in preview
                         .page(layout.capacity())
