@@ -7,7 +7,11 @@ use std::{
     io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::Path,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+        mpsc,
+    },
+    thread,
 };
 
 fn model(identity: &str) -> Option<&'static str> {
@@ -96,9 +100,38 @@ impl Files {
         (data.len() <= limit).then(|| String::from_utf8_lossy(&data).into_owned())
     }
 }
+// A command timeout cannot unblock a wedged Binder transaction. Keep
+// the caller's deadline and bound the number of potentially stuck calls.
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+struct Permit;
+impl Drop for Permit {
+    fn drop(&mut self) {
+        CALLS.fetch_sub(1, Ordering::Release);
+    }
+}
+fn bounded(timeout: Duration, call: impl FnOnce() -> Option<()> + Send + 'static) -> Option<()> {
+    CALLS
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < 2).then_some(n + 1)
+        })
+        .ok()?;
+    let guard = Permit;
+    let (tx, rx) = mpsc::sync_channel(1);
+    thread::Builder::new()
+        .name("game-service".into())
+        .spawn(move || {
+            let result = call();
+            drop(guard);
+            let _ = tx.send(result);
+        })
+        .ok()?;
+    rx.recv_timeout(timeout).ok()?
+}
+
 pub(super) fn execute(
     env: &mut Env,
-    binder: &JObject,
+    binder: &service::Binder,
     op: &Operation<'_>,
     app: &App,
 ) -> Option<String> {
@@ -123,24 +156,34 @@ pub(super) fn execute(
     .ok()?;
     writeln!(file, "echo $? >status").ok()?;
     drop(file);
-    service::ipc(
-        env,
-        binder,
-        "",
-        0,
-        |env, data| {
-            let args = launch::strings(env, &[request, "0".into()])?;
-            call!(
+    let vm = env.get_java_vm().ok()?;
+    let binder = binder.clone();
+    bounded(op.timeout() + Duration::from_secs(2), move || {
+        vm.attach_current_thread(|env| -> Result<_> {
+            let result = service::ipc(
                 env,
-                data,
-                "writeStringArray",
-                "([Ljava/lang/String;)V",
-                obj(&args)
-            )?;
-            Ok(())
-        },
-        |_, _| Ok(()),
-    )?;
+                &binder,
+                "",
+                0,
+                |env, data| {
+                    let args = launch::strings(env, &[request, "0".into()])?;
+                    call!(
+                        env,
+                        data,
+                        "writeStringArray",
+                        "([Ljava/lang/String;)V",
+                        obj(&args)
+                    )?;
+                    Ok(())
+                },
+                |_, _| Ok(()),
+            );
+            clear(env);
+            Ok(result)
+        })
+        .ok()
+        .flatten()
+    })?;
     if files.read("status", 8)?.trim() != "0" {
         return None;
     }
@@ -149,6 +192,18 @@ pub(super) fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stalled_replies_cannot_hold_the_launcher_or_spawn_unbounded_threads() {
+        let (release, wait) = mpsc::channel();
+        let (other, second) = mpsc::channel();
+        let short = Duration::from_millis(20);
+        assert_eq!(bounded(short, move || wait.recv().ok()), None);
+        assert_eq!(bounded(short, move || second.recv().ok()), None);
+        assert_eq!(bounded(short, || Some(())), None);
+        assert_eq!(CALLS.load(Ordering::Acquire), 2);
+        release.send(()).unwrap();
+        other.send(()).unwrap();
+    }
     #[test]
     fn require_explicit_vendor_identity_and_plain_arguments() {
         assert_eq!(model("AYN Odin-2"), Some("AYN"));

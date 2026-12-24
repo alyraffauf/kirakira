@@ -180,8 +180,14 @@ pub fn status(env: &mut Env, ctx: &JObject) -> (Access, Option<Connection>) {
     };
     service::init_sui(env, ctx);
     let shizuku = service::current(env);
+    let handheld = vendor::identify(env)
+        .and_then(|name| service::lookup(env, "PServerBinder").map(|binder| (name, binder)));
+    // Some granted services lack process support. Choose the transport
+    // with a read-only probe when both exist, before any user action.
     if let Some(binder) = &shizuku
         && service::granted(env, binder)
+        && (handheld.is_none()
+            || process::execute(env, binder, &Operation::Processes, &app).is_some())
     {
         return (
             Access::Ready,
@@ -192,9 +198,7 @@ pub fn status(env: &mut Env, ctx: &JObject) -> (Access, Option<Connection>) {
             }),
         );
     }
-    if let Some(vendor) = vendor::identify(env)
-        && let Some(binder) = service::lookup(env, "PServerBinder")
-    {
+    if let Some((vendor, binder)) = handheld {
         return (
             Access::Ready,
             Some(Connection {

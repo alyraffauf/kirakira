@@ -98,7 +98,7 @@ pub fn ipc<T>(
     .flatten()
 }
 pub fn active(env: &mut Env, target: &JObject) -> bool {
-    maybe(env, |env| call!(env, target, "pingBinder", "()Z")?.z()).unwrap_or(false)
+    maybe(env, |env| call!(env, target, "isBinderAlive", "()Z")?.z()).unwrap_or(false)
 }
 pub fn current(env: &mut Env) -> Option<Binder> {
     let service = SHIZUKU.lock().ok()?.clone()?;
