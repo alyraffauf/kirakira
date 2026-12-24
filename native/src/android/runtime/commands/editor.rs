@@ -1,0 +1,328 @@
+//! Temporary platform editable over a field in the Rust canvas. Android
+//! provides selection, composing input, clipboard and hardware keyboards.
+//! No form data is persisted through Android's view state.
+use crate::android::{runtime::Runtime, *};
+use crate::{
+    input::Key,
+    launcher::panels::{Body, Command, Field, ResultAction},
+    ui::{Hit, WHITE, Weight},
+};
+use jni::{
+    JValue::{Bool, Float, Int},
+    objects::Global,
+};
+pub struct Editor {
+    view: Global<JObject<'static>>,
+    serial: u64,
+    pub(crate) index: usize,
+}
+impl Runtime {
+    pub fn stop_edit(&mut self, env: &mut Env) -> Result<()> {
+        let Some(edit) = self.editor.take() else {
+            return Ok(());
+        };
+        let v = &*edit.view;
+        let parent = call!(env, v, "getParent", "()Landroid/view/ViewParent;")?.l()?;
+        if !parent.is_null() {
+            let ctx = call!(env, v, "getContext", "()Landroid/content/Context;")?.l()?;
+            let token = call!(env, v, "getWindowToken", "()Landroid/os/IBinder;")?.l()?;
+            let ime = service(env, &ctx, "input_method")?;
+            if !ime.is_null() && !token.is_null() {
+                call!(
+                    env,
+                    &ime,
+                    "hideSoftInputFromWindow",
+                    "(Landroid/os/IBinder;I)Z",
+                    obj(&token),
+                    Int(0)
+                )?;
+            }
+            call!(env, &parent, "removeView", "(Landroid/view/View;)V", obj(v))?;
+        }
+        if let Some(d) = self.displays[self.sheets.slot(&self.h)].as_ref() {
+            call!(env, &*d.surface.view, "requestFocus", "()Z")?;
+        }
+        Ok(())
+    }
+    pub fn sync_editor(&mut self, env: &mut Env) -> Result<()> {
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.serial != self.sheets.serial)
+        {
+            self.stop_edit(env)?;
+        }
+        let secure = self.sheets.secure();
+        if secure != self.protected {
+            // A non-secure Presentation gets DROP_INPUT from Android when
+            // FLAG_SECURE is set. Keep the sign-in sheet, IME and controller
+            // on the primary display in that configuration.
+            self.sheets.secure_on_primary = secure
+                && self.h.grid_slot() == 1
+                && !self.displays[1].as_ref().is_some_and(|d| {
+                    maybe(env, |env| {
+                        let display = call!(
+                            env,
+                            &*d.surface.view,
+                            "getDisplay",
+                            "()Landroid/view/Display;"
+                        )?
+                        .l()?;
+                        Ok(!display.is_null()
+                            && call!(env, &display, "getFlags", "()I")?.i()? & 2 != 0)
+                    })
+                    .unwrap_or(false)
+                });
+            let slot = self.sheets.slot(&self.h);
+            for (i, d) in self.displays.iter().enumerate() {
+                let Some(d) = d else { continue };
+                let w = window::window(env, d.peer.as_deref().unwrap_or(&self.activity))?;
+                if secure && i == slot {
+                    call!(env, &w, "addFlags", "(I)V", Int(0x2000))?;
+                } else {
+                    call!(env, &w, "clearFlags", "(I)V", Int(0x2000))?;
+                }
+                if i == 1 {
+                    if secure && slot == 0 {
+                        call!(env, &w, "addFlags", "(I)V", Int(8))?;
+                    } else {
+                        call!(env, &w, "clearFlags", "(I)V", Int(8))?;
+                    }
+                }
+            }
+            if let Some(d) = &self.displays[slot] {
+                call!(env, &*d.surface.view, "requestFocus", "()Z")?;
+            }
+            self.protected = secure;
+        }
+        Ok(())
+    }
+    pub fn start_edit(&mut self, env: &mut Env, index: usize) -> Result<()> {
+        self.stop_edit(env)?;
+        let slot = self.sheets.slot(&self.h);
+        let Some(sheet) = self.sheets.current_mut() else {
+            return Ok(());
+        };
+        let Some(d) = &self.displays[slot] else {
+            return Ok(());
+        };
+        let Some(n) = d
+            .surface
+            .tree
+            .nodes
+            .iter()
+            .find(|n| n.hit == Hit::Field(index))
+        else {
+            return Ok(());
+        };
+        let scale = d.surface.scale;
+        let r = n.rect.scale(scale);
+        sheet.index = index;
+        let Some(field) = sheet.field(index) else {
+            return Ok(());
+        };
+        let host = &*d.surface.view;
+        let ctx = call!(env, host, "getContext", "()Landroid/content/Context;")?.l()?;
+        let parent = call!(env, host, "getParent", "()Landroid/view/ViewParent;")?.l()?;
+        if parent.is_null() {
+            return Ok(());
+        }
+        let edit = new!(
+            env,
+            "town/aly/kirakira/Editor",
+            "(Landroid/content/Context;I)V",
+            obj(&ctx),
+            Int(self.id)
+        )?;
+        call!(
+            env,
+            &edit,
+            "addTextChangedListener",
+            "(Landroid/text/TextWatcher;)V",
+            obj(&edit)
+        )?;
+        call!(
+            env,
+            &edit,
+            "setOnEditorActionListener",
+            "(Landroid/widget/TextView$OnEditorActionListener;)V",
+            obj(&edit)
+        )?;
+        let params = new!(
+            env,
+            "android/widget/FrameLayout$LayoutParams",
+            "(II)V",
+            Int(r.w().round() as i32),
+            Int(r.h().round() as i32)
+        )?;
+        set_field!(env, &params, "gravity", "I", Int(0x33))?;
+        set_field!(env, &params, "leftMargin", "I", Int(r.l.round() as i32))?;
+        set_field!(env, &params, "topMargin", "I", Int(r.t.round() as i32))?;
+        call!(env, &edit, "setSaveEnabled", "(Z)V", Bool(false))?;
+        call!(env, &edit, "setImportantForAutofill", "(I)V", Int(2))?;
+        // Keep the shared focus surface visible through the native editor.
+        call!(env, &edit, "setBackgroundColor", "(I)V", Int(0))?;
+        call!(env, &edit, "setTextColor", "(I)V", Int(WHITE as i32))?;
+        call!(env, &edit, "setHintTextColor", "(I)V", Int(WHITE as i32))?;
+        let pad = (Field::PADDING * scale).round() as i32;
+        call!(
+            env,
+            &edit,
+            "setPadding",
+            "(IIII)V",
+            Int(pad),
+            Int(0),
+            Int(pad),
+            Int(0)
+        )?;
+        call!(env, &edit, "setSingleLine", "(Z)V", Bool(!field.multiline))?;
+        call!(
+            env,
+            &edit,
+            "setTextSize",
+            "(IF)V",
+            Int(0),
+            Float(Field::SIZE * scale)
+        )?;
+        let input = if field.secret {
+            0x80081
+        } else if field.multiline {
+            0xa0001
+        } else {
+            0x80001
+        };
+        call!(env, &edit, "setInputType", "(I)V", Int(input))?;
+        call!(
+            env,
+            &edit,
+            "setTypeface",
+            "(Landroid/graphics/Typeface;)V",
+            obj(self.pens.face(Weight::Bold))
+        )?;
+        let opts = 0x12000000 | if index + 1 < sheet.fields() { 5 } else { 6 };
+        call!(env, &edit, "setImeOptions", "(I)V", Int(opts))?;
+        let label = env.new_string(field.placeholder())?;
+        call!(
+            env,
+            &edit,
+            "setHint",
+            "(Ljava/lang/CharSequence;)V",
+            obj(&label)
+        )?;
+        let value = env.new_string(&field.value)?;
+        call!(
+            env,
+            &edit,
+            "setText",
+            "(Ljava/lang/CharSequence;)V",
+            obj(&value)
+        )?;
+        call!(
+            env,
+            &edit,
+            "setSelection",
+            "(I)V",
+            Int(field.value.encode_utf16().count() as i32)
+        )?;
+        call!(
+            env,
+            &parent,
+            "addView",
+            "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V",
+            obj(&edit),
+            obj(&params)
+        )?;
+        call!(env, &edit, "requestFocus", "()Z")?;
+        let ime = service(env, &ctx, "input_method")?;
+        if !ime.is_null() {
+            call!(
+                env,
+                &ime,
+                "showSoftInput",
+                "(Landroid/view/View;I)Z",
+                obj(&edit),
+                Int(1)
+            )?;
+        }
+        self.editor = Some(Editor {
+            view: env.new_global_ref(edit)?,
+            index,
+            serial: self.sheets.serial,
+        });
+        self.redraw(env)
+    }
+    pub fn editing_key(&mut self, env: &mut Env, key: Key, down: bool) -> Result<bool> {
+        match key {
+            Key::Cancel | Key::Down | Key::Up => {
+                if down {
+                    self.stop_edit(env)?;
+                    if key != Key::Cancel {
+                        self.dispatch_key(env, key, false)?;
+                    }
+                    self.redraw(env)?;
+                }
+                Ok(true)
+            }
+            Key::Confirm => {
+                if down {
+                    self.finish_edit(env)?;
+                }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+    fn finish_edit(&mut self, env: &mut Env) -> Result<()> {
+        let Some(edit) = self.editor.as_ref() else {
+            return Ok(());
+        };
+        let next = edit.index + 1;
+        self.stop_edit(env)?;
+        if let Some(s) = self.sheets.current_mut() {
+            if matches!(s.body, Body::Search(_)) {
+                return self.handle(
+                    env,
+                    ResultAction::Command(
+                        Command::Search(crate::launcher::panels::search::Action::Apply(None)),
+                        String::new(),
+                    ),
+                );
+            }
+            if next < s.fields() {
+                return self.start_edit(env, next);
+            }
+            s.index = s.fields();
+            return self.handle(env, ResultAction::Command(Command::Submit, String::new()));
+        }
+        Ok(())
+    }
+    pub fn edit(
+        &mut self,
+        env: &mut Env,
+        editor: &JObject,
+        value: String,
+        done: bool,
+    ) -> Result<bool> {
+        let Some(edit) = &self.editor else {
+            return Ok(false);
+        };
+        if !env.is_same_object(&*edit.view, editor)? || edit.serial != self.sheets.serial {
+            return Ok(false);
+        }
+        if let Some(s) = self.sheets.current_mut() {
+            if let Some(field) = s.field_mut(edit.index) {
+                field.value = value;
+            }
+            if let Body::Search(search) = &mut s.body {
+                search.refresh(&self.h);
+            }
+            s.error.clear();
+        }
+        if done {
+            self.finish_edit(env)?;
+        } else {
+            self.redraw(env)?;
+        }
+        Ok(true)
+    }
+}

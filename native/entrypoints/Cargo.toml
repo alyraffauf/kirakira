@@ -1,0 +1,18 @@
+[package]
+name = "kirakira-entrypoints"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+jni = "0.22"
+patchit-classfile = "0.2.0"
+# Use the same Rust deflate backend when the generator builds on its own.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zip = { version = "6", default-features = false, features = ["deflate-flate2"] }
+
+[dev-dependencies]
+quick-xml = "0.42"

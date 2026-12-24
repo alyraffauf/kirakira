@@ -1,0 +1,196 @@
+//! Game details share a scrollable content area and a fixed controller bar.
+//! A game without metadata fits in a small dialog even on a wide display.
+use super::*;
+use crate::library::{entry::Entry, screenshots};
+
+const INSET: f32 = 38.;
+const FOOTER: f32 = 148.;
+const SHOTS: usize = 24;
+
+fn cover(d: &mut Draw, e: &Entry) -> (Option<Image>, f32, f32) {
+    if let Some(image) = d.picture(e.art.box_art(), 640)
+        && let Some(size) = d.info(&image)
+    {
+        let aspect = size.w / size.h;
+        let (w, h) = if aspect >= 1. {
+            let w = (244. * aspect.powf(0.34)).min(292.);
+            (w, w / aspect)
+        } else {
+            let h = (244. * aspect.recip().powf(0.30)).min(276.);
+            (h * aspect, h)
+        };
+        (Some(image), w, h)
+    } else {
+        (None, 244., 244.)
+    }
+}
+
+fn heading(d: &mut Draw, h: &Home, e: &Entry, r: Rect) -> String {
+    let p = d.p;
+    let suspended = h.running.suspended.contains(&e.key);
+    let player = h.installed.name(&h.b.catalog(), &h.prefs, e);
+    let mut note = crate::sessions::stats(e.playtime, e.plays);
+    if h.b.has_achievements(&e.key)
+        && let Some(score) = h.book.score(&e.key)
+    {
+        if !note.is_empty() {
+            note.push_str("   ·   ");
+        }
+        note.push_str(&score.label());
+    }
+    let y = r.y() - if note.is_empty() { 0. } else { 21. };
+    let platform = e.platform();
+    let width = (d.width(platform, 29.) + 40.).min(r.w() - if suspended { 277. } else { 0. });
+    let pill = Rect::new(r.l, y - 98., r.l + width, y - 46.);
+    let (fill, edge, text) = p.system_pill(e.system_id());
+    d.round(pill, 26., fill);
+    d.edge(pill, 26., edge, 2.);
+    d.fit(
+        platform,
+        pill.x(),
+        pill.y() + 10.,
+        29.,
+        pill.w() - 24.,
+        text,
+        Align::Center,
+    );
+    let mut state = "";
+    if suspended {
+        let pill = Rect::new(pill.r + 14., pill.t, pill.r + 260., pill.b);
+        d.round(pill, 26., p.button_secondary);
+        let tint = p.pick(0xff087862, 0xff7af0cd);
+        d.edge(pill, 26., alpha(tint, 140), 2.);
+        state = "Suspended";
+        d.fit(
+            "●  Suspended",
+            pill.x(),
+            pill.y() + 10.,
+            29.,
+            pill.w() - 32.,
+            tint,
+            Align::Center,
+        );
+    }
+    d.fit(&e.title, r.l, y + 22., 54., r.w(), p.ink, Align::Left);
+    d.fit(&player, r.l, y + 85., 34., r.w(), p.muted, Align::Left);
+    if !note.is_empty() {
+        d.fit(&note, r.l, y + 127., 31., r.w(), p.muted, Align::Left);
+    }
+    [e.title.as_str(), platform, state, &player, &note]
+        .into_iter()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn thumbnails(d: &mut Draw, e: &Entry, area: Rect, top: f32, parent: usize, offset: &mut f32) {
+    let files = &e.art.screenshots;
+    let count = files.len().min(SHOTS);
+    let more = files.len() - count;
+    let n = count + usize::from(more > 0);
+    let width = n as f32 * 252. - 16.;
+    *offset = offset.clamp(0., (width - area.w()).max(0.));
+    if top >= area.b || top + 133. <= area.t {
+        return;
+    }
+    for i in 0..n {
+        let x = area.l + 252. * i as f32 - *offset;
+        let tile = Rect::new(x, top, x + 236., top + 133.);
+        let visible = tile.intersection(area);
+        if !visible.valid() {
+            continue;
+        }
+        d.round(tile, 18., d.p.button_secondary);
+        let title = if i < count {
+            let file = &files[i];
+            d.cover(&Image::File(file.clone(), 360), tile, 18.);
+            format!(
+                "Open screenshot {} of {}, {}",
+                i + 1,
+                files.len(),
+                screenshots::caption(file)
+            )
+        } else {
+            d.fit(
+                &format!("+{more} more"),
+                tile.x(),
+                tile.y() + 12.,
+                34.,
+                tile.w() - 24.,
+                d.p.ink,
+                Align::Center,
+            );
+            format!("Open remaining {more} screenshots")
+        };
+        d.edge(tile, 18., d.p.hairline, 2.);
+        d.node(
+            Node::new(Hit::Gallery(i), visible, title)
+                .parent(parent)
+                .key(files[i].to_string_lossy()),
+        );
+    }
+}
+
+fn actions(d: &mut Draw, h: &Home, s: &Sheet, r: Rect, e: &Entry) {
+    d.sheet_shelf(r, FOOTER);
+    let keys = Rect::centered(r.x(), r.b - FOOTER * 0.5, r.w() - 73., 92.);
+    buttons(d, h, keys, s, e.art.screenshots.len());
+}
+
+pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
+    let Some(e) = h.b.entry(&s.key) else {
+        return;
+    };
+    let Body::Details { strip } = &mut s.body else {
+        return;
+    };
+    let facts = info::facts(e);
+    let shots = !e.art.screenshots.is_empty();
+    let panel = d.panel;
+    let width = if facts.is_some() {
+        panel.pick(1526., 1194.)
+    } else {
+        1080.
+    };
+    let copy = info::GameInfo::build(d, e, width - INSET * 2., facts.as_deref(), None);
+    let (image, w, h_cover) = cover(d, e);
+    let header = h_cover.max(244.);
+    let content = 28. + header + copy.height + if shots { 156. } else { 0. } + 26.;
+    let height = (content + FOOTER).min(panel.h - 88.);
+    let r = Rect::centered(panel.w * 0.5, panel.h * 0.5, width, height);
+    d.sheet(r);
+    let area = Rect::new(r.l + INSET, r.t + 6., r.r - INSET, r.b - FOOTER - 6.);
+    let max_scroll = (content - height + FOOTER).max(0.);
+    s.offset = s.offset.clamp(0., max_scroll);
+    let top = r.t + 28. - s.offset;
+    d.save();
+    d.clip(area, 0.);
+    let art = Rect::centered(area.l + w / 2., top + header / 2., w, h_cover);
+    if let Some(img) = image {
+        d.cover(&img, art, 24.);
+        d.edge(art, 24., d.p.hairline, 2.);
+    } else {
+        d.face(e, art);
+    }
+    let rect = Rect::new(art.r + INSET, top, area.r, top + header);
+    let title = heading(d, h, e, rect);
+    let mut node = Node::new(Hit::Scroll, area, format!("{title}\n{}", copy.text)).role(Role::Text);
+    if max_scroll > 0. {
+        node = node.scroll(s.offset > 0., s.offset < max_scroll);
+    }
+    let parent = d.node(node);
+    copy.draw(d, area, top + header);
+    if shots {
+        thumbnails(d, e, area, top + header + copy.height + 12., parent, strip);
+    }
+    d.restore();
+    if max_scroll > 0. {
+        widgets::scrollbar(
+            d,
+            Rect::new(r.r - 20., area.t + 29., r.r - 12., area.b),
+            s.offset / max_scroll,
+            area.h() / content,
+        );
+    }
+    actions(d, h, s, r, e);
+}

@@ -11,8 +11,10 @@ if [[ $(uname -s) == Linux && ( ! -r /dev/kvm || ! -w /dev/kvm ) ]]; then
   echo 'Android Emulator needs read and write access to /dev/kvm. Check KVM and your group permissions.' >&2
   exit 1
 fi
-./build.sh
-
+if [[ -n ${KIRAKIRA_UPGRADE_FROM:-} && ( ! -f "$KIRAKIRA_UPGRADE_FROM" || ${KIRAKIRA_FIRST_RUN:-0} == 1 ) ]]; then
+  echo 'KIRAKIRA_UPGRADE_FROM needs an existing APK and the default sample library.' >&2
+  exit 2
+fi
 KIRAKIRA_OUT=$(mktemp -d "$PWD/build/emulator.XXXXXXXX")
 export KIRAKIRA_OUT
 echo "Emulator artifacts: $KIRAKIRA_OUT"
@@ -30,16 +32,57 @@ trap '
 trap 'exit 130' INT TERM HUP
 
 avd="$ANDROID_AVD_HOME/$name.avd"
-avdmanager create avd -n "$name" -p "$avd" -k "$KIRAKIRA_AVD_IMAGE" <<<no
-# Configure the emulator's virtual presentation display alongside the built-in panel.
-perl -pi -e '
-  s/^hw\.lcd\.width=.*/hw.lcd.width=1280/;
-  s/^hw\.lcd\.height=.*/hw.lcd.height=720/;
-  s/^hw\.display1\.width=.*/hw.display1.width=1280/;
-  s/^hw\.display1\.height=.*/hw.display1.height=960/;
-  s/^hw\.display1\.density=.*/hw.display1.density=240/;
-  s/^disk\.dataPartition\.size=.*/disk.dataPartition.size=3G/;
-' "$avd/config.ini"
+# Only a disposable, headless AVD is needed. Use the system image pinned
+# by the dev shell and the emulator's own hardware defaults.
+IFS=';' read -r kind target tag abi <<<"$KIRAKIRA_AVD_IMAGE"
+image="$kind/$target/$tag/$abi"
+if [[ $kind != system-images || -z $target || -z $tag || ! -d "$ANDROID_HOME/$image" ]]; then
+  echo "Missing emulator image $KIRAKIRA_AVD_IMAGE" >&2
+  exit 1
+fi
+case "$abi" in
+  arm64-v8a) arch=arm64 ;;
+  x86_64) arch=x86_64 ;;
+  *) echo "Unsupported emulator ABI $abi" >&2; exit 1 ;;
+esac
+# Keep the emulator build separate from the APK used for handheld installs.
+export KIRAKIRA_ABIS=${KIRAKIRA_ABIS:-$abi}
+export KIRAKIRA_PROFILE=${KIRAKIRA_PROFILE:-dev}
+apk="$KIRAKIRA_OUT/kirakira.apk"
+if [[ ${KIRAKIRA_WALLPAPERS:-0} == 1 ]]; then
+  if [[ -n ${KIRAKIRA_UPGRADE_FROM:-} || ${KIRAKIRA_FIRST_RUN:-0} == 1 ]]; then
+    echo 'The wallpaper fixture requires a fresh sample install.' >&2
+    exit 2
+  fi
+  KIRAKIRA_APK_DIR="$KIRAKIRA_OUT" ./build.sh --strict
+  apk="$KIRAKIRA_OUT/kirakira-strict.apk"
+else
+  KIRAKIRA_APK_DIR="$KIRAKIRA_OUT" ./build.sh
+fi
+mkdir "$avd"
+cat >"$ANDROID_AVD_HOME/$name.ini" <<EOF
+avd.ini.encoding=UTF-8
+path=$avd
+target=$target
+EOF
+cat >"$avd/config.ini" <<EOF
+avd.ini.encoding=UTF-8
+avd.id=$name
+avd.name=$name
+image.sysdir.1=$image/
+tag.id=$tag
+abi.type=$abi
+hw.cpu.arch=$arch
+hw.cpu.ncore=4
+hw.ramSize=2048
+hw.lcd.width=1280
+hw.lcd.height=720
+hw.lcd.density=160
+hw.display1.width=1280
+hw.display1.height=960
+hw.display1.density=240
+disk.dataPartition.size=3G
+EOF
 
 unset ANDROID_SERIAL
 devices=$(adb devices)
@@ -55,10 +98,20 @@ echo "Booting $name on $ANDROID_SERIAL"
   -no-window -no-audio -no-boot-anim -no-snapshot >"$KIRAKIRA_OUT/emulator.log" 2>&1 &
 pid=$!
 
-# ADB comes online before Android and the secondary display are ready.
+# Android exposes the presentation to DisplayManager before SurfaceFlinger
+# necessarily has a capture surface. Wait for both IDs from the same boot.
+read_secondary_display() {
+  SECONDARY_DISPLAY=$(adb shell -n cmd display get-displays |
+    sed -n 's/^Display id \([0-9]*\): .*FLAG_PRESENTATION.*/\1/p') || return 1
+  [[ $SECONDARY_DISPLAY =~ ^[0-9]+$ ]] || return 1
+  SECONDARY_SURFACE=$(adb shell -n dumpsys SurfaceFlinger |
+    sed -n 's/^Display \([0-9]*\) (virtual, "Emulator 2D Display").*/\1/p') || return 1
+  [[ $SECONDARY_SURFACE =~ ^[0-9]+$ ]]
+}
+
 deadline=$((SECONDS + 180))
 until [[ $(adb shell -n getprop sys.boot_completed 2>/dev/null) == 1 ]] &&
-  adb shell -n cmd display get-displays | grep 'FLAG_PRESENTATION' >/dev/null; do
+  read_secondary_display; do
   if ! kill -0 "$pid" 2>/dev/null || (( SECONDS >= deadline )); then
     echo 'Dual-screen boot failed. Check acceleration and emulator.log.' >&2
     tail -20 "$KIRAKIRA_OUT/emulator.log" >&2
@@ -72,27 +125,54 @@ if ! adb emu avd name | tr -d '\r' | grep -Fx "$name" >/dev/null; then
   exit 1
 fi
 
-# Android routes input by logical display ID and screencap by SurfaceFlinger ID.
-SECONDARY_DISPLAY=$(adb shell -n cmd display get-displays |
-  sed -n 's/^Display id \([0-9]*\): .*FLAG_PRESENTATION.*/\1/p')
-SECONDARY_SURFACE=$(adb shell -n dumpsys SurfaceFlinger |
-  sed -n 's/^Display \([0-9]*\) (virtual, "Emulator 2D Display").*/\1/p')
 export SECONDARY_DISPLAY SECONDARY_SURFACE
-: "${SECONDARY_DISPLAY:?Missing presentation display}" "${SECONDARY_SURFACE:?Missing virtual surface}"
 
-adb install --no-incremental build/kirakira.apk
+adb install --no-incremental "${KIRAKIRA_UPGRADE_FROM:-$apk}"
+if [[ ${KIRAKIRA_WALLPAPERS:-0} == 1 ]]; then
+  # Only this disposable debug build gets the two sample wallpapers.
+  app=(adb shell -T run-as town.aly.kirakira)
+  "${app[@]}" mkdir -p files/custom-art/wallpapers shared_prefs
+  "${app[@]}" tee files/custom-art/wallpapers/lower.webp <assets/systems/gba.webp >/dev/null
+  "${app[@]}" tee files/custom-art/wallpapers/upper.webp <assets/systems/nds.webp >/dev/null
+  "${app[@]}" tee shared_prefs/kirakira.xml >/dev/null <<'XML'
+<map>
+  <string name="customArt.wallpaper.lower">wallpapers/lower.webp</string>
+  <string name="customArt.wallpaper.upper">wallpapers/upper.webp</string>
+</map>
+XML
+fi
 adb shell -n settings put secure immersive_mode_confirmations confirmed
 if [[ ${KIRAKIRA_FIRST_RUN:-0} != 1 ]]; then
   adb shell -n mkdir -p /sdcard/ROMs/roms/gba
   adb shell -n touch /sdcard/ROMs/roms/gba/Example.gba
   adb shell -n appops set --uid town.aly.kirakira MANAGE_EXTERNAL_STORAGE allow
 fi
-adb shell -n am start -W --display 0 -n town.aly.kirakira/.Home
-if (( $# == 0 )); then
-  set -- ./tests/device/run.sh swap
+launch_display=0
+kirakira_upgrade() {
+  ./tests/device/run.sh prepare-upgrade &&
+    adb install -r --no-incremental "$apk" &&
+    adb shell -n am start -W --display 0 -n town.aly.kirakira/.Home &&
+    ./tests/device/run.sh verify-upgrade
+}
+if (( $# == 0 )) && [[ -z ${KIRAKIRA_UPGRADE_FROM:-} ]]; then
+  if [[ ${KIRAKIRA_FIRST_RUN:-0} == 1 ]]; then
+    set -- ./tests/device/run.sh first-run
+  else
+    # Opening from the lower app drawer must still produce a usable pair.
+    launch_display=$SECONDARY_DISPLAY
+    set -- ./tests/device/run.sh swap
+  fi
 fi
+adb shell -n am start -W --display "$launch_display" -n town.aly.kirakira/.Home
 status=0
-"$@" || status=$?
+if (( $# )); then
+  "$@" || status=$?
+else
+  kirakira_upgrade || status=$?
+fi
 adb logcat -d >"$KIRAKIRA_OUT/logcat.txt" || true
-./tests/device/capture.sh final
+./tests/device/capture.sh final || {
+  capture_status=$?
+  if (( status == 0 )); then status=$capture_status; fi
+}
 exit "$status"

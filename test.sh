@@ -1,54 +1,59 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-. ./android.sh
 mode=${1:---all}
+suite=${2:-all}
 if [[ "$mode" != --all && "$mode" != --unit && "$mode" != --properties ]] ||
    [[ $# -gt 2 || ( $# -eq 2 && "$mode" != --properties ) ]]; then
   echo 'Usage: ./test.sh [--unit | --properties [suite]]' >&2
   exit 2
 fi
 
-mkdir -p build/test-deps
+run=(cargo test --locked --manifest-path native/Cargo.toml --workspace --lib --bins)
+if [[ $mode == --unit ]]; then
+  exec "${run[@]}" -- --skip properties::
+fi
+
+# Keep negative seeds usable. Proptest expects the unsigned representation.
+seed=${SEED:-46133}
+cases=${CASES:-1000}
+if [[ ! $seed =~ ^-?[0-9]+$ || ! $cases =~ ^[1-9][0-9]{0,9}$ ]] || (( cases > 2147483647 )); then
+  echo 'SEED must be an integer and CASES must be a positive 32-bit integer' >&2
+  exit 2
+fi
+# Bash printf treats a leading zero as octal. Strip it before converting.
+digits=${seed#-}
+digits=${digits#"${digits%%[!0]*}"}
+if [[ $seed == -* ]]; then seed=-${digits:-0}; else seed=${digits:-0}; fi
+if ! printf -v PROPTEST_RNG_SEED '%u' "$seed" 2>/dev/null; then
+  echo 'SEED must fit in 64 bits' >&2
+  exit 2
+fi
+export PROPTEST_RNG_SEED KIRAKIRA_TEST_CASES="$cases" PROPTEST_DISABLE_FAILURE_PERSISTENCE=1
+# The Rust suites scale disk-heavy cases separately from in-memory histories.
+unset PROPTEST_CASES
+if [[ $suite != all ]]; then
+  path=(tests/properties/*/"$suite.rs")
+  if [[ ! $suite =~ ^[a-z]+$ || $suite == mod || ! -f ${path[0]} ]]; then
+    echo "Unknown property suite '$suite'. Choose one of" >&2
+    sed -n 's/^mod \([a-z]*\);$/  \1/p' tests/properties/*/mod.rs >&2
+    exit 2
+  fi
+  group=${path[0]%/*}
+  run+=("properties::${group##*/}::${suite}::")
+elif [[ $mode == --properties ]]; then
+  run+=(properties::)
+fi
+
+mkdir -p build
 work=$(mktemp -d build/test.XXXXXX)
 trap 'rm -rf "$work"' EXIT
-# Test jars precede the SDK's throwing JSON/XML stubs on the host JVM only.
-# shellcheck source=kotlin.sh
-. ./kotlin.sh
-cp="$work:$stdlib"
-dependency() {
-  local jar="build/test-deps/${1##*/}"
-  fetch_jar "$1" "$2" "$jar"
-  cp="$cp:$jar"
-}
-
-dependency com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar \
-  dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79
-dependency net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar \
-  f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2
-sources=(src tests/unit tests/device)
-if [[ "$mode" != --unit ]]; then
-  dependency org/quicktheories/quicktheories/0.26/quicktheories-0.26.jar \
-    3e2af5d5d5337608c803eb5259a2a440a61f50f5735a89bc82060fe844f5fdb8
-  sources+=(tests/properties)
-fi
-compile_kotlin "$work" "$platform:$cp" "${sources[@]}"
-run() {
-  java -Xmx384m -ea -Djava.io.tmpdir="$work" -cp "$cp:$platform" "town.aly.kirakira.$1" "$work"
-}
-if [[ "$mode" != --properties ]]; then
-  for test in "$work"/town/aly/kirakira/*Test.class; do
-    test=${test##*/}
-    run "${test%.class}"
-  done
-fi
-if [[ "$mode" != --unit ]]; then
-  export SEED=${SEED:-46133} CASES=${CASES:-1000}
-  export SUITE=${2:-all}
-  if ! run PropertySuite 2>&1 | tee "$work/report"; then
-    log="build/failure-${work##*.}.log"
-    cp "$work/report" "$log"
-    echo "Saved failing seed and shrink report to $log" >&2
-    exit 1
-  fi
+replay="SEED=$seed CASES=$cases ./test.sh $mode"
+if [[ $suite != all ]]; then replay+=" $suite"; fi
+if ! { echo "$replay"; "${run[@]}"; } 2>&1 | tee "$work/report"; then
+  log="build/failure-${work##*.}.log"
+  mv "$work/report" "$log"
+  echo "Saved failing seed and shrink report to $log" >&2
+  echo "$replay" >&2
+  exit 1
 fi

@@ -3,11 +3,34 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from release import check, notes, version
+from release import check, check_apks, notes, version
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_arm64_is_an_exact_subset_of_universal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            full = Path(directory) / "all.apk"
+            slim = Path(directory) / "arm64.apk"
+            with ZipFile(full, "w") as apk:
+                apk.writestr("classes.dex", b"dex")
+                for abi in ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]:
+                    apk.writestr(f"lib/{abi}/libkirakira.so", abi.encode())
+            for data in [b"arm64-v8a", b"x86"]:
+                with ZipFile(slim, "w") as apk:
+                    apk.writestr("classes.dex", b"dex")
+                    apk.writestr("lib/arm64-v8a/libkirakira.so", data)
+                if data == b"arm64-v8a":
+                    check_apks(full, slim)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "differs"):
+                        check_apks(full, slim)
+            with ZipFile(slim, "a") as apk:
+                apk.writestr("lib/x86/libkirakira.so", b"x86")
+            with self.assertRaisesRegex(SystemExit, "Unexpected files"):
+                check_apks(full, slim)
+
     def _write_manifest(self, directory: str, attrs: str) -> Path:
         manifest = Path(directory) / "AndroidManifest.xml"
         manifest.write_text(

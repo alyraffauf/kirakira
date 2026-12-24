@@ -1,0 +1,655 @@
+//! Stack of transient panels. Each layer keeps its own selection, so
+//! dismissing a confirmation or viewer restores the control that opened it.
+use crate::{
+    input::Key,
+    launcher::home::{Cue, Home, Route},
+    launcher::{
+        interaction::{Gesture, Hit},
+        layout::{Panel, Rows},
+    },
+    library::{media::Custom, search::Filter},
+};
+use std::path::PathBuf;
+pub mod accounts;
+pub mod documents;
+pub(crate) mod draw;
+mod forms;
+pub use forms::Submission;
+pub mod items;
+pub mod quick;
+pub mod search;
+pub mod sessions;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Document {
+    Root,
+    Extra,
+    Screenshots,
+    Track,
+    Image(Custom),
+    Export,
+    Import,
+}
+pub use crate::services::account::Account;
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum Form {
+    Folder {
+        rename: Option<String>,
+        first: Option<String>,
+    },
+    FolderPath,
+    Login(Account),
+}
+#[derive(Clone)]
+pub struct Field {
+    pub name: &'static str,
+    pub value: String,
+    pub secret: bool,
+    pub multiline: bool,
+}
+impl std::fmt::Debug for Field {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Field")
+            .field("name", &self.name)
+            .field("secret", &self.secret)
+            .finish_non_exhaustive()
+    }
+}
+impl Field {
+    pub const SIZE: f32 = 36.;
+    pub const PADDING: f32 = 32.;
+
+    pub fn placeholder(&self) -> &'static str {
+        match self.name {
+            "Search query" => "Search games, apps & folders…",
+            name => name,
+        }
+    }
+
+    pub fn new(name: &'static str, value: impl Into<String>) -> Self {
+        Self {
+            name,
+            value: value.into(),
+            secret: false,
+            multiline: false,
+        }
+    }
+    pub fn password(name: &'static str) -> Self {
+        Self {
+            secret: true,
+            ..Self::new(name, "")
+        }
+    }
+}
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum Command {
+    Back,
+    Submit,
+    Route(Route),
+    Pick(Document),
+    Clear(Document),
+    ToggleFavorite,
+    ToggleHome,
+    ToggleTray,
+    ReplacePin(String),
+    MoveTray(i32),
+    Move,
+    Hide,
+    Rename,
+    NewFolder(bool),
+    DeleteFolder(bool),
+    AddFolder,
+    AddTo(String),
+    Remove,
+    CustomArt,
+    ResetArt,
+    FolderArt,
+    SetArt(Option<bool>),
+    Emulator,
+    Player(Option<String>),
+    Mode,
+    SetMode(usize),
+    RefreshArt,
+    LaunchAgain,
+    CloseGame,
+    SessionMenu,
+    Options,
+    Gallery(usize),
+    Badges,
+    Quick(quick::Action),
+    ResetWallpapers,
+    Restore(Vec<u8>),
+    CloseExtra(PathBuf),
+    Root(PathBuf),
+    ResetRoot,
+    ScreenPath,
+    GrantAccess,
+    Screenshots(PathBuf),
+    ConfirmDisconnect(Account),
+    Disconnect(Account),
+    Connect(Account),
+    Search(search::Action),
+    Web(String),
+    Activity(String),
+    Session(usize),
+    SessionOption(usize),
+    SessionInfo(usize),
+    Management,
+    Suspend,
+    QuitCompanion,
+    CompanionFavorite,
+    PlayerInfo,
+    CloseAll { confirm: bool, enhanced: bool },
+    RemoveSession(usize),
+    CloseSession(usize),
+}
+#[derive(Debug, Clone)]
+pub struct Choice {
+    pub icon: &'static str,
+    pub artwork: Option<String>,
+    pub name: String,
+    pub command: Command,
+    pub active: bool,
+    pub muted: bool,
+    pub detail: String,
+}
+impl Choice {
+    pub fn new(icon: &'static str, name: impl Into<String>, command: Command) -> Self {
+        Self {
+            icon,
+            artwork: None,
+            name: name.into(),
+            command,
+            active: false,
+            muted: false,
+            detail: String::new(),
+        }
+    }
+    pub fn artwork(mut self, key: &str) -> Self {
+        self.artwork = Some(key.into());
+        self
+    }
+    pub fn checked(mut self, on: bool) -> Self {
+        self.active = on;
+        self
+    }
+    pub fn muted(mut self, on: bool) -> Self {
+        self.muted = on;
+        self
+    }
+    pub fn detail(mut self, s: impl Into<String>) -> Self {
+        self.detail = s.into();
+        self
+    }
+}
+#[derive(Debug, Clone)]
+pub struct Viewer {
+    pub files: Vec<PathBuf>,
+    pub page: usize,
+    pub zoom: f32,
+    pub x: f32,
+    pub y: f32,
+}
+impl Viewer {
+    pub fn step(&mut self, delta: i32) {
+        let n = self.files.len().max(1);
+        self.page = ((self.page % n) as i64 + i64::from(delta)).rem_euclid(n as i64) as usize;
+        self.zoom = 1.;
+        self.x = 0.;
+        self.y = 0.;
+    }
+}
+#[derive(Debug, Clone)]
+pub enum Body {
+    List,
+    Message,
+    Form(Form, Vec<Field>),
+    Details { strip: f32 },
+    Quick(quick::Controls),
+    Search(search::Search),
+    Viewer(Viewer),
+    Article { width: f32, lines: Vec<String> },
+    Activity,
+    Sessions,
+}
+#[derive(Debug, Clone)]
+pub struct Sheet {
+    pub title: String,
+    pub message: String,
+    pub key: String,
+    pub body: Body,
+    pub options: Vec<Choice>,
+    pub index: usize,
+    pub first: usize,
+    pub error: String,
+    pub offset: f32,
+}
+impl Sheet {
+    pub fn new(title: impl Into<String>, body: Body, options: Vec<Choice>) -> Self {
+        let index = options.iter().position(|o| o.active).unwrap_or(0);
+        Self {
+            title: title.into(),
+            message: String::new(),
+            key: String::new(),
+            body,
+            options,
+            index,
+            first: 0,
+            error: String::new(),
+            offset: 0.,
+        }
+    }
+    pub fn list(title: impl Into<String>, options: Vec<Choice>) -> Self {
+        Self::new(title, Body::List, options)
+    }
+    pub fn article(
+        title: impl Into<String>,
+        text: impl Into<String>,
+        buttons: Vec<Choice>,
+    ) -> Self {
+        let mut sheet = Self::new(
+            title,
+            Body::Article {
+                width: 0.,
+                lines: Vec::new(),
+            },
+            buttons,
+        );
+        sheet.message = text.into();
+        sheet
+    }
+    pub fn prompt(
+        title: impl Into<String>,
+        text: impl Into<String>,
+        accept: &str,
+        cmd: Command,
+    ) -> Self {
+        let mut s = Self::new(
+            title,
+            Body::Message,
+            vec![
+                Choice::new("", accept, cmd),
+                Choice::new("", "Cancel", Command::Back),
+            ],
+        );
+        s.message = text.into();
+        s.index = 1;
+        s
+    }
+    pub fn info(title: impl Into<String>, text: impl Into<String>) -> Self {
+        let mut s = Self::new(
+            title,
+            Body::Message,
+            vec![Choice::new("", "Back", Command::Back)],
+        );
+        s.message = text.into();
+        s
+    }
+    pub fn form(title: impl Into<String>, form: Form, fields: Vec<Field>, accept: &str) -> Self {
+        Self::new(
+            title,
+            Body::Form(form, fields),
+            vec![
+                Choice::new("", accept, Command::Submit),
+                Choice::new("", "Cancel", Command::Back),
+            ],
+        )
+    }
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.key = key.into();
+        self
+    }
+    pub fn fields(&self) -> usize {
+        match &self.body {
+            Body::Form(_, fields) => fields.len(),
+            _ => 0,
+        }
+    }
+    pub fn field(&self, index: usize) -> Option<&Field> {
+        match &self.body {
+            Body::Form(_, f) => f.get(index),
+            Body::Search(s) if index == 0 => Some(&s.field),
+            _ => None,
+        }
+    }
+    pub fn field_mut(&mut self, index: usize) -> Option<&mut Field> {
+        match &mut self.body {
+            Body::Form(_, f) => f.get_mut(index),
+            Body::Search(s) if index == 0 => Some(&mut s.field),
+            _ => None,
+        }
+    }
+    pub fn secure(&self) -> bool {
+        matches!(self.body, Body::Form(Form::Login(_), _))
+    }
+    pub fn rows(&self, panel: Panel) -> Rows {
+        Rows::choices(
+            panel,
+            self.options.len(),
+            panel.pick(970., 906.),
+            if matches!(self.body, Body::Activity) {
+                86.
+            } else {
+                0.
+            },
+            false,
+        )
+    }
+    pub fn focus(&mut self, panel: Panel, index: usize) {
+        let count = self.rows(panel).count;
+        let len = self.options.len() + self.fields();
+        self.index = index.min(len.saturating_sub(1));
+        if self.index < self.first {
+            self.first = self.index;
+        }
+        if self.index >= self.first + count {
+            self.first = self.index + 1 - count;
+        }
+        self.first = self.first.min(len.saturating_sub(count));
+    }
+    pub fn list_body(&self) -> bool {
+        matches!(self.body, Body::List | Body::Activity | Body::Sessions)
+    }
+}
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum ResultAction {
+    Command(Command, String),
+    Edit(usize),
+    Notice(String),
+    Changed,
+    Ignored,
+}
+#[derive(Default)]
+pub struct Sheets {
+    pub stack: Vec<Sheet>,
+    pub serial: u64,
+    pub secure_on_primary: bool,
+}
+impl Sheets {
+    pub fn slot(&self, h: &Home) -> usize {
+        if self.secure_on_primary && self.secure() {
+            0
+        } else {
+            h.grid_slot()
+        }
+    }
+    pub fn current(&self) -> Option<&Sheet> {
+        self.stack.last()
+    }
+    pub fn current_mut(&mut self) -> Option<&mut Sheet> {
+        self.stack.last_mut()
+    }
+    pub fn open(&self) -> bool {
+        !self.stack.is_empty()
+    }
+    pub fn secure(&self) -> bool {
+        self.stack.iter().any(Sheet::secure)
+    }
+    pub fn clear(&mut self) {
+        self.stack.clear();
+        self.serial += 1;
+    }
+    pub fn pop(&mut self) {
+        self.stack.pop();
+        self.serial += 1;
+    }
+    // A rescan can remove the item while Details or one of its children is open.
+    pub fn close_missing_items(&mut self, h: &Home) {
+        if let Some(i) = self
+            .stack
+            .iter()
+            .position(|s| !s.key.is_empty() && h.b.entry(&s.key).is_none())
+        {
+            self.stack.truncate(i);
+            self.serial += 1;
+        }
+    }
+    // Back pops one level. Saving also retires the item's option lists,
+    // whose labels may now be stale. Keep Details or Activity underneath.
+    pub fn complete(&mut self) {
+        let Some(done) = self.stack.pop() else { return };
+        self.serial += 1;
+        while !done.key.is_empty()
+            && self
+                .current()
+                .is_some_and(|s| s.key == done.key && matches!(s.body, Body::List))
+        {
+            self.pop();
+        }
+    }
+    pub fn replace(&mut self, h: &mut Home, s: Sheet) {
+        self.pop();
+        self.push(h, s);
+    }
+    pub fn push(&mut self, h: &mut Home, mut s: Sheet) {
+        if s.list_body() {
+            s.focus(h.panel(), s.index);
+        }
+        self.stack.push(s);
+        self.serial += 1;
+        h.sound(Cue::Confirm, 0);
+    }
+    pub fn back(&mut self, h: &mut Home) {
+        self.pop();
+        h.sound(Cue::Back, 0);
+    }
+    pub fn route(&mut self, h: &mut Home, route: Route) -> Option<Route> {
+        let sheet = match route {
+            Route::Quick => quick::sheet(h, quick::Source::Home),
+            Route::Search => search::sheet(h),
+            Route::Organize if h.b.moving() || h.focus.tool.is_some() => return None,
+            Route::Organize | Route::Details => {
+                let Some(e) = h.b.highlighted() else {
+                    return Some(Route::Menu);
+                };
+                if e.is_setup() {
+                    return if route == Route::Details {
+                        h.launch()
+                    } else {
+                        Some(Route::Menu)
+                    };
+                }
+                if route == Route::Details
+                    && let Some(section) = e.setting()
+                {
+                    return Some(Route::Preference(section));
+                }
+                if e.folder() && route == Route::Details {
+                    let item = e.key.clone();
+                    h.open_folder(&item);
+                    return None;
+                }
+                if route == Route::Organize {
+                    items::organize(h, e)
+                } else if e.app().is_some() {
+                    return Some(Route::AppInfo(e.key.clone()));
+                } else {
+                    items::details(h, e)
+                }
+            }
+            _ => return Some(route),
+        };
+        self.push(h, sheet);
+        None
+    }
+    fn run_selected(&mut self, h: &mut Home) -> ResultAction {
+        let Some(sheet) = self.current_mut() else {
+            return ResultAction::Ignored;
+        };
+        if sheet.index < sheet.fields() {
+            return ResultAction::Edit(sheet.index);
+        }
+        let Some(option) = sheet.options.get(sheet.index - sheet.fields()) else {
+            return ResultAction::Ignored;
+        };
+        match &option.command {
+            Command::Back => {
+                self.back(h);
+                ResultAction::Changed
+            }
+            cmd => ResultAction::Command(cmd.clone(), sheet.key.clone()),
+        }
+    }
+    pub fn key(&mut self, h: &mut Home, k: Key) -> ResultAction {
+        let panel = h.panel();
+        let Some(sheet) = self.current_mut() else {
+            return ResultAction::Ignored;
+        };
+        if k == Key::Cancel {
+            self.back(h);
+            return ResultAction::Changed;
+        }
+        let index = sheet.index;
+        match &mut sheet.body {
+            Body::Viewer(view) => {
+                match k {
+                    Key::Confirm => {
+                        view.zoom = if view.zoom > 1. { 1. } else { 2. };
+                        view.x = 0.;
+                        view.y = 0.;
+                    }
+                    Key::Left | Key::Right | Key::Previous | Key::Next => view.step(k.delta()),
+                    _ => {}
+                }
+                return ResultAction::Changed;
+            }
+            Body::Quick(q) => return q.key(h, k),
+            Body::Search(_) => return search::key(sheet, h, k),
+            Body::Details { .. } if k == Key::Options => {
+                if let Some(action) = sheet
+                    .options
+                    .iter()
+                    .find(|o| matches!(o.command, Command::Emulator | Command::Options))
+                {
+                    return ResultAction::Command(action.command.clone(), sheet.key.clone());
+                }
+            }
+            Body::Details { .. } | Body::Article { .. } if k.vertical() => {
+                sheet.offset = (sheet.offset + k.delta() as f32 * 62.).max(0.);
+                return ResultAction::Changed;
+            }
+            Body::Sessions if k == Key::Options => {
+                return ResultAction::Command(Command::SessionOption(index), sheet.key.clone());
+            }
+            Body::Sessions if k == Key::Details => {
+                return ResultAction::Command(Command::CloseSession(index), sheet.key.clone());
+            }
+            Body::Form(_, fields)
+                if index < fields.len()
+                    && matches!(k, Key::Character(_) | Key::Backspace | Key::Space) =>
+            {
+                let text = &mut fields[index].value;
+                match k {
+                    Key::Character(c) => text.push(c),
+                    Key::Space => text.push(' '),
+                    Key::Backspace => {
+                        text.pop();
+                    }
+                    _ => {}
+                }
+                return ResultAction::Changed;
+            }
+            _ => {}
+        }
+        if k == Key::Confirm {
+            return self.run_selected(h);
+        }
+        let delta = k.delta();
+        if sheet.list_body() {
+            let step = if matches!(k, Key::Previous | Key::Next) {
+                sheet.rows(panel).count
+            } else if k.vertical() {
+                1
+            } else {
+                0
+            };
+            sheet.focus(
+                panel,
+                index.saturating_add_signed(delta as isize * step as isize),
+            );
+        } else if k.arrow() {
+            let fields = sheet.fields();
+            if k.vertical() {
+                if fields > 0 {
+                    if delta > 0 {
+                        sheet.index = (index + 1).min(fields);
+                    } else {
+                        sheet.index = index.min(fields).saturating_sub(1);
+                    }
+                }
+            } else if index >= fields && !sheet.options.is_empty() {
+                let next = (index - fields) as i32 + delta;
+                sheet.index = fields + next.rem_euclid(sheet.options.len() as i32) as usize;
+            }
+        }
+        if index != sheet.index {
+            h.sound(Cue::Focus, delta);
+        } else if k.arrow() {
+            h.sound(Cue::Bump, 0);
+        }
+        ResultAction::Changed
+    }
+    pub fn hit(&mut self, h: &mut Home, hit: Hit, g: Gesture) -> ResultAction {
+        let Some(sheet) = self.current_mut() else {
+            return ResultAction::Ignored;
+        };
+        if let Body::Quick(q) = &mut sheet.body
+            && hit != Hit::Shade
+        {
+            return q.hit(h, hit, g);
+        }
+        if matches!(sheet.body, Body::Search(_)) && hit != Hit::Shade {
+            return search::hit(sheet, h, hit, g);
+        }
+        match hit {
+            Hit::Shade => self.back(h),
+            Hit::Hint(1) if sheet.list_body() => return self.run_selected(h),
+            Hit::Hint(2) if matches!(sheet.body, Body::Sessions) => {
+                return self.key(h, Key::Options);
+            }
+            Hit::Gallery(i) => {
+                return ResultAction::Command(Command::Gallery(i), sheet.key.clone());
+            }
+            Hit::Session(i) if matches!(sheet.body, Body::Sessions) && i < sheet.options.len() => {
+                sheet.focus(h.panel(), i);
+                if g != Gesture::Preview {
+                    return ResultAction::Command(Command::CloseSession(i), sheet.key.clone());
+                }
+            }
+            Hit::Option(i) | Hit::Action(i) => {
+                sheet.focus(h.panel(), i + sheet.fields());
+                if matches!(sheet.body, Body::Sessions) && g == Gesture::Hold {
+                    return ResultAction::Command(Command::SessionOption(i), sheet.key.clone());
+                }
+                if g != Gesture::Preview {
+                    return self.run_selected(h);
+                }
+            }
+            Hit::Field(i) => {
+                sheet.index = i;
+                return ResultAction::Edit(i);
+            }
+            Hit::List | Hit::Scroll => {
+                if let Gesture::Page(delta) = g {
+                    if matches!(sheet.body, Body::Details { .. } | Body::Article { .. }) {
+                        sheet.offset = (sheet.offset + delta as f32 * 125.).max(0.);
+                    } else {
+                        let step = sheet.rows(h.panel()).count as isize;
+                        sheet.focus(
+                            h.panel(),
+                            sheet.index.saturating_add_signed(delta as isize * step),
+                        );
+                    }
+                }
+            }
+            Hit::Viewer | Hit::Hint(1) if matches!(sheet.body, Body::Viewer(_)) => {
+                return self.key(h, Key::Confirm);
+            }
+            Hit::Page(delta) => {
+                return self.key(h, if delta > 0 { Key::Next } else { Key::Previous });
+            }
+            _ => {}
+        }
+        ResultAction::Changed
+    }
+}

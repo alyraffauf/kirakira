@@ -1,0 +1,569 @@
+//! All touch, drawing, scroll and accessibility coordinates are in the
+//! panel's design units. Letterboxing adds usable space between rows.
+use crate::{
+    input::grid::{self, Grid},
+    library::browser::Browser,
+    library::prefs::Prefs,
+};
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Rect {
+    pub l: f32,
+    pub t: f32,
+    pub r: f32,
+    pub b: f32,
+}
+impl Rect {
+    pub const fn new(l: f32, t: f32, r: f32, b: f32) -> Self {
+        Self { l, t, r, b }
+    }
+    pub fn centered(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self::new(x - w * 0.5, y - h * 0.5, x + w * 0.5, y + h * 0.5)
+    }
+    pub fn square(x: f32, y: f32, size: f32) -> Self {
+        Self::centered(x, y, size, size)
+    }
+    pub fn w(self) -> f32 {
+        self.r - self.l
+    }
+    pub fn h(self) -> f32 {
+        self.b - self.t
+    }
+    pub fn x(self) -> f32 {
+        (self.l + self.r) * 0.5
+    }
+    pub fn y(self) -> f32 {
+        (self.t + self.b) * 0.5
+    }
+    pub fn offset(self, x: f32, y: f32) -> Self {
+        Self::new(self.l + x, self.t + y, self.r + x, self.b + y)
+    }
+    pub fn scale(self, s: f32) -> Self {
+        Self::new(self.l * s, self.t * s, self.r * s, self.b * s)
+    }
+    pub fn enlarge(self, s: f32) -> Self {
+        Self::centered(self.x(), self.y(), self.w() * s, self.h() * s)
+    }
+    pub fn inset(self, d: f32) -> Self {
+        Self::new(self.l + d, self.t + d, self.r - d, self.b - d)
+    }
+    #[cfg(test)]
+    pub fn intersects(self, b: Self) -> bool {
+        self.l < b.r && self.r > b.l && self.t < b.b && self.b > b.t
+    }
+    pub fn intersection(self, b: Self) -> Self {
+        Self::new(
+            self.l.max(b.l),
+            self.t.max(b.t),
+            self.r.min(b.r),
+            self.b.min(b.b),
+        )
+    }
+    pub fn contains(self, x: f32, y: f32) -> bool {
+        x >= self.l && x < self.r && y >= self.t && y < self.b
+    }
+    pub fn valid(self) -> bool {
+        self.w() > 0. && self.h() > 0. && self.w().is_finite() && self.h().is_finite()
+    }
+    pub fn fit(self, w: f32, h: f32) -> Self {
+        let scale = (self.w() / w).min(self.h() / h);
+        Self::centered(self.x(), self.y(), w * scale, h * scale)
+    }
+    pub fn cover(self, w: f32, h: f32, focus: f32) -> Self {
+        let scale = (self.w() / w).max(self.h() / h);
+        let sw = w * scale;
+        let left = (self.x() - sw * focus).max(self.r - sw).min(self.l);
+        Self::centered(left + sw / 2., self.y(), sw, h * scale)
+    }
+}
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+pub struct Metrics {
+    pub width: i32,
+    pub height: i32,
+    pub dpi: i32,
+    pub xdpi: f32,
+    pub ydpi: f32,
+    pub external: bool,
+    pub television: bool,
+}
+impl Metrics {
+    pub fn docked(self) -> bool {
+        if self.width < 1920 || self.height < 1080 {
+            return false;
+        }
+        if self.television || self.external {
+            return true;
+        }
+        let (w, h) = (self.width as f32, self.height as f32);
+        if [self.xdpi, self.ydpi]
+            .iter()
+            .all(|d| (50.0..=1000.).contains(d))
+        {
+            let size = (w / self.xdpi).hypot(h / self.ydpi);
+            if (10.0..=120.).contains(&size) {
+                return true;
+            }
+            if (3.0..=8.5).contains(&size) {
+                return false;
+            }
+        }
+        let density = self.dpi as f32 / 160.;
+        (w >= 2560. && h >= 1440.) || (density > 0. && w / density >= 1200. && h / density >= 675.)
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Panel {
+    pub wide: bool,
+    pub single: bool,
+    pub docked: bool,
+    pub scale: f32,
+    pub w: f32,
+    pub h: f32,
+    pub inset: f32,
+    pub extra: f32,
+}
+impl Default for Panel {
+    fn default() -> Self {
+        Self::new(
+            Metrics {
+                width: 1920,
+                height: 1080,
+                ..Default::default()
+            },
+            true,
+        )
+    }
+}
+impl Panel {
+    pub fn new(m: Metrics, single: bool) -> Self {
+        let (w, h) = (m.width.max(1) as f32, m.height.max(1) as f32);
+        let wide = w / h >= 1.5;
+        let (cw, ch) = if wide { (1920., 1080.) } else { (1280., 960.) };
+        let scale = (w / cw).min(h / ch);
+        let (w, h) = ((w / scale).max(cw), (h / scale).max(ch));
+        Self {
+            wide,
+            single,
+            docked: wide && m.docked(),
+            scale,
+            w,
+            h,
+            inset: (w - cw) / 2.,
+            extra: h - ch,
+        }
+    }
+    pub fn pick<T>(self, wide: T, narrow: T) -> T {
+        if self.wide { wide } else { narrow }
+    }
+    pub fn screen(self) -> Rect {
+        Rect::new(0., 0., self.w, self.h)
+    }
+    pub fn cover_pixels(self, edge: f32) -> u16 {
+        // Small variations in the target share a decode. Never upscale the source.
+        ((edge * self.scale / 32.).ceil() as u16).clamp(3, 15) * 32
+    }
+    /// Keep artwork full-bleed, but reserve the header for controls, even on video.
+    pub fn below_header(self) -> Rect {
+        Rect::new(0., self.header_height(), self.w, self.h)
+    }
+    pub fn dock(self) -> f32 {
+        self.h - self.pick(148., 144.)
+    }
+    pub fn page_dots_y(self) -> f32 {
+        self.h - self.pick(210., 197.)
+    }
+    pub fn caption_radius(self) -> f32 {
+        self.pick(33., 30.5)
+    }
+    pub const CAPTION_TIP: f32 = 23.5;
+    fn caption_height(self) -> f32 {
+        self.caption_radius() * 2. + Self::CAPTION_TIP
+    }
+    fn caption_gap(self) -> f32 {
+        self.pick(24., 20.)
+    }
+    pub fn radius(self) -> f32 {
+        self.pick(56., 46.)
+    }
+    pub fn art_edge(self) -> f32 {
+        self.inset + 624.
+    }
+    pub fn artwork_width(self) -> f32 {
+        if self.single {
+            self.inset + 663.
+        } else {
+            self.w * 0.645
+        }
+    }
+    pub fn header_height(self) -> f32 {
+        self.pick(132., 100.)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Density {
+    Large,
+    #[default]
+    Medium,
+    Compact,
+}
+impl Density {
+    pub const ALL: [Self; 3] = [Self::Large, Self::Medium, Self::Compact];
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Large => "LARGE",
+            Self::Medium => "MEDIUM",
+            Self::Compact => "COMPACT",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Large => "Large",
+            Self::Medium => "Medium",
+            Self::Compact => "Compact",
+        }
+    }
+    pub fn read(prefs: &Prefs) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|d| prefs.string("gridDensity") == d.key())
+            .unwrap_or_else(|| {
+                if prefs.flag("dense", false) {
+                    Self::Compact
+                } else {
+                    Self::Medium
+                }
+            })
+    }
+    pub fn save(self, prefs: &mut Prefs) {
+        prefs.set("gridDensity", self.key());
+        prefs.set("dense", self == Self::Compact);
+    }
+    pub fn next(self, step: i32) -> Self {
+        Self::ALL[(self as i32 + step).rem_euclid(3) as usize]
+    }
+}
+
+type RowLifts = [f32; grid::MAX_ROWS];
+
+#[derive(Debug, Clone, Copy)]
+pub struct Layout {
+    pub panel: Panel,
+    pub grid: Grid,
+    pub size: f32,
+    pub pitch: f32,
+    pub step: f32,
+    pub case_height: f32,
+    top: f32,
+    raised: RowLifts,
+    lift: f32,
+    pub caption_y: f32,
+    pub shift: f32,
+    pub home: bool,
+}
+impl Layout {
+    pub const FOCUS_GROWTH: f32 = 0.08;
+
+    fn focused_height(self) -> f32 {
+        self.size.max(self.case_height) * (1. + Self::FOCUS_GROWTH)
+    }
+    fn profile(panel: Panel, has_art: bool) -> i32 {
+        let art = panel.wide && panel.single && has_art;
+        match (panel.wide, panel.docked, art) {
+            (false, _, _) => 0,
+            (_, false, false) => 1,
+            (_, true, false) => 2,
+            (_, false, true) => 3,
+            (_, true, true) => 4,
+        }
+    }
+    pub fn folder_preview(panel: Panel, density: Density, has_art: bool) -> Self {
+        Self::collection(panel, density, false, has_art, 0)
+    }
+    pub fn cover_pixels(self) -> u16 {
+        // Size for the peak of the focus bounce, including taller fitted cases.
+        self.panel.cover_pixels(self.focused_height())
+    }
+    pub fn library(panel: Panel, b: &Browser, density: Density) -> Self {
+        let len = b.items_count();
+        let mut layout = Self::collection(panel, density, b.home(), b.has_art, len);
+        if !b.moving() && len > 0 {
+            layout.place_rows(len);
+            let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
+            layout.raised[..row].fill(1.);
+        }
+        layout
+    }
+    pub fn apps(panel: Panel, density: Density, len: usize) -> Self {
+        Self::collection(panel, density, false, false, len)
+    }
+    fn collection(panel: Panel, density: Density, home: bool, has_art: bool, len: usize) -> Self {
+        let profile = Self::profile(panel, has_art);
+        let [columns, rows, size, pitch, step, top, shift] =
+            grid::layout(profile, density as i32, home);
+        let grid = Grid {
+            columns: columns as i32,
+            rows: rows as i32,
+        };
+        let gap = panel.extra / (rows + 1.);
+        // Tools and dock items have no grid row to anchor their caption.
+        let caption_y = (top + gap - size * 0.58 - 68.).clamp(
+            if panel.single {
+                panel.pick(145., 120.)
+            } else {
+                106.
+            },
+            panel.pick(166., 126.),
+        );
+        let top = if home && shift == 0. && len <= (grid.columns * grid.rows) as usize {
+            panel.h * 0.5 - 26. - (rows - 1.) * (step + gap) * 0.5
+        } else {
+            top + gap
+        };
+        Self {
+            panel,
+            grid,
+            size,
+            pitch,
+            step: step + gap,
+            case_height: ((step + gap) * 0.78).min(size * 1.07),
+            caption_y,
+            top,
+            raised: RowLifts::default(),
+            lift: 0.,
+            shift,
+            home,
+        }
+    }
+    fn place_rows(&mut self, len: usize) {
+        let p = self.panel;
+        // Compute the pitch for a full page. center() also uses it for
+        // partially filled pages, including the other side of a swipe.
+        let gaps = (self.grid.rows - 1) as f32;
+        let bottom = if len > self.capacity() {
+            p.page_dots_y() - 36.
+        } else {
+            p.dock() - p.pick(36., 48.)
+        };
+        // Reserve the largest slot so a late cover or a horizontal move
+        // never pushes the other rows around. Only compress empty space.
+        let height = self.case_height.max(self.size);
+        let half = (self.focused_height() * 0.5).ceil();
+        let title = p.caption_height() + p.caption_gap();
+        let first = p.header_height() + title + half;
+        let last = bottom - half;
+        if gaps > 0. {
+            self.step = self.step.min((last - first) / gaps);
+        }
+        let span = self.step * gaps;
+        let middle = (p.header_height() + bottom + p.caption_height()) * 0.5;
+        self.top = (middle - span * 0.5).max(first).min(last - span);
+        self.lift = (title + half + height * 0.5 + 16. - self.step)
+            .min(self.top - height * 0.5 - p.header_height())
+            .max(0.);
+    }
+    pub(super) fn close_gap(&mut self) {
+        self.raised.fill(0.);
+    }
+    pub(super) fn animate_rows(&mut self, slide: &mut RowSlide, now: i64, motion: bool) -> u8 {
+        slide.apply(&mut self.raised, now, motion && self.lift > 0.)
+    }
+    pub(super) fn caption_above(&mut self, top: f32, cell: Rect) {
+        let p = self.panel;
+        // Very wide artwork leaves empty space in the square touch target.
+        let y = top - p.caption_gap() - p.caption_height() + p.caption_radius();
+        self.caption_y = y.min(cell.t - 42.);
+    }
+    pub fn capacity(self) -> usize {
+        (self.grid.columns * self.grid.rows) as usize
+    }
+    pub fn side(self) -> bool {
+        self.shift > 0.
+    }
+    pub fn center(self, i: usize, len: usize) -> (f32, f32) {
+        let page = i / self.capacity() * self.capacity();
+        let n = len.saturating_sub(page).min(self.capacity());
+        let cols = self.grid.columns as usize;
+        let line = (i - page) / cols;
+        let row_size = if self.home || n <= cols {
+            n.saturating_sub(line * cols).min(cols)
+        } else {
+            cols
+        };
+        let offset = self.shift - (row_size as f32 - 1.) * self.pitch / 2.;
+        let x = self.panel.w * 0.5 + offset + (i % cols) as f32 * self.pitch;
+        let spare = (self.grid.rows as usize).saturating_sub(n.div_ceil(cols));
+        let rise = self.raised[line] * self.lift;
+        let y = self.top + (line as f32 + spare as f32 * 0.5) * self.step - rise;
+        (x, y)
+    }
+    pub fn tile(self, i: usize, len: usize) -> Rect {
+        let (x, y) = self.center(i, len);
+        Rect::square(x, y, self.size)
+    }
+}
+
+/// Interpolate the row positions together. Animating a single row index
+/// instead would move each row in sequence when skipping over a game.
+#[derive(Default)]
+pub(super) struct RowSlide {
+    from: RowLifts,
+    to: Option<RowLifts>,
+    since: i64,
+    duration: f32,
+}
+
+impl RowSlide {
+    fn apply(&mut self, raised: &mut RowLifts, now: i64, motion: bool) -> u8 {
+        if !motion {
+            self.to = None;
+            return 255;
+        }
+        let target = *raised;
+        let Some(old) = self.to.replace(target) else {
+            self.duration = 0.;
+            return 255;
+        };
+        let elapsed = (now - self.since).max(0) as f32;
+        if elapsed >= self.duration {
+            if old == target {
+                return 255;
+            }
+            *raised = old;
+        } else {
+            let t = elapsed / self.duration;
+            let ease = t * t * (3. - 2. * t);
+            *raised = std::array::from_fn(|i| self.from[i] + (old[i] - self.from[i]) * ease);
+        }
+        if old != target {
+            // Reverse at the current position. Short moves take less time,
+            // with the same initial acceleration as a full row shift.
+            self.from = *raised;
+            self.since = now;
+            let distance = self
+                .from
+                .iter()
+                .zip(target)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0., f32::max);
+            self.duration = 190. * distance.sqrt();
+        }
+        // Reveal the label only after the cases have cleared it.
+        let remaining = self.duration - (now - self.since).max(0) as f32;
+        (255. * (1. - remaining / 45.).clamp(0., 1.)) as u8
+    }
+}
+
+pub struct Rows {
+    pub rect: Rect,
+    pub area: Rect,
+    pub height: f32,
+    pub count: usize,
+}
+impl Rows {
+    pub fn choices(panel: Panel, len: usize, width: f32, extra: f32, fields: bool) -> Self {
+        let height = if fields {
+            panel.pick(124., 114.)
+        } else {
+            panel.pick(112., 103.)
+        };
+        let fixed = 114. + 130. + extra;
+        let count = (((panel.h - 84. - fixed) / height).floor() as usize).clamp(1, 7);
+        let rect = Rect::centered(
+            panel.w * 0.5,
+            panel.h * 0.5,
+            width,
+            len.clamp(1, count) as f32 * height + fixed,
+        );
+        Self {
+            rect,
+            area: Rect::new(
+                rect.l + 25.,
+                rect.t + 114. + extra,
+                rect.r - 25.,
+                rect.b - 130.,
+            ),
+            height,
+            count,
+        }
+    }
+
+    pub fn row(&self, index: usize) -> Rect {
+        let t = self.area.t + index as f32 * self.height;
+        Rect::new(self.area.l, t, self.area.r - 10., t + self.height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn physical_diagonal_precedes_virtual_density() {
+        let rp = Metrics {
+            width: 1920,
+            height: 1080,
+            xdpi: 400.,
+            ydpi: 400.,
+            dpi: 160,
+            ..Default::default()
+        };
+        assert!(!rp.docked());
+        assert!(
+            Metrics {
+                external: true,
+                ..rp
+            }
+            .docked()
+        );
+        assert!(
+            Metrics {
+                xdpi: 180.,
+                ydpi: 180.,
+                ..rp
+            }
+            .docked()
+        );
+    }
+    #[test]
+    fn active_tile_does_not_run_into_header_or_dock() {
+        for (w, h) in [
+            (1920, 1080),
+            (1280, 720),
+            (1280, 960),
+            (2560, 1440),
+            (2392, 1080),
+            (1200, 800),
+        ] {
+            for single in [true, false] {
+                let panel = Panel::new(
+                    Metrics {
+                        width: w,
+                        height: h,
+                        external: w == 2560,
+                        ..Default::default()
+                    },
+                    single,
+                );
+                let mut b = Browser::new(&mut Prefs::default());
+                for d in Density::ALL {
+                    for art in [true, false] {
+                        for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
+                            b.tab = tab.to_owned();
+                            b.has_art = art;
+                            let layout = Layout::library(panel, &b, d);
+                            for i in 0..layout.capacity() {
+                                let r = layout.tile(i, layout.capacity()).enlarge(1.036);
+                                assert!(
+                                    r.l > 0.
+                                        && r.r < panel.w
+                                        && r.t > panel.header_height()
+                                        && r.b < panel.dock(),
+                                    "{layout:?} {r:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

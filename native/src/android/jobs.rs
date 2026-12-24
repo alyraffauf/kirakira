@@ -1,0 +1,120 @@
+//! Send only owned Rust data and global references between threads. Running
+//! the closure from an Android Runnable supplies the application class loader.
+use super::*;
+use jni::{
+    JValue::{Int, Long},
+    objects::Global,
+};
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicI64, Ordering},
+    },
+};
+type Task = Box<dyn FnOnce(&mut Env) -> Result<()> + Send>;
+static NEXT: AtomicI64 = AtomicI64::new(1);
+static JOBS: LazyLock<Mutex<HashMap<i64, Task>>> = LazyLock::new(Default::default);
+fn discard(id: i64) -> Option<Task> {
+    JOBS.lock().unwrap_or_else(|e| e.into_inner()).remove(&id)
+}
+pub fn run(env: &mut Env, id: i64) {
+    if let Some(task) = discard(id)
+        && let Err(error) = task(env)
+    {
+        report(env, &format!("Job: {error}"));
+    }
+}
+#[derive(Clone)]
+pub struct Queue {
+    target: Arc<Global<JObject<'static>>>,
+    main: bool,
+}
+pub(super) fn main_handler<'a>(env: &mut Env<'a>) -> Result<JObject<'a>> {
+    let looper = static_call!(
+        env,
+        "android/os/Looper",
+        "getMainLooper",
+        "()Landroid/os/Looper;"
+    )?
+    .l()?;
+    new!(
+        env,
+        "android/os/Handler",
+        "(Landroid/os/Looper;)V",
+        obj(&looper)
+    )
+}
+
+impl Queue {
+    pub fn main(env: &mut Env) -> Result<Self> {
+        let handler = main_handler(env)?;
+        Ok(Self {
+            target: Arc::new(env.new_global_ref(handler)?),
+            main: true,
+        })
+    }
+    pub fn worker(env: &mut Env, count: i32) -> Result<Self> {
+        let executor = static_call!(
+            env,
+            "java/util/concurrent/Executors",
+            "newFixedThreadPool",
+            "(I)Ljava/util/concurrent/ExecutorService;",
+            Int(count)
+        )?
+        .l()?;
+        Ok(Self {
+            target: Arc::new(env.new_global_ref(executor)?),
+            main: false,
+        })
+    }
+    pub fn post(
+        &self,
+        env: &mut Env,
+        f: impl FnOnce(&mut Env) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        self.delay(env, 0, f)
+    }
+    pub fn delay(
+        &self,
+        env: &mut Env,
+        delay: i64,
+        f: impl FnOnce(&mut Env) -> Result<()> + Send + 'static,
+    ) -> Result<()> {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let runnable = new!(env, "town/aly/kirakira/Job", "(J)V", Long(id))?;
+        JOBS.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id, Box::new(f));
+        let sent = if self.main {
+            call!(
+                env,
+                &**self.target,
+                "postDelayed",
+                "(Ljava/lang/Runnable;J)Z",
+                obj(&runnable),
+                Long(delay)
+            )
+            .and_then(|r| r.z())
+        } else {
+            call!(
+                env,
+                &**self.target,
+                "execute",
+                "(Ljava/lang/Runnable;)V",
+                obj(&runnable)
+            )
+            .map(|_| true)
+        };
+        if !matches!(sent, Ok(true)) {
+            discard(id);
+        }
+        sent.map(|_| ())
+    }
+    pub fn close(&self, env: &mut Env) {
+        if !self.main {
+            let _ = call!(env, &**self.target, "shutdown", "()V");
+            clear(env);
+        }
+    }
+}

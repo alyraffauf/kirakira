@@ -1,0 +1,554 @@
+//! Selected game and system artwork. Both displays use the same image sources.
+use super::*;
+use crate::library::{embedded, entry::Entry};
+use Point::*;
+
+fn metadata(d: &mut Draw, item: &Entry, baseline: f32) {
+    let title = item.platform();
+    if title.is_empty() {
+        return;
+    }
+    let (fill, edge, text) = d.p.system_pill(item.system_id());
+    let size = d.panel.pick(35., 31.);
+    let radius = d.panel.pick(26., 23.);
+    let x = d.panel.w * 0.5;
+    let width = d.width(title, size).min(d.panel.w - 132.);
+    let rect = Rect::centered(x, baseline - size * 0.35, width + 68., radius * 2.);
+    d.round(rect, radius, fill);
+    d.edge(rect, radius, edge, 2.);
+    d.fit(title, x, baseline, size, width, text, Align::Center);
+}
+
+struct Stage {
+    area: Rect,
+    w: f32,
+    h: f32,
+    cx: f32,
+    outline: [Point; 2],
+    mask: [Point; 5],
+    single: bool,
+}
+pub(super) fn logo_pixels(panel: Panel) -> u16 {
+    if !panel.single {
+        return 960;
+    }
+    // The side illustration fits its logo into a 62.4% × 25.2% box.
+    let edge = (panel.artwork_width() * 0.624).max(panel.h * 0.252);
+    ((edge * panel.scale / 32.).ceil() as u16).clamp(4, 30) * 32
+}
+impl Stage {
+    fn new(panel: Panel) -> Self {
+        let single = panel.single;
+        let w = panel.artwork_width();
+        let h = panel.h;
+        let cx = if single { w * 0.414 } else { panel.w * 0.782 };
+        let area = Rect::new(0., 0., w, h);
+        let end = if single { w * 0.635 } else { w * 0.675 };
+        let line = if single {
+            Curve(w * 0.65, h * 0.27, w * 1.1, h * 0.63, end, h)
+        } else {
+            Curve(w * 0.69, h * 0.37, w * 1.10, h * 0.58, end, h)
+        };
+        Self {
+            area,
+            w,
+            h,
+            cx,
+            outline: [Move(w, 0.), line],
+            mask: [Move(w, 0.), line, Line(0., area.b), Line(0., 0.), Close],
+            single,
+        }
+    }
+    fn target(&self, panel: Panel) -> Rect {
+        if panel.single {
+            Rect::new(0., 0., self.w * 0.77, self.h)
+        } else {
+            panel.below_header()
+        }
+    }
+    fn edge(&self, d: &mut Draw) {
+        let p = d.p;
+        for (width, opacity) in [(38., 7), (26., 11), (16., 18)] {
+            d.path(&self.outline, Ink::Stroke(alpha(p.accent, opacity), width));
+        }
+        d.path(
+            &self.outline,
+            Ink::Stroke(
+                if p.dark {
+                    mix(p.tile, p.accent, 0.26)
+                } else {
+                    WHITE
+                },
+                if self.single { 8. } else { 10. },
+            ),
+        );
+    }
+    fn photo(&self, d: &mut Draw, image: &Image) {
+        let Some(size) = d.info(image) else {
+            return;
+        };
+        d.save();
+        d.clip_path(&self.mask);
+        let span = (size.h * self.area.w() / (self.area.h() * size.w)).min(1.);
+        d.image(
+            image,
+            self.area.cover(size.w, size.h, size.focus + 0.092 * span),
+            WHITE,
+        );
+        if self.single {
+            d.paint(
+                Shape::Box(self.area, 0.),
+                Ink::Linear(0., self.h * 0.51, 0., self.h, &[0, 0x21311440, 0xc6150d27]),
+            );
+        }
+        d.restore();
+        self.edge(d);
+    }
+    fn platform(&self, d: &mut Draw, item: &Entry, y: f32, size: f32, tint: Color) {
+        let title = item.platform();
+        if title.is_empty() {
+            return;
+        }
+        let max = if self.single {
+            self.w * 0.52
+        } else {
+            d.panel.w * 0.31
+        };
+        // Break after the maker when possible, keeping names like Game Boy Advance intact.
+        let small = size * 0.76;
+        let width = d.width(title, small);
+        let (first, second) = if width <= max {
+            (title, "")
+        } else if width > 2. * max + small {
+            (item.label(), "")
+        } else {
+            title
+                .match_indices(char::is_whitespace)
+                .map(|(i, _)| (&title[..i], title[i..].trim_start()))
+                .find(|(a, b)| d.width(a, small) <= max && d.width(b, small) <= max)
+                .unwrap_or((item.label(), ""))
+        };
+        let font = if second.is_empty() { size } else { small };
+        let width = d.width(first, font).max(d.width(second, font)).min(max);
+        let gap = size * 1.48;
+        let mut x = self.cx - (width + gap) * 0.5;
+        if self.single {
+            // The mask narrows towards the bottom of the side panel.
+            x = x.min(self.w * 0.66 - width - gap);
+        }
+        let icon = if item.system_id() == "steam" {
+            "steam-logo"
+        } else {
+            "game-controller-fill"
+        };
+        d.glyph(icon, x + size * 0.59, y, size * 1.16, tint);
+        let baseline = y + font * 0.34;
+        if second.is_empty() {
+            d.fit(first, x + gap, baseline, font, max, tint, Align::Left);
+        } else {
+            for (line, offset) in [(first, -0.57), (second, 0.57)] {
+                d.label(
+                    line,
+                    x + gap,
+                    baseline + font * offset,
+                    font,
+                    tint,
+                    Weight::Bold,
+                    Align::Left,
+                );
+            }
+        }
+    }
+    fn wash(&self, d: &mut Draw, tint: Color) {
+        let p = d.p;
+        let sheen = mix(p.tile, WHITE, if p.dark { 0.09 } else { 0.85 });
+        d.path(
+            &self.mask,
+            Ink::Linear(
+                0.,
+                0.,
+                self.w * 0.38,
+                self.h,
+                &[mix(p.tile, tint, 0.46), sheen, mix(p.tile, tint, 0.23)],
+            ),
+        );
+        self.edge(d);
+    }
+    fn shortcut(
+        &self,
+        d: &mut Draw,
+        title: &str,
+        detail: &str,
+        tint: Color,
+        image: Option<&Image>,
+        face: impl FnOnce(&mut Draw, Rect),
+    ) {
+        let p = d.p;
+        if let Some(img) = image {
+            self.photo(d, img);
+            if self.single {
+                // Protect the title on bright covers without tinting the top of the art.
+                d.path(
+                    &self.mask,
+                    Ink::Linear(0., self.h * 0.63, 0., self.h, &[0, 0xb8100c1d, 0x35100c1d]),
+                );
+            }
+        } else {
+            self.wash(d, tint);
+            let x = if self.single { self.cx } else { self.w * 0.44 };
+            let y = self.h * if self.single { 0.421 } else { 0.50 };
+            let size = (self.w * 0.59).min(self.h * 0.61);
+            face(d, Rect::square(x, y, size * 0.74));
+            for (ox, oy, r, c) in [
+                (-0.47, -0.38, 0.061, alpha(tint, 202)),
+                (0.45, 0.39, 0.05, alpha(tint, 196)),
+                (0.38, -0.5, 0.034, p.accent),
+            ] {
+                d.star(x + size * ox, y + size * oy, size * r, c);
+            }
+        }
+        let ink = if self.single && image.is_some() {
+            WHITE
+        } else {
+            p.ink
+        };
+        let label = if self.single { 54. } else { d.panel.w * 0.047 };
+        let y = self.h
+            * if !self.single {
+                0.49
+            } else if image.is_some() {
+                0.813
+            } else {
+                0.759
+            };
+        let width = if self.single {
+            self.w * 0.675
+        } else {
+            d.panel.w * 0.36
+        };
+        // Expand upward so the count stays put as selection moves between folders.
+        let wrapped = label * 0.84;
+        if d.width(title, wrapped) > width
+            && let [first, second] = d.wrap(title, width, wrapped, Weight::Bold, 2).as_slice()
+        {
+            d.center(first, self.cx, y - label, wrapped, ink);
+            d.center(second, self.cx, y, wrapped, ink);
+        } else {
+            d.fit(title, self.cx, y, label, width, ink, Align::Center);
+        }
+        let size = label * 0.711;
+        for (i, line) in d
+            .wrap(detail, width, size, Weight::Bold, 2)
+            .iter()
+            .enumerate()
+        {
+            d.fit(
+                line,
+                self.cx,
+                y + 1.26 * label + i as f32 * size * 1.14,
+                size,
+                width,
+                alpha(ink, 218),
+                Align::Center,
+            );
+        }
+    }
+    fn game(&self, d: &mut Draw, item: &Entry, photo: Option<Image>, logo: Option<(Image, Size)>) {
+        let p = d.p;
+        let full = d.panel.w;
+        let (h, w, x) = (self.h, self.w, self.cx);
+        if let Some(img) = &photo {
+            self.photo(d, img);
+        } else if self.single {
+            if let Some(name) = item.system().and_then(|s| s.portrait.as_ref()) {
+                d.contain(
+                    &Image::Portrait(name.clone()),
+                    Rect::square(x, h * 0.40, 320.),
+                );
+            } else {
+                d.face(item, Rect::square(x, h * 0.4, 224.));
+            }
+        } else if let Some((image, _)) = logo {
+            d.contain(
+                &image,
+                Rect::new(full * 0.12, h * 0.16, full * 0.88, h * 0.84),
+            );
+            return;
+        } else {
+            let stage = d.panel.pick(340., 286.);
+            let cy = d.panel.h * 0.42;
+            let rect = Rect::square(full * 0.5, cy, stage);
+            if let Some((image, dimensions)) = d.cover_art(item, d.panel.cover_pixels(stage)) {
+                d.game_case(&image, dimensions, rect, None);
+            } else {
+                d.glow_tile(rect);
+                d.glass(rect, true);
+                d.cartridge(&item.title, rect.enlarge(0.86), false);
+            }
+            let size = d.panel.pick(64., 54.);
+            let y = cy + stage * 0.78;
+            d.fit(
+                &tiles::fallback_title(&item.title),
+                full * 0.5,
+                y,
+                size,
+                full - 180.,
+                p.ink,
+                Align::Center,
+            );
+            metadata(d, item, y + d.panel.pick(74., 66.));
+            return;
+        }
+        if self.single {
+            let ink = if photo.is_some() { WHITE } else { p.ink };
+            let bottom = h * 0.875;
+            if let Some((img, size)) = logo {
+                let half = (w * 0.312).min(size.w * h * 0.126 / size.h);
+                d.image(
+                    &img,
+                    Rect::new(
+                        x - half,
+                        bottom - half * 2. * size.h / size.w,
+                        x + half,
+                        bottom,
+                    ),
+                    WHITE,
+                );
+            } else {
+                d.fit(
+                    &item.title,
+                    x,
+                    bottom - 32.,
+                    58.,
+                    w * 0.67,
+                    ink,
+                    Align::Center,
+                );
+            }
+            self.platform(d, item, bottom + 51., 46., ink);
+            return;
+        }
+        let max_w = full * 0.395;
+        let size = (h * 0.095).min(full * 0.049);
+        let ink = if p.id == "KIRAKIRA_LIGHT" {
+            0xff2a305e
+        } else {
+            p.ink
+        };
+        let height = logo
+            .as_ref()
+            .map_or(size * 1.3, |(_, s)| (h * 0.45).min(max_w * s.h / s.w));
+        let bottom = h * 0.495 + (height - size * 1.46) * 0.5;
+        if let Some((img, _)) = logo {
+            d.contain(
+                &img,
+                Rect::centered(x, bottom - height * 0.5, max_w, height),
+            );
+        } else {
+            d.fit(
+                &item.title,
+                x,
+                bottom - size * 0.3,
+                size,
+                max_w,
+                ink,
+                Align::Center,
+            );
+        }
+        self.platform(d, item, bottom + size * 0.94, size * 0.91, ink);
+        for (i, (ox, oy, r)) in [
+            (0.69, 0.18, 0.27),
+            (0.93, 0.22, 0.20),
+            (0.62, 0.77, 0.21),
+            (0.65, 0.82, 0.24),
+            (0.91, 0.82, 0.28),
+            (0.94, 0.76, 0.18),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            d.star(
+                full * ox,
+                h * oy,
+                size * r,
+                if i % 2 == 0 {
+                    alpha(p.accent, 180)
+                } else {
+                    alpha(p.accent_soft, 155)
+                },
+            );
+        }
+    }
+}
+
+impl Draw<'_> {
+    pub fn hero_image(&mut self, item: &Entry) -> Option<Image> {
+        let hero = &item.art.hero;
+        // A removed card can leave a folder's lead picture unavailable.
+        // Try the rest of its artwork only after the lead fails to decode.
+        let files = std::iter::once(hero)
+            .chain(std::iter::once(&item.art.ambient).filter(|p| p.path != hero.path))
+            .chain(&item.art.previews)
+            .flat_map(|picture| picture.path.iter().chain(&picture.fallback))
+            .map(|p| Image::File(p.clone(), 1536));
+        let embedded = item
+            .rom()
+            .filter(|_| embedded::supported(item, true))
+            .map(|p| Image::EmbeddedHero(p.into()));
+        self.first_image(files.chain(embedded))
+            .map(|(image, _)| image)
+    }
+    pub fn logo(&mut self, item: &Entry) -> Option<(Image, Size)> {
+        if item.hide_logo {
+            return None;
+        }
+        let img = Image::File(item.art.logo.as_ref()?.clone(), logo_pixels(self.panel));
+        self.info(&img).map(|size| (img, size))
+    }
+}
+
+pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon: &str) {
+    let stage = Stage::new(d.panel);
+    let tint = folder.map_or(d.p.accent_soft, tiles::tint);
+    let count = folder.map(Entry::count_label).unwrap_or_default();
+    stage.shortcut(d, title, &count, tint, None, |d, r| {
+        if let Some(item) = folder {
+            d.face(item, r);
+        } else {
+            d.glass(r, false);
+            d.glyph(icon, r.x(), r.y(), r.w() * 0.61, tint);
+        }
+    });
+    d.node(Node::new(Hit::None, stage.target(d.panel), title).role(Role::Text));
+}
+
+/// Reports whether the header sits over a loaded image, including embedded art.
+pub(crate) fn title_art(d: &mut Draw, item: &Entry) -> bool {
+    let stage = Stage::new(d.panel);
+    let photo = d.hero_image(item);
+    let over_photo = photo.is_some();
+    if item.rom().is_none() {
+        let tint = if let Some(section) = item.setting() {
+            widgets::tone(d.p, tiles::setting_icon(section))
+        } else if item.folder() {
+            tiles::tint(item)
+        } else {
+            d.p.accent_soft
+        };
+        let detail = if item.is_setup() {
+            "Set up your library".into()
+        } else if let Some(section) = item.setting() {
+            use crate::library::entry::Setting::*;
+            match section {
+                Appearance => "Themes, layout & sound",
+                Library => "Games, folders & artwork",
+                Achievements => "RetroAchievements",
+                Companion => "Controls & screen dimming",
+                Controls => "Buttons & gestures",
+                System => "Buttons, backups & updates",
+            }
+            .into()
+        } else if item.folder() {
+            item.count_label()
+        } else {
+            "Android app".into()
+        };
+        stage.shortcut(d, &item.title, &detail, tint, photo.as_ref(), |d, r| {
+            if item.folder()
+                && let Some(portrait) = item.system().and_then(|s| s.portrait.as_ref())
+            {
+                d.local(r.x(), r.y(), 1.);
+                d.rotate(-9.);
+                d.contain(
+                    &Image::Portrait(portrait.clone()),
+                    Rect::square(0., 0., r.w() * 1.05 / 0.74),
+                );
+                d.restore();
+            } else {
+                d.face(item, r);
+            }
+        });
+    } else {
+        let logo = d.logo(item);
+        stage.game(d, item, photo, logo);
+    }
+    let bounds = stage.target(d.panel);
+    let action = if item.folder() || item.setting().is_some() || item.is_setup() {
+        "Open "
+    } else if item.rom().is_some() {
+        "Game details for "
+    } else {
+        "App info for "
+    };
+    let mut node = Node::new(
+        Hit::Artwork,
+        bounds,
+        format!("{action}{}", tiles::entry_label(item)),
+    )
+    .key(&item.key);
+    if item.art.logo.is_some() && (item.art.hero.exists() || !item.art.screenshots.is_empty()) {
+        node = node.hold(if item.hide_logo {
+            "Show logo"
+        } else {
+            "Hide logo"
+        });
+    }
+    d.node(node);
+    over_photo
+}
+
+#[cfg(test)]
+#[test]
+fn platform_names_fit_under_the_logo_on_both_displays() {
+    use crate::library::{catalog::Platform, entry::Fields};
+    use crate::testing::{Canvas, home, screen};
+
+    let h = home(false);
+    for (id, name) in [
+        ("steam", "Steam"),
+        ("gba", "Nintendo Game Boy Advance"),
+        ("psp", "Sony PlayStation Portable"),
+    ] {
+        let mut item = Entry::game(
+            Platform::new(id, name, id, "").into(),
+            "game".into(),
+            "game",
+            Fields::new(),
+        );
+        item.art.hero.path = Some("hero.png".into());
+        item.art.logo = Some("logo.png".into());
+        for (w, height, single) in [(1920, 1080, true), (1920, 1080, false), (1280, 960, false)] {
+            let panel = Panel::new(screen(w, height), single);
+            let mut canvas = Canvas::default();
+            let mut d = Draw::new(&mut canvas, panel, h.palette(), h.now, false);
+            title_art(&mut d, &item);
+            assert_eq!(canvas.labels.join(" "), name);
+            assert!(canvas.labels.len() <= 2);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn folder_names_fit_above_the_count_on_both_displays() {
+    use crate::library::catalog::Platform;
+    use crate::testing::{Canvas, home, screen};
+
+    for (w, height, single) in [(1920, 1080, true), (1920, 1080, false), (1280, 960, false)] {
+        let h = home(!single);
+        let panel = Panel::new(screen(w, height), single);
+        for (id, title) in [
+            ("gba", "Game Boy Advance"),
+            ("wii", "Nintendo Wii"),
+            ("psp", "Sony PlayStation Portable"),
+            ("snes", "Nintendo SNES (Super Nintendo)"),
+        ] {
+            let item = Entry::system_folder(Platform::new(id, title, id, "").into());
+            let mut canvas = Canvas::default();
+            let mut d = Draw::new(&mut canvas, panel, h.palette(), h.now, false);
+            title_art(&mut d, &item);
+            assert_eq!(canvas.labels.pop(), Some(item.count_label()));
+            assert_eq!(canvas.labels.join(" "), title);
+        }
+    }
+}

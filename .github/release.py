@@ -5,6 +5,23 @@ import subprocess
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
+from zipfile import ZipFile
+
+
+def check_apks(universal: Path, arm64: Path):
+    """Both downloads must contain the same app and the same ARM64 binary."""
+    abis = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
+    libs = {f"lib/{abi}/libkirakira.so" for abi in abis}
+    with ZipFile(universal) as full, ZipFile(arm64) as slim:
+        if {s for s in full.namelist() if s.startswith("lib/")} != libs:
+            sys.exit("Unexpected native libraries in the universal APK")
+        shared = {s for s in full.namelist() if not s.startswith(("lib/", "META-INF/"))}
+        shared.add("lib/arm64-v8a/libkirakira.so")
+        if {s for s in slim.namelist() if not s.startswith("META-INF/")} != shared:
+            sys.exit("Unexpected files in the ARM64 APK")
+        for name in shared:
+            if slim.read(name) != full.read(name):
+                sys.exit(f"ARM64 APK differs in {name}")
 
 
 def version(path: Path) -> tuple[str, int]:
@@ -51,10 +68,12 @@ def notes(name: str, changelog: str) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4):
-        sys.exit("Usage: release.py OLD.xml NEW.xml | OLD.apk NEW.apk TAG")
+    if len(sys.argv) not in (3, 4, 5):
+        sys.exit("Usage: release.py OLD.xml NEW.xml | OLD.apk NEW.apk TAG [ARM64.apk]")
     previous = version(Path(sys.argv[1]))
     candidate = version(Path(sys.argv[2]))
-    tag = sys.argv[3] if len(sys.argv) == 4 else None
+    tag = sys.argv[3] if len(sys.argv) >= 4 else None
+    if len(sys.argv) == 5:
+        check_apks(Path(sys.argv[2]), Path(sys.argv[4]))
     check(previous, candidate, tag)
     print(notes(candidate[0], Path("CHANGELOG.md").read_text(encoding="utf-8")))

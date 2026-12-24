@@ -1,0 +1,267 @@
+//! Shared settings, prompt and sheet primitives.
+use super::*;
+use crate::launcher::{home::Home, pages};
+use Point::*;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Button {
+    Confirm,
+    Cancel,
+    X,
+    Y,
+    L,
+    R,
+    Start,
+    Select,
+    Stick,
+    R3,
+}
+pub struct ButtonStyle {
+    pub kind: usize,
+    pub swapped: bool,
+}
+impl ButtonStyle {
+    pub fn read(h: &Home) -> Self {
+        Self {
+            kind: pages::style(h),
+            swapped: h.prefs.flag("swapAB", false),
+        }
+    }
+    fn mapped(&self, b: Button) -> Button {
+        match b {
+            Button::Confirm if self.swapped => Button::Cancel,
+            Button::Cancel if self.swapped => Button::Confirm,
+            _ => b,
+        }
+    }
+    pub fn name(&self, b: Button) -> &'static str {
+        use Button::*;
+        (match self.mapped(b) {
+            Confirm => ["A", "A", "Cross"],
+            Cancel => ["B", "B", "Circle"],
+            X => ["X", "X", "Square"],
+            Y => ["Y", "Y", "Triangle"],
+            L => ["L", "LB", "L1"],
+            R => ["R", "RB", "R1"],
+            Start => ["Start", "Menu", "Options"],
+            Select => ["Select", "View", "Share"],
+            Stick => ["Right stick"; 3],
+            R3 => ["R3", "Right stick click", "R3"],
+        })[self.kind]
+    }
+    fn text(&self, b: Button) -> &'static str {
+        match b {
+            Button::Stick => "R-Stick",
+            Button::R3 if self.kind == 1 => "RS",
+            _ => self.name(b),
+        }
+    }
+    pub fn width(&self, d: &mut Draw, b: Button, r: f32) -> f32 {
+        if matches!(b, Button::Confirm | Button::Cancel | Button::X | Button::Y) {
+            r * 2.
+        } else {
+            (d.width(self.text(b), r * 1.12) + r * 1.36).max(r * 2.45)
+        }
+    }
+    pub fn cap(&self, d: &mut Draw, b: Button, left: f32, y: f32, r: f32) -> f32 {
+        let p = d.p;
+        let width = self.width(d, b, r);
+        let mapped = self.mapped(b);
+        let base = match (self.kind, mapped) {
+            (1, Button::Confirm) => 0xff2ea043,
+            (1, Button::Cancel) => 0xffd94343,
+            (1, Button::X) => 0xff2b7de9,
+            (1, Button::Y) => 0xffd99b1e,
+            _ => p.pick(0xff566d8a, 0xff31425b),
+        };
+        let area = Rect::centered(left + width * 0.5, y, width, r * 2.);
+        d.round(area.offset(0., r * 0.12), r, alpha(BLACK, 48));
+        d.gradient(
+            area,
+            r,
+            &[mix(base, WHITE, 0.12), base, mix(base, BLACK, 0.14)],
+        );
+        d.edge(area, r, alpha(WHITE, 103), 1.5);
+        self.symbol(d, b, area.x(), y, r, None);
+        width
+    }
+    pub(super) fn symbol(
+        &self,
+        d: &mut Draw,
+        b: Button,
+        x: f32,
+        y: f32,
+        r: f32,
+        ink: Option<Color>,
+    ) {
+        let mapped = self.mapped(b);
+        let s = r * 0.50;
+        let w = r * 0.15;
+        match (self.kind, mapped) {
+            (2, Button::Confirm) => {
+                d.line(x - s, y - s, x + s, y + s, ink.unwrap_or(0xff7aa2ff), w);
+                d.line(x + s, y - s, x - s, y + s, ink.unwrap_or(0xff7aa2ff), w);
+            }
+            (2, Button::Cancel) => d.ring(x, y, s * 1.22, ink.unwrap_or(0xffff6b7a), w),
+            (2, Button::X) => d.edge(Rect::square(x, y, 2. * s), 1., ink.unwrap_or(0xffe07be0), w),
+            (2, Button::Y) => d.path(
+                &[
+                    Move(x, y - s * 1.3),
+                    Line(x + s * 1.3, y + s),
+                    Line(x - s * 1.3, y + s),
+                    Close,
+                ],
+                Ink::Stroke(ink.unwrap_or(0xff4cd6a8), w),
+            ),
+            _ => {
+                let size = if ink.is_some() { 1.32 } else { 1.12 } * r;
+                d.center(self.text(b), x, y + size * 0.35, size, ink.unwrap_or(WHITE));
+            }
+        }
+    }
+    pub fn prompt(&self, d: &mut Draw, b: Button, text: &str, x: f32, y: f32, r: f32) -> f32 {
+        let width = self.cap(d, b, x, y, r);
+        let size = r * 1.4;
+        let at = x + width + r * 0.8;
+        d.label(
+            text,
+            at,
+            y + size * 0.345,
+            size,
+            d.p.ink,
+            Weight::Bold,
+            Align::Left,
+        );
+        at + d.width(text, size)
+    }
+}
+pub fn tone(p: &Palette, glyph: &str) -> Color {
+    match glyph {
+        "sparkle-duotone" | "music-notes-duotone" | "key-bold" | "timer-duotone" => p.accent,
+        "monitor-play-duotone"
+        | "moon-stars-duotone"
+        | "vibrate-duotone"
+        | "squares-four-fill"
+        | "swap" => p.toolbar[5],
+        "folder-open"
+        | "folder-open-fill"
+        | "folder-simple-plus"
+        | "music-note-bold"
+        | "download-simple-bold"
+        | "arrows-clockwise"
+        | "magnifying-glass-bold" => p.toolbar[4],
+        "trophy-fill" | "sun-duotone" | "speaker-high-duotone" | "clock-counter-clockwise-bold" => {
+            p.toolbar[2]
+        }
+        "arrows-out-simple-bold" => p.toolbar[6],
+        "game-controller-fill" | "grid-four-fill" | "house-simple" => p.toolbar[3],
+        "heart-fill" | "minus-circle" | "trash" => p.toolbar[1],
+        _ => p.muted,
+    }
+}
+impl Draw<'_> {
+    pub fn page_dots(&mut self, x: f32, y: f32, page: usize, count: usize) {
+        if count < 2 {
+            return;
+        }
+        let n = count.min(7);
+        let start = page.saturating_sub(3).min(count - n);
+        let pitch = 36.;
+        for i in 0..n {
+            let dx = (i as f32 - (n as f32 - 1.) * 0.5) * pitch;
+            let current = start + i == page;
+            let tiny = i == 0 && start > 0 || i == n - 1 && start + n < count;
+            self.circle(
+                x + dx,
+                y,
+                if tiny { 6. } else { 11. },
+                if current {
+                    self.p.accent
+                } else {
+                    alpha(self.p.ink, 44)
+                },
+            );
+        }
+        self.tree.pages = Some((true, true));
+        for (dir, text) in [(-1, "Previous"), (1, "Next")] {
+            let r = Rect::centered(x + dir as f32 * 59.5, y, 119., 72.);
+            self.node(Node::new(
+                Hit::Page(dir),
+                r,
+                format!("{text} page, page {} of {count}", page + 1),
+            ));
+        }
+    }
+    pub fn divider(&mut self, x: f32, y: f32, h: f32) {
+        self.round(Rect::centered(x, y, 3., h), 1.5, alpha(self.p.ink, 87));
+    }
+    /// Draw and publish the same range and bounds for touch and screen readers.
+    pub fn slider(&mut self, node: Node, percent: i32, color: Color, thumb: (f32, Color)) {
+        let zone = node.rect;
+        let percent = percent.clamp(0, 100);
+        let x = zone.l + zone.w() * percent as f32 * 0.01;
+        let track = Rect::centered(zone.x(), zone.y(), zone.w(), 16.);
+        let base = if node.selected {
+            alpha(WHITE, 80)
+        } else {
+            self.p.hairline
+        };
+        self.round(track, 8., base);
+        if x > zone.l {
+            self.round(Rect { r: x, ..track }, 8., color);
+        }
+        let (radius, center) = thumb;
+        self.circle(x, zone.y(), radius, color);
+        self.circle(x, zone.y(), radius - 9., center);
+        self.node(node.slider(percent, 100));
+    }
+    pub fn toggle_switch(&mut self, right: f32, y: f32, enabled: bool, selected: bool) {
+        let p = self.p;
+        self.local(right, y, 1.);
+        self.round(
+            Rect::new(-140., -35., 0., 35.),
+            35.,
+            if enabled {
+                p.accent
+            } else if selected && self.show_focus {
+                alpha(BLACK, 86)
+            } else {
+                alpha(p.muted, 126)
+            },
+        );
+        self.circle(if enabled { -36. } else { -104. }, 0., 29., WHITE);
+        self.restore();
+    }
+    pub fn radio(&mut self, x: f32, y: f32, on: bool, selected: bool) {
+        self.ring(
+            x,
+            y,
+            20.,
+            self.foreground(selected, if on { self.p.accent_ink } else { self.p.muted }),
+            4.,
+        );
+        if on {
+            self.circle(x, y, 12., self.foreground(selected, self.p.accent));
+        }
+    }
+    pub fn swatch(&mut self, theme: &Palette, right: f32, y: f32, r: f32) {
+        for (i, c) in [theme.tile, theme.accent_soft, theme.swatch]
+            .iter()
+            .enumerate()
+        {
+            let x = right - (2 - i) as f32 * r * 2.43 - r;
+            self.circle(x, y, r, *c);
+            self.ring(x, y, r, alpha(self.p.ink, 177), 2.);
+        }
+    }
+}
+
+pub fn scrollbar(d: &mut Draw, r: Rect, progress: f32, fraction: f32) {
+    if fraction >= 1. {
+        return;
+    }
+    let h = (r.h() * fraction).clamp(22., r.h().max(22.));
+    let top = r.t + (r.h() - h) * progress.clamp(0., 1.);
+    d.round(r, 4., d.p.hairline);
+    d.round(Rect::new(r.l, top, r.r, top + h), 4., alpha(d.p.muted, 166));
+}
