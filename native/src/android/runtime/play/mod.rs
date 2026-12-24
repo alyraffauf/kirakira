@@ -21,7 +21,7 @@ pub(super) use companion::finish;
 use jni::JValue::Long;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicU8, Ordering},
 };
 
 fn main_activity(env: &mut Env, ctx: &JObject, pkg: &str) -> Result<Option<Component>> {
@@ -49,6 +49,35 @@ fn main_activity(env: &mut Env, ctx: &JObject, pkg: &str) -> Result<Option<Compo
     let raw = call!(env, &target, "flattenToString", "()Ljava/lang/String;")?.l()?;
     Ok(Component::parse(&string(env, raw)?).filter(|c| c.package == pkg))
 }
+// A pause can be caused by the task we just focused. The worker and
+// onPause must agree on whether the request left the queue.
+#[derive(Default)]
+struct Launch(AtomicU8);
+impl Launch {
+    const ACTIVE: u8 = 0;
+    const QUEUED: u8 = 1;
+    const CANCELLED: u8 = 2;
+    fn active(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Self::ACTIVE
+    }
+    fn queue_focus(&self) {
+        self.0.store(Self::QUEUED, Ordering::Release);
+    }
+    fn claim_focus(&self) -> bool {
+        self.0
+            .compare_exchange(
+                Self::QUEUED,
+                Self::ACTIVE,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+    fn cancel(&self) -> bool {
+        self.0.swap(Self::CANCELLED, Ordering::AcqRel) == Self::QUEUED
+    }
+}
+
 #[derive(Default)]
 pub struct Games {
     pub tracker: Tracker,
@@ -57,7 +86,7 @@ pub struct Games {
     pub snapshot: Vec<Session>,
     pub boot: i32,
     pub launching: bool,
-    ticket: Arc<AtomicBool>,
+    ticket: Arc<Launch>,
     pub transition: Option<Transition>,
     pub generation: u64,
     pub lower_open: bool,
@@ -79,15 +108,28 @@ impl Games {
         games.sync(h);
         games
     }
-    pub fn cancel_launch(&mut self) {
-        self.ticket.store(false, Ordering::Release);
+    pub fn cancel_launch(&mut self) -> bool {
         self.launching = false;
         self.transition = None;
+        self.ticket.cancel()
+    }
+    pub fn pause(&mut self, h: &mut Home) -> bool {
+        let cancelled_focus = self.cancel_launch();
+        if cancelled_focus {
+            self.tracker.cancel(&mut h.prefs);
+        } else {
+            self.tracker.pause(&mut h.prefs);
+        }
+        cancelled_focus
     }
     pub fn sync(&self, h: &mut Home) {
         let running = self.playing.publish(&mut h.prefs);
         h.set_running(running);
     }
+}
+fn can_relaunch(h: &Home, session: &Session) -> bool {
+    h.b.entry(&session.key)
+        .is_some_and(|e| e.rom().is_some() || e.app().is_some_and(|a| a.package == session.pkg))
 }
 impl Runtime {
     pub fn launch_entry(&mut self, env: &mut Env, key: &str) -> Result<()> {
@@ -96,10 +138,10 @@ impl Runtime {
         }
         self.fresh(env, key)
     }
-    fn preparing(&mut self, env: &mut Env, key: &str) -> Arc<AtomicBool> {
+    fn preparing(&mut self, env: &mut Env, key: &str) -> Arc<Launch> {
         self.games.cancel_launch();
         self.games.transition = Some(Transition::new(key, self.h.now, false));
-        self.games.ticket = Arc::new(AtomicBool::new(true));
+        self.games.ticket = Arc::default();
         self.games.launching = true;
         self.games.generation += 1;
         self.h.sound(Cue::Launch, 0);
@@ -155,7 +197,7 @@ impl Runtime {
                     &previous,
                     prefs.flag(CLOSE_APPS, true),
                     &[i.package()],
-                    |pkg| ticket.load(Ordering::Acquire) && connection.stop(env, pkg),
+                    |pkg| ticket.active() && connection.stop(env, pkg),
                 )
                 .games
             } else {
@@ -168,7 +210,7 @@ impl Runtime {
             };
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    let current = ticket.load(Ordering::Acquire);
+                    let current = ticket.active();
                     if current {
                         rt.games.launching = false;
                     }
@@ -229,7 +271,7 @@ impl Runtime {
             let intent = if dead { None } else { s.resume(component) };
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if !ticket.load(Ordering::Acquire) {
+                    if !ticket.active() {
                         return Ok(());
                     }
                     if !rt.visible || !rt.active || !rt.games.playing.generation_matches(&s) {
@@ -241,19 +283,19 @@ impl Runtime {
                     if let Some(intent) = intent {
                         rt.start_game(env, s, entry, intent, false)?;
                     } else {
-                        rt.resume_failed(env, &s, entry.is_some())?;
+                        rt.resume_failed(env, &s)?;
                     }
                     rt.changed(env)
                 })
             })
         })
     }
-    fn resume_failed(&mut self, env: &mut Env, s: &Session, available: bool) -> Result<()> {
+    fn resume_failed(&mut self, env: &mut Env, s: &Session) -> Result<()> {
         self.games.cancel_launch();
 
         self.games.playing.remove(s);
         self.games.sync(&mut self.h);
-        if available && !s.external {
+        if can_relaunch(&self.h, s) {
             self.fresh(env, &s.key)
         } else {
             self.message(env, "Could not resume this session.")
@@ -276,7 +318,6 @@ impl Runtime {
                     .tracker
                     .begin(&mut self.h.prefs, e, clock, timestamp, self.games.boot);
             companion = self.start_companion(env, e, id);
-            self.games.tracker.attach_companion(id, companion);
         }
         if s.external
             && s.task_id > 0
@@ -287,18 +328,19 @@ impl Runtime {
             let main = self.main.clone();
             self.games.launching = true;
             let ticket = self.games.ticket.clone();
+            ticket.queue_focus();
             self.games.playing.suspend(&s.key, timestamp);
             self.games.sync(&mut self.h);
             self.pages.close();
             self.sheets.clear();
-            return self.worker.post(env, move |env| {
-                if !ticket.load(Ordering::Acquire) {
+            let queued = self.worker.post(env, move |env| {
+                if !ticket.claim_focus() {
                     return Ok(());
                 }
                 let focused = provider.focus(env, &s);
                 main.post(env, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
-                        if !ticket.load(Ordering::Acquire) {
+                        if !ticket.active() {
                             return Ok(());
                         }
                         rt.games.launching = false;
@@ -310,19 +352,24 @@ impl Runtime {
                         {
                             rt.stop_companion(env, true)?;
                             rt.games.tracker.cancel(&mut rt.h.prefs);
-                            rt.resume_failed(env, &s, entry.is_some())?;
+                            rt.resume_failed(env, &s)?;
                         }
                         rt.changed(env)
                     })
                 })
             });
+            if queued.is_err() {
+                self.stop_companion(env, true)?;
+                return self.launch_failed(env, "Could not queue this game. Please try again.");
+            }
+            return Ok(());
         }
         let started = self.launch_target(env, &intent, &s);
         if !started {
             self.stop_companion(env, true)?;
             self.games.tracker.cancel(&mut self.h.prefs);
             if !fresh {
-                return self.resume_failed(env, &s, entry.is_some());
+                return self.resume_failed(env, &s);
             }
             return self.launch_failed(
                 env,
@@ -535,6 +582,52 @@ mod tests {
         launcher::interaction::{Hit, status},
         testing::{home, tree},
     };
+
+    #[test]
+    fn pausing_before_focus_dispatch_cannot_create_playtime() {
+        for dispatched in [false, true] {
+            let mut h = home(true);
+            let mut games = Games::default();
+            let entry = h.b.games().next().unwrap();
+            games.tracker.begin(&mut h.prefs, entry, 200, 300, 3);
+            games.ticket.queue_focus();
+            if dispatched {
+                assert!(games.ticket.claim_focus());
+            }
+            assert_eq!(games.pause(&mut h), !dispatched);
+            assert!(!games.ticket.claim_focus());
+            assert!(!games.ticket.active());
+            let mut restored = Tracker::restore(&mut h.prefs, 3);
+            assert_eq!(
+                restored.return_home(&mut h.prefs, 12_000, 12_100).is_some(),
+                dispatched
+            );
+        }
+    }
+
+    #[test]
+    fn a_dead_external_session_can_restart_only_a_known_game_or_app() {
+        let h = home(false);
+        let mut session = Session {
+            key: h.b.games().next().unwrap().key.clone(),
+            external: true,
+            rom: true,
+            ..Default::default()
+        };
+        assert!(can_relaunch(&h, &session));
+        session.key = "missing".into();
+        assert!(!can_relaunch(&h, &session));
+        session.key = h.b.app_keys()[0].clone();
+        assert!(!can_relaunch(&h, &session));
+        session.pkg =
+            h.b.entry(&session.key)
+                .unwrap()
+                .app()
+                .unwrap()
+                .package
+                .clone();
+        assert!(can_relaunch(&h, &session));
+    }
 
     #[test]
     fn closing_the_last_session_restores_tray_focus_before_the_artwork_redraws() {

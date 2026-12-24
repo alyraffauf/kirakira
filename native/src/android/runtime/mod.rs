@@ -517,8 +517,9 @@ impl Runtime {
                 if self.role == 0 {
                     self.h.b.remember_home(&mut self.h.prefs);
                     self.games.generation += 1;
-                    self.games.cancel_launch();
-                    self.games.tracker.pause(&mut self.h.prefs);
+                    if self.games.pause(&mut self.h) {
+                        self.stop_companion(env, true)?;
+                    }
                 }
                 self.cancel_touch();
                 self.pad.reset();
@@ -647,9 +648,14 @@ impl Runtime {
             .games
             .transition
             .as_ref()
-            .is_some_and(|t| t.returned(time, self.h.hw.motion))
+            .is_some_and(|t| t.finished(time, self.h.hw.motion))
         {
+            let outgoing = self.games.outgoing();
             self.games.transition = None;
+            if outgoing {
+                self.sync_audio(env);
+                self.sync_video(env);
+            }
         }
         if slot == self.h.grid_slot() {
             let plan = if self.visible
@@ -742,6 +748,11 @@ impl Runtime {
         }
         if slot == 0 && self.volume_until > time {
             draw.volume_hud(&self.h.hw);
+        }
+        // A launch can leave Home resumed on another display, with no
+        // visible source tile and even with animations disabled.
+        if let Some(t) = &self.games.transition {
+            draw.after(t.remaining(time));
         }
         draw.restore();
         draw.tree.screen = screen;

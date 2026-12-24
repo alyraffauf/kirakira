@@ -122,8 +122,17 @@ impl Transition {
     pub fn outgoing(&self) -> bool {
         !self.returning
     }
-    pub fn returned(&self, now: i64, motion: bool) -> bool {
-        self.returning && (!motion || self.progress(now).is_none())
+    fn duration(&self) -> i64 {
+        if self.returning { 620 } else { 560 }
+    }
+    pub fn remaining(&self, now: i64) -> u32 {
+        let duration = self.duration() + if self.returning { 0 } else { 800 };
+        duration
+            .saturating_sub(now.saturating_sub(self.start).max(0))
+            .max(0) as u32
+    }
+    pub fn finished(&self, now: i64, motion: bool) -> bool {
+        self.returning && !motion || self.remaining(now) == 0
     }
     pub fn new(key: &str, start: i64, returning: bool) -> Self {
         Self {
@@ -133,11 +142,11 @@ impl Transition {
         }
     }
     fn progress(&self, now: i64) -> Option<(f32, bool)> {
-        let duration = if self.returning { 620 } else { 560 };
-        let age = (now - self.start).max(0);
+        let duration = self.duration();
+        let age = now.saturating_sub(self.start).max(0);
         if age >= duration {
             // Cover the outgoing frame until Android presents the next task.
-            return (!self.returning && age < duration + 800).then_some((1., false));
+            return (self.remaining(now) != 0).then_some((1., false));
         }
         let t = age as f32 / duration as f32;
         let eased = 1. - (1. - t).powi(3);
@@ -187,9 +196,7 @@ impl Transition {
         }
         d.restore();
         if running {
-            d.animate()
-        } else {
-            d.after((self.start + 1360 - d.now).max(1) as u32)
+            d.animate();
         }
     }
 }
@@ -211,10 +218,14 @@ mod tests {
         assert_eq!(out.progress(570), Some((1., false)));
         assert_eq!(out.progress(1370), None);
         assert_eq!(back.progress(630), None);
-        assert!(!back.returned(629, true));
-        assert!(back.returned(630, true));
-        assert!(back.returned(10, false));
-        assert!(!out.returned(1400, false));
+        assert!(!back.finished(629, true));
+        assert!(back.finished(630, true));
+        assert!(back.finished(10, false));
+        for motion in [false, true] {
+            assert!(!out.finished(1369, motion));
+            assert_eq!(out.remaining(1369), 1);
+            assert!(out.finished(1370, motion));
+        }
     }
     #[test]
     fn preview_tracks_search_and_activity_without_navigating() {

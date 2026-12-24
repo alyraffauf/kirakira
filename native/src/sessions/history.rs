@@ -1,6 +1,6 @@
 //! A session is measured in awake uptime. Wall time is used for dates
-//! and to reject stale state. A completed row and the last incremental
-//! accounting checkpoint always enter the same preferences edit.
+//! and to reject stale state. The active record and incremental playtime
+//! enter the same preferences edit.
 use crate::{
     library::entry::Entry,
     library::{
@@ -87,7 +87,8 @@ pub fn complete(p: &mut Prefs, row: &Row, remaining: i64) -> bool {
     p.remove(CHECKPOINT);
     true
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+// Read checkpoints saved by earlier versions. New records carry flushed directly.
+#[derive(Deserialize)]
 struct Checkpoint {
     key: String,
     uptime: i64,
@@ -102,7 +103,6 @@ pub struct Active {
     pub key: String,
     pub uptime: i64,
     pub wall: i64,
-    pub companion: bool,
     pub paused: bool,
     pub flushed: i64,
     pub boot: i32,
@@ -140,7 +140,8 @@ impl Tracker {
                 a.flushed = a.flushed.max(c.flushed);
             }
             a.flushed = a.flushed.clamp(0, DAY);
-            a.companion = false;
+            p.remove(CHECKPOINT);
+            p.store(ACTIVE, &a);
             tracker.next = a.id;
             tracker.active = Some(a);
         } else {
@@ -161,7 +162,6 @@ impl Tracker {
             key: e.key.clone(),
             uptime: now,
             wall,
-            companion: false,
             paused: false,
             flushed: 0,
             boot,
@@ -173,11 +173,6 @@ impl Tracker {
             .as_ref()
             .filter(|a| a.id == id)
             .map(|a| (&a.key, a.uptime))
-    }
-    pub fn attach_companion(&mut self, id: u64, shown: bool) {
-        if let Some(current) = self.active.as_mut().filter(|a| a.id == id) {
-            current.companion = shown;
-        }
     }
     pub fn return_home(&mut self, p: &mut Prefs, now: i64, wall: i64) -> Option<String> {
         let key = self.active.as_ref().filter(|s| s.paused)?.key.clone();
@@ -210,15 +205,6 @@ impl Tracker {
         increment(p, "playtime", &a.key, delta);
         a.flushed = elapsed;
         p.store(ACTIVE, a);
-        p.store(
-            CHECKPOINT,
-            &Checkpoint {
-                key: a.key.clone(),
-                uptime: a.uptime,
-                wall: a.wall,
-                flushed: elapsed,
-            },
-        );
         delta
     }
     pub fn finish(
@@ -371,6 +357,23 @@ mod tests {
     use super::*;
     use crate::testing::home;
     #[test]
+    fn legacy_checkpoint_is_folded_into_the_active_record_once() {
+        let h = home(true);
+        let e = h.b.games().next().unwrap();
+        let mut p = Prefs::default();
+        let mut tracker = Tracker::default();
+        let id = tracker.begin(&mut p, e, 100, 200, 12);
+        tracker.pause(&mut p);
+        p.store(
+            CHECKPOINT,
+            &serde_json::json!({"key": e.key, "uptime": 100, "wall": 200, "flushed": 6000}),
+        );
+        Tracker::restore(&mut p, 12);
+        assert!(!p.has(CHECKPOINT));
+        let mut restored = Tracker::restore(&mut p, 12);
+        assert_eq!(restored.flush(&mut p, id, 8100, 8200), 2000);
+    }
+    #[test]
     fn flush_crash_restore_and_duplicate_finish_are_idempotent() {
         let h = home(true);
         let e = &h.b.index[&h.b.games[0]];
@@ -381,6 +384,7 @@ mod tests {
         tracker.pause(&mut p);
         assert_eq!(tracker.flush(&mut p, id + 1, 8300, 8400), 0);
         assert_eq!(tracker.flush(&mut p, id, 8300, 8400), 8100);
+        assert!(!p.has(CHECKPOINT));
         let mut t = Tracker::restore(&mut p, 12);
         assert_eq!(t.flush(&mut p, id, 8300, 8500), 0);
         let item = t.finish(&mut p, Some(id), 12200, 12300, true).unwrap();
