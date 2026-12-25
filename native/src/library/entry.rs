@@ -4,12 +4,11 @@ use crate::{
     library::catalog::Platform,
     library::{files, prefs::Prefs, shelf::APP_PREFIX},
 };
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 pub type Fields = HashMap<String, String>;
 pub const SCRAPED_FIELDS: [&str; 7] = [
@@ -50,11 +49,40 @@ impl Component {
         format!("{APP_PREFIX}{}", self.legacy())
     }
 }
+fn valid_package_segment(part: &str) -> bool {
+    let mut bytes = part.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn valid_class_segment(part: &str) -> bool {
+    let mut bytes = part.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'$')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
+}
+
 pub fn valid_component(value: &str) -> bool {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^[A-Za-z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+/\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$").unwrap()
-    });
-    RE.is_match(value)
+    let Some((pkg, class)) = value.split_once('/') else {
+        return false;
+    };
+    let mut pkg_parts = pkg.split('.');
+    if pkg_parts.next().is_none_or(|p| !valid_package_segment(p)) {
+        return false;
+    }
+    let mut has_dot = false;
+    for part in pkg_parts {
+        has_dot = true;
+        if !valid_package_segment(part) {
+            return false;
+        }
+    }
+    if !has_dot {
+        return false;
+    }
+    let class = class.strip_prefix('.').unwrap_or(class);
+    !class.is_empty() && class.split('.').all(valid_class_segment)
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picture {
@@ -398,22 +426,51 @@ impl Entry {
         }
     }
     pub fn restore(&mut self, prefs: &Prefs) {
+        let mut key = String::with_capacity(self.key.len() + 16);
         let mut favorite = self.field("favorite") == "true";
         if let Some(app) = self.app() {
-            favorite = prefs.flag(&format!("star/{}", app.legacy()), favorite);
+            key.push_str("star/");
+            key.push_str(&app.package);
+            key.push('/');
+            key.push_str(&app.class);
+            favorite = prefs.flag(&key, favorite);
+            key.clear();
         } else if !valid_component(&self.key) {
-            favorite = prefs.flag(&format!("star/{}", self.key), favorite);
+            key.push_str("star/");
+            key.push_str(&self.key);
+            favorite = prefs.flag(&key, favorite);
+            key.clear();
         }
-        self.favorite = prefs.flag(&self.favorite_key(), favorite);
-        self.hide_logo = prefs.flag(&format!("hideLogo/{}", self.key), false);
-        self.refresh_stats(prefs);
+        if self.rom().is_some() {
+            key.push_str("star/rom:");
+        } else {
+            key.push_str("star/");
+        }
+        key.push_str(&self.key);
+        self.favorite = prefs.flag(&key, favorite);
+        key.clear();
+        key.push_str("hideLogo/");
+        key.push_str(&self.key);
+        self.hide_logo = prefs.flag(&key, false);
+        self.refresh_stats_with(prefs, &mut key);
+    }
+    fn refresh_stats_with(&mut self, prefs: &Prefs, key: &mut String) {
+        key.clear();
+        key.push_str("playtime/");
+        key.push_str(&self.key);
+        self.playtime = prefs.number(key).max(0);
+        key.clear();
+        key.push_str("plays/");
+        key.push_str(&self.key);
+        self.plays = prefs.number(key).clamp(0, i64::from(i32::MAX));
+        key.clear();
+        key.push_str("play/");
+        key.push_str(&self.key);
+        self.last_played = prefs.number(key).max(0);
     }
     pub fn refresh_stats(&mut self, prefs: &Prefs) {
-        self.playtime = prefs.number(&format!("playtime/{}", self.key)).max(0);
-        self.plays = prefs
-            .number(&format!("plays/{}", self.key))
-            .clamp(0, i64::from(i32::MAX));
-        self.last_played = prefs.number(&format!("play/{}", self.key)).max(0);
+        let mut key = String::with_capacity(self.key.len() + 10);
+        self.refresh_stats_with(prefs, &mut key);
     }
     pub fn set_favorite(&mut self, prefs: &mut Prefs, enabled: bool) {
         self.favorite = enabled;
@@ -476,5 +533,33 @@ mod tests {
         assert_eq!(rom.field("genre"), "Action");
         assert_eq!(rom.field("developer"), "Studio");
         assert_eq!(rom.key, "gb/a/n.gb");
+    }
+
+    #[test]
+    fn valid_component_enforces_android_package_and_class_grammar() {
+        for ok in [
+            "com.example/.MainActivity",
+            "org.app/com.example.Main$Inner_1",
+            "a.b_2/._Entry",
+            "town.aly.kirakira/.Home",
+        ] {
+            assert!(valid_component(ok), "expected valid: {ok}");
+        }
+        for bad in [
+            "",
+            "single/.Main",
+            "com.example/",
+            "com.example/.",
+            "1com.example/.Main",
+            "com.1example/.Main",
+            "com..example/.Main",
+            "com.example/1Main",
+            "com.example/Main..Sub",
+            "com.example/a/b",
+            "com.example/Main-Activity",
+            "gba/Game.gba",
+        ] {
+            assert!(!valid_component(bad), "expected invalid: {bad}");
+        }
     }
 }

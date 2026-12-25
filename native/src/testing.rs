@@ -75,7 +75,7 @@ impl Painter for Canvas {
                     .checked_sub(1)
                     .expect("Unbalanced display operations")
             }
-            Op::Image(i, r, _) => {
+            Op::Image(i, r, _) | Op::ClippedImage(i, r, _) => {
                 assert!(r.valid(), "{i:?} {r:?}");
                 self.images.push((i.clone(), r));
             }

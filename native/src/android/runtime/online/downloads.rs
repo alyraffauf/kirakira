@@ -8,7 +8,6 @@ use crate::{
         scraper::{self, Accounts, Service},
     },
 };
-use jni::JValue::Int;
 use std::{collections::HashMap, path::PathBuf};
 
 fn decode(env: &mut Env, bytes: &[u8]) -> Result<Option<String>> {
@@ -29,7 +28,7 @@ fn decode(env: &mut Env, bytes: &[u8]) -> Result<Option<String>> {
         obj(&buffer)
     )?
     .l()?;
-    let header = new!(env, "town/aly/kirakira/Header", "(II)V", Int(256), Int(0))?;
+    let header = bitmap::header_listener(env, 256, 0, 0)?;
     let image = bitmap::decode_source(env, &source, &header)?;
     call!(env, &image, "recycle", "()V")?;
     let info = field!(

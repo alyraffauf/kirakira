@@ -71,22 +71,34 @@ fn retain(env: &mut Env, data: &JObject) -> Result<Option<Owned>> {
     }
 }
 
-fn read(env: &mut Env, context: &JObject, role: i32) -> Result<(Home, Online)> {
+pub(super) type EarlyScan = std::sync::mpsc::Receiver<(crate::library::storage::Storage, Scan)>;
+
+fn read(env: &mut Env, context: &JObject, role: i32) -> Result<(Home, Online, Option<EarlyScan>)> {
     let application = app_id(env, context)?;
     let prefs = system::prefs(env, context, PREFS)?;
     let storage = system::storage(env, context)?;
+    let early_scan = (role == 0).then(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let scan_storage = storage.clone();
+        let scan_prefs = prefs.clone();
+        std::thread::spawn(move || {
+            let data = Scan::read_storage(&scan_storage, &scan_prefs);
+            let _ = tx.send((scan_storage, data));
+        });
+        rx
+    });
     let mut home = Home::new(
         application,
         prefs,
         storage,
-        hardware::snapshot(env, context),
+        hardware::snapshot_startup(env, context),
     );
     home.version = maybe(env, |env| version(env, context)).unwrap_or_default();
     let mut online = Online::default();
     if role == 0 {
         online.read_profiles(env, context, &mut home.info);
     }
-    Ok((home, online))
+    Ok((home, online, early_scan))
 }
 
 // Only the main display can own a presentation on the other one. Android can
@@ -178,7 +190,7 @@ pub fn create(env: &mut Env, activity: &JObject, role: i32, saved: &JObject) -> 
             let Some(opening) = STARTING.with(|map| map.borrow_mut().remove(&id)) else {
                 return Ok(());
             };
-            let Some((home, online)) = loaded else {
+            let Some((home, online, early_scan)) = loaded else {
                 opening.worker.close(env);
                 launch::toast(
                     env,
@@ -188,7 +200,7 @@ pub fn create(env: &mut Env, activity: &JObject, role: i32, saved: &JObject) -> 
                 return window::finish(env, &opening.activity);
             };
             let worker = opening.worker.clone();
-            if let Err(e) = opening.attach(env, id, home, online) {
+            if let Err(e) = opening.attach(env, id, home, online, early_scan) {
                 worker.close(env);
                 return Err(e);
             }
@@ -256,7 +268,14 @@ pub fn activity_result(
 }
 
 impl Opening {
-    fn attach(self, env: &mut Env, id: i32, mut h: Home, online: Online) -> Result<()> {
+    fn attach(
+        self,
+        env: &mut Env,
+        id: i32,
+        mut h: Home,
+        online: Online,
+        early_scan: Option<EarlyScan>,
+    ) -> Result<()> {
         let activity = env.new_local_ref(&self.activity)?;
         let role = self.role;
         h.now = now(env)?;
@@ -298,13 +317,15 @@ impl Opening {
             editor: None,
             online,
             restore_position: None,
-            images: Cache::new(24 * 1024 * 1024),
+            images: Cache::new(16 * 1024 * 1024),
             active: false,
             visible: false,
             pad: Pad::default(),
             pad_due: None,
             touch: Default::default(),
             epoch: 0,
+            hw_generation: 0,
+            audio_generation: 0,
             scan_generation: 0,
             scan_access: false,
             resume_at: 0,
@@ -319,7 +340,7 @@ impl Opening {
                 if let Some(saved) = self.saved {
                     rt.restore(env, &saved)?;
                 }
-                rt.scan(env)?;
+                rt.scan_with(env, early_scan)?;
             }
         }
 

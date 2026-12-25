@@ -13,6 +13,9 @@ use std::{
 use unicode_normalization::UnicodeNormalization;
 
 pub fn key(s: &str) -> String {
+    if s.is_ascii() && !s.contains('\\') {
+        return s.to_ascii_lowercase();
+    }
     s.replace('\\', "/")
         .nfc()
         .collect::<String>()
@@ -221,10 +224,6 @@ impl Index {
 
 pub fn local(system: &str, volumes: &[PathBuf], games: &mut [Entry]) {
     let mut index = Index::default();
-    let mut names = Names::default();
-    for g in games.iter() {
-        names.register(&key(media::relative_stem(g.relative())));
-    }
     for (order, (app, folder)) in [
         ("ES-DE", "screenshots"),
         ("Cocoon", "screenshot_gameplay"),
@@ -244,6 +243,13 @@ pub fn local(system: &str, volumes: &[PathBuf], games: &mut [Entry]) {
                 index.add(&key(rel), p, order * volumes.len() + i, None);
             });
         }
+    }
+    if index.shots.is_empty() {
+        return;
+    }
+    let mut names = Names::default();
+    for g in games.iter() {
+        names.register(&key(media::relative_stem(g.relative())));
     }
     for g in games {
         index.collect(g, &names, None);

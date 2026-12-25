@@ -62,6 +62,9 @@ macro_rules! launcher {
                 "dispatchHoverEvent"(android.view.MotionEvent) -> bool => view::hover;
                 "getAccessibilityNodeProvider"() -> "android.view.accessibility.AccessibilityNodeProvider" => view::provider;
             }
+            "town.aly.kirakira.Overlay" {
+                "onDraw"(android.graphics.Canvas) => view::draw_overlay;
+            }
             "town.aly.kirakira.Access" {
                 "createAccessibilityNodeInfo"(int) -> "android.view.accessibility.AccessibilityNodeInfo" => view::node;
                 "performAction"(int, int, android.os.Bundle) -> bool => view::action;

@@ -93,6 +93,7 @@ impl Size {
 pub enum Op<'a> {
     Draw(Shape<'a>, Ink<'a>),
     Image(&'a Image, Rect, Color),
+    ClippedImage(&'a Image, Rect, Shape<'a>),
     Text(&'a str, f32, f32, f32, Color, Weight, Align),
     Save,
     Layer(Rect, u8),
@@ -257,7 +258,7 @@ impl Node {
             )
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScreenId {
     serial: u64,
     page: Option<(Page, u64)>,
@@ -345,6 +346,13 @@ impl Tree {
         } else {
             &[]
         };
+        let lookup = (reusable.len() > 16).then(|| {
+            let mut map = std::collections::HashMap::with_capacity(reusable.len());
+            for n in reusable {
+                map.entry((n.hit, n.key.as_str())).or_insert(n.id);
+            }
+            map
+        });
         for (i, item) in self.nodes.iter_mut().enumerate() {
             if matches!(item.hit, Hit::Hint(_)) && item.key.is_empty() {
                 item.key = item.label.clone();
@@ -352,16 +360,18 @@ impl Tree {
             if item.hit == Hit::None && item.key.is_empty() {
                 item.key = format!("text/{i}");
             }
-            item.id = reusable
-                .iter()
-                .find(|n| n.hit == item.hit && n.key == item.key)
-                .map_or_else(
-                    || {
-                        *next = next.wrapping_add(1).max(1);
-                        *next
-                    },
-                    |n| n.id,
-                );
+            let reused = if let Some(map) = &lookup {
+                map.get(&(item.hit, item.key.as_str())).copied()
+            } else {
+                reusable
+                    .iter()
+                    .find(|n| n.hit == item.hit && n.key == item.key)
+                    .map(|n| n.id)
+            };
+            item.id = reused.unwrap_or_else(|| {
+                *next = next.wrapping_add(1).max(1);
+                *next
+            });
         }
     }
 }
@@ -370,21 +380,35 @@ impl Tree {
 #[derive(Clone, Copy)]
 pub(crate) struct FocusSlide {
     hit: Hit,
+    source: Option<Hit>,
     from: Rect,
-    pub shown: Rect,
+    shown: Rect,
     since: i64,
 }
 impl FocusSlide {
     const MS: i64 = 120;
 
-    pub(super) fn progress(now: i64, since: i64) -> f32 {
+    pub(crate) fn source(self) -> Option<Hit> {
+        self.source
+    }
+    pub(crate) fn origin(self) -> Rect {
+        self.from
+    }
+    pub(crate) fn shown(self) -> Rect {
+        self.shown
+    }
+    pub(crate) fn progress(now: i64, since: i64) -> f32 {
         let t = (now.saturating_sub(since) as f32 / Self::MS as f32).clamp(0., 1.);
         1. - (1. - t).powi(3)
+    }
+    pub(crate) fn settled_on(self, hit: Hit, now: i64) -> bool {
+        self.hit == hit && Self::progress(now, self.since) >= 1.
     }
 
     fn next(previous: Option<Self>, hit: Hit, target: Rect, now: i64) -> Self {
         let mut slide = Self {
             hit,
+            source: None,
             from: target,
             shown: target,
             since: now.saturating_sub(Self::MS),
@@ -402,9 +426,11 @@ impl FocusSlide {
             return slide;
         }
         if hit == last.hit {
+            slide.source = last.source;
             slide.from = last.from;
             slide.since = last.since;
         } else {
+            slide.source = Some(last.hit);
             slide.from = last.shown;
             slide.since = now;
         }
@@ -418,6 +444,8 @@ impl FocusSlide {
                 mix(f.r, target.r),
                 mix(f.b, target.b),
             );
+        } else {
+            slide.source = None;
         }
         slide
     }
@@ -534,9 +562,6 @@ impl<'a> Draw<'a> {
     pub fn clip(&mut self, r: Rect, radius: f32) {
         self.painter.draw(Op::Clip(Shape::Box(r, radius)));
     }
-    pub fn clip_path(&mut self, p: &[Point]) {
-        self.painter.draw(Op::Clip(Shape::Path(p)));
-    }
     pub fn save(&mut self) {
         self.painter.draw(Op::Save);
     }
@@ -584,6 +609,9 @@ impl<'a> Draw<'a> {
     pub fn image(&mut self, img: &Image, rect: Rect, tint: Color) {
         self.painter.draw(Op::Image(img, rect, tint));
     }
+    pub fn clipped_image(&mut self, img: &Image, rect: Rect, shape: Shape) {
+        self.painter.draw(Op::ClippedImage(img, rect, shape));
+    }
     pub fn glyph(&mut self, name: &str, x: f32, y: f32, size: f32, tint: Color) {
         if !name.is_empty() {
             self.image(&Image::Glyph(name.into()), Rect::square(x, y, size), tint);
@@ -618,10 +646,15 @@ impl<'a> Draw<'a> {
     }
     pub fn cover(&mut self, img: &Image, rect: Rect, radius: f32) -> bool {
         if let Some(s) = self.info(img) {
-            self.save();
-            self.clip(rect, radius);
-            self.image(img, rect.cover(s.w, s.h, s.focus), WHITE);
-            self.restore();
+            let dst = rect.cover(s.w, s.h, s.focus);
+            if radius > 0. {
+                self.clipped_image(img, dst, Shape::Box(rect, radius));
+            } else {
+                self.save();
+                self.clip(rect, 0.);
+                self.image(img, dst, WHITE);
+                self.restore();
+            }
             true
         } else {
             false
@@ -860,13 +893,19 @@ mod tests {
         let (_, start, _) = draw(0, None, Hit::Tile(0), a, true);
         let (shown, next, frame) = draw(20, start, Hit::Tile(1), b, true);
         assert_eq!((shown, frame), (a, Some(0)));
+        assert_eq!(next.unwrap().source(), Some(Hit::Tile(0)));
+        assert_eq!(next.unwrap().origin(), a);
         let (mid, moved, _) = draw(80, next, Hit::Tile(1), b, true);
         assert!(a.x() < mid.x() && mid.x() < b.x());
         assert!(a.h() < mid.h() && mid.h() < b.h());
+        assert_eq!(moved.unwrap().source(), Some(Hit::Tile(0)));
+        assert_eq!(moved.unwrap().origin(), a);
         let (shown, back, _) = draw(80, moved, Hit::Tile(0), a, true);
         assert_eq!(shown, mid);
-        let (shown, _, frame) = draw(200, back, Hit::Tile(0), a, true);
+        assert_eq!(back.unwrap().source(), Some(Hit::Tile(1)));
+        let (shown, settled, frame) = draw(200, back, Hit::Tile(0), a, true);
         assert_eq!((shown, frame), (a, None));
+        assert_eq!(settled.unwrap().source(), None);
         let (shown, state, frame) = draw(90, back, Hit::Tile(0), a, false);
         assert_eq!((shown, frame), (a, None));
         assert!(state.is_none());

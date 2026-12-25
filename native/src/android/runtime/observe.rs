@@ -299,12 +299,13 @@ impl Runtime {
             "android.media.VOLUME_CHANGED_ACTION" | "android.media.STREAM_MUTE_CHANGED_ACTION"
         ) {
             hardware::audio(env, &self.activity, &mut self.h.hw)?;
+            self.audio_generation = self.audio_generation.wrapping_add(1);
+            self.redraw(env)
         } else {
-            self.h.hw = hardware::snapshot(env, &self.activity);
             self.audio_state(env);
             self.sync_music(env);
+            self.refresh_hardware(env)
         }
-        self.redraw(env)
     }
     pub fn packages(
         &mut self,
@@ -362,7 +363,7 @@ impl Runtime {
                                 }
                                 rt.h.installed = installed;
                                 if rt.h.b.replace_apps(&changed, entries, &mut rt.h.prefs) {
-                                    rt.images.clear();
+                                    rt.clear_images(env);
                                     rt.sheets.close_missing_items(&rt.h);
                                     rt.h.refresh_layout();
                                 }

@@ -94,7 +94,11 @@ pub fn shared() -> Vec<Class> {
         "town/aly/kirakira/Header",
         OBJECT,
         "()V",
-        &[("width", "I", A::PRIVATE), ("height", "I", A::PRIVATE)],
+        &[
+            ("width", "I", A::PRIVATE),
+            ("height", "I", A::PRIVATE),
+            ("flags", "I", A::PRIVATE),
+        ],
     );
     header.implements(&["android/graphics/ImageDecoder$OnHeaderDecodedListener"]);
     header.add_field(
@@ -147,7 +151,7 @@ fn activities() -> Vec<Class> {
     classes
 }
 
-fn views() -> [Class; 5] {
+fn views() -> [Class; 6] {
     let board = class(
         "town/aly/kirakira/Board",
         "android/view/View",
@@ -161,6 +165,12 @@ fn views() -> [Class; 5] {
                 A::PRIVATE,
             ),
         ],
+    );
+    let overlay = class(
+        "town/aly/kirakira/Overlay",
+        "android/view/View",
+        "(Landroid/content/Context;)V",
+        &[HOST, SLOT],
     );
     let access = class(
         "town/aly/kirakira/Access",
@@ -214,7 +224,7 @@ fn views() -> [Class; 5] {
         "(Landroid/graphics/SurfaceTexture;)V",
         RETURN_VOID,
     );
-    [board, access, screen, editor, snap]
+    [board, overlay, access, screen, editor, snap]
 }
 
 fn listeners() -> [Class; 7] {

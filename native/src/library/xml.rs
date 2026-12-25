@@ -18,7 +18,7 @@ impl Element {
     }
 }
 pub fn visit(reader: impl Read, mut close: impl FnMut(&[Element], Element)) -> Result<()> {
-    let mut xml = Reader::from_reader(BufReader::new(reader));
+    let mut xml = Reader::from_reader(BufReader::with_capacity(64 * 1024, reader));
     xml.config_mut().expand_empty_elements = true;
     let mut stack = Vec::<Element>::new();
     let mut buf = Vec::new();

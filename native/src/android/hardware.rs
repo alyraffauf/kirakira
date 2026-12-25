@@ -318,6 +318,77 @@ pub fn set_window(env: &mut Env, host: &JObject, level: f32) -> Result<()> {
     )?;
     Ok(())
 }
+/// Lightweight startup snapshot with only what first-frame layout and session
+/// restoration need. Full network, battery, audio, controller and role queries
+/// run asynchronously on resume.
+pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
+    let mut hw = Hardware {
+        file_access: system::file_access(env),
+        ..Default::default()
+    };
+    if let Some((time, date, month)) = maybe(env, |env| clock(env, ctx)) {
+        hw.time = time;
+        hw.date = date;
+        hw.month = month;
+    }
+    maybe(env, |env| {
+        hw.motion = static_call!(
+            env,
+            "android/animation/ValueAnimator",
+            "areAnimatorsEnabled",
+            "()Z"
+        )?
+        .z()?;
+        let config = call!(
+            env,
+            ctx,
+            "getResources",
+            "()Landroid/content/res/Resources;"
+        )?
+        .l()?;
+        let cfg = call!(
+            env,
+            &config,
+            "getConfiguration",
+            "()Landroid/content/res/Configuration;"
+        )?
+        .l()?;
+        hw.night = field!(env, &cfg, "uiMode", "I")?.i()? & 0x30 == 0x20;
+        let res = resolver(env, ctx)?;
+        let key = env.new_string("boot_count")?;
+        hw.boot = static_call!(
+            env,
+            "android/provider/Settings$Global",
+            "getInt",
+            "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
+            obj(&res),
+            obj(&key),
+            Int(-1)
+        )?
+        .i()?;
+        hw.write_settings = static_call!(
+            env,
+            "android/provider/Settings$System",
+            "canWrite",
+            "(Landroid/content/Context;)Z",
+            obj(ctx)
+        )?
+        .z()?;
+        let role = service(env, ctx, "role")?;
+        let name = env.new_string("android.app.role.HOME")?;
+        hw.home = call!(
+            env,
+            &role,
+            "isRoleHeld",
+            "(Ljava/lang/String;)Z",
+            obj(&name)
+        )?
+        .z()?;
+        Ok(())
+    });
+    hw
+}
+
 pub fn snapshot(env: &mut Env, ctx: &JObject) -> Hardware {
     let mut hw = Hardware {
         file_access: system::file_access(env),

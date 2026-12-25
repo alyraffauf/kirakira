@@ -11,8 +11,18 @@ use crate::{
 
 const TOOL_NAMES: [&str; controls::COUNT] = ["Menu", "Grid size", "Quick controls"];
 
-pub(super) fn seasonal_effects(h: &Home) -> bool {
+pub fn seasonal_effects(h: &Home) -> bool {
     h.prefs.flag("appearance.seasonalEffects", true)
+}
+
+pub fn particles_area(h: &Home, slot: usize) -> Rect {
+    let panel = h.panels[slot];
+    if slot != h.grid_slot() {
+        panel.below_header()
+    } else {
+        let rects = Controls::library(h.layout()).rects;
+        Rect::new(0., rects[0].b, panel.w, panel.dock() - 2.)
+    }
 }
 
 fn tool_name(h: &Home, i: usize) -> String {
@@ -59,7 +69,7 @@ fn control(d: &mut Draw, h: &Home, i: usize, r: Rect) {
     d.glyph(icon, r.x(), r.y(), size, ink);
 }
 
-fn header(d: &mut Draw, h: &Home, layout: Layout, rects: &[Rect; controls::COUNT], opacity: u8) {
+fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
     let panel = d.panel;
     if h.b.moving() {
         d.center("Move", panel.w * 0.5, 88., 46., d.p.ink);
@@ -78,6 +88,14 @@ fn header(d: &mut Draw, h: &Home, layout: Layout, rects: &[Rect; controls::COUNT
             &h.hw,
             tool_focused(h, controls::QUICK),
         );
+    }
+}
+
+fn header(d: &mut Draw, h: &Home, layout: Layout, rects: &[Rect; controls::COUNT], opacity: u8) {
+    let panel = d.panel;
+    header_controls(d, h, rects);
+    if h.b.moving() {
+        return;
     }
     if opacity == 0
         || h.focus.status.is_some()
@@ -329,9 +347,6 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
     let panel = d.panel;
     let b = &h.b;
     let rects = Controls::library(layout).rects;
-    if seasonal_effects(h) {
-        d.particles(Rect::new(0., rects[0].b, panel.w, panel.dock() - 2.), 18);
-    }
     if layout.side()
         && let Some(item) = b.highlighted()
     {
@@ -432,10 +447,6 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
 
 fn artwork(d: &mut Draw, h: &Home) {
     let b = &h.b;
-    let panel = d.panel;
-    if seasonal_effects(h) {
-        d.particles(panel.below_header(), 18);
-    }
     let (row, current) = b.highlighted_row();
     let count = row.len();
     let mut over_photo = false;
@@ -479,6 +490,15 @@ impl Draw<'_> {
 pub fn library_screen(d: &mut Draw, h: &mut Home, slot: usize) {
     let upper = slot != h.grid_slot();
     d.background(h, upper);
+    if seasonal_effects(h) {
+        d.particles(particles_area(h, slot), 18);
+    }
+    library_foreground(d, h, slot);
+}
+
+/// Paints the foreground of the library screen (everything above backdrop and particles).
+pub fn library_foreground(d: &mut Draw, h: &mut Home, slot: usize) {
+    let upper = slot != h.grid_slot();
     if upper {
         if h.focus.artwork.tick(d.panel.w, d.now) {
             d.animate();
@@ -515,6 +535,132 @@ pub fn library_screen(d: &mut Draw, h: &mut Home, slot: usize) {
         }
         library(d, h, layout, opacity);
     }
+}
+
+/// Returns the settled page layout when the grid display is stationary (not
+/// swiping pages, lifting rows, dragging, entering, or showing quick-jump).
+/// Both active focus-slide frames and settled idle frames use this cached pipeline.
+pub fn grid_stationary(h: &mut Home, slot: usize, time: i64, motion: bool) -> Option<Layout> {
+    if slot != h.grid_slot()
+        || h.b.items_count() == 0
+        || h.b.moving()
+        || h.focus.drag.is_some()
+        || h.focus.jump.is_some()
+        || h.focus.touch_at.is_some()
+    {
+        return None;
+    }
+    let mut layout = h.layout();
+    h.focus.sync(&h.b, layout.panel.w - layout.shift * 2., time);
+    if h.focus.pager.offset != 0. || h.focus.pager.crossed != 0 {
+        return None;
+    }
+    if motion && h.focus.entered_at > 0 && time.saturating_sub(h.focus.entered_at) < 460 {
+        return None;
+    }
+    let opacity = layout.animate_rows(&mut h.focus.rows, time, motion);
+    if opacity < 255 {
+        return None;
+    }
+    Some(layout)
+}
+
+/// Logical slot rectangle for tile `i` on a stationary grid page.
+pub fn grid_tile_slot(h: &Home, layout: Layout, i: usize, active: bool, t: f32) -> (Rect, Rect) {
+    let base = layout.tile(i, h.b.items_count());
+    let mut tile = base;
+    if active {
+        tile = tile.enlarge(1. + Layout::FOCUS_GROWTH * t);
+    }
+    if h.focus.pressed == Hit::Tile(i) {
+        tile = tile.enlarge(0.954);
+    }
+    let slot = Rect::centered(
+        tile.x(),
+        tile.y(),
+        tile.w(),
+        tile.h() * layout.case_height / layout.size,
+    );
+    (base, slot)
+}
+
+/// Paints the side hero artwork on single-screen wide layouts.
+pub fn draw_grid_side_hero(d: &mut Draw, h: &Home, layout: Layout) {
+    if layout.side()
+        && let Some(item) = h.b.highlighted()
+    {
+        hero::title_art(d, item);
+    }
+}
+
+/// Paints one grid tile at `slot`, returning its painted frame top edge.
+pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: bool) -> f32 {
+    let b = &h.b;
+    let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
+        return f32::INFINITY;
+    };
+    let live = h.running.suspended.contains(&item.key);
+    let t = if active && d.show_focus {
+        if d.motion {
+            FocusSlide::progress(d.now, h.focus.selected_at)
+        } else {
+            1.
+        }
+    } else {
+        0.
+    };
+    if active && d.show_focus && t < 1. {
+        d.animate();
+    }
+    let (base, slot) = grid_tile_slot(h, layout, i, active && d.show_focus, t);
+    let focus = active.then_some(Hit::Tile(i));
+    let frame = d.tile_at(item, slot, focus, live, layout.cover_pixels());
+    let start = b.page_index() * layout.capacity();
+    let cols = layout.grid.columns as usize;
+    d.node(
+        Node::tile(item, Hit::Tile(i), base, active, live, false)
+            .cell((i - start) / cols, i % cols),
+    );
+    frame.t
+}
+
+/// Builds the accessibility node for tile `i` on a stationary grid page.
+pub fn grid_tile_node(h: &Home, layout: Layout, i: usize, active: bool) -> Option<Node> {
+    let b = &h.b;
+    let item = b.key_at(i, false).and_then(|key| b.entry(key))?;
+    let base = layout.tile(i, b.items_count());
+    let start = b.page_index() * layout.capacity();
+    let cols = layout.grid.columns as usize;
+    let live = h.running.suspended.contains(&item.key);
+    Some(
+        Node::tile(item, Hit::Tile(i), base, active, live, false)
+            .cell((i - start) / cols, i % cols),
+    )
+}
+
+/// Paints only the header controls for a stationary grid page.
+pub fn draw_grid_header(d: &mut Draw, h: &Home, layout: Layout) {
+    let rects = Controls::library(layout).rects;
+    header_controls(d, h, &rects);
+}
+
+/// Paints only the dock footer (page dots, controller cues, dock bar) for a stationary grid page.
+pub fn draw_grid_dock(d: &mut Draw, h: &Home, layout: Layout) {
+    super::dock::footer(d, h, layout);
+}
+
+/// Paints only the floating caption bubble for a stationary grid page.
+pub fn draw_grid_caption(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f32) {
+    if h.focus.status.is_some() {
+        return;
+    }
+    if h.grid_focus() && h.b.selected().is_some() {
+        if !row_top.is_finite() {
+            return;
+        }
+        layout.caption_above(row_top, layout.tile(h.b.cursor, h.b.items_count()));
+    }
+    caption(d, h, layout);
 }
 
 #[cfg(test)]
@@ -793,5 +939,65 @@ mod tests {
         let settled = tree(&mut h, slot);
         assert_eq!(top(&settled), at_rest);
         assert!(settled.nodes.iter().any(|n| n.hit == Hit::Favorite));
+    }
+
+    #[test]
+    fn layered_grid_helpers_match_library_screen_targets() {
+        for dual in [false, true] {
+            let mut h = home(dual);
+            h.install(example(1, 14, 0), Default::default());
+            h.tab("sys0");
+            h.b.go(2);
+            h.refresh_layout();
+            h.now += 1000;
+            let slot = h.grid_slot();
+
+            let expected = tree(&mut h, slot);
+            let now = h.now;
+            let layout = grid_stationary(&mut h, slot, now, true).expect("stationary grid");
+            let panel = h.panels[slot];
+            let start = h.b.page_index() * layout.capacity();
+            let end = h.b.items_count().min(start + layout.capacity());
+            let active = h.b.cursor;
+
+            let mut canvas = Canvas::default();
+            let mut d = Draw::new(&mut canvas, panel, h.palette(), h.now, true);
+            draw_grid_side_hero(&mut d, &h, layout);
+            draw_grid_header(&mut d, &h, layout);
+            let mut row_top = f32::INFINITY;
+            let cols = layout.grid.columns as usize;
+            let active_row = (active - start) / cols;
+            for i in start..end {
+                let top = draw_grid_tile(&mut d, &h, layout, i, i == active);
+                if (i - start) / cols == active_row {
+                    row_top = row_top.min(top);
+                }
+                let node = grid_tile_node(&h, layout, i, i == active).unwrap();
+                let drawn = d.tree.nodes.iter().find(|n| n.hit == Hit::Tile(i)).unwrap();
+                assert_eq!(node.hit, drawn.hit);
+                assert_eq!(node.rect, drawn.rect);
+                assert_eq!(node.selected, drawn.selected);
+                assert_eq!(node.key, drawn.key);
+            }
+            draw_grid_dock(&mut d, &h, layout);
+            draw_grid_caption(&mut d, &h, layout, row_top);
+
+            assert_eq!(d.tree.pages, expected.pages);
+            assert_eq!(d.tree.nodes.len(), expected.nodes.len());
+            for want in &expected.nodes {
+                let got = d
+                    .tree
+                    .nodes
+                    .iter()
+                    .find(|n| n.hit == want.hit)
+                    .unwrap_or_else(|| panic!("missing hit {:?} (dual={dual})", want.hit));
+                assert_eq!(got.rect, want.rect, "rect mismatch for {:?}", want.hit);
+                assert_eq!(
+                    got.selected, want.selected,
+                    "selected mismatch for {:?}",
+                    want.hit
+                );
+            }
+        }
     }
 }

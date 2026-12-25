@@ -286,7 +286,7 @@ impl Draw<'_> {
     }
     pub fn row_highlighted(&self, r: Rect, selected: bool) -> bool {
         self.slide
-            .map_or(selected, |s| s.shown.contains(r.x(), r.y()))
+            .map_or(selected, |s| s.shown().contains(r.x(), r.y()))
     }
     pub(super) fn key_face(&mut self, r: Rect, state: KeyState) -> Rect {
         if state.selected && self.show_focus {

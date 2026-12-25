@@ -35,14 +35,12 @@ impl Runtime {
             };
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |_, rt| {
-                    if rt.visible {
-                        rt.sound.ready(
-                            epoch,
-                            motor,
-                            &mut pool,
-                            rt.h.prefs.flag("appearance.uiSounds", true),
-                        );
-                    }
+                    rt.sound.ready(
+                        epoch,
+                        motor,
+                        &mut pool,
+                        rt.visible && rt.h.prefs.flag("appearance.uiSounds", true),
+                    );
                     Ok(())
                 })?;
                 if let Some(unused) = pool {

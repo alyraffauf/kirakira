@@ -138,10 +138,33 @@ fn maybe<T>(env: &mut Env, f: impl FnOnce(&mut Env) -> Result<T>) -> Option<T> {
     }
 }
 pub fn elapsed(env: &mut Env) -> Result<i64> {
-    static_call!(env, "android/os/SystemClock", "elapsedRealtime", "()J")?.j()
+    graphics::SystemClock::elapsed_realtime(env)
 }
 fn now(env: &mut Env) -> Result<i64> {
-    static_call!(env, "android/os/SystemClock", "uptimeMillis", "()J")?.j()
+    graphics::SystemClock::uptime_millis(env)
+}
+pub fn purge_memory(aggressive: bool) {
+    #[cfg(target_os = "android")]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: std::ffi::c_int, value: std::ffi::c_int) -> std::ffi::c_int;
+        }
+        const M_PURGE: std::ffi::c_int = -101;
+        const M_PURGE_ALL: std::ffi::c_int = -104;
+        // Android Bionic Scudo retains freed pages unless explicitly purged.
+        // M_PURGE_ALL was added in API 34; fall back to M_PURGE on API 33.
+        unsafe {
+            if aggressive {
+                if mallopt(M_PURGE_ALL, 0) == 0 {
+                    let _ = mallopt(M_PURGE, 0);
+                }
+            } else {
+                let _ = mallopt(M_PURGE, 0);
+            }
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = aggressive;
 }
 fn wall() -> i64 {
     std::time::SystemTime::now()

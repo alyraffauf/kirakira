@@ -367,7 +367,7 @@ impl Layout {
     pub(super) fn animate_rows(&mut self, slide: &mut RowSlide, now: i64, motion: bool) -> u8 {
         slide.apply(&mut self.raised, now, motion && self.lift > 0.)
     }
-    pub(super) fn caption_above(&mut self, top: f32, cell: Rect) {
+    pub(crate) fn caption_above(&mut self, top: f32, cell: Rect) {
         let p = self.panel;
         // Very wide artwork leaves empty space in the square touch target.
         let y = top - p.caption_gap() - p.caption_height() + p.caption_radius();
