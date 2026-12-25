@@ -11,6 +11,12 @@ use jni::{
 };
 use std::path::Path;
 
+const FLAG_HARDWARE: i32 = 1;
+const FLAG_LOW_RAM: i32 = 2;
+const ALLOCATOR_DEFAULT: i32 = 0;
+const ALLOCATOR_SOFTWARE: i32 = 1;
+const MEMORY_POLICY_LOW_RAM: i32 = 0;
+
 pub fn configure(
     env: &mut Env,
     decoder: &JObject,
@@ -18,6 +24,7 @@ pub fn configure(
     h: i32,
     limit: i32,
     crop_height: i32,
+    flags: i32,
 ) -> Result<()> {
     let [width, height, left, top, right, bottom] = if crop_height > 0 {
         image::cover(w, h, limit, crop_height, 0.5)
@@ -53,11 +60,26 @@ pub fn configure(
             obj(&crop)
         )?;
     }
-    call!(env, decoder, "setAllocator", "(I)V", Int(1))?;
+    if flags & FLAG_LOW_RAM != 0 {
+        call!(
+            env,
+            decoder,
+            "setMemorySizePolicy",
+            "(I)V",
+            Int(MEMORY_POLICY_LOW_RAM)
+        )?;
+    }
+    let allocator = if flags & FLAG_HARDWARE != 0 {
+        ALLOCATOR_DEFAULT
+    } else {
+        ALLOCATOR_SOFTWARE
+    };
+    call!(env, decoder, "setAllocator", "(I)V", Int(allocator))?;
     Ok(())
 }
-pub fn decode<'a>(env: &mut Env<'a>, path: &Path, max: i32) -> Result<Bitmap<'a>> {
-    decode_file(env, path, max, 0)
+pub fn decode<'a>(env: &mut Env<'a>, path: &Path, max: i32, hardware: bool) -> Result<Bitmap<'a>> {
+    let flags = FLAG_LOW_RAM | if hardware { FLAG_HARDWARE } else { 0 };
+    decode_file(env, path, max, 0, flags)
 }
 pub fn decode_source<'a>(
     env: &mut Env<'a>,
@@ -73,7 +95,28 @@ pub fn decode_source<'a>(
         obj(header)
     )?.l()
 }
-fn decode_file<'a>(env: &mut Env<'a>, path: &Path, width: i32, height: i32) -> Result<Bitmap<'a>> {
+pub fn header_listener<'a>(
+    env: &mut Env<'a>,
+    width: i32,
+    height: i32,
+    flags: i32,
+) -> Result<JObject<'a>> {
+    new!(
+        env,
+        "town/aly/kirakira/Header",
+        "(III)V",
+        Int(width),
+        Int(height),
+        Int(flags)
+    )
+}
+fn decode_file<'a>(
+    env: &mut Env<'a>,
+    path: &Path,
+    width: i32,
+    height: i32,
+    flags: i32,
+) -> Result<Bitmap<'a>> {
     let name = env.new_string(path.to_string_lossy())?;
     let file = new!(env, "java/io/File", "(Ljava/lang/String;)V", obj(&name))?;
     let source = static_call!(
@@ -84,13 +127,7 @@ fn decode_file<'a>(env: &mut Env<'a>, path: &Path, width: i32, height: i32) -> R
         obj(&file)
     )?
     .l()?;
-    let header = new!(
-        env,
-        "town/aly/kirakira/Header",
-        "(II)V",
-        Int(width),
-        Int(height)
-    )?;
+    let header = header_listener(env, width, height, flags)?;
     let image = decode_source(env, &source, &header)?;
     env.cast_local::<Bitmap>(image)
 }
@@ -122,14 +159,23 @@ fn bundled<'a>(env: &mut Env<'a>, ctx: &JObject, path: &str) -> Result<Bitmap<'a
     call!(env, &stream, "close", "()V")?;
     env.cast_local::<Bitmap>(image)
 }
-pub fn empty<'a>(env: &mut Env<'a>, width: i32, height: i32) -> Result<Bitmap<'a>> {
-    let config = constant!(
-        env,
-        "android/graphics/Bitmap$Config",
-        "ARGB_8888",
-        "Landroid/graphics/Bitmap$Config;"
-    )?
-    .l()?;
+fn bitmap_config<'a>(env: &mut Env<'a>, name: &str) -> Result<BitmapConfig<'a>> {
+    let config = env
+        .get_static_field(
+            jni::jni_str!("android/graphics/Bitmap$Config"),
+            jni::strings::JNIString::from(name),
+            jni::jni_sig!("Landroid/graphics/Bitmap$Config;"),
+        )?
+        .l()?;
+    env.cast_local::<BitmapConfig>(config)
+}
+fn empty_config<'a>(
+    env: &mut Env<'a>,
+    width: i32,
+    height: i32,
+    config_name: &str,
+) -> Result<Bitmap<'a>> {
+    let config = bitmap_config(env, config_name)?;
     let image = static_call!(
         env,
         "android/graphics/Bitmap",
@@ -141,6 +187,23 @@ pub fn empty<'a>(env: &mut Env<'a>, width: i32, height: i32) -> Result<Bitmap<'a
     )?
     .l()?;
     env.cast_local::<Bitmap>(image)
+}
+pub fn empty<'a>(env: &mut Env<'a>, width: i32, height: i32) -> Result<Bitmap<'a>> {
+    empty_config(env, width, height, "ARGB_8888")
+}
+fn to_hardware<'a>(env: &mut Env<'a>, source: Bitmap<'a>) -> Result<Bitmap<'a>> {
+    let hw_config = bitmap_config(env, "HARDWARE")?;
+    match source.copy(env, &hw_config, false) {
+        Ok(hw) if !hw.is_null() => {
+            let _ = source.recycle(env);
+            clear(env);
+            Ok(hw)
+        }
+        _ => {
+            clear(env);
+            Ok(source)
+        }
+    }
 }
 fn bitmap<'a>(env: &mut Env<'a>, pixels: &[i32], width: i32, height: i32) -> Result<Bitmap<'a>> {
     let image = empty(env, width, height)?;
@@ -157,7 +220,7 @@ fn pixels(env: &mut Env, image: &Bitmap) -> Result<Vec<i32>> {
     raw.get_region(env, 0, &mut v)?;
     Ok(v)
 }
-fn icon<'a>(env: &mut Env<'a>, ctx: &JObject, app: &Component) -> Result<Bitmap<'a>> {
+fn icon<'a>(env: &mut Env<'a>, ctx: &JObject, app: &Component, width: i32) -> Result<Bitmap<'a>> {
     let pm = call!(
         env,
         ctx,
@@ -174,7 +237,6 @@ fn icon<'a>(env: &mut Env<'a>, ctx: &JObject, app: &Component) -> Result<Bitmap<
         obj(&component)
     )?
     .l()?;
-    let width = 320;
     let image = empty(env, width, width)?;
     let canvas = Canvas::bitmap(env, &image)?;
     call!(
@@ -202,9 +264,22 @@ fn blur_image<'a>(env: &mut Env<'a>, source: Bitmap<'a>, transparent: bool) -> R
     let mut data = pixels(env, &source)?;
     source.recycle(env)?;
     blur::backdrop(&mut data, w as usize, h as usize, transparent, 0.);
-    bitmap(env, &data, w, h)
+    if transparent {
+        bitmap(env, &data, w, h)
+    } else {
+        let image = empty_config(env, w, h, "RGB_565")?;
+        let raw = JIntArray::new(env, data.len())?;
+        raw.set_region(env, 0, &data)?;
+        image.set_pixels(env, &raw, 0, w, 0, 0, w, h)?;
+        Ok(image)
+    }
 }
-fn texture(env: &mut Env, image: Bitmap, focus: bool) -> Result<Option<Texture>> {
+fn texture<'a>(
+    env: &mut Env<'a>,
+    mut image: Bitmap<'a>,
+    focus: bool,
+    promote_hardware: bool,
+) -> Result<Option<Texture>> {
     if image.is_null() {
         return Ok(None);
     }
@@ -228,10 +303,14 @@ fn texture(env: &mut Env, image: Bitmap, focus: bool) -> Result<Option<Texture>>
         size.focus = artwork::focus_x(&v, 96, v.len() / 96, 0.64);
         sample.recycle(env)?;
     }
+    if promote_hardware {
+        image = to_hardware(env, image)?;
+    }
     let bytes = image.get_allocation_byte_count(env)? as usize;
     let bitmap = env.new_global_ref(image)?;
     Ok(Some(Texture {
         bitmap,
+        shader: None,
         size,
         bytes,
     }))
@@ -243,6 +322,7 @@ pub fn load(
     request: &Image,
 ) -> Result<Option<Texture>> {
     let mut focus = false;
+    let mut promote = true;
     let image = match request {
         Image::Backdrop {
             width,
@@ -261,11 +341,14 @@ pub fn load(
                 false,
             );
             let palette = THEMES.iter().find(|p| p.id == *theme).unwrap_or(&THEMES[0]);
-            let image = empty(env, *width, *height)?;
+            // Keep half-res RGB_565 backdrops in software memory so both hardware
+            // and software canvases can draw them without allocating a GPU copy.
+            promote = false;
+            let image = empty_config(env, *width, *height, "RGB_565")?;
             // Every theme paints an opaque gradient across the whole panel.
             image.set_has_alpha(env, false)?;
             let canvas = Canvas::bitmap(env, &image)?;
-            let mut pens = Pens::new(env, context)?;
+            let mut pens = Pens::backdrop(env)?;
             let mut images = Cache::new(0);
             let mut frame = Frame {
                 env,
@@ -273,6 +356,8 @@ pub fn load(
                 pens: &mut pens,
                 images: &mut images,
                 failed: false,
+                used_images: None,
+                missed_image: false,
             };
             let mut draw = Draw::new(&mut frame, panel, palette, 0, false);
             draw.local(0., 0., panel.scale);
@@ -281,7 +366,11 @@ pub fn load(
             image
         }
         Image::Glyph(name) => {
-            bundled(env, context, &format!("glyphs/{name}"))?.extract_alpha(env)?
+            promote = false;
+            let raw = bundled(env, context, &format!("glyphs/{name}"))?;
+            let alpha = raw.extract_alpha(env)?;
+            raw.recycle(env)?;
+            alpha
         }
         Image::Portrait(name) => bundled(env, context, &format!("systems/{name}"))?,
         Image::Surface {
@@ -290,39 +379,45 @@ pub fn load(
             tint,
             dark,
         } => {
-            let px = material::surface(320, *tile as i32, *tint as i32, *dark, *kind);
-            bitmap(env, &px, 320, 320)?
+            const SURFACE_PX: usize = 256;
+            let px = material::surface(SURFACE_PX, *tile as i32, *tint as i32, *dark, *kind);
+            bitmap(env, &px, SURFACE_PX as i32, SURFACE_PX as i32)?
         }
-        Image::Icon(component) => icon(env, context, component)?,
-        Image::Cover(path, max) => decode(env, path, i32::from(*max))?,
+        Image::Icon(component) => icon(env, context, component, 192)?,
+        Image::Cover(path, max) => {
+            promote = false;
+            decode(env, path, i32::from(*max), true)?
+        }
         Image::File(path, max) => {
             focus = *max >= 1024;
-            decode(env, path, *max as i32)?
+            promote = focus;
+            decode(env, path, *max as i32, !focus)?
         }
         Image::EmbeddedCover(path, max) => {
             let Some(file) = embedded::cached(path, cache, false) else {
                 return Ok(None);
             };
-            decode(env, &file, i32::from(*max))?
+            promote = false;
+            decode(env, &file, i32::from(*max), true)?
         }
         Image::EmbeddedHero(path) => {
             let Some(file) = embedded::cached(path, cache, true) else {
                 return Ok(None);
             };
             focus = true;
-            decode(env, &file, 1536)?
+            decode(env, &file, 1536, false)?
         }
         Image::Blur(path) => {
-            let source = decode_file(env, path, 224, 126)?;
+            let source = decode_file(env, path, 224, 126, FLAG_LOW_RAM)?;
             blur_image(env, source, false)?
         }
         Image::BlurIcon(app) => {
-            let source = icon(env, context, app)?;
+            let source = icon(env, context, app, 128)?;
             blur_image(env, source, true)?
         }
         Image::Pdf(path, page, max) => pdf(env, path, *page, *max)?,
     };
-    texture(env, image, focus)
+    texture(env, image, focus, promote)
 }
 fn pdf_open<'a>(env: &mut Env<'a>, path: &Path) -> Result<JObject<'a>> {
     let name = env.new_string(path.to_string_lossy())?;
@@ -416,8 +511,9 @@ pub fn import(
     let header = new!(
         env,
         "town/aly/kirakira/Header",
-        "(II)V",
+        "(III)V",
         Int(w.max(h)),
+        Int(0),
         Int(0)
     )?;
     let image = decode_source(env, &source, &header)?;
@@ -427,7 +523,7 @@ pub fn import(
     let scale = (w as f32 / source_w as f32).min(h as f32 / source_h as f32);
     let image = if scale < 1. {
         let [nw, nh] = image::bounded(source_w, source_h, scale);
-        static_call!(
+        let scaled = static_call!(
             env,
             "android/graphics/Bitmap",
             "createScaledBitmap",
@@ -437,7 +533,9 @@ pub fn import(
             Int(nh),
             Bool(true)
         )?
-        .l()?
+        .l()?;
+        let _ = call!(env, &image, "recycle", "()V");
+        scaled
     } else {
         image
     };
@@ -459,19 +557,18 @@ pub fn import(
     }
     .l()?;
     let stream = new!(env, "java/io/ByteArrayOutputStream", "()V")?;
-    anyhow::ensure!(
-        call!(
-            env,
-            &image,
-            "compress",
-            "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z",
-            obj(&format),
-            Int(if cover { 100 } else { 90 }),
-            obj(&stream)
-        )?
-        .z()?,
-        "Image conversion failed"
-    );
+    let ok = call!(
+        env,
+        &image,
+        "compress",
+        "(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z",
+        obj(&format),
+        Int(if cover { 100 } else { 90 }),
+        obj(&stream)
+    )?
+    .z()?;
+    let _ = call!(env, &image, "recycle", "()V");
+    anyhow::ensure!(ok, "Image conversion failed");
     let raw = call!(env, &stream, "toByteArray", "()[B")?.l()?;
     let array = env.cast_local::<JByteArray>(raw)?;
     Ok(env.convert_byte_array(&array)?)

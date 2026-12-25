@@ -36,6 +36,10 @@ pub(super) fn logo_pixels(panel: Panel) -> u16 {
     let edge = (panel.artwork_width() * 0.624).max(panel.h * 0.252);
     ((edge * panel.scale / 32.).ceil() as u16).clamp(4, 30) * 32
 }
+pub(super) fn hero_pixels(panel: Panel) -> u16 {
+    let edge = panel.w.max(panel.h) * panel.scale;
+    (((edge / 64.).ceil() as u16) * 64).clamp(1024, 1536)
+}
 impl Stage {
     fn new(panel: Panel) -> Self {
         let single = panel.single;
@@ -87,21 +91,18 @@ impl Stage {
         let Some(size) = d.info(image) else {
             return;
         };
-        d.save();
-        d.clip_path(&self.mask);
         let span = (size.h * self.area.w() / (self.area.h() * size.w)).min(1.);
-        d.image(
+        d.clipped_image(
             image,
             self.area.cover(size.w, size.h, size.focus + 0.092 * span),
-            WHITE,
+            Shape::Path(&self.mask),
         );
         if self.single {
-            d.paint(
-                Shape::Box(self.area, 0.),
+            d.path(
+                &self.mask,
                 Ink::Linear(0., self.h * 0.51, 0., self.h, &[0, 0x21311440, 0xc6150d27]),
             );
         }
-        d.restore();
         self.edge(d);
     }
     fn platform(&self, d: &mut Draw, item: &Entry, y: f32, size: f32, tint: Color) {
@@ -386,11 +387,12 @@ impl Draw<'_> {
         let hero = &item.art.hero;
         // A removed card can leave a folder's lead picture unavailable.
         // Try the rest of its artwork only after the lead fails to decode.
+        let pixels = hero_pixels(self.panel);
         let files = std::iter::once(hero)
             .chain(std::iter::once(&item.art.ambient).filter(|p| p.path != hero.path))
             .chain(&item.art.previews)
             .flat_map(|picture| picture.path.iter().chain(&picture.fallback))
-            .map(|p| Image::File(p.clone(), 1536));
+            .map(|p| Image::File(p.clone(), pixels));
         let embedded = item
             .rom()
             .filter(|_| embedded::supported(item, true))

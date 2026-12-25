@@ -12,6 +12,7 @@ pub(super) fn header(
 ) -> Result<()> {
     let width = field!(env, &this, "width", "I")?.i()?;
     let height = field!(env, &this, "height", "I")?.i()?;
+    let flags = field!(env, &this, "flags", "I")?.i()?;
     set_field!(
         env,
         &this,
@@ -22,7 +23,7 @@ pub(super) fn header(
     let size = call!(env, &info, "getSize", "()Landroid/util/Size;")?.l()?;
     let w = call!(env, &size, "getWidth", "()I")?.i()?;
     let h = call!(env, &size, "getHeight", "()I")?.i()?;
-    bitmap::configure(env, &decoder, w, h, width, height)
+    bitmap::configure(env, &decoder, w, h, width, height, flags)
 }
 
 pub(super) fn outline(env: &mut Env, this: JObject, view: JObject, outline: JObject) -> Result<()> {

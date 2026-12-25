@@ -94,7 +94,11 @@ pub fn shared() -> Vec<Class> {
         "town/aly/kirakira/Header",
         OBJECT,
         "()V",
-        &[("width", "I", A::PRIVATE), ("height", "I", A::PRIVATE)],
+        &[
+            ("width", "I", A::PRIVATE),
+            ("height", "I", A::PRIVATE),
+            ("flags", "I", A::PRIVATE),
+        ],
     );
     header.implements(&["android/graphics/ImageDecoder$OnHeaderDecodedListener"]);
     header.add_field(

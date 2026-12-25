@@ -143,16 +143,36 @@ pub fn squircle(r: f32) -> [Point; 10] {
     ]
 }
 
+pub fn backdrop_image(panel: Panel, theme: &'static str, top: bool) -> Image {
+    // Half-resolution RGB_565 backdrop cuts memory 8x and is baked once into the
+    // opaque scene RenderNode rather than upscaled every frame.
+    let scale = (960. / panel.w.max(panel.h))
+        .min(panel.scale * 0.5)
+        .max(0.1);
+    Image::Backdrop {
+        width: ((panel.w * scale).round() as i32).max(160),
+        height: ((panel.h * scale).round() as i32).max(120),
+        theme,
+        top,
+    }
+}
+
+// Exact intersection of the upper-left sheen circle (-70, -78, r=92) with squircle(122),
+// eliminating per-cartridge clipPath and GPU stencil attachment allocations.
+const CARTRIDGE_SHEEN: [Point; 7] = [
+    Move(-122.0, -2.11),
+    Curve(-122.0, -54.22, -121.74, -83.44, -102.59, -102.59),
+    Curve(-83.18, -122.0, -53.44, -122.0, 0.0, -122.0),
+    Curve(3.71, -122.0, 7.31, -122.0, 10.80, -121.99),
+    Curve(31.14, -84.64, 23.22, -38.21, -8.35, -9.71),
+    Curve(-39.92, 18.79, -86.91, 21.93, -122.0, -2.11),
+    Close,
+];
+
 impl Draw<'_> {
     pub fn backdrop(&mut self, top: bool) {
         let panel = self.panel;
-        let scale = (1920. / panel.w.max(panel.h)).min(panel.scale).max(0.1);
-        let img = Image::Backdrop {
-            width: (panel.w * scale).round() as i32,
-            height: (panel.h * scale).round() as i32,
-            theme: self.p.id,
-            top,
-        };
+        let img = backdrop_image(panel, self.p.id, top);
         if self.info(&img).is_some() {
             self.image(&img, panel.screen(), WHITE);
         } else {
@@ -308,9 +328,9 @@ impl Draw<'_> {
             self.restore();
         }
         self.restore();
-        // Ambient motion can wait two refreshes. Interaction and row slides
+        // Ambient motion can wait two to three refreshes. Interaction and row slides
         // still ask for the next vsync and win over this delay.
-        self.after(28);
+        self.after(if kind == 4 { 48 } else { 33 });
     }
     pub fn glass(&mut self, r: Rect, active: bool) {
         self.plate(r, Surface::Tile { active });
@@ -380,13 +400,10 @@ impl Draw<'_> {
     pub(super) fn cartridge(&mut self, title: &str, rect: Rect, show_title: bool) {
         let p = self.p;
         self.local(rect.x(), rect.y(), rect.w() / 244.);
-        self.clip_path(&squircle(122.));
+        let shape = squircle(122.);
         let palette = cartridge_colors(title, p.dark);
-        self.paint(
-            Shape::Box(Rect::square(0., 0., 244.), 0.),
-            Ink::Linear(-122., -122., 122., 122., &palette),
-        );
-        self.circle(-70., -78., 92., p.pick(0x32ffffff, 0x16ffffff));
+        self.path(&shape, Ink::Linear(-122., -122., 122., 122., &palette));
+        self.path(&CARTRIDGE_SHEEN, Ink::Solid(p.pick(0x32ffffff, 0x16ffffff)));
         for (x, y, r, angle, color) in [
             (62., -60., 13., 12., p.pick(0xccffffff, 0x99ffffff)),
             (-58., -52., 7.5, -8., p.pick(0x99ffffff, 0x70ffffff)),
@@ -460,16 +477,13 @@ impl Draw<'_> {
         self.draw_face(item, r, art);
     }
     fn draw_cover(&mut self, image: &Image, r: Rect, radius: f32) {
-        self.save();
-        self.clip(r, radius);
-        self.image(image, r, WHITE);
+        self.clipped_image(image, r, Shape::Box(r, radius));
         self.edge(
             r,
             radius,
             self.p.pick(0x29283754, 0x48ffffff),
             r.w().min(r.h()) * 0.012,
         );
-        self.restore();
     }
     pub(in crate::launcher) fn draw_face(
         &mut self,
@@ -515,8 +529,11 @@ impl Draw<'_> {
             if matches!(image, Image::Cover(..) | Image::EmbeddedCover(..)) {
                 self.draw_cover(&image, rect.fit(size.w, size.h), 16.);
             } else {
-                self.clip(rect, 50.);
-                self.image(&image, rect.cover(size.w, size.h, size.focus), WHITE);
+                self.clipped_image(
+                    &image,
+                    rect.cover(size.w, size.h, size.focus),
+                    Shape::Box(rect, 50.),
+                );
                 self.edge(rect, 50., p.pick(0x29283754, 0x48ffffff), 3.);
             }
         } else {

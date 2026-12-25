@@ -1,17 +1,30 @@
 //! The last frame on each display owns its working set. The remainder of
 //! the texture budget keeps recently visited pages and predictive artwork.
-use super::Bitmap;
+use super::{Bitmap, Shader};
 use crate::{
     library::browser::Browser,
     ui::{Image, Size, preload::Plan},
 };
 use indexmap::{IndexMap, IndexSet};
-use jni::objects::Global;
+use jni::{Env, objects::Global};
 use std::collections::HashMap;
 pub struct Texture {
     pub bitmap: Global<Bitmap<'static>>,
+    pub shader: Option<Global<Shader<'static>>>,
     pub size: Size,
     pub(in crate::android) bytes: usize,
+}
+impl Texture {
+    pub(super) fn recycle(self, env: &mut Env) {
+        // Drop shader before recycling its backing bitmap.
+        drop(self.shader);
+        if let Ok(false) = self.bitmap.is_recycled(env) {
+            let _ = self.bitmap.recycle(env);
+        }
+        if env.exception_check() {
+            env.exception_clear();
+        }
+    }
 }
 struct Item {
     texture: Option<Texture>,
@@ -34,6 +47,9 @@ pub struct Cache {
     generation: u64,
     used: usize,
     budget: usize,
+    retired: Vec<Texture>,
+    // Tracks image availability changes per display so cached RenderNodes know when to re-record.
+    display_epoch: [u64; 2],
 }
 impl Cache {
     pub fn new(budget: usize) -> Self {
@@ -48,10 +64,22 @@ impl Cache {
             generation: 0,
             used: 0,
             budget,
+            retired: Vec::new(),
+            display_epoch: [0; 2],
         }
+    }
+    pub fn display_epoch(&self, slot: usize) -> u64 {
+        self.display_epoch[slot]
     }
     pub fn peek(&self, image: &Image) -> Option<&Texture> {
         self.items.get(image)?.texture.as_ref()
+    }
+    pub fn resolved(&self, image: &Image) -> bool {
+        self.items.contains_key(image)
+    }
+    pub fn begin_overlay(&mut self, slot: usize, retained: &[Image]) {
+        self.slot = slot;
+        self.touch(slot, retained);
     }
     pub fn get(&mut self, image: &Image) -> Option<&Texture> {
         if let Some(item) = self.items.get_mut(image) {
@@ -60,6 +88,25 @@ impl Cache {
         }
         self.needed[self.slot].insert(image.clone());
         None
+    }
+    pub fn get_mut(&mut self, image: &Image) -> Option<&mut Texture> {
+        if let Some(item) = self.items.get_mut(image) {
+            item.seen[self.slot] = self.frames[self.slot];
+            return item.texture.as_mut();
+        }
+        self.needed[self.slot].insert(image.clone());
+        None
+    }
+    /// Retain images referenced by a replayed RenderNode so eviction cannot recycle them.
+    pub fn touch(&mut self, slot: usize, images: &[Image]) {
+        let frame = self.frames[slot];
+        for image in images {
+            if let Some(item) = self.items.get_mut(image) {
+                item.seen[slot] = frame;
+            } else {
+                self.needed[slot].insert(image.clone());
+            }
+        }
     }
     pub fn failed(&self, image: &Image) -> bool {
         self.items.get(image).is_some_and(|t| t.texture.is_none())
@@ -118,13 +165,21 @@ impl Cache {
         image: Image,
         texture: Option<Texture>,
     ) -> Option<[bool; 2]> {
-        if self.loading.remove(&generation)?? != image {
+        if self.loading.remove(&generation).flatten().as_ref() != Some(&image) {
+            if let Some(tex) = texture {
+                self.retired.push(tex);
+            }
             return None;
         }
         let redraw = self
             .needed
             .each_mut()
             .map(|pending| pending.shift_remove(&image));
+        for (slot, needed) in redraw.into_iter().enumerate() {
+            if needed {
+                self.display_epoch[slot] = self.display_epoch[slot].wrapping_add(1);
+            }
+        }
         // A speculative result may have become visible while it was decoding.
         let seen = std::array::from_fn(|i| {
             if redraw[i] {
@@ -135,7 +190,12 @@ impl Cache {
         });
         let item = Item { texture, seen };
         self.used += item.bytes();
-        self.items.insert(image, item);
+        if let Some(old) = self.items.insert(image, item) {
+            self.used -= old.bytes();
+            if let Some(tex) = old.texture {
+                self.retired.push(tex);
+            }
+        }
         self.prune(self.budget);
         Some(redraw)
     }
@@ -152,8 +212,15 @@ impl Cache {
             let Some((index, _)) = candidate else { break };
             if let Some((_, item)) = self.items.swap_remove_index(index) {
                 self.used -= item.bytes();
+                if let Some(tex) = item.texture {
+                    self.retired.push(tex);
+                }
             }
         }
+    }
+    fn bump_epochs(&mut self) {
+        self.display_epoch[0] = self.display_epoch[0].wrapping_add(1);
+        self.display_epoch[1] = self.display_epoch[1].wrapping_add(1);
     }
     pub fn forget(&mut self, path: &std::path::Path) {
         let keep = |image: &Image| match image {
@@ -169,10 +236,24 @@ impl Cache {
             pending.retain(keep);
         }
         self.preview.retain(keep);
-        self.items.retain(|image, _| keep(image));
-        self.used = self.items.values().map(Item::bytes).sum();
+        let mut i = 0;
+        let mut removed = false;
+        while i < self.items.len() {
+            if keep(self.items.get_index(i).unwrap().0) {
+                i += 1;
+            } else if let Some((_, item)) = self.items.swap_remove_index(i) {
+                self.used -= item.bytes();
+                if let Some(tex) = item.texture {
+                    self.retired.push(tex);
+                }
+                removed = true;
+            }
+        }
+        if removed {
+            self.bump_epochs();
+        }
     }
-    pub fn clear(&mut self) {
+    fn clear_keeping(&mut self, keep: impl Fn(&Image) -> bool) {
         self.plan = None;
         self.preview.clear();
         self.begin_frame(1);
@@ -180,13 +261,64 @@ impl Cache {
         for request in self.loading.values_mut() {
             *request = None;
         }
-        self.items.retain(|k, _| {
+        let mut i = 0;
+        while i < self.items.len() {
+            if keep(self.items.get_index(i).unwrap().0) {
+                i += 1;
+            } else if let Some((_, item)) = self.items.swap_remove_index(i) {
+                self.used -= item.bytes();
+                if let Some(tex) = item.texture {
+                    self.retired.push(tex);
+                }
+            }
+        }
+        self.bump_epochs();
+    }
+    pub fn clear(&mut self) {
+        self.clear_keeping(|k| {
             matches!(
                 k,
                 Image::Glyph(_) | Image::Portrait(_) | Image::Surface { .. }
             )
         });
-        self.used = self.items.values().map(Item::bytes).sum();
+    }
+    /// Release frame pins and cancel pending decodes before applying a temporary
+    /// background budget, preserving LRU timestamps for fast hot returns.
+    pub fn release_background(&mut self, budget: usize) {
+        self.plan = None;
+        self.preview.clear();
+        self.begin_frame(1);
+        self.begin_frame(0);
+        for request in self.loading.values_mut() {
+            *request = None;
+        }
+        self.prune(budget);
+    }
+    /// Release covers, heroes, portraits and wallpapers while stopped while
+    /// keeping small glyphs, surfaces and half-res backdrops ready for fast hot return.
+    pub fn clear_background(&mut self) {
+        self.clear_keeping(|k| {
+            matches!(
+                k,
+                Image::Glyph(_) | Image::Backdrop { .. } | Image::Surface { .. }
+            )
+        });
+    }
+    /// Release everything except tiny glyphs under OS background memory trim.
+    pub fn clear_background_aggressive(&mut self) {
+        self.clear_keeping(|k| matches!(k, Image::Glyph(_)));
+    }
+    pub fn clear_all(&mut self, env: &mut Env) {
+        self.clear_keeping(|_| false);
+        self.recycle_retired(env);
+    }
+    pub fn has_retired(&self) -> bool {
+        !self.retired.is_empty()
+    }
+    pub fn recycle_retired(&mut self, env: &mut Env) {
+        for texture in self.retired.drain(..) {
+            texture.recycle(env);
+        }
     }
 }
 
@@ -368,5 +500,97 @@ mod tests {
             assert_eq!(c.put(version, image, None), Some([true, false]));
         }
         assert!(c.next().is_some());
+    }
+
+    #[test]
+    fn touched_layer_images_survive_eviction_and_background_clear_tiers() {
+        let mut c = Cache::new(1024);
+        let retained = Image::Cover("layer.png".into(), 192);
+        let glyph = Image::Glyph("heart-fill".into());
+        let backdrop = Image::Backdrop {
+            width: 640,
+            height: 480,
+            theme: "light",
+            top: false,
+        };
+        let surface = Image::Surface {
+            kind: crate::artwork::material::Surface::Case { active: false },
+            tile: 0xffffffff,
+            tint: 0xff000000,
+            dark: false,
+        };
+        let cover = Image::Cover("evict.png".into(), 192);
+        let missing = Image::Cover("missing.png".into(), 192);
+
+        // Seed cache on slot 1 and verify display_epoch increments only for the waiting slot.
+        c.begin_frame(1);
+        let epoch0 = c.display_epoch(0);
+        let epoch1 = c.display_epoch(1);
+        for img in [&retained, &glyph, &backdrop, &surface, &cover] {
+            c.get(img);
+            let (id, key) = c.next().unwrap();
+            assert_eq!(c.put(id, key, None), Some([false, true]));
+        }
+        assert_eq!(c.display_epoch(0), epoch0);
+        assert_eq!(c.display_epoch(1), epoch1 + 5);
+
+        // Advance frame on slot 1 and touch only `retained` + `missing`.
+        c.begin_frame(1);
+        c.touch(1, &[retained.clone(), missing.clone()]);
+        assert_eq!(c.next().unwrap().1, missing);
+
+        // Flood cache past 1024 entries on slot 0; touched `retained` must survive eviction.
+        c.begin_frame(0);
+        for i in 0..1026u16 {
+            let filler = Image::File("fill".into(), i);
+            c.get(&filler);
+            let (id, key) = c.next().unwrap();
+            c.put(id, key, None);
+        }
+        assert!(c.failed(&retained));
+
+        // Background clear keeps glyphs, backdrops and surfaces, dropping covers.
+        let before_clear = (c.display_epoch(0), c.display_epoch(1));
+        c.begin_frame(1);
+        for img in [&glyph, &backdrop, &surface, &cover] {
+            if !c.failed(img) {
+                c.get(img);
+                let (id, key) = c.next().unwrap();
+                c.put(id, key, None);
+            }
+        }
+        c.clear_background();
+        assert!(c.display_epoch(0) > before_clear.0 && c.display_epoch(1) > before_clear.1);
+        assert!(c.failed(&glyph) && c.failed(&backdrop) && c.failed(&surface));
+        assert!(!c.failed(&cover));
+
+        // Aggressive trim keeps only glyphs.
+        c.clear_background_aggressive();
+        assert!(c.failed(&glyph));
+        assert!(!c.failed(&backdrop) && !c.failed(&surface));
+
+        // begin_overlay targets the specified slot without clearing existing pending needs,
+        // and resolved() treats cached failures as settled dependencies.
+        let overlay_art = Image::Cover("overlay.png".into(), 192);
+        c.begin_frame(0);
+        c.get(&cover);
+        c.begin_frame(1);
+        c.begin_overlay(1, &[]);
+        c.get(&overlay_art);
+        assert!(!c.resolved(&overlay_art));
+        let (id0, k0) = c.next().unwrap();
+        assert_eq!(k0, cover);
+        let (id1, k1) = c.next().unwrap();
+        assert_eq!(k1, overlay_art);
+        assert_eq!(c.put(id1, k1, None), Some([false, true]));
+        assert!(c.resolved(&overlay_art));
+        assert_eq!(c.put(id0, k0, None), Some([true, false]));
+
+        // release_background cancels pending loads and allows pruning past pinned frames.
+        c.get(&missing);
+        let (stale_id, stale_key) = c.next().unwrap();
+        c.release_background(0);
+        assert!(c.next().is_none());
+        assert_eq!(c.put(stale_id, stale_key, None), None);
     }
 }

@@ -14,7 +14,7 @@ pub struct Plan {
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Folder(Panel, Density),
-    Move(i32, Panel, Density),
+    Move(i32, Panel, Panel, Density),
 }
 
 pub fn delay(h: &Home) -> Option<u32> {
@@ -39,7 +39,12 @@ impl Plan {
             } else {
                 h.focus.stride
             };
-            Action::Move(stride, h.panel(), h.density)
+            let artwork_panel = if h.dual {
+                h.panels[1 - h.grid_slot()]
+            } else {
+                h.panel()
+            };
+            Action::Move(stride, h.panel(), artwork_panel, h.density)
         } else {
             return None;
         };
@@ -70,17 +75,23 @@ impl Plan {
                     }
                 }
             }
-            Action::Move(stride, panel, density) => {
+            Action::Move(stride, panel, artwork_panel, density) => {
                 if let Some(e) = b.predict(stride, |art| {
                     Layout::folder_preview(panel, density, art).grid
                 }) {
                     if let Some(p) = e.art.hero.path.as_ref().or(e.art.hero.fallback.as_ref()) {
-                        out.push(Image::File(p.clone(), 1536));
+                        out.push(Image::File(
+                            p.clone(),
+                            super::hero::hero_pixels(artwork_panel),
+                        ));
                     }
                     if !e.hide_logo
                         && let Some(p) = &e.art.logo
                     {
-                        out.push(Image::File(p.clone(), super::hero::logo_pixels(panel)));
+                        out.push(Image::File(
+                            p.clone(),
+                            super::hero::logo_pixels(artwork_panel),
+                        ));
                     }
                 }
             }

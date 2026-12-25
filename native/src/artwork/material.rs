@@ -136,17 +136,26 @@ pub fn surface(size: usize, tile: i32, tint: i32, dark: bool, kind: Surface) -> 
         return Vec::new();
     }
     let px = size as f32 / 1.25;
+    let inv_px = 1. / px;
     let base = rgb(tile);
     let accent = rgb(tint);
-    let mut output = Vec::with_capacity(size * size);
-    for row in 0..size {
-        let y = (row as f32 + 0.5) / px - 0.625;
-        for col in 0..size {
-            let x = (col as f32 + 0.5) / px - 0.625;
-            output.push(match kind {
-                Surface::Folder => folder(x / 1.25, y / 1.25, size as f32, accent),
-                _ => key(x, y, px, base, accent, dark, kind),
-            });
+    let mut output = vec![0; size * size];
+    if matches!(kind, Surface::Folder) {
+        let inv = 1. / size as f32;
+        for (row, line) in output.chunks_exact_mut(size).enumerate() {
+            let y = (row as f32 + 0.5) * inv - 0.5;
+            for (col, pixel) in line.iter_mut().enumerate() {
+                let x = (col as f32 + 0.5) * inv - 0.5;
+                *pixel = folder(x, y, size as f32, accent);
+            }
+        }
+    } else {
+        for (row, line) in output.chunks_exact_mut(size).enumerate() {
+            let y = (row as f32 + 0.5) * inv_px - 0.625;
+            for (col, pixel) in line.iter_mut().enumerate() {
+                let x = (col as f32 + 0.5) * inv_px - 0.625;
+                *pixel = key(x, y, px, base, accent, dark, kind);
+            }
         }
     }
     output

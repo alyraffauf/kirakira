@@ -1,14 +1,123 @@
 //! Cached JNI method bindings for the hot drawing path.
 use super::*;
 use jni::objects::{Global, JFloatArray, JIntArray};
+use std::collections::HashMap;
 mod bindings;
-pub(super) use bindings::Canvas;
 use bindings::*;
+pub(super) use bindings::{AccessibilityManager, Canvas, Paint, RenderNode, SystemClock, View};
 pub(super) mod bitmap;
 mod cache;
 use crate::ui::{self, Image, Ink, Op, Painter, Point, Shape, Size, Weight};
 pub use cache::{Cache, Texture};
 use jni::JValue::Int;
+
+const MAX_LINEAR_SHADERS: usize = 64;
+const MAX_RADIAL_SHADERS: usize = 32;
+const MAX_TEXT_WIDTHS: usize = 512;
+
+type LinearKey = ([u32; 4], Vec<u32>);
+type RadialKey = ([u32; 3], Vec<u32>);
+type TextKey = (Weight, u32, String);
+
+struct Shaders {
+    tile: Global<Tile<'static>>,
+    linear: HashMap<LinearKey, Global<Shader<'static>>>,
+    radial: HashMap<RadialKey, Global<Shader<'static>>>,
+    unit_radial: HashMap<Vec<u32>, Global<Shader<'static>>>,
+}
+impl Shaders {
+    fn new(tile: Global<Tile<'static>>) -> Self {
+        Self {
+            tile,
+            linear: HashMap::new(),
+            radial: HashMap::new(),
+            unit_radial: HashMap::new(),
+        }
+    }
+    fn clear(&mut self) {
+        self.linear.clear();
+        self.radial.clear();
+        self.unit_radial.clear();
+    }
+    fn linear(
+        &mut self,
+        env: &mut Env,
+        x: f32,
+        y: f32,
+        u: f32,
+        v: f32,
+        colors: &[u32],
+    ) -> Result<&Global<Shader<'static>>> {
+        let key: LinearKey = (
+            [x.to_bits(), y.to_bits(), u.to_bits(), v.to_bits()],
+            colors.to_vec(),
+        );
+        if !self.linear.contains_key(&key) {
+            if self.linear.len() >= MAX_LINEAR_SHADERS {
+                self.linear.clear();
+            }
+            let a = JIntArray::new(env, colors.len())?;
+            let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
+            a.set_region(env, 0, &data)?;
+            let shader = Linear::new(env, x, y, u, v, &a, JFloatArray::null(), &self.tile)?;
+            let shader = env.cast_local::<Shader>(shader)?;
+            let global = env.new_global_ref(&shader)?;
+            env.delete_local_ref(shader);
+            env.delete_local_ref(a);
+            self.linear.insert(key.clone(), global);
+        }
+        Ok(&self.linear[&key])
+    }
+    fn radial(
+        &mut self,
+        env: &mut Env,
+        x: f32,
+        y: f32,
+        r: f32,
+        colors: &[u32],
+    ) -> Result<&Global<Shader<'static>>> {
+        let key: RadialKey = ([x.to_bits(), y.to_bits(), r.to_bits()], colors.to_vec());
+        if !self.radial.contains_key(&key) {
+            if self.radial.len() >= MAX_RADIAL_SHADERS {
+                self.radial.clear();
+            }
+            let a = JIntArray::new(env, colors.len())?;
+            let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
+            a.set_region(env, 0, &data)?;
+            let shader = Radial::new(env, x, y, r, &a, JFloatArray::null(), &self.tile)?;
+            let shader = env.cast_local::<Shader>(shader)?;
+            let global = env.new_global_ref(&shader)?;
+            env.delete_local_ref(shader);
+            env.delete_local_ref(a);
+            self.radial.insert(key.clone(), global);
+        }
+        Ok(&self.radial[&key])
+    }
+    fn unit_radial(&mut self, env: &mut Env, colors: &[u32]) -> Result<&Global<Shader<'static>>> {
+        if !self.unit_radial.contains_key(colors) {
+            if self.unit_radial.len() >= MAX_RADIAL_SHADERS {
+                self.unit_radial.clear();
+            }
+            let a = JIntArray::new(env, colors.len())?;
+            let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
+            a.set_region(env, 0, &data)?;
+            let shader = Radial::new(env, 0., 0., 1., &a, JFloatArray::null(), &self.tile)?;
+            let shader = env.cast_local::<Shader>(shader)?;
+            let global = env.new_global_ref(&shader)?;
+            env.delete_local_ref(shader);
+            env.delete_local_ref(a);
+            self.unit_radial.insert(colors.to_vec(), global);
+        }
+        Ok(&self.unit_radial[colors])
+    }
+    fn bitmap_shader(&self, env: &mut Env, bitmap: &Bitmap) -> Result<Global<Shader<'static>>> {
+        let shader = BitmapShader::new(env, bitmap, &self.tile, &self.tile)?;
+        let shader = env.cast_local::<Shader>(shader)?;
+        let global = env.new_global_ref(&shader)?;
+        env.delete_local_ref(shader);
+        Ok(global)
+    }
+}
 
 pub struct Pens {
     normal: Global<Paint<'static>>,
@@ -17,13 +126,19 @@ pub struct Pens {
     path: Global<Path<'static>>,
     outline: Vec<Point>,
     dst: Global<BoxF<'static>>,
+    matrix: Global<Matrix<'static>>,
     dir: Global<Dir<'static>>,
-    tile: Global<Tile<'static>>,
-    faces: [Global<Typeface<'static>>; 3],
-    aligns: [Global<Align<'static>>; 3],
+    shaders: Shaders,
+    faces: Option<[Global<Typeface<'static>>; 3]>,
+    aligns: Option<[Global<Align<'static>>; 3]>,
     text_state: Option<(Weight, f32)>,
     alignment: Option<ui::Align>,
+    normal_color: Option<i32>,
+    line_color: Option<i32>,
+    line_width: Option<f32>,
+    text_color: Option<i32>,
     points: Option<(Vec<f32>, Global<JFloatArray<'static>>)>,
+    text_widths: HashMap<TextKey, f32>,
 }
 fn font(env: &mut Env, assets: &JObject, weight: i32) -> Result<Global<Typeface<'static>>> {
     let file = env.new_string("nunito.ttf")?;
@@ -55,39 +170,20 @@ fn font(env: &mut Env, assets: &JObject, weight: i32) -> Result<Global<Typeface<
 
 impl Pens {
     pub fn face(&self, weight: Weight) -> &JObject<'static> {
-        self.faces[weight as usize].as_ref()
+        self.faces.as_ref().expect("full Pens")[weight as usize].as_ref()
     }
 
-    pub fn new(env: &mut Env, context: &JObject) -> Result<Self> {
-        let assets = call!(
-            env,
-            context,
-            "getAssets",
-            "()Landroid/content/res/AssetManager;"
-        )?
-        .l()?;
-        let faces = [
-            font(env, &assets, 560)?,
-            font(env, &assets, 735)?,
-            font(env, &assets, 830)?,
-        ];
-        macro_rules! align {
-            ($v:literal) => {{
-                let value = constant!(
-                    env,
-                    "android/graphics/Paint$Align",
-                    $v,
-                    "Landroid/graphics/Paint$Align;"
-                )?
-                .l()?;
-                env.new_cast_global_ref::<Align>(&value)?
-            }};
-        }
-        let aligns = [align!("LEFT"), align!("CENTER"), align!("RIGHT")];
+    fn base(
+        env: &mut Env,
+        faces: Option<[Global<Typeface<'static>>; 3]>,
+        aligns: Option<[Global<Align<'static>>; 3]>,
+    ) -> Result<Self> {
         let normal = Paint::new(env, 1 | 2 | 4)?;
         let line = Paint::new(env, 1 | 4)?;
         let text = Paint::new(env, 1 | 128)?;
-        text.set_letter_spacing(env, -0.012)?;
+        if faces.is_some() {
+            text.set_letter_spacing(env, -0.012)?;
+        }
         let cap = constant!(
             env,
             "android/graphics/Paint$Cap",
@@ -128,6 +224,7 @@ impl Pens {
         .l()?;
         let path = Path::new(env)?;
         let dst = BoxF::new(env)?;
+        let matrix = Matrix::new(env)?;
         Ok(Self {
             normal: env.new_global_ref(normal)?,
             line: env.new_global_ref(line)?,
@@ -135,21 +232,88 @@ impl Pens {
             path: env.new_global_ref(path)?,
             outline: Vec::new(),
             dst: env.new_global_ref(dst)?,
+            matrix: env.new_global_ref(matrix)?,
             dir: env.new_cast_global_ref::<Dir>(&dir)?,
-            tile: env.new_cast_global_ref::<Tile>(&tile)?,
+            shaders: Shaders::new(env.new_cast_global_ref::<Tile>(&tile)?),
             faces,
             aligns,
             text_state: None,
             alignment: None,
+            normal_color: None,
+            line_color: None,
+            line_width: None,
+            text_color: None,
             points: None,
+            text_widths: HashMap::new(),
         })
     }
+
+    /// Lightweight pen set for offscreen RGB_565 backdrop rasterization without loading fonts.
+    pub fn backdrop(env: &mut Env) -> Result<Self> {
+        Self::base(env, None, None)
+    }
+
+    pub fn new(env: &mut Env, context: &JObject) -> Result<Self> {
+        let assets = call!(
+            env,
+            context,
+            "getAssets",
+            "()Landroid/content/res/AssetManager;"
+        )?
+        .l()?;
+        let faces = [
+            font(env, &assets, 560)?,
+            font(env, &assets, 735)?,
+            font(env, &assets, 830)?,
+        ];
+        macro_rules! align {
+            ($v:literal) => {{
+                let value = constant!(
+                    env,
+                    "android/graphics/Paint$Align",
+                    $v,
+                    "Landroid/graphics/Paint$Align;"
+                )?
+                .l()?;
+                env.new_cast_global_ref::<Align>(&value)?
+            }};
+        }
+        let aligns = [align!("LEFT"), align!("CENTER"), align!("RIGHT")];
+        Self::base(env, Some(faces), Some(aligns))
+    }
+
+    pub fn trim_caches(&mut self) {
+        self.shaders.clear();
+        self.text_widths.clear();
+    }
+
+    fn set_normal_color(&mut self, env: &mut Env, color: i32) -> Result<()> {
+        if self.normal_color != Some(color) {
+            self.normal.set_color(env, color)?;
+            self.normal_color = Some(color);
+        }
+        Ok(())
+    }
+
+    fn set_line_style(&mut self, env: &mut Env, color: i32, width: f32) -> Result<()> {
+        if self.line_color != Some(color) {
+            self.line.set_color(env, color)?;
+            self.line_color = Some(color);
+        }
+        if self.line_width != Some(width) {
+            self.line.set_stroke_width(env, width)?;
+            self.line_width = Some(width);
+        }
+        Ok(())
+    }
+
     fn style(&mut self, env: &mut Env, weight: Weight, size: f32) -> Result<()> {
         if self.text_state == Some((weight, size)) {
             return Ok(());
         }
         if self.text_state.is_none_or(|(face, _)| face != weight) {
-            let old = self.text.set_typeface(env, &self.faces[weight as usize])?;
+            let faces = self.faces.as_ref().expect("full Pens");
+            let old = self.text.set_typeface(env, &faces[weight as usize])?;
             env.delete_local_ref(old);
         }
         self.text.set_text_size(env, size)?;
@@ -186,69 +350,166 @@ impl Pens {
         }
         Ok(())
     }
+
     fn stroke(&mut self, env: &mut Env, canvas: &Canvas, s: Shape<'_>, ink: Ink<'_>) -> Result<()> {
+        // Fast path for centered radial glows: reuse a unit RadialGradient under a canvas transform.
+        if let (Shape::Circle(cx, cy, cr), Ink::Radial(x, y, r, colors)) = (s, ink)
+            && cx == x
+            && cy == y
+            && cr == r
+            && r > 0.
+        {
+            self.set_normal_color(env, -1)?;
+            let shader = self.shaders.unit_radial(env, colors)?;
+            let prior = self.normal.set_shader(env, shader)?;
+            env.delete_local_ref(prior);
+            canvas.save(env)?;
+            canvas.translate(env, x, y)?;
+            canvas.scale(env, r, r)?;
+            canvas.draw_circle(env, 0., 0., 1., &self.normal)?;
+            canvas.restore(env)?;
+            let cleared = self.normal.set_shader(env, Shader::null())?;
+            env.delete_local_ref(cleared);
+            return Ok(());
+        }
         if matches!(s, Shape::Path(_)) {
             self.shape(env, s)?;
         }
-        let p = match ink {
-            Ink::Stroke(color, w) => {
-                self.line.set_color(env, color as i32)?;
-                self.line.set_stroke_width(env, w)?;
-                &self.line
-            }
-            Ink::Solid(color) => {
-                self.normal.set_color(env, color as i32)?;
-                &self.normal
-            }
-            Ink::Radial(_, _, _, colors) | Ink::Linear(_, _, _, _, colors) => {
-                let a = JIntArray::new(env, colors.len())?;
-                let data: Vec<_> = colors.iter().map(|c| *c as i32).collect();
-                a.set_region(env, 0, &data)?;
-                let shader = match ink {
-                    Ink::Radial(x, y, r, _) => {
-                        let shader =
-                            Radial::new(env, x, y, r, &a, JFloatArray::null(), &self.tile)?;
-                        env.cast_local::<Shader>(shader)?
-                    }
-                    Ink::Linear(x, y, u, v, _) => {
-                        let shader =
-                            Linear::new(env, x, y, u, v, &a, JFloatArray::null(), &self.tile)?;
-                        env.cast_local::<Shader>(shader)?
-                    }
-                    _ => unreachable!(),
-                };
-                self.normal.set_color(env, -1)?;
-                let prior = self.normal.set_shader(env, &shader)?;
+        let has_shader = matches!(ink, Ink::Linear(..) | Ink::Radial(..));
+        match ink {
+            Ink::Stroke(color, w) => self.set_line_style(env, color as i32, w)?,
+            Ink::Solid(color) => self.set_normal_color(env, color as i32)?,
+            Ink::Radial(x, y, r, colors) => {
+                self.set_normal_color(env, -1)?;
+                let shader = self.shaders.radial(env, x, y, r, colors)?;
+                let prior = self.normal.set_shader(env, shader)?;
                 env.delete_local_ref(prior);
-                env.delete_local_ref(shader);
-                env.delete_local_ref(a);
-                &self.normal
             }
+            Ink::Linear(x, y, u, v, colors) => {
+                self.set_normal_color(env, -1)?;
+                let shader = self.shaders.linear(env, x, y, u, v, colors)?;
+                let prior = self.normal.set_shader(env, shader)?;
+                env.delete_local_ref(prior);
+            }
+        }
+        let p = if matches!(ink, Ink::Stroke(..)) {
+            &self.line
+        } else {
+            &self.normal
         };
-        match s {
+        let drawn = match s {
             Shape::Box(b, r) => {
                 if r > 0. {
-                    canvas.draw_round_rect(env, b.l, b.t, b.r, b.b, r, r, p)?;
+                    canvas.draw_round_rect(env, b.l, b.t, b.r, b.b, r, r, p)
                 } else {
-                    canvas.draw_rect(env, b.l, b.t, b.r, b.b, p)?;
+                    canvas.draw_rect(env, b.l, b.t, b.r, b.b, p)
                 }
             }
-            Shape::Circle(x, y, r) => canvas.draw_circle(env, x, y, r, p)?,
-            Shape::Line(x, y, u, v) => canvas.draw_line(env, x, y, u, v, p)?,
-            Shape::Path(_) => canvas.draw_path(env, &self.path, p)?,
+            Shape::Circle(x, y, r) => canvas.draw_circle(env, x, y, r, p),
+            Shape::Line(x, y, u, v) => canvas.draw_line(env, x, y, u, v, p),
+            Shape::Path(_) => canvas.draw_path(env, &self.path, p),
             Shape::Dots(points) => {
                 if self.points.as_ref().is_none_or(|(old, _)| old != points) {
                     let data = env.new_float_array(points.len())?;
                     data.set_region(env, 0, points)?;
                     self.points = Some((points.to_vec(), env.new_global_ref(data)?));
                 }
-                canvas.draw_points(env, &self.points.as_ref().unwrap().1, p)?;
+                canvas.draw_points(env, &self.points.as_ref().unwrap().1, p)
             }
-        }
-        if matches!(ink, Ink::Linear(..) | Ink::Radial(..)) {
-            let shader = self.normal.set_shader(env, Shader::null())?;
+        };
+        if has_shader && let Ok(shader) = self.normal.set_shader(env, Shader::null()) {
             env.delete_local_ref(shader);
         }
+        drawn
+    }
+
+    fn clipped_image(
+        &mut self,
+        env: &mut Env,
+        canvas: &Canvas,
+        texture: &mut Texture,
+        rect: ui::Rect,
+        shape: Shape<'_>,
+    ) -> Result<()> {
+        if texture.size.w <= 0. || texture.size.h <= 0. {
+            return Ok(());
+        }
+        if texture.shader.is_none() {
+            texture.shader = Some(self.shaders.bitmap_shader(env, &texture.bitmap)?);
+        }
+        let shader = texture.shader.as_ref().unwrap();
+        self.matrix
+            .set_scale(env, rect.w() / texture.size.w, rect.h() / texture.size.h)?;
+        self.matrix.post_translate(env, rect.l, rect.t)?;
+        shader.set_local_matrix(env, &self.matrix)?;
+        self.set_normal_color(env, -1)?;
+        let prior = self.normal.set_shader(env, shader)?;
+        env.delete_local_ref(prior);
+        let drawn = match shape {
+            Shape::Box(b, r) => {
+                if r > 0. {
+                    canvas.draw_round_rect(env, b.l, b.t, b.r, b.b, r, r, &self.normal)
+                } else {
+                    canvas.draw_rect(env, b.l, b.t, b.r, b.b, &self.normal)
+                }
+            }
+            Shape::Path(_) => self
+                .shape(env, shape)
+                .and_then(|()| canvas.draw_path(env, &self.path, &self.normal)),
+            _ => Ok(()),
+        };
+        if let Ok(cleared) = self.normal.set_shader(env, Shader::null()) {
+            env.delete_local_ref(cleared);
+        }
+        drawn
+    }
+
+    fn clip_shape(&mut self, env: &mut Env, canvas: &Canvas, shape: Shape<'_>) -> Result<()> {
+        self.shape(env, shape)?;
+        canvas.clip_path(env, &self.path)?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_text(
+        &mut self,
+        env: &mut Env,
+        canvas: &Canvas,
+        s: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: u32,
+        weight: Weight,
+        align: ui::Align,
+    ) -> Result<()> {
+        self.style(env, weight, size)?;
+        if self.alignment != Some(align) {
+            let aligns = self.aligns.as_ref().expect("full Pens");
+            self.text.set_text_align(env, &aligns[align as usize])?;
+            self.alignment = Some(align);
+        }
+        if self.text_color != Some(color as i32) {
+            self.text.set_color(env, color as i32)?;
+            self.text_color = Some(color as i32);
+        }
+        let text = env.new_string(s)?;
+        canvas.draw_text(env, &text, x, y, &self.text)?;
+        env.delete_local_ref(text);
+        Ok(())
+    }
+
+    fn draw_bitmap(
+        &mut self,
+        env: &mut Env,
+        canvas: &Canvas,
+        bitmap: &Bitmap,
+        rect: ui::Rect,
+        tint: u32,
+    ) -> Result<()> {
+        self.dst.set(env, rect.l, rect.t, rect.r, rect.b)?;
+        self.set_normal_color(env, tint as i32)?;
+        canvas.draw_bitmap(env, bitmap, BoxI::null(), &self.dst, &self.normal)?;
         Ok(())
     }
 }
@@ -259,48 +520,56 @@ pub struct Frame<'a, 'local> {
     pub pens: &'a mut Pens,
     pub images: &'a mut Cache,
     pub failed: bool,
+    pub used_images: Option<&'a mut Vec<Image>>,
+    pub missed_image: bool,
 }
 impl Frame<'_, '_> {
+    fn record_image(&mut self, image: &Image) {
+        if let Some(used) = &mut self.used_images
+            && !used.contains(image)
+        {
+            used.push(image.clone());
+        }
+    }
     fn op(&mut self, op: Op<'_>) -> Result<()> {
         let Some(c) = self.canvas else {
             return Ok(());
         };
-        let (p, env) = (&mut self.pens, &mut *self.env);
         match op {
             Op::Save => {
-                c.save(env)?;
+                c.save(self.env)?;
             }
             Op::Layer(b, a) => {
-                c.save_layer_alpha(env, b.l, b.t, b.r, b.b, a as i32)?;
+                c.save_layer_alpha(self.env, b.l, b.t, b.r, b.b, a as i32)?;
             }
-            Op::Restore => c.restore(env)?,
-            Op::Translate(x, y) => c.translate(env, x, y)?,
-            Op::Scale(x, y) => c.scale(env, x, y)?,
-            Op::Rotate(a) => c.rotate(env, a)?,
+            Op::Restore => c.restore(self.env)?,
+            Op::Translate(x, y) => c.translate(self.env, x, y)?,
+            Op::Scale(x, y) => c.scale(self.env, x, y)?,
+            Op::Rotate(a) => c.rotate(self.env, a)?,
             Op::Clip(Shape::Box(b, r)) if r <= 0. => {
-                c.clip_rect(env, b.l, b.t, b.r, b.b)?;
+                c.clip_rect(self.env, b.l, b.t, b.r, b.b)?;
             }
-            Op::Clip(s) => {
-                p.shape(env, s)?;
-                c.clip_path(env, &p.path)?;
-            }
-            Op::Draw(shape, ink) => p.stroke(env, c, shape, ink)?,
+            Op::Clip(s) => self.pens.clip_shape(self.env, c, s)?,
+            Op::Draw(shape, ink) => self.pens.stroke(self.env, c, shape, ink)?,
             Op::Text(s, x, y, size, color, weight, align) => {
-                p.style(env, weight, size)?;
-                if p.alignment != Some(align) {
-                    p.text.set_text_align(env, &p.aligns[align as usize])?;
-                    p.alignment = Some(align);
-                }
-                p.text.set_color(env, color as i32)?;
-                let text = env.new_string(s)?;
-                c.draw_text(env, &text, x, y, &p.text)?;
-                env.delete_local_ref(text);
+                self.pens
+                    .draw_text(self.env, c, s, x, y, size, color, weight, align)?;
             }
             Op::Image(image, rect, tint) => {
+                self.record_image(image);
                 if let Some(texture) = self.images.get(image) {
-                    p.dst.set(env, rect.l, rect.t, rect.r, rect.b)?;
-                    p.normal.set_color(env, tint as i32)?;
-                    c.draw_bitmap(env, &texture.bitmap, BoxI::null(), &p.dst, &p.normal)?;
+                    self.pens
+                        .draw_bitmap(self.env, c, &texture.bitmap, rect, tint)?;
+                } else {
+                    self.missed_image = true;
+                }
+            }
+            Op::ClippedImage(image, rect, shape) => {
+                self.record_image(image);
+                if let Some(texture) = self.images.get_mut(image) {
+                    self.pens.clipped_image(self.env, c, texture, rect, shape)?;
+                } else {
+                    self.missed_image = true;
                 }
             }
         }
@@ -309,10 +578,18 @@ impl Frame<'_, '_> {
 }
 impl Pens {
     fn measure_text(&mut self, env: &mut Env, s: &str, size: f32, weight: Weight) -> Result<f32> {
+        let key = (weight, size.to_bits(), s.to_owned());
+        if let Some(&w) = self.text_widths.get(&key) {
+            return Ok(w);
+        }
         self.style(env, weight, size)?;
         let text = env.new_string(s)?;
         let w = self.text.measure_text(env, &text)?;
         env.delete_local_ref(text);
+        if self.text_widths.len() >= MAX_TEXT_WIDTHS {
+            self.text_widths.clear();
+        }
+        self.text_widths.insert(key, w);
         Ok(w)
     }
 }
@@ -341,11 +618,15 @@ impl Painter for Frame<'_, '_> {
         self.images.failed(image)
     }
     fn request(&mut self, image: &Image) -> Option<Size> {
-        let texture = if self.canvas.is_some() {
-            self.images.get(image)
+        if self.canvas.is_some() {
+            self.record_image(image);
+            let size = self.images.get(image).map(|t| t.size);
+            if size.is_none() && !self.images.failed(image) {
+                self.missed_image = true;
+            }
+            size
         } else {
-            self.images.peek(image)
-        };
-        texture.map(|t| t.size)
+            self.images.peek(image).map(|t| t.size)
+        }
     }
 }
