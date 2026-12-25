@@ -44,7 +44,7 @@ While you play on the upper screen, the [companion](docs/guide.md#in-game-compan
   <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country continues on the Thor’s upper screen with the companion’s app drawer open below."></a>
 </p>
 
-Press **Home** to suspend a game. Select the tile with a green light along its bottom edge and press **A** to resume (**B** if swapped), or open [**Start → Now playing**](docs/guide.md#now-playing-and-quick-kill) to see your running games and apps.
+Press **Home** to suspend a game. Select a tile with a small green light at the bottom and press **A** to resume (**B** if swapped), or open [**Start → Now playing**](docs/guide.md#now-playing-and-quick-kill) to see your running games and apps.
 
 <p align="center">
   <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="The Thor’s SNES folder with Donkey Kong Country suspended and a prompt to press A to resume."></a>

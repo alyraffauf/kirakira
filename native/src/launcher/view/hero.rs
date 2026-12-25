@@ -19,7 +19,7 @@ fn metadata(d: &mut Draw, item: &Entry, baseline: f32) {
     d.fit(title, x, baseline, size, width, text, Align::Center);
 }
 
-struct Stage {
+pub(super) struct Stage {
     area: Rect,
     w: f32,
     h: f32,
@@ -379,6 +379,19 @@ impl Stage {
                 },
             );
         }
+    }
+    pub(super) fn shade_header(d: &mut Draw) {
+        let h = d.panel.header_height();
+        d.path(
+            &Self::new(d.panel).mask,
+            Ink::Linear(
+                0.,
+                h * 0.45,
+                0.,
+                h * 2.,
+                &[0xb0090510, 0x50090510, 0x00090510],
+            ),
+        );
     }
 }
 

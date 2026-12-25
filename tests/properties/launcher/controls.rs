@@ -11,7 +11,7 @@ use crate::{
     ui::{Density, Tree},
 };
 
-// Use the rendered centers, including the actual clock and session title widths.
+// Use the rendered centers, including the actual clock width.
 fn nearest(row: &[(Hit, f32)], x: f32) -> Hit {
     row.iter()
         .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
@@ -106,12 +106,19 @@ fn edge(h: &mut Home, toward: Key) {
     assert_eq!(focused(&tree(h, grid)), first);
     h.key(toward, false);
     if h.dual && top != h.swapped() {
-        let arrival = nearest(&status_row, row[0].1 / h.panel().w);
+        let arrival = if h.running.suspended.is_empty() {
+            nearest(&status_row, row[0].1 / h.panel().w)
+        } else {
+            Hit::Status(status::PLAYING)
+        };
         let start = status_row.iter().position(|p| p.0 == arrival).unwrap();
         status_row.rotate_left(start);
         assert!(tree(h, grid).active().is_none());
         for (action, _) in status_row {
             assert_eq!(focused(&tree(h, other)), action);
+            if action == Hit::Status(status::PLAYING) {
+                assert_eq!(h.key(Key::Confirm, false), Some(Route::Playing));
+            }
             if action == Hit::Status(status::QUICK) {
                 assert_eq!(h.key(Key::Confirm, false), Some(Route::Quick));
                 let mut sheets = Sheets::default();

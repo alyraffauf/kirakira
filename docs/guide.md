@@ -10,11 +10,15 @@ With KiraKira set as Home, swipe up and hold on the upper screen to open Android
 
 ## Status and Start menu
 
-On the grid’s top row of controls, release **Up** and press it again to reach the artwork screen. If you swapped displays, press **Down** from the tray instead. Holding a direction stops at the edge. Move **Left / Right** between **Home**, **Now playing** when visible, **Quick controls** and **Settings**. Confirm to open a control. Press toward the grid to return to the toolbar or tray, or cancel to go straight to the selected tile.
+On the grid’s top row of controls, release **Up** and press it again to reach the artwork screen. If you swapped displays, press **Down** from the tray instead. Holding a direction stops at the edge.
+
+If you have a suspended game or app, focus lands on its title beside the green dot. The prompt reads **View sessions**. Press Confirm to open **Now playing**.
+
+Move **Left / Right** between **Home**, the suspended title when available, **Quick controls** and **Settings**. Press toward the grid to return to the toolbar or tray, or cancel to go straight to the selected tile.
 
 Press **Start**, tap **Menu** on Home or swipe up on the grid. **Now playing** is selected when a session is available. Otherwise **Quick controls** is selected. Closing either panel returns to the menu. Choose **Browse** for All games, Apps, Favorites, Recently played and Search.
 
-On two displays, tap the house in the upper left of the artwork to return to Home. The gear in the upper right opens the Settings folder. Between them, tap the network, clock or battery to open **Quick controls**.
+On two displays, tap the house in the upper left of the artwork to return to Home. The most recently suspended game or app appears beside the house with a green light, even inside a folder. Select its title to open **Now playing** and see all sessions. The gear in the upper right opens the Settings folder. Between them, tap the network, clock or battery to open **Quick controls**.
 
 The Wi-Fi arcs show signal strength. **Quick controls** shows the date, battery percentage and Wi-Fi band (such as **5 GHz**) when available. **Sign in** means the network requires a login. **Limited** means Android hasn’t confirmed internet access. **Offline** means there’s no active network.
 
@@ -84,7 +88,7 @@ In **Auto** mode, DS and 3DS games and known dual-screen apps such as PXPlay kee
   <img src="screenshots/thor-now-playing.webp" width="48%" alt="Now playing on the AYN Thor with Dolphin and a suspended game in RetroArch.">
 </p>
 
-Press **Home** to suspend a game. A green light along the bottom edge of a tile marks a suspended game or app, both in the grid and in the dock. Press **Start** or tap the menu icon and choose **Now playing** to see all your sessions.
+Press **Home** to suspend a game. A small green light at the bottom of a tile marks a suspended game or app in the grid and tray. Press **Start** or tap the menu icon and choose **Now playing** to see all your sessions.
 
 - Highlight a suspended tile. Press **A** to continue the existing task, or **B** if you enabled **Settings → System → Swap A / B buttons**.
 - Press **X** on a game tile to see Details. **Play** or **Resume** starts focused. Use **Options** for achievements, emulator selection or closing a suspended game.
