@@ -189,6 +189,7 @@ bind_java_type! {
         fn get_top() -> jint,
         fn layout(l: jint, t: jint, r: jint, b: jint),
         fn get_drawing_time() -> jlong,
+        fn invalidate(),
         fn post_invalidate_on_animation(),
         fn post_invalidate_delayed(delay: jlong),
     }

@@ -23,7 +23,7 @@ pub struct Surface {
     // query and its virtual children. Publish them when both use the same bounds.
     pub entering: bool,
     pub view: Global<JObject<'static>>,
-    overlay: Option<Global<JObject<'static>>>,
+    overlay: Option<Global<View<'static>>>,
     overlay_bounds: Option<[i32; 4]>,
     accessibility: Option<Global<AccessibilityManager<'static>>>,
     pub tree: Tree,
@@ -114,8 +114,10 @@ impl Surface {
             call!(env, &v, "setImportantForAccessibility", "(I)V", Int(2))?;
             call!(env, &v, "setFocusable", "(Z)V", Bool(false))?;
             call!(env, &v, "setClickable", "(Z)V", Bool(false))?;
-            call!(env, &v, "setVisibility", "(I)V", Int(4))?;
-            env.new_global_ref(v)
+            // Keep this sibling in the parent's display list. Making it visible
+            // during Board.onDraw leaves a frame without the tile and caption.
+            // With no overlay_bounds its draw callback records nothing.
+            env.new_cast_global_ref::<View>(&v)
         });
         let sdk = constant!(env, "android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
         let accessibility = maybe(env, |env| {
@@ -203,13 +205,11 @@ impl Surface {
         self.overlay_bounds.map(|b| (b[0], b[1]))
     }
     pub fn ensure_overlay_layout(&self, env: &mut Env) -> Result<()> {
-        let (Some(overlay), Some([l, t, r, b])) = (&self.overlay, self.overlay_bounds) else {
+        let (Some(view), Some([l, t, r, b])) = (&self.overlay, self.overlay_bounds) else {
             return Ok(());
         };
         let w = (r - l).max(1);
         let h = (b - t).max(1);
-        let local = env.new_local_ref(&**overlay)?;
-        let view = env.cast_local::<View>(local)?;
         if view.get_left(env)? != l
             || view.get_top(env)? != t
             || view.get_width(env)? != w
@@ -223,40 +223,24 @@ impl Surface {
         let Some(overlay) = &self.overlay else {
             return Ok(());
         };
-        let [l, t, r, b] = bounds;
-        let w = (r - l).max(1);
-        let h = (b - t).max(1);
-        let local = env.new_local_ref(&**overlay)?;
-        let view = env.cast_local::<View>(local)?;
-        if self.overlay_bounds.is_none() {
-            call!(env, &**overlay, "setVisibility", "(I)V", Int(0))?;
-        }
-        if self.overlay_bounds != Some(bounds)
-            || view.get_left(env)? != l
-            || view.get_top(env)? != t
-            || view.get_width(env)? != w
-            || view.get_height(env)? != h
-        {
-            view.layout(env, l, t, l + w, t + h)?;
-            self.overlay_bounds = Some(bounds);
-        }
-        view.post_invalidate_on_animation(env)?;
+        self.overlay_bounds = Some(bounds);
+        self.ensure_overlay_layout(env)?;
+        // Record the selection in the same traversal that stops drawing it inline.
+        overlay.invalidate(env)?;
         Ok(())
     }
     pub fn invalidate_overlay(&self, env: &mut Env) -> Result<()> {
-        let Some(overlay) = &self.overlay else {
+        let (Some(overlay), Some(_)) = (&self.overlay, self.overlay_bounds) else {
             return Ok(());
         };
-        let local = env.new_local_ref(&**overlay)?;
-        let view = env.cast_local::<View>(local)?;
-        view.post_invalidate_on_animation(env)?;
+        overlay.post_invalidate_on_animation(env)?;
         Ok(())
     }
     pub fn hide_overlay(&mut self, env: &mut Env) {
         if self.overlay_bounds.take().is_some()
             && let Some(overlay) = &self.overlay
         {
-            let _ = call!(env, &**overlay, "setVisibility", "(I)V", Int(4));
+            let _ = overlay.invalidate(env);
             clear(env);
         }
     }
