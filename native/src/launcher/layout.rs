@@ -285,10 +285,13 @@ impl Layout {
     pub fn library(panel: Panel, b: &Browser, density: Density) -> Self {
         let len = b.items_count();
         let mut layout = Self::collection(panel, density, b.home(), b.has_art);
-        if !b.moving() && len > 0 {
+        if len > 0 {
             layout.place_rows();
-            let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
-            layout.raised[..row].fill(1.);
+            // Moving has no caption, so no row needs to make room for one.
+            if !b.moving() {
+                let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
+                layout.raised[..row].fill(1.);
+            }
         }
         layout
     }
@@ -557,14 +560,15 @@ mod tests {
             for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
                 b.tab = tab.to_owned();
                 for density in Density::ALL {
-                    let first = |b: &mut Browser, count| {
-                        b.items = vec![String::new(); count];
-                        Layout::library(panel, b, density).tile(0)
-                    };
-                    let single = first(&mut b, 1);
+                    b.items = vec![String::new()];
+                    let single = Layout::library(panel, &b, density).tile(0);
                     assert!(single.x() < panel.w * 0.5);
                     for count in [2, 7, 100] {
-                        assert_eq!(first(&mut b, count), single, "{tab} {density:?} {count}");
+                        b.items = vec![String::new(); count];
+                        let layout = Layout::library(panel, &b, density);
+                        for first in (0..count).step_by(layout.capacity()) {
+                            assert_eq!(layout.tile(first), single, "{tab} {density:?} {count}");
+                        }
                     }
                 }
             }

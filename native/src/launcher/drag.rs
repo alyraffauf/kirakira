@@ -85,7 +85,7 @@ impl Home {
             self.focus.drag = None;
             return None;
         }
-        // Entering Move changes row spacing under a stationary finger.
+        // Entering Move closes the caption gap under a stationary finger.
         if self.focus.drag.as_ref()?.stationary(x, y) {
             self.focus.drag.as_mut()?.edge = None;
             return None;
@@ -221,6 +221,7 @@ mod tests {
             assert_eq!(h.b.items, before);
             assert!(!h.b.moving());
             assert!(h.begin_drag(0, x, y));
+            assert_eq!([point(&h, 0), point(&h, 1)], [(x, y), (u, v)]);
             h.drag_to(u, v);
             assert_eq!(h.b.cursor, 1);
             h.cancel_drag();
