@@ -833,7 +833,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_sideways_from_a_folder_to_a_game_does_not_recenter_home() {
+    fn moving_sideways_from_a_folder_to_a_game_keeps_home_tiles_in_place() {
         let mut h = home(false);
         h.install(example(1, 1, 0), Default::default());
         let game = h.b.games().next().unwrap().key.clone();
