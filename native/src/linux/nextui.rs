@@ -194,17 +194,18 @@ impl Card {
                 Command::parse(&format!("{tag}.pak"), players::INJECT),
             );
             let platform = Arc::new(platform);
+            let mut maps = HashMap::new();
             for (n, (folder, dir, roms)) in found.iter().enumerate() {
-                let names = names(dir);
                 for rom in roms {
                     let relative = rom
                         .strip_prefix(dir)
                         .unwrap_or(rom)
                         .to_string_lossy()
                         .into_owned();
+                    let (name, cover) = describe(rom, dir, &mut maps);
                     let mut fields = Fields::new();
-                    if let Some(name) = names.get(&relative) {
-                        fields.insert("name".into(), name.clone());
+                    if let Some(name) = name {
+                        fields.insert("name".into(), name);
                     }
                     // The first folder keeps plain keys; later ones are kept apart.
                     let key = if n == 0 {
@@ -213,7 +214,7 @@ impl Card {
                         format!("{folder}/{relative}")
                     };
                     let mut entry = Entry::game(platform.clone(), rom.clone(), &key, fields);
-                    entry.art.cover = Picture::file(art(rom));
+                    entry.art.cover = Picture::file(cover);
                     scan.games.push(entry);
                 }
             }
@@ -223,7 +224,60 @@ impl Card {
         Library { scan, emulators }
     }
 }
-/// NextUI's optional `map.txt` renames files: `file<TAB>Display name`.
+/// Where minarch looks for the save state slot to resume.
+const RESUME_SLOT: &str = "/tmp/resume_slot.txt";
+/// Get a game ready the way NextUI does: a playlist starts at its first
+/// disc, and minarch resumes from the hidden slot it saves on exit.
+pub fn prepare(rom: &Path) -> PathBuf {
+    let _ = std::fs::write(RESUME_SLOT, "8");
+    first_disc(rom)
+}
+fn first_disc(rom: &Path) -> PathBuf {
+    if !files::extension(rom).eq_ignore_ascii_case("m3u") {
+        return rom.to_owned();
+    }
+    std::fs::read_to_string(rom)
+        .ok()
+        .and_then(|text| {
+            let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+            Some(rom.with_file_name(line))
+        })
+        .filter(|disc| disc.is_file())
+        .unwrap_or_else(|| rom.to_owned())
+}
+/// A game's display name and box art. NextUI shows a folder holding a
+/// playlist or cue sheet of its own name as that one game, so such a game
+/// uses the folder's name and art in the folder above.
+fn describe(
+    rom: &Path,
+    top: &Path,
+    maps: &mut HashMap<PathBuf, HashMap<String, String>>,
+) -> (Option<String>, Option<PathBuf>) {
+    let mut lookup = |dir: &Path, file: &str| {
+        maps.entry(dir.to_owned())
+            .or_insert_with(|| names(dir))
+            .get(file)
+            .cloned()
+    };
+    let Some(dir) = rom.parent() else {
+        return (None, None);
+    };
+    let stem = files::stem(rom);
+    let folder = files::name(dir);
+    let (mut name, mut cover) = (None, None);
+    if let Some(above) = dir.parent()
+        && dir != top
+        && stem == folder
+    {
+        (name, cover) = (lookup(above, folder), art(above, folder));
+    }
+    (
+        name.or_else(|| lookup(dir, files::name(rom))),
+        cover.or_else(|| art(dir, stem)),
+    )
+}
+/// NextUI's optional `map.txt` renames a directory's files:
+/// `file<TAB>Display name`.
 fn names(dir: &Path) -> HashMap<String, String> {
     let Ok(text) = std::fs::read_to_string(dir.join("map.txt")) else {
         return HashMap::new();
@@ -234,9 +288,8 @@ fn names(dir: &Path) -> HashMap<String, String> {
         .filter(|(file, name)| !file.is_empty() && !name.is_empty())
         .collect()
 }
-fn art(rom: &Path) -> Option<PathBuf> {
-    let stem = files::stem(rom);
-    let path = rom.parent()?.join(".media").join(format!("{stem}.png"));
+fn art(dir: &Path, stem: &str) -> Option<PathBuf> {
+    let path = dir.join(".media").join(format!("{stem}.png"));
     path.is_file().then_some(path)
 }
 /// Playlists stand in for their discs and cue sheets for their tracks.
@@ -320,6 +373,8 @@ mod tests {
         );
         write("Roms/PlayStation (PS)/Other.bin");
         write("Roms/PlayStation (PS)/Stray.bin");
+        write("Roms/PlayStation (PS)/.media/Game.png");
+        text("Roms/PlayStation (PS)/map.txt", "Game\tGame Deluxe\n");
         write("Roms/Game Gear (GG)/Sonic.gg");
         let card = Card {
             root: root.into(),
@@ -342,6 +397,20 @@ mod tests {
             ],
         );
         assert_eq!(lib.scan.games[0].title, "Tetris DX");
+        let game = &lib.scan.games[4];
+        assert_eq!(
+            game.title, "Game Deluxe",
+            "a folder game uses the folder's name"
+        );
+        assert!(game.art.cover.exists());
+        assert_eq!(
+            first_disc(game.rom().unwrap()),
+            root.join("Roms/PlayStation (PS)/Game/Game (Disc 1).cue")
+        );
+        assert_eq!(
+            first_disc(lib.scan.games[2].rom().unwrap()),
+            lib.scan.games[2].rom().unwrap()
+        );
         assert!(lib.scan.games[0].art.cover.exists());
         assert!(lib.emulators["psx"].ends_with("Emus/tg5040/PS.pak/launch.sh"));
         assert_eq!(lib.scan.systems[0].portrait.as_deref(), Some("gb"));

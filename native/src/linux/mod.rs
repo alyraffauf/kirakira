@@ -107,8 +107,12 @@ impl Wake {
         // SAFETY: pipe fills both descriptors on success.
         anyhow::ensure!(unsafe { libc::pipe(fds.as_mut_ptr()) } == 0, "No wake pipe");
         for fd in fds {
-            // SAFETY: Neither end may block the event loop or a worker.
-            unsafe { libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK) };
+            // SAFETY: Both are fds pipe just opened. Neither end may block
+            // the event loop or a worker, and emulators must not inherit them.
+            unsafe {
+                libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK);
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
         }
         Ok(Self {
             read: fds[0],
@@ -474,11 +478,14 @@ impl App {
             .begin(&mut self.h.prefs, &entry, started, wall(), 0);
         self.save_prefs();
         self.input.close();
+        // The emulator needs the memory more than our textures do.
+        self.images.clear();
+        let rom = nextui::prepare(rom);
         // NextUI ignores a pak's exit status, and so do we. Only a pak
         // that never ran is left out of the history.
         let status = std::process::Command::new("/bin/sh")
             .arg(&launch)
-            .arg(rom)
+            .arg(&rom)
             .status();
         self.input.reopen();
         self.pad.reset();
@@ -498,7 +505,6 @@ impl App {
             e.refresh_stats(&self.h.prefs);
             self.h.b.rebuild();
         }
-        self.images.forget_files();
         self.refresh_status();
         self.focus = None;
         self.dirty = true;

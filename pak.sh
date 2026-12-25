@@ -21,9 +21,11 @@ out=build/nextui
 pak="$out/Tools/tg5040/KiraKira.pak"
 rm -rf "$out" build/KiraKira-nextui.zip
 mkdir -p "$pak/assets" "$pak/licenses"
-cp "native/target/$target/release/kirakira" nextui/launch.sh "$pak/"
+cp "${CARGO_TARGET_DIR:-native/target}/$target/release/kirakira" nextui/launch.sh "$pak/"
 cp -R assets/glyphs assets/systems assets/nunito.ttf "$pak/assets/"
 cp LICENSE.md assets/*.txt "$pak/licenses/"
 cp nextui/Rust-notices.txt "$pak/licenses/Rust-notices-NextUI.txt"
+# Rust links its bundled musl 1.2.5 libc into the binary.
+cp nextui/musl-COPYRIGHT.txt "$pak/licenses/"
 (cd "$out" && zip -qr ../KiraKira-nextui.zip Tools)
 echo "Built build/KiraKira-nextui.zip"

@@ -18,6 +18,9 @@ use std::{
 use tiny_skia::{IntSize, Pixmap};
 
 const BUDGET: usize = 96 << 20;
+/// The most one decode may allocate, so two workers stay well inside the
+/// handheld's memory.
+const DECODE_LIMIT: u64 = 64 << 20;
 
 #[derive(Clone)]
 pub struct Sources {
@@ -29,6 +32,9 @@ type Done = (Image, Option<Texture>);
 pub struct Images {
     ready: HashMap<Image, (Rc<Texture>, u64)>,
     scaled: HashMap<(Image, u32, u32), (Rc<Texture>, u64)>,
+    /// Sizes asked for without a copy, by frame. Only a size that holds for
+    /// two frames is worth resampling; animated sizes draw unscaled.
+    asked: HashMap<(Image, u32, u32), u64>,
     pending: HashSet<Image>,
     failed: HashSet<Image>,
     jobs: Sender<Image>,
@@ -64,6 +70,7 @@ impl Images {
         Self {
             ready: HashMap::new(),
             scaled: HashMap::new(),
+            asked: HashMap::new(),
             pending: HashSet::new(),
             failed: HashSet::new(),
             jobs,
@@ -76,7 +83,10 @@ impl Images {
     pub fn collect(&mut self) -> bool {
         let mut any = false;
         while let Ok((image, texture)) = self.done.try_recv() {
-            self.pending.remove(&image);
+            // A decode started before `clear` may describe old files.
+            if !self.pending.remove(&image) {
+                continue;
+            }
             any = true;
             match texture {
                 Some(t) => {
@@ -95,6 +105,7 @@ impl Images {
         // Resampled copies only help while a size stays on screen.
         let frame = self.frame;
         self.scaled.retain(|_, (_, used)| *used + 2 >= frame);
+        self.asked.retain(|_, asked| *asked >= frame);
         if self.bytes > BUDGET {
             let mut by_age: Vec<_> = self
                 .ready
@@ -113,20 +124,15 @@ impl Images {
         }
         self.frame += 1;
     }
-    /// Artwork files can change while another program runs.
-    pub fn forget_files(&mut self) {
-        self.ready.retain(|k, _| {
-            matches!(
-                k,
-                Image::Glyph(_)
-                    | Image::Portrait(_)
-                    | Image::Surface { .. }
-                    | Image::Backdrop { .. }
-            )
-        });
-        self.bytes = self.ready.values().map(|(t, _)| t.bytes()).sum();
+    /// Free every texture while another program runs. Artwork files can
+    /// also change meanwhile, so everything decodes again afterwards.
+    pub fn clear(&mut self) {
+        self.ready.clear();
         self.scaled.clear();
+        self.asked.clear();
+        self.pending.clear();
         self.failed.clear();
+        self.bytes = 0;
     }
 }
 impl Textures for Images {
@@ -150,7 +156,12 @@ impl Textures for Images {
             *used = self.frame;
             return Some(t.clone());
         }
-        let resized = Rc::new(self.get(image)?.resized(w, h)?);
+        let source = self.get(image)?;
+        if self.asked.insert(key.clone(), self.frame) != Some(self.frame.wrapping_sub(1)) {
+            return None;
+        }
+        self.asked.remove(&key);
+        let resized = Rc::new(source.resized(w, h)?);
         self.scaled.insert(key, (resized.clone(), self.frame));
         Some(resized)
     }
@@ -186,12 +197,14 @@ fn to_argb(img: &image::RgbaImage) -> Vec<i32> {
         .collect()
 }
 fn decode(path: &Path) -> Option<image::DynamicImage> {
-    image::ImageReader::open(path)
+    let mut reader = image::ImageReader::open(path)
         .ok()?
         .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(DECODE_LIMIT);
+    reader.limits(limits);
+    reader.decode().ok()
 }
 /// Fit within `max` on the longest side. Never upscale.
 fn bounded(path: &Path, max: u32, focus: bool) -> Option<Texture> {

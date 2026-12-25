@@ -1,5 +1,6 @@
 //! Present finished frames on a Linux framebuffer. Any other path receives
 //! a PNG of each frame, which host checks and screenshots read.
+use crate::library::files;
 use anyhow::{Context, Result, bail};
 use std::{
     fs::{File, OpenOptions},
@@ -154,22 +155,18 @@ pub enum Display {
     Png { path: PathBuf, size: (u32, u32) },
 }
 impl Display {
-    /// A character device is a framebuffer. Anything else is a PNG target
-    /// of the requested size.
+    /// A `.png` path is a screenshot target of the requested size. Anything
+    /// else must be a framebuffer, so a missing device fails instead of
+    /// leaving the screen blank.
     pub fn open(path: &Path, size: (u32, u32)) -> Result<Self> {
-        use std::os::unix::fs::FileTypeExt;
-        let device = path
-            .metadata()
-            .is_ok_and(|m| m.file_type().is_char_device());
-        if device {
-            let fb =
-                Framebuffer::open(path).with_context(|| format!("Opening {}", path.display()))?;
-            return Ok(Self::Framebuffer(Box::new(fb)));
+        if files::extension(path).eq_ignore_ascii_case("png") {
+            return Ok(Self::Png {
+                path: path.to_owned(),
+                size,
+            });
         }
-        Ok(Self::Png {
-            path: path.to_owned(),
-            size,
-        })
+        let fb = Framebuffer::open(path).with_context(|| format!("Opening {}", path.display()))?;
+        Ok(Self::Framebuffer(Box::new(fb)))
     }
     pub fn size(&self) -> (u32, u32) {
         match self {

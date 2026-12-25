@@ -2,8 +2,10 @@ KiraKira for NextUI
 
 Additional Rust dependencies
 
-The NextUI pak also includes every dependency listed in Rust-notices.txt.
-Source packages and versions are pinned in native/Cargo.lock.
+The NextUI pak shares the non-Android dependencies listed in
+Rust-notices.txt and adds the ones below. It also links musl, whose notice is
+in musl-COPYRIGHT.txt. Source packages and versions are pinned in
+native/Cargo.lock.
 
 Apache License, Version 2.0, as reproduced in Rust-notices.txt
 

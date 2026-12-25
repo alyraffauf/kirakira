@@ -46,7 +46,9 @@ fn battery(sys: &Path) -> Option<(i32, bool)> {
         if read(&dir.join("type")).as_deref() != Some("Battery") {
             continue;
         }
-        let level = read(&dir.join("capacity"))?.parse::<i32>().ok()?;
+        let Some(level) = read(&dir.join("capacity")).and_then(|c| c.parse::<i32>().ok()) else {
+            continue;
+        };
         let charging = read(&dir.join("status")).is_some_and(|s| s == "Charging" || s == "Full");
         return Some((level.clamp(0, 100), charging));
     }

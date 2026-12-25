@@ -60,14 +60,15 @@ pub trait Textures {
     fn size(&mut self, image: &Image) -> Option<Size>;
     fn get(&mut self, image: &Image) -> Option<Rc<Texture>>;
     /// The texture resampled to exactly `w` by `h` device pixels.
-    fn scaled(&mut self, _image: &Image, _w: u32, _h: u32) -> Option<Rc<Texture>> {
-        None
-    }
+    fn scaled(&mut self, image: &Image, w: u32, h: u32) -> Option<Rc<Texture>>;
     fn failed(&self, image: &Image) -> bool;
 }
 /// Offscreen layers such as backdrops draw no artwork or text.
 pub struct NoTextures;
 impl Textures for NoTextures {
+    fn scaled(&mut self, _: &Image, _: u32, _: u32) -> Option<Rc<Texture>> {
+        None
+    }
     fn size(&mut self, _: &Image) -> Option<Size> {
         None
     }
@@ -245,11 +246,10 @@ impl<'a> Canvas<'a> {
         target.draw_pixmap(0, 0, pixmap.as_ref(), &paint, transform, clip.as_deref());
     }
     fn draw_shape(&mut self, shape: Shape<'_>, ink: Ink<'_>) {
-        let mut paint = Paint {
+        let paint = Paint {
             shader: shader(ink),
             ..Paint::default()
         };
-        paint.anti_alias = true;
         let line = match ink {
             Ink::Stroke(_, w) => Some(stroke(w)),
             _ => None,
@@ -337,7 +337,6 @@ impl<'a> Canvas<'a> {
         let scale = glyphs.scale(size, weight);
         let mut paint = Paint::default();
         paint.set_color(color(c));
-        paint.anti_alias = true;
         let base = self.state.transform;
         for p in placed {
             if let Some(path) = glyphs.outline(weight, p.glyph) {
@@ -467,13 +466,15 @@ impl Painter for Canvas<'_> {
                 self.saved.push(self.state.clone());
                 self.state.layer = false;
             }
-            Op::Layer(_, alpha) => {
+            Op::Layer(bounds, alpha) => {
                 self.saved.push(self.state.clone());
                 let (w, h) = self.size();
                 if let Some(layer) = Pixmap::new(w, h) {
                     self.state.layer = true;
                     self.layers.push((layer, f32::from(alpha) / 255.));
                 }
+                // As on Android, a layer only shows what lands in its bounds.
+                self.clip(Shape::Box(bounds, 0.));
             }
             Op::Restore => self.restore(),
             Op::Translate(x, y) => self.state.transform = self.state.transform.pre_translate(x, y),
@@ -523,7 +524,6 @@ impl Painter for Canvas<'_> {
                         1.,
                         Transform::from_translate(r.l, r.t).pre_scale(r.w() / w, r.h() / h),
                     ),
-                    anti_alias: true,
                     ..Paint::default()
                 };
                 self.fill(&path, &paint, None);
@@ -564,13 +564,14 @@ mod tests {
             Ink::Solid(WHITE),
         ));
         c.draw(Op::Restore);
-        c.draw(Op::Layer(Rect::new(0., 0., 40., 20.), 128));
-        // A save inside the layer must not end the layer when restored.
+        // The layer's bounds clip it, and a save inside the layer must not
+        // end the layer when restored.
+        c.draw(Op::Layer(Rect::new(20., 0., 40., 20.), 128));
         c.draw(Op::Save);
         c.draw(Op::Restore);
         c.draw(Op::Translate(20., 0.));
         c.draw(Op::Draw(
-            Shape::Box(Rect::new(0., 0., 20., 20.), 0.),
+            Shape::Box(Rect::new(-20., 0., 20., 20.), 0.),
             Ink::Solid(0xffff0000),
         ));
         c.draw(Op::Restore);

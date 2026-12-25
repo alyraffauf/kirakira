@@ -155,9 +155,9 @@ The first build creates a local signing key at `~/.android/kirakira-dev.keystore
 
 KiraKira also runs on Linux handhelds with [NextUI](https://github.com/LoveRetro/NextUI), such as the TrimUI Brick. Build the pak with `nix develop -c ./pak.sh` and unzip `build/KiraKira-nextui.zip` at the root of the SD card. Open **Tools → KiraKira** in NextUI.
 
-KiraKira reads the systems in `Roms` that have a NextUI emulator pak and shows box art from each folder's `.media` directory. Choosing a game starts that pak, and quitting the game returns to KiraKira. Press **B** on Home to go back to NextUI. Settings live in `.userdata/<platform>/KiraKira`, and the log is `KiraKira.txt` in NextUI's logs folder.
+KiraKira reads the systems in `Roms` that have a NextUI emulator pak and shows box art from each folder's `.media` directory and names from its `map.txt`. Multi-disc games start from their first disc. Choosing a game starts that pak, and quitting the game returns to KiraKira. Press **B** on Home to go back to NextUI. Settings live in `.userdata/<platform>/KiraKira`, and the log is `KiraKira.txt` in NextUI's logs folder.
 
-The preview draws in software and has no Android apps, accounts, scraping, text entry, sound, sleep or brightness control. Set `KIRAKIRA_TRACE=1` in `launch.sh` to log frame times.
+The preview draws in software and has no Android apps, accounts, scraping, text entry, sound, sleep or brightness control. Text uses only the bundled Nunito font, so titles in scripts it lacks, such as Japanese, show as boxes. Set `KIRAKIRA_TRACE=1` in `launch.sh` to log frame times.
 
 <details>
 <summary>Run the pak on a computer</summary>
