@@ -1,5 +1,5 @@
-//! Navigation is page-relative. Home centers its last row, game folders keep
-//! the columns aligned. The same rules drive input and artwork prefetch.
+//! Navigation is page-relative and columns stay aligned on every page.
+//! The same rules drive input and artwork prefetch.
 #[derive(Clone, Copy, Debug)]
 pub struct Grid {
     pub columns: i32,
@@ -7,45 +7,24 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn nearest(self, from: i32, line: i32, count: i32) -> i32 {
-        let cols = self.columns;
-        // The library can shrink between a page gesture and its focus update.
-        if count <= 0 || cols <= 0 {
-            return 0;
-        }
-        let from = from.clamp(0, count - 1);
-        let line = line.clamp(0, (count - 1) / cols);
-        let row_size = |row: i32| (count - row * cols).min(cols);
-        let size = row_size(line);
-        // When a row has an odd number of missing positions, break ties right.
-        let shift = (size - row_size(from / cols) + 1).div_euclid(2);
-        line * cols + (from % cols + shift).clamp(0, size - 1)
-    }
-
     /// None asks the host for the next system's size. Only the rare wrap
     /// needs the shelf lookup, which may also choose to wrap in this folder.
-    pub fn destination(
-        self,
-        from: i32,
-        count: i32,
-        delta: i32,
-        centered: bool,
-        adjacent: i32,
-    ) -> Option<i32> {
+    pub fn destination(self, from: i32, count: i32, delta: i32, adjacent: i32) -> Option<i32> {
         if count <= 0 || self.columns <= 0 || self.rows <= 0 || !(0..count).contains(&from) {
             return Some(0);
         }
         let cols = self.columns;
         let next = from.saturating_add(delta);
         if !matches!(delta, -1 | 1) {
-            if !centered || delta.unsigned_abs() != cols as u32 {
+            if delta.unsigned_abs() != cols as u32 {
                 return Some(next.clamp(0, count - 1));
             }
             let line = from / cols + delta / cols;
             if line < 0 || line > (count - 1) / cols {
                 return Some(from);
             }
-            return Some(self.nearest(from, line, count));
+            // A short last row has no tile below the later columns.
+            return Some(next.min(count - 1));
         }
         if (0..count).contains(&next) && next / cols == from / cols {
             return Some(next);
@@ -167,15 +146,16 @@ mod tests {
     }
 
     #[test]
-    fn keeps_focus_in_the_library_after_a_rescan() {
+    fn vertical_moves_keep_the_column() {
         let grid = Grid {
             columns: 5,
             rows: 2,
         };
-        assert_eq!(grid.nearest(9, 2, 0), 0);
-        assert_eq!(grid.nearest(9, 2, 7), 6);
-        assert_eq!(grid.nearest(4, 1, 3), 2);
-        assert_eq!(grid.nearest(6, -1, 7), 3);
+        assert_eq!(grid.destination(1, 8, 5, 0), Some(6));
+        assert_eq!(grid.destination(6, 8, -5, 0), Some(1));
+        assert_eq!(grid.destination(4, 8, 5, 0), Some(7));
+        assert_eq!(grid.destination(3, 8, -5, 0), Some(3));
+        assert_eq!(grid.destination(6, 8, 5, 0), Some(6));
     }
 
     #[test]
@@ -184,9 +164,8 @@ mod tests {
             columns: 5,
             rows: 2,
         };
-        assert_eq!(grid.destination(9, 14, 1, false, 0), Some(10));
-        assert_eq!(grid.destination(13, 14, 1, false, 0), None);
-        assert_eq!(grid.destination(5, 14, -1, false, 12), Some(11));
-        assert_eq!(grid.destination(3, 6, 5, true, 0), Some(5));
+        assert_eq!(grid.destination(9, 14, 1, 0), Some(10));
+        assert_eq!(grid.destination(13, 14, 1, 0), None);
+        assert_eq!(grid.destination(5, 14, -1, 12), Some(11));
     }
 }

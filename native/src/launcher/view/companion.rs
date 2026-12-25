@@ -305,7 +305,7 @@ fn drawer(d: &mut Draw, h: &Home, c: &mut Companion, e: &Entry) {
             let Some(app) = h.b.entry(key) else {
                 continue;
             };
-            let rect = layout.tile(i, len);
+            let rect = layout.tile(i);
             let hit = Hit::App(i);
             d.tile(app, rect, hit == h.focus.pressed, false);
             d.node(

@@ -220,7 +220,7 @@ impl Home {
         layout
     }
     pub(super) fn drawer_layout(&self) -> Layout {
-        Layout::apps(self.panel(), self.density, self.b.app_keys().len())
+        Layout::apps(self.panel(), self.density)
     }
     pub fn page_width(&self) -> f32 {
         self.panel().w - 2. * self.layout().shift
@@ -264,7 +264,7 @@ impl Home {
         if self.b.items_count() == 0 {
             self.panel().w * 0.5
         } else {
-            self.layout().center(self.b.cursor, self.b.items_count()).0
+            self.layout().center(self.b.cursor).0
         }
     }
     fn dock(&self) -> Dock {

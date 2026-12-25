@@ -104,16 +104,16 @@ fn verify(m: Metrics, single: bool, home: bool, art: bool, count: usize) {
         previous = cap;
         let cols = layout.grid.columns as usize;
         for i in 0..count {
-            let tile = layout.tile(i, count);
+            let tile = layout.tile(i);
             assert!(
                 tile.valid() && tile.l >= 0. && tile.r <= p.w && tile.t >= 0. && tile.b <= p.dock(),
                 "{layout:?} {i}/{count}: {tile:?}"
             );
             if !i.is_multiple_of(cols) {
-                assert!(tile.l - layout.tile(i - 1, count).r >= 7.99);
+                assert!(tile.l - layout.tile(i - 1).r >= 7.99);
             }
             if i % cap >= cols {
-                assert!(tile.t - layout.tile(i - cols, count).b >= 7.99);
+                assert!(tile.t - layout.tile(i - cols).b >= 7.99);
             }
         }
     }

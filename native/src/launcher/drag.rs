@@ -47,7 +47,7 @@ impl Home {
         {
             return false;
         }
-        let (cx, cy) = self.layout().center(index, self.b.items_count());
+        let (cx, cy) = self.layout().center(index);
         self.clear_focus();
         self.focus.cancel_turn();
         self.b.go(index);
@@ -67,7 +67,7 @@ impl Home {
         let len = self.b.items_count();
         let start = self.b.start();
         (start..(start + layout.capacity()).min(len)).find(|&i| {
-            let (cx, cy) = layout.center(i, len);
+            let (cx, cy) = layout.center(i);
             (x - cx).abs().max((y - cy).abs()) <= layout.size * 0.57
         })
     }
@@ -144,7 +144,7 @@ mod tests {
     use crate::testing::{example, home};
 
     fn point(h: &Home, i: usize) -> (f32, f32) {
-        h.layout().center(i, h.b.items_count())
+        h.layout().center(i)
     }
 
     #[test]

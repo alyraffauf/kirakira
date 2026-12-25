@@ -138,7 +138,7 @@ fn caption(d: &mut Draw, h: &Home, layout: Layout) {
     } else if let Some(item) = h.b.highlighted() {
         let in_grid = !h.b.tray_focused();
         let anchor = if in_grid {
-            layout.center(h.b.cursor, h.b.items_count()).0
+            layout.center(h.b.cursor).0
         } else {
             middle.0
         };
@@ -277,7 +277,7 @@ fn draw_page(
         let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
             continue;
         };
-        let base = layout.tile(i, b.items_count()).offset(dx, 0.);
+        let base = layout.tile(i).offset(dx, 0.);
         if base.r + layout.size * 0.25 < boundary || base.l - layout.size * 0.25 > panel.w {
             continue;
         }
@@ -308,7 +308,7 @@ fn draw_page(
             tile = tile.enlarge(0.954);
         }
         if active && let Some(drag) = h.focus.drag.as_ref() {
-            // Keep the grab point under the finger even as rows recenter.
+            // Keep the grab point under the finger even as rows shift.
             let (x, y) = drag.center();
             tile = Rect::square(x, y, layout.size * 1.06);
         }
@@ -389,7 +389,7 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
         let row_top = draw_page(d, h, layout, page as usize, dx, !move_page || page == index);
         if h.grid_focus() && b.selected().is_some() {
             if let Some(top) = row_top.filter(|_| !move_page) {
-                layout.caption_above(top, layout.tile(b.cursor, b.items_count()));
+                layout.caption_above(top, layout.tile(b.cursor));
             } else {
                 opacity = 0;
             }
@@ -567,7 +567,7 @@ pub fn grid_stationary(h: &mut Home, slot: usize, time: i64, motion: bool) -> Op
 
 /// Logical slot rectangle for tile `i` on a stationary grid page.
 pub fn grid_tile_slot(h: &Home, layout: Layout, i: usize, active: bool, t: f32) -> (Rect, Rect) {
-    let base = layout.tile(i, h.b.items_count());
+    let base = layout.tile(i);
     let mut tile = base;
     if active {
         tile = tile.enlarge(1. + Layout::FOCUS_GROWTH * t);
@@ -628,7 +628,7 @@ pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: 
 pub fn grid_tile_node(h: &Home, layout: Layout, i: usize, active: bool) -> Option<Node> {
     let b = &h.b;
     let item = b.key_at(i, false).and_then(|key| b.entry(key))?;
-    let base = layout.tile(i, b.items_count());
+    let base = layout.tile(i);
     let start = b.page_index() * layout.capacity();
     let cols = layout.grid.columns as usize;
     let live = h.running.suspended.contains(&item.key);
@@ -658,7 +658,7 @@ pub fn draw_grid_caption(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f3
         if !row_top.is_finite() {
             return;
         }
-        layout.caption_above(row_top, layout.tile(h.b.cursor, h.b.items_count()));
+        layout.caption_above(row_top, layout.tile(h.b.cursor));
     }
     caption(d, h, layout);
 }
@@ -804,7 +804,7 @@ mod tests {
                 assert!(!n.rect.intersects(heart.rect), "{n:?} {heart:?}");
             }
             if let Hit::Tile(j) = n.hit {
-                assert_eq!(n.rect, layout.tile(j, h.b.items_count()));
+                assert_eq!(n.rect, layout.tile(j));
                 assert_eq!(t.hit(n.rect.x(), n.rect.y()), n.hit);
             }
         }
@@ -844,10 +844,7 @@ mod tests {
         h.b.focus(&game);
         assert_eq!(h.b.selected().unwrap().key, game);
         for i in 0..h.b.items_count() {
-            assert_eq!(
-                before.tile(i, h.b.items_count()),
-                h.layout().tile(i, h.b.items_count())
-            );
+            assert_eq!(before.tile(i), h.layout().tile(i));
         }
     }
 
@@ -907,7 +904,7 @@ mod tests {
         let mut canvas = Canvas::default();
         let mut d = Draw::new(&mut canvas, h.panel(), h.palette(), h.now, false);
         library_screen(&mut d, &mut h, slot);
-        let after = h.layout().tile(0, h.b.items_count());
+        let after = h.layout().tile(0);
         assert!(after.t < before.t);
         assert_eq!(tile(&d.tree), after);
         assert!(d.tree.nodes.iter().any(|n| n.hit == Hit::Favorite));

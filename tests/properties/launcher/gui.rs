@@ -376,7 +376,7 @@ proptest! {
         h.set_density(Density::ALL[density]);
         h.b.go(start);
         let original = h.b.items.clone();
-        let (mut x, mut y) = h.layout().center(start, original.len());
+        let (mut x, mut y) = h.layout().center(start);
         prop_assert!(h.begin_drag(start, x, y));
         let mut timer = None;
         for (a, b, wait) in points {
@@ -441,7 +441,7 @@ proptest! {
             h.attach([display; 2], false);
             h.set_density(Density::ALL[density]);
             let count = h.b.app_keys().len();
-            let capacity = crate::ui::Layout::apps(h.panel(), h.density, count).capacity();
+            let capacity = crate::ui::Layout::apps(h.panel(), h.density).capacity();
             let pages = count.div_ceil(capacity);
             expected = expected.min(pages - 1);
             for turn in [false, true] {

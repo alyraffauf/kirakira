@@ -925,13 +925,10 @@ impl Browser {
         &self.tab
     }
     fn destination(&self, delta: i32, folder_grid: impl FnOnce(bool) -> Grid) -> (&str, usize) {
-        if let Some(index) = self.grid.destination(
-            self.cursor as i32,
-            self.items.len() as i32,
-            delta,
-            self.home(),
-            0,
-        ) {
+        if let Some(index) =
+            self.grid
+                .destination(self.cursor as i32, self.items.len() as i32, delta, 0)
+        {
             return (&self.tab, index as usize);
         }
         let tab = self.adjacent(delta);

@@ -831,7 +831,7 @@ mod tests {
             let slot = h.grid_slot();
             for density in Density::ALL {
                 h.set_density(density);
-                let cell = h.layout().tile(0, h.b.items_count());
+                let cell = h.layout().tile(0);
                 for (w, height) in [(398, 680), (486, 680), (500, 450), (1000, 696), (640, 640)] {
                     let mut canvas = Canvas::default();
                     canvas.cover_size = Some(Size::new(w, height));
