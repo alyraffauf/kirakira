@@ -13,7 +13,8 @@ target=aarch64-unknown-linux-musl
 key=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL
 export "${key}_LINKER=rust-lld"
 export "${key}_RUSTFLAGS=-C linker-flavor=ld.lld -C link-self-contained=yes"
-cargo build --locked --release -p kirakira --bin kirakira --target "$target" \
+# Speed over binary size for the software renderer; Android keeps opt-level="s".
+CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --locked --release -p kirakira --bin kirakira --target "$target" \
   --manifest-path native/Cargo.toml
 
 # Unzip at the root of the SD card. NextUI lists the pak under Tools.

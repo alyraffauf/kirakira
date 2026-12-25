@@ -1,5 +1,6 @@
 //! Present finished frames on a Linux framebuffer. Any other path receives
 //! a PNG of each frame, which host checks and screenshots read.
+use super::paint::ClipRect;
 use crate::library::files;
 use anyhow::{Context, Result, bail};
 use std::{
@@ -54,12 +55,51 @@ struct FixInfo {
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum PixelFormat {
+    Rgba32,
+    Bgra32,
+    Generic,
+}
+impl PixelFormat {
+    fn detect(info: &VarInfo) -> Self {
+        if info.bits_per_pixel == 32
+            && info.red.length == 8
+            && info.green.length == 8
+            && info.blue.length == 8
+            && info.green.offset == 8
+        {
+            if info.red.offset == 0 && info.blue.offset == 16 {
+                return Self::Rgba32;
+            }
+            if info.blue.offset == 0 && info.red.offset == 16 {
+                return Self::Bgra32;
+            }
+        }
+        Self::Generic
+    }
+}
+
+/// Convert a row of RGBA8888 pixels to BGRA8888 with opaque alpha.
+#[inline]
+fn rgba_to_bgra_row(dst: &mut [u8], src: &[u8]) {
+    for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        d[0] = s[2];
+        d[1] = s[1];
+        d[2] = s[0];
+        d[3] = 255;
+    }
+}
+
 /// The mapping outlives the device file, which closes once it is mapped.
 pub struct Framebuffer {
     map: *mut u8,
     len: usize,
     stride: usize,
     info: VarInfo,
+    format: PixelFormat,
+    /// Staging scanline so we write to uncached framebuffer memory in bulk.
+    staging: Vec<u8>,
 }
 impl Framebuffer {
     fn open(path: &Path) -> Result<Self> {
@@ -93,52 +133,110 @@ impl Framebuffer {
         if map == libc::MAP_FAILED {
             bail!("Could not map {}", path.display());
         }
+        let format = PixelFormat::detect(&info);
+        let staging = vec![0u8; info.xres as usize * (info.bits_per_pixel as usize / 8)];
         Ok(Self {
             map: map.cast(),
             len,
             stride: fix.line_length as usize,
             info,
+            format,
+            staging,
         })
     }
-    fn present(&mut self, frame: &Pixmap) {
+    fn present_rect(&mut self, frame: &Pixmap, rect: ClipRect) {
+        let fw = frame.width() as i32;
+        let fh = frame.height() as i32;
+        let bounds = ClipRect {
+            l: 0,
+            t: 0,
+            r: fw.min(self.info.xres as i32),
+            b: fh.min(self.info.yres as i32),
+        };
+        let clip = rect.intersect(bounds);
+        if clip.empty() {
+            return;
+        }
         let bytes = self.info.bits_per_pixel as usize / 8;
         let origin = self.info.yoffset as usize * self.stride + self.info.xoffset as usize * bytes;
-        let (w, h) = (
-            (frame.width() as usize).min(self.info.xres as usize),
-            (frame.height() as usize).min(self.info.yres as usize),
-        );
-        let channel = |v: u8, field: Bitfield| {
-            let v = u32::from(v) >> 8u32.saturating_sub(field.length);
-            v << field.offset
-        };
-        let VarInfo {
-            red,
-            green,
-            blue,
-            transp,
-            ..
-        } = self.info;
-        let pixels = frame.pixels();
-        for y in 0..h {
-            let start = origin + y * self.stride;
-            if start + w * bytes > self.len {
-                break;
+        let x0 = clip.l as usize;
+        let count = (clip.r - clip.l) as usize;
+        let row_bytes = count * bytes;
+        let src_stride = frame.width() as usize * 4;
+        let src_data = frame.data();
+
+        match self.format {
+            PixelFormat::Rgba32 => {
+                for y in clip.t as usize..clip.b as usize {
+                    let dst_off = origin + y * self.stride + x0 * 4;
+                    if dst_off + row_bytes > self.len {
+                        break;
+                    }
+                    let src_off = y * src_stride + x0 * 4;
+                    // SAFETY: The row slice lies inside the mapped length checked above.
+                    let dst =
+                        unsafe { std::slice::from_raw_parts_mut(self.map.add(dst_off), row_bytes) };
+                    dst.copy_from_slice(&src_data[src_off..src_off + row_bytes]);
+                }
             }
-            // SAFETY: The row lies inside the mapped length checked above.
-            let row = unsafe { std::slice::from_raw_parts_mut(self.map.add(start), w * bytes) };
-            for (x, out) in row.chunks_exact_mut(bytes).enumerate() {
-                // Frames start from an opaque backdrop, so premultiplied
-                // channels are already the displayed color.
-                let p = pixels[y * frame.width() as usize + x];
-                let v = channel(p.red(), red)
-                    | channel(p.green(), green)
-                    | channel(p.blue(), blue)
-                    | if transp.length > 0 {
-                        channel(255, transp)
-                    } else {
-                        0
-                    };
-                out.copy_from_slice(&v.to_ne_bytes()[..bytes]);
+            PixelFormat::Bgra32 => {
+                if self.staging.len() < row_bytes {
+                    self.staging.resize(row_bytes, 0);
+                }
+                let staging = &mut self.staging[..row_bytes];
+                for y in clip.t as usize..clip.b as usize {
+                    let dst_off = origin + y * self.stride + x0 * 4;
+                    if dst_off + row_bytes > self.len {
+                        break;
+                    }
+                    let src_off = y * src_stride + x0 * 4;
+                    rgba_to_bgra_row(staging, &src_data[src_off..src_off + row_bytes]);
+                    // SAFETY: The row slice lies inside the mapped length checked above.
+                    let dst =
+                        unsafe { std::slice::from_raw_parts_mut(self.map.add(dst_off), row_bytes) };
+                    dst.copy_from_slice(staging);
+                }
+            }
+            PixelFormat::Generic => {
+                let channel = |v: u8, field: Bitfield| {
+                    let v = u32::from(v) >> 8u32.saturating_sub(field.length);
+                    v << field.offset
+                };
+                let VarInfo {
+                    red,
+                    green,
+                    blue,
+                    transp,
+                    ..
+                } = self.info;
+                let alpha_bits = if transp.length > 0 {
+                    channel(255, transp)
+                } else {
+                    0
+                };
+                if self.staging.len() < row_bytes {
+                    self.staging.resize(row_bytes, 0);
+                }
+                let staging = &mut self.staging[..row_bytes];
+                let pixels = frame.pixels();
+                for y in clip.t as usize..clip.b as usize {
+                    let dst_off = origin + y * self.stride + x0 * bytes;
+                    if dst_off + row_bytes > self.len {
+                        break;
+                    }
+                    let row_pixels = &pixels[y * frame.width() as usize + x0..][..count];
+                    for (p, out) in row_pixels.iter().zip(staging.chunks_exact_mut(bytes)) {
+                        let v = channel(p.red(), red)
+                            | channel(p.green(), green)
+                            | channel(p.blue(), blue)
+                            | alpha_bits;
+                        out.copy_from_slice(&v.to_ne_bytes()[..bytes]);
+                    }
+                    // SAFETY: The row slice lies inside the mapped length checked above.
+                    let dst =
+                        unsafe { std::slice::from_raw_parts_mut(self.map.add(dst_off), row_bytes) };
+                    dst.copy_from_slice(staging);
+                }
             }
         }
     }
@@ -174,9 +272,17 @@ impl Display {
             Self::Png { size, .. } => *size,
         }
     }
-    pub fn present(&mut self, frame: &Pixmap) -> Result<()> {
+    pub fn present(&mut self, frame: &Pixmap, dirty: &[ClipRect]) -> Result<()> {
         match self {
-            Self::Framebuffer(fb) => fb.present(frame),
+            Self::Framebuffer(fb) => {
+                if dirty.is_empty() {
+                    fb.present_rect(frame, ClipRect::full(frame.width(), frame.height()));
+                } else {
+                    for &rect in dirty {
+                        fb.present_rect(frame, rect);
+                    }
+                }
+            }
             Self::Png { path, .. } => {
                 // Readers never observe a partly written screenshot.
                 let partial = path.with_extension("partial");
@@ -198,4 +304,16 @@ fn write_png(path: &Path, frame: &Pixmap) -> Result<()> {
     writer.write_image_data(frame.data())?;
     writer.finish()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bgra_conversion_swaps_red_and_blue_with_opaque_alpha() {
+        let src = [10u8, 20, 30, 128, 200, 150, 50, 255];
+        let mut dst = [0u8; 8];
+        rgba_to_bgra_row(&mut dst, &src);
+        assert_eq!(dst, [30, 20, 10, 255, 50, 150, 200, 255]);
+    }
 }

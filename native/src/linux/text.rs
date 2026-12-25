@@ -1,14 +1,19 @@
-//! Nunito outlines at the three weights the Android typefaces use. Glyphs
-//! are filled as paths, so text follows every canvas transform and clip.
+//! Nunito outlines and cached glyph alpha masks at the three weights the
+//! Android typefaces use. Axis-aligned text blits cached coverage masks;
+//! rotated or skewed text falls back to vector outlines.
 use crate::ui::Weight;
 use anyhow::{Context, Result};
 use std::{collections::HashMap, sync::Arc};
-use tiny_skia::{Path, PathBuilder};
+use tiny_skia::{FillRule, Mask, Path, PathBuilder, Transform};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
 
 /// Android draws with a letter spacing of -0.012 em.
 const SPACING: f32 = -0.012;
 const MAX_WIDTHS: usize = 4096;
+const MAX_BITMAPS: usize = 2048;
+/// Quantize rasterized glyph pixel sizes to quarter-pixel steps.
+const SIZE_STEPS: f32 = 4.0;
+const MAX_GLYPH_PX: u32 = 512;
 
 pub struct Fonts {
     faces: [Face<'static>; 3],
@@ -50,14 +55,19 @@ impl OutlineBuilder for Outline {
     }
 }
 
-/// A laid out glyph: its outline in font units and its pen offset in pixels.
-pub struct Placed {
-    pub glyph: GlyphId,
-    pub x: f32,
+/// Pre-rasterized 1-byte coverage bitmap for a single glyph at a device size.
+pub struct RasterGlyph {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub alpha: Vec<u8>,
 }
+
 pub struct Glyphs {
     fonts: Arc<Fonts>,
     outlines: HashMap<(Weight, u16), Option<Path>>,
+    bitmaps: HashMap<(Weight, u32, u16), Option<RasterGlyph>>,
     widths: HashMap<(Weight, u32, String), f32>,
 }
 impl Glyphs {
@@ -65,6 +75,7 @@ impl Glyphs {
         Self {
             fonts,
             outlines: HashMap::new(),
+            bitmaps: HashMap::new(),
             widths: HashMap::new(),
         }
     }
@@ -72,25 +83,27 @@ impl Glyphs {
     pub fn scale(&self, size: f32, weight: Weight) -> f32 {
         size / f32::from(self.fonts.face(weight).units_per_em())
     }
-    pub fn layout(&self, s: &str, size: f32, weight: Weight) -> (Vec<Placed>, f32) {
+    /// Advance of a single character in logical pixels, returning its glyph id.
+    pub fn step(&self, c: char, size: f32, weight: Weight) -> (GlyphId, f32) {
         let face = self.fonts.face(weight);
-        let scale = self.scale(size, weight);
-        let mut x = 0.;
-        let mut placed = Vec::with_capacity(s.len());
-        for c in s.chars() {
-            let glyph = face.glyph_index(c).unwrap_or(GlyphId(0));
-            placed.push(Placed { glyph, x });
-            let advance = face.glyph_hor_advance(glyph).unwrap_or(0);
-            x += f32::from(advance) * scale + SPACING * size;
-        }
-        (placed, x.max(0.))
+        let glyph = face.glyph_index(c).unwrap_or(GlyphId(0));
+        let advance = face.glyph_hor_advance(glyph).unwrap_or(0);
+        (
+            glyph,
+            f32::from(advance) * self.scale(size, weight) + SPACING * size,
+        )
     }
     pub fn measure(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
         let key = (weight, size.to_bits(), s.to_owned());
         if let Some(&w) = self.widths.get(&key) {
             return w;
         }
-        let (_, w) = self.layout(s, size, weight);
+        let mut x = 0.;
+        for c in s.chars() {
+            let (_, adv) = self.step(c, size, weight);
+            x += adv;
+        }
+        let w = x.max(0.);
         if self.widths.len() >= MAX_WIDTHS {
             self.widths.clear();
         }
@@ -107,6 +120,52 @@ impl Glyphs {
                 builder.0.finish()
             })
             .as_ref()
+    }
+    /// Return a cached coverage bitmap for `glyph` at `device_size` pixels.
+    pub fn bitmap(
+        &mut self,
+        weight: Weight,
+        device_size: f32,
+        glyph: GlyphId,
+    ) -> Option<&RasterGlyph> {
+        if !(device_size.is_finite() && device_size > 0.5) {
+            return None;
+        }
+        let size_key = (device_size * SIZE_STEPS).round().max(1.0) as u32;
+        let key = (weight, size_key, glyph.0);
+        if self.bitmaps.contains_key(&key) {
+            return self.bitmaps.get(&key).and_then(Option::as_ref);
+        }
+        let snapped_size = size_key as f32 / SIZE_STEPS;
+        let scale = self.scale(snapped_size, weight);
+        let raster = self.outline(weight, glyph).and_then(|path| {
+            let b = path.bounds();
+            let left = (b.left() * scale).floor() as i32 - 1;
+            let right = (b.right() * scale).ceil() as i32 + 1;
+            let top = (-b.bottom() * scale).floor() as i32 - 1;
+            let bottom = (-b.top() * scale).ceil() as i32 + 1;
+            let width = u32::try_from(right - left).ok()?;
+            let height = u32::try_from(bottom - top).ok()?;
+            if width == 0 || height == 0 || width > MAX_GLYPH_PX || height > MAX_GLYPH_PX {
+                return None;
+            }
+            let mut mask = Mask::new(width, height)?;
+            let transform =
+                Transform::from_translate(-left as f32, -top as f32).pre_scale(scale, -scale);
+            mask.fill_path(path, FillRule::Winding, true, transform);
+            Some(RasterGlyph {
+                x: left,
+                y: top,
+                width,
+                height,
+                alpha: mask.data().to_vec(),
+            })
+        });
+        if self.bitmaps.len() >= MAX_BITMAPS {
+            self.bitmaps.clear();
+        }
+        self.bitmaps.insert(key, raster);
+        self.bitmaps.get(&key).and_then(Option::as_ref)
     }
 }
 
@@ -130,8 +189,12 @@ mod tests {
     #[test]
     fn letters_have_outlines_and_spaces_do_not() {
         let mut g = glyphs();
-        let (placed, _) = g.layout("A ", 20., Weight::Bold);
-        assert!(g.outline(Weight::Bold, placed[0].glyph).is_some());
-        assert!(g.outline(Weight::Bold, placed[1].glyph).is_none());
+        let (a, _) = g.step('A', 20., Weight::Bold);
+        let (sp, _) = g.step(' ', 20., Weight::Bold);
+        assert!(g.outline(Weight::Bold, a).is_some());
+        assert!(g.outline(Weight::Bold, sp).is_none());
+        let bmp = g.bitmap(Weight::Bold, 20., a).unwrap();
+        assert!(bmp.width > 4 && bmp.height > 8 && bmp.alpha.contains(&255));
+        assert!(g.bitmap(Weight::Bold, 20., sp).is_none());
     }
 }

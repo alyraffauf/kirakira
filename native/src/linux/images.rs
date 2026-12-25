@@ -18,6 +18,7 @@ use std::{
 use tiny_skia::{IntSize, Pixmap};
 
 const BUDGET: usize = 96 << 20;
+const SCALED_BUDGET: usize = 32 << 20;
 /// The most one decode may allocate, so two workers stay well inside the
 /// handheld's memory.
 const DECODE_LIMIT: u64 = 64 << 20;
@@ -41,6 +42,8 @@ pub struct Images {
     done: Receiver<Done>,
     frame: u64,
     bytes: usize,
+    scaled_bytes: usize,
+    generation: u64,
 }
 impl Images {
     pub fn new(sources: Sources, workers: usize, wake: impl Fn() + Send + Sync + 'static) -> Self {
@@ -77,7 +80,12 @@ impl Images {
             done,
             frame: 0,
             bytes: 0,
+            scaled_bytes: 0,
+            generation: 0,
         }
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
     /// Accept finished decodes. Returns true when something new can be drawn.
     pub fn collect(&mut self) -> bool {
@@ -88,6 +96,31 @@ impl Images {
                 continue;
             }
             any = true;
+            self.generation = self.generation.wrapping_add(1);
+            match texture {
+                Some(t) => {
+                    self.bytes += t.bytes();
+                    self.ready.insert(image, (Rc::new(t), self.frame));
+                }
+                None => {
+                    self.failed.insert(image);
+                }
+            }
+        }
+        any
+    }
+    #[cfg(test)]
+    pub fn drain_pending(&mut self) -> bool {
+        let mut any = self.collect();
+        while !self.pending.is_empty() {
+            let Ok((image, texture)) = self.done.recv() else {
+                break;
+            };
+            if !self.pending.remove(&image) {
+                continue;
+            }
+            any = true;
+            self.generation = self.generation.wrapping_add(1);
             match texture {
                 Some(t) => {
                     self.bytes += t.bytes();
@@ -102,10 +135,24 @@ impl Images {
     }
     /// Evict the least recently drawn textures, never ones used this frame.
     pub fn finish_frame(&mut self) {
-        // Resampled copies only help while a size stays on screen.
         let frame = self.frame;
-        self.scaled.retain(|_, (_, used)| *used + 2 >= frame);
         self.asked.retain(|_, asked| *asked >= frame);
+        if self.scaled_bytes > SCALED_BUDGET {
+            let mut by_age: Vec<_> = self
+                .scaled
+                .iter()
+                .filter(|(_, (_, used))| *used < frame)
+                .map(|(k, (t, used))| (*used, t.bytes(), k.clone()))
+                .collect();
+            by_age.sort_by_key(|(used, ..)| *used);
+            for (_, bytes, key) in by_age {
+                if self.scaled_bytes <= SCALED_BUDGET * 3 / 4 {
+                    break;
+                }
+                self.scaled.remove(&key);
+                self.scaled_bytes -= bytes;
+            }
+        }
         if self.bytes > BUDGET {
             let mut by_age: Vec<_> = self
                 .ready
@@ -133,6 +180,8 @@ impl Images {
         self.pending.clear();
         self.failed.clear();
         self.bytes = 0;
+        self.scaled_bytes = 0;
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 impl Textures for Images {
@@ -150,18 +199,21 @@ impl Textures for Images {
         self.size(image)?;
         self.ready.get(image).map(|(t, _)| t.clone())
     }
-    fn scaled(&mut self, image: &Image, w: u32, h: u32) -> Option<Rc<Texture>> {
+    fn scaled(&mut self, image: &Image, w: u32, h: u32, immediate: bool) -> Option<Rc<Texture>> {
         let key = (image.clone(), w, h);
         if let Some((t, used)) = self.scaled.get_mut(&key) {
             *used = self.frame;
             return Some(t.clone());
         }
         let source = self.get(image)?;
-        if self.asked.insert(key.clone(), self.frame) != Some(self.frame.wrapping_sub(1)) {
+        if !immediate
+            && self.asked.insert(key.clone(), self.frame) != Some(self.frame.wrapping_sub(1))
+        {
             return None;
         }
         self.asked.remove(&key);
         let resized = Rc::new(source.resized(w, h)?);
+        self.scaled_bytes += resized.bytes();
         self.scaled.insert(key, (resized.clone(), self.frame));
         Some(resized)
     }

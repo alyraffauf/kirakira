@@ -4,8 +4,10 @@
 mod display;
 mod images;
 mod input;
+mod layers;
 mod nextui;
 mod paint;
+mod pixels;
 mod status;
 mod text;
 
@@ -143,6 +145,7 @@ struct App {
     images: images::Images,
     glyphs: text::Glyphs,
     frame: Pixmap,
+    layers: layers::Layers,
     display: display::Display,
     input: input::Input,
     wake: Wake,
@@ -229,6 +232,7 @@ impl App {
             images,
             glyphs,
             frame,
+            layers: layers::Layers::default(),
             display,
             input: input::Input::open(config.input),
             wake,
@@ -261,6 +265,7 @@ impl App {
         let library = self.card.scan();
         self.emulators = library.emulators;
         self.h.install(library.scan, Default::default());
+        self.layers.mark_foreground_dirty();
         self.dirty = true;
     }
     /// Wait for input, a decode or the next animation frame, then draw.
@@ -287,6 +292,7 @@ impl App {
         // A controller removed while held must not keep repeating.
         self.pad.retain_devices(&self.input.ids());
         if self.images.collect() {
+            self.layers.mark_foreground_dirty();
             self.dirty = true;
         }
         // Presses queued before a game started belong to that game.
@@ -304,7 +310,10 @@ impl App {
         if now >= self.status_at + STATUS_MS {
             let before = self.h.hw.clone();
             self.refresh_status();
-            self.dirty |= before != self.h.hw;
+            if before != self.h.hw {
+                self.layers.mark_foreground_dirty();
+                self.dirty = true;
+            }
         }
         if self.dirty || self.due.is_some_and(|t| now >= t) {
             self.render();
@@ -346,6 +355,7 @@ impl App {
     fn key(&mut self, k: Key, repeat: bool) {
         self.h.now = self.now();
         self.h.focus.touch_at = None;
+        self.layers.mark_foreground_dirty();
         self.dirty = true;
         if self.sheets.open() {
             let result = self.sheets.key(&mut self.h, k);
@@ -360,6 +370,7 @@ impl App {
     }
     fn jump(&mut self, delta: i32) {
         self.h.now = self.now();
+        self.layers.mark_foreground_dirty();
         self.dirty = true;
         if self.sheets.open() {
             self.key(if delta > 0 { Key::Down } else { Key::Up }, false);
@@ -478,8 +489,9 @@ impl App {
             .begin(&mut self.h.prefs, &entry, started, wall(), 0);
         self.save_prefs();
         self.input.close();
-        // The emulator needs the memory more than our textures do.
+        // The emulator needs the memory more than our textures or layer caches do.
         self.images.clear();
+        self.layers.clear();
         let rom = nextui::prepare(rom);
         // NextUI ignores a pak's exit status, and so do we. Only a pak
         // that never ran is left out of the history.
@@ -521,6 +533,7 @@ impl App {
             && let Some(frame) = Pixmap::new(w, h)
         {
             self.frame = frame;
+            self.layers.clear();
             let screen = Metrics {
                 width: w as i32,
                 height: h as i32,
@@ -533,38 +546,57 @@ impl App {
         let time = self.now();
         self.h.now = time;
         self.h.wall_time = wall();
-        self.frame.fill(tiny_skia::Color::BLACK);
         let screen = screen_id(&self.h, &self.sheets, &self.pages);
-        let panel = self.h.panels[0];
-        let palette = self.h.palette();
-        let motion = self.h.hw.motion;
-        let mut canvas =
-            paint::Canvas::new(&mut self.frame, Some(&mut self.glyphs), &mut self.images);
-        let mut draw = Draw::new(&mut canvas, panel, palette, time, motion);
-        draw.show_focus = !self.sheets.open();
-        draw.previous_focus = self.focus.filter(|(s, _)| *s == screen).map(|(_, f)| f);
-        draw.local(0., 0., panel.scale);
-        if !self.sheets.covers_display(&self.h, 0) {
-            if self.pages.open() {
-                self.pages.draw(&mut self.h, &mut draw, 0);
-            } else {
-                home::library_screen(&mut draw, &mut self.h, 0);
+        let previous_focus = self.focus.filter(|(s, _)| *s == screen).map(|(_, f)| f);
+        let (next, slide, dirty, should_present) = if !self.pages.open() && !self.sheets.open() {
+            let res = self.layers.render_library(
+                &mut self.frame,
+                &mut self.h,
+                &mut self.glyphs,
+                &mut self.images,
+                time,
+                screen,
+                previous_focus,
+            );
+            (res.next_frame, res.slide, res.dirty, res.present)
+        } else {
+            self.layers.mark_frame_unsynced();
+            let covers = self.sheets.covers_display(&self.h, 0);
+            if covers {
+                self.frame.fill(tiny_skia::Color::BLACK);
             }
-        }
-        draw.show_focus = true;
-        self.sheets.draw(&self.h, &mut draw, 0);
-        draw.restore();
-        let (next, slide) = (draw.next_frame, draw.slide);
-        drop(draw);
-        debug_assert!(canvas.balanced());
-        drop(canvas);
+            let panel = self.h.panels[0];
+            let palette = self.h.palette();
+            let motion = self.h.hw.motion;
+            let mut canvas =
+                paint::Canvas::new(&mut self.frame, Some(&mut self.glyphs), &mut self.images);
+            let mut draw = Draw::new(&mut canvas, panel, palette, time, motion);
+            draw.show_focus = !self.sheets.open();
+            draw.previous_focus = previous_focus;
+            draw.local(0., 0., panel.scale);
+            if !covers {
+                if self.pages.open() {
+                    self.pages.draw(&mut self.h, &mut draw, 0);
+                } else {
+                    home::library_screen(&mut draw, &mut self.h, 0);
+                }
+            }
+            draw.show_focus = true;
+            self.sheets.draw(&self.h, &mut draw, 0);
+            draw.restore();
+            let (next, slide) = (draw.next_frame, draw.slide);
+            drop(draw);
+            debug_assert!(canvas.balanced());
+            drop(canvas);
+            (next, slide, Vec::new(), true)
+        };
         self.focus = slide.map(|f| (screen, f));
         self.images.finish_frame();
         // Animations run at most at 60 Hz. A pending decode redraws on wake.
         self.due = next.map(|ms| time + i64::from(ms).max(16));
         self.dirty = false;
         let drawn = self.now();
-        if let Err(e) = self.display.present(&self.frame) {
+        if should_present && let Err(e) = self.display.present(&self.frame, &dirty) {
             eprintln!("KiraKira: {e:#}");
         }
         if self.trace {
