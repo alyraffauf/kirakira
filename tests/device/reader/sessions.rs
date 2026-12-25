@@ -171,7 +171,11 @@ impl Driver<'_, '_> {
         let tile = self.selected(&format!("Suspended, {name}, app"))?;
         if tile.display != 0 {
             // The stock app is in the first row of the disposable Apps grid.
-            let playing = self.find(&format!("Now playing, {name}"))?;
+            let header = format!("Now playing, {name}");
+            let counted = format!("{header} (+");
+            let playing = self.wait_for(&header, |n| {
+                n.label == header || n.label.starts_with(&counted)
+            })?;
             ensure!(playing.display != tile.display);
             self.repeat(UP, 2)?;
             self.selected(&playing.label)?;

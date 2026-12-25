@@ -452,13 +452,8 @@ fn artwork(d: &mut Draw, h: &Home) {
     let mut over_photo = false;
     if current < count {
         d.sliding_pages(&h.focus.artwork, current, count, |d, i| {
-            if let Some(item) = row.get(i).and_then(|k| b.entry(k))
-                && hero::title_art(d, item)
-            {
-                over_photo = true;
-                if d.show_focus && !h.running.suspended.is_empty() {
-                    hero::Stage::shade_header(d);
-                }
+            if let Some(item) = row.get(i).and_then(|k| b.entry(k)) {
+                over_photo |= hero::title_art(d, item);
             }
         });
         if let Some(node) = d.tree.nodes.iter_mut().find(|n| n.hit == Hit::Artwork)
@@ -473,6 +468,9 @@ fn artwork(d: &mut Draw, h: &Home) {
     } else {
         // The grid owns the instructions and action. Keep the folder here.
         hero::collection(d, &b.title(), b.entry(&b.tab), collection_icon(&b.tab));
+    }
+    if over_photo && d.show_focus && !h.running.suspended.is_empty() {
+        hero::Stage::shade_header(d);
     }
     d.upper_status(h, None, over_photo);
 }

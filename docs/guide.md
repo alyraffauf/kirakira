@@ -10,7 +10,11 @@ With KiraKira set as Home, swipe up and hold on the upper screen to open Android
 
 ## Status and Start menu
 
-On the grid’s top row of controls, release **Up** and press it again to reach the artwork screen. If you swapped displays, press **Down** from the tray instead. Holding a direction stops at the edge. If you have a suspended game or app, focus lands on **Now playing**. Move **Left / Right** between **Home**, **Now playing** when available, **Quick controls** and **Settings**. Confirm to open a control. Press toward the grid to return to the toolbar or tray, or cancel to go straight to the selected tile.
+On the grid’s top row of controls, release **Up** and press it again to reach the artwork screen. If you swapped displays, press **Down** from the tray instead. Holding a direction stops at the edge.
+
+If you have a suspended game or app, focus lands on its title beside the green dot. The prompt reads **View sessions**. Press Confirm to open **Now playing**.
+
+Move **Left / Right** between **Home**, the suspended title when available, **Quick controls** and **Settings**. Press toward the grid to return to the toolbar or tray, or cancel to go straight to the selected tile.
 
 Press **Start**, tap **Menu** on Home or swipe up on the grid. **Now playing** is selected when a session is available. Otherwise **Quick controls** is selected. Closing either panel returns to the menu. Choose **Browse** for All games, Apps, Favorites, Recently played and Search.
 
