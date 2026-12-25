@@ -103,7 +103,7 @@ impl Empty {
 pub struct Browser {
     catalog: Arc<Catalog>,
     pub roots: Vec<PathBuf>,
-    pub warnings: Vec<String>,
+    warnings: Vec<String>,
     pub fingerprint: String,
     pub loaded: bool,
     pub index: HashMap<String, Entry>,
@@ -163,6 +163,9 @@ impl Browser {
             version: 0,
             has_art: false,
         }
+    }
+    pub fn first_warning(&self) -> Option<&str> {
+        self.warnings.first().map(String::as_str)
     }
     pub fn install(&mut self, scan: Scan, prefs: &mut Prefs, dual: bool) {
         self.catalog = Arc::new(scan.catalog);

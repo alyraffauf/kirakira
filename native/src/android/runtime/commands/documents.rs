@@ -397,7 +397,7 @@ impl Runtime {
             }
             Updated::Wallpapers(paths) => {
                 self.h.wallpapers = paths;
-                self.images.clear();
+                self.clear_images(env);
             }
             Updated::GameArt(key, [cover, hero]) => {
                 // A pending scan or package refresh holds the old media paths.
@@ -600,7 +600,7 @@ impl Runtime {
                 self.h.b = Browser::new(&mut self.h.prefs);
                 self.restore_position = None;
                 self.h.density = Density::read(&self.h.prefs);
-                self.images.clear();
+                self.clear_images(env);
                 self.h.clear_focus();
                 self.pages.close();
                 self.attach(env)?;

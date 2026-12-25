@@ -131,11 +131,25 @@ pub(super) fn touch<'a>(env: &mut Env<'a>, this: JObject<'a>, event: JObject) ->
 pub(super) fn draw<'a>(env: &mut Env<'a>, this: JObject<'a>, canvas: JObject<'a>) -> Result<()> {
     let id = host(env, &this)?;
     let slot = slot(env, &this)?;
-    let w = call!(env, &this, "getWidth", "()I")?.i()?;
-    let h = call!(env, &this, "getHeight", "()I")?.i()?;
-    let time = call!(env, &this, "getDrawingTime", "()J")?.j()?;
+    let view = env.cast_local::<graphics::View>(this)?;
+    let w = view.get_width(env)?;
+    let h = view.get_height(env)?;
+    let time = view.get_drawing_time(env)?;
     Runtime::with(env, id, (), |env, rt| {
         rt.draw(env, slot, canvas, w, h, time)
+    })
+}
+pub(super) fn draw_overlay<'a>(
+    env: &mut Env<'a>,
+    this: JObject<'a>,
+    canvas: JObject<'a>,
+) -> Result<()> {
+    let id = host(env, &this)?;
+    let slot = slot(env, &this)?;
+    let view = env.cast_local::<graphics::View>(this)?;
+    let time = view.get_drawing_time(env)?;
+    Runtime::with(env, id, (), |env, rt| {
+        rt.draw_overlay_view(env, slot, canvas, time)
     })
 }
 pub(super) fn hover<'a>(env: &mut Env<'a>, this: JObject<'a>, event: JObject) -> Result<bool> {

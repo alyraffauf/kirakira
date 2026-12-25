@@ -16,11 +16,16 @@ const BACK: i32 = 8192;
 const HOST: i32 = -1;
 const SET_PROGRESS: i32 = 0x102003d;
 
+use crate::android::graphics::{AccessibilityManager, View};
+
 pub struct Surface {
     // The window manager transforms the entering activity between a root
     // query and its virtual children. Publish them when both use the same bounds.
     pub entering: bool,
     pub view: Global<JObject<'static>>,
+    overlay: Option<Global<JObject<'static>>>,
+    overlay_bounds: Option<[i32; 4]>,
+    accessibility: Option<Global<AccessibilityManager<'static>>>,
     pub tree: Tree,
     pub scale: f32,
     wake_at: i64,
@@ -97,10 +102,32 @@ impl Surface {
         )?;
         call!(env, &view, "setImportantForAccessibility", "(I)V", Int(1))?;
         call!(env, &view, "setFocusableInTouchMode", "(Z)V", Bool(true))?;
+        let overlay = maybe(env, |env| {
+            let v = new!(
+                env,
+                "town/aly/kirakira/Overlay",
+                "(Landroid/content/Context;II)V",
+                obj(ctx),
+                Int(host),
+                Int(slot)
+            )?;
+            call!(env, &v, "setImportantForAccessibility", "(I)V", Int(2))?;
+            call!(env, &v, "setFocusable", "(Z)V", Bool(false))?;
+            call!(env, &v, "setClickable", "(Z)V", Bool(false))?;
+            call!(env, &v, "setVisibility", "(I)V", Int(4))?;
+            env.new_global_ref(v)
+        });
         let sdk = constant!(env, "android/os/Build$VERSION", "SDK_INT", "I")?.i()?;
+        let accessibility = maybe(env, |env| {
+            let mgr = service(env, ctx, "accessibility")?;
+            env.new_cast_global_ref::<AccessibilityManager>(&mgr)
+        });
         Ok(Self {
             entering: slot == 0,
             view: env.new_global_ref(view)?,
+            overlay,
+            overlay_bounds: None,
+            accessibility,
             tree: Tree::default(),
             scale: 1.,
             wake_at: 0,
@@ -110,6 +137,12 @@ impl Surface {
             package: app_id(env, ctx)?,
             sdk,
         })
+    }
+    fn accessibility_enabled(&self, env: &mut Env) -> bool {
+        self.accessibility
+            .as_ref()
+            .and_then(|mgr| maybe(env, |env| mgr.is_enabled(env)))
+            .unwrap_or(false)
     }
     pub(super) fn metrics(&self, env: &mut Env) -> Result<Metrics> {
         let ctx = call!(
@@ -121,7 +154,10 @@ impl Surface {
         .l()?;
         Ok(metrics(env, &ctx)?.0)
     }
-    pub fn mount(&self, env: &mut Env, owner: &JObject) -> Result<()> {
+    pub fn has_overlay(&self) -> bool {
+        self.overlay.is_some()
+    }
+    pub fn mount(&mut self, env: &mut Env, owner: &JObject) -> Result<()> {
         call!(
             env,
             owner,
@@ -129,13 +165,105 @@ impl Surface {
             "(Landroid/view/View;)V",
             obj(&*self.view)
         )?;
+        if let Some(overlay) = &self.overlay {
+            let attached = maybe(env, |env| {
+                let parent =
+                    call!(env, &*self.view, "getParent", "()Landroid/view/ViewParent;")?.l()?;
+                if parent.is_null() {
+                    return Ok(false);
+                }
+                let lp = new!(
+                    env,
+                    "android/widget/FrameLayout$LayoutParams",
+                    "(II)V",
+                    Int(1),
+                    Int(1)
+                )?;
+                call!(
+                    env,
+                    &parent,
+                    "addView",
+                    "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V",
+                    obj(&**overlay),
+                    obj(&lp)
+                )?;
+                Ok(true)
+            })
+            .unwrap_or(false);
+            if !attached {
+                self.overlay = None;
+            }
+        }
         // A canvas has no native child to take initial focus. Without this
         // Android can consume the first D-pad press just leaving touch mode.
         call!(env, &*self.view, "requestFocus", "()Z")?;
         Ok(())
     }
+    pub fn overlay_origin(&self) -> Option<(i32, i32)> {
+        self.overlay_bounds.map(|b| (b[0], b[1]))
+    }
+    pub fn ensure_overlay_layout(&self, env: &mut Env) -> Result<()> {
+        let (Some(overlay), Some([l, t, r, b])) = (&self.overlay, self.overlay_bounds) else {
+            return Ok(());
+        };
+        let w = (r - l).max(1);
+        let h = (b - t).max(1);
+        let local = env.new_local_ref(&**overlay)?;
+        let view = env.cast_local::<View>(local)?;
+        if view.get_left(env)? != l
+            || view.get_top(env)? != t
+            || view.get_width(env)? != w
+            || view.get_height(env)? != h
+        {
+            view.layout(env, l, t, l + w, t + h)?;
+        }
+        Ok(())
+    }
+    pub fn show_overlay(&mut self, env: &mut Env, bounds: [i32; 4]) -> Result<()> {
+        let Some(overlay) = &self.overlay else {
+            return Ok(());
+        };
+        let [l, t, r, b] = bounds;
+        let w = (r - l).max(1);
+        let h = (b - t).max(1);
+        let local = env.new_local_ref(&**overlay)?;
+        let view = env.cast_local::<View>(local)?;
+        if self.overlay_bounds.is_none() {
+            call!(env, &**overlay, "setVisibility", "(I)V", Int(0))?;
+        }
+        if self.overlay_bounds != Some(bounds)
+            || view.get_left(env)? != l
+            || view.get_top(env)? != t
+            || view.get_width(env)? != w
+            || view.get_height(env)? != h
+        {
+            view.layout(env, l, t, l + w, t + h)?;
+            self.overlay_bounds = Some(bounds);
+        }
+        view.post_invalidate_on_animation(env)?;
+        Ok(())
+    }
+    pub fn invalidate_overlay(&self, env: &mut Env) -> Result<()> {
+        let Some(overlay) = &self.overlay else {
+            return Ok(());
+        };
+        let local = env.new_local_ref(&**overlay)?;
+        let view = env.cast_local::<View>(local)?;
+        view.post_invalidate_on_animation(env)?;
+        Ok(())
+    }
+    pub fn hide_overlay(&mut self, env: &mut Env) {
+        if self.overlay_bounds.take().is_some()
+            && let Some(overlay) = &self.overlay
+        {
+            let _ = call!(env, &**overlay, "setVisibility", "(I)V", Int(4));
+            clear(env);
+        }
+    }
     pub fn invalidate(&self, env: &mut Env) -> Result<()> {
-        call!(env, &*self.view, "postInvalidateOnAnimation", "()V")?;
+        let local = env.new_local_ref(&*self.view)?;
+        let view = env.cast_local::<View>(local)?;
+        view.post_invalidate_on_animation(env)?;
         Ok(())
     }
     pub fn schedule(&mut self, env: &mut Env, delay: u32) -> Result<()> {
@@ -149,13 +277,9 @@ impl Surface {
         if self.wake_at > time && self.wake_at <= due {
             return Ok(());
         }
-        call!(
-            env,
-            &*self.view,
-            "postInvalidateDelayed",
-            "(J)V",
-            JValue::Long(i64::from(delay))
-        )?;
+        let local = env.new_local_ref(&*self.view)?;
+        let view = env.cast_local::<View>(local)?;
+        view.post_invalidate_delayed(env, i64::from(delay))?;
         self.wake_at = due;
         Ok(())
     }
@@ -166,15 +290,7 @@ impl Surface {
     pub fn entered(&mut self, env: &mut Env) -> Result<()> {
         if self.entering {
             self.entering = false;
-            let ctx = call!(
-                env,
-                &*self.view,
-                "getContext",
-                "()Landroid/content/Context;"
-            )?
-            .l()?;
-            let manager = service(env, &ctx, "accessibility")?;
-            if !call!(env, &manager, "isEnabled", "()Z")?.z()? {
+            if !self.accessibility_enabled(env) {
                 return Ok(());
             }
             // Window changes can leave the decor root cached at the scaled
@@ -222,6 +338,9 @@ impl Surface {
         Ok(())
     }
     fn event(&self, env: &mut Env, id: i32, kind: i32) -> Result<()> {
+        if !self.accessibility_enabled(env) {
+            return Ok(());
+        }
         let n = self.tree.find(id);
         if id != HOST && n.is_none() {
             return Ok(());
@@ -229,11 +348,6 @@ impl Surface {
         let view = &*self.view;
         let parent = call!(env, view, "getParent", "()Landroid/view/ViewParent;")?.l()?;
         if parent.is_null() {
-            return Ok(());
-        }
-        let context = call!(env, view, "getContext", "()Landroid/content/Context;")?.l()?;
-        let manager = service(env, &context, "accessibility")?;
-        if !call!(env, &manager, "isEnabled", "()Z")?.z()? {
             return Ok(());
         }
         let event = new!(

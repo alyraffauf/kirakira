@@ -7,6 +7,7 @@ pub(super) use media::VideoEvent;
 mod observe;
 mod online;
 mod play;
+mod render;
 mod startup;
 pub(super) use startup::{activity_result, create, lifecycle_event};
 mod volume;
@@ -118,13 +119,16 @@ impl Runtime {
             rt.video.close(env);
             rt.sound.close(env);
             rt.observers.close(env, &rt.activity);
-            for display in rt.displays.iter().flatten() {
+            for display in rt.displays.iter_mut().flatten() {
                 display.close(env);
             }
+            rt.images.clear_all(env);
+            rt.pens.trim_caches();
             rt.worker.close(env);
             rt.images_worker.close(env);
             window::unmonitor(env, &rt.activity, &rt.listener)?;
             rt.persist(env)?;
+            purge_memory(true);
         }
         Ok(())
     }
@@ -190,6 +194,7 @@ pub struct Runtime {
     pub pad_due: Option<i64>,
     pub touch: input::Pointer,
     epoch: u64,
+    hw_generation: u64,
     pub scan_generation: u64,
     scan_access: bool,
     pub resume_at: i64,
@@ -207,30 +212,54 @@ impl Runtime {
         self.h.focus.pressed = Hit::None;
     }
     fn close_secondary(&mut self, env: &mut Env) {
-        if let Some(old) = self.displays[1].take() {
+        if let Some(mut old) = self.displays[1].take() {
             old.close(env);
         }
     }
+    pub fn discard_layers(&mut self, env: &mut Env) {
+        for display in self.displays.iter_mut().flatten() {
+            display.discard_layers(env);
+        }
+    }
+    pub fn clear_images(&mut self, env: &mut Env) {
+        self.discard_layers(env);
+        self.images.clear();
+        self.images.recycle_retired(env);
+    }
     pub fn attach(&mut self, env: &mut Env) -> Result<()> {
+        self.attach_with_redraw(env, true)
+    }
+    fn attach_with_redraw(&mut self, env: &mut Env, redraw: bool) -> Result<()> {
         if !self.visible {
             return Ok(());
         }
         self.stop_video(env);
         self.stop_edit(env)?;
         self.close_secondary(env);
-        self.h.info.physical = self.role == 0
-            && maybe(env, |env| {
-                window::choose(env, &self.activity).map(|v| v.is_some())
-            })
-            .unwrap_or(false);
-        if self.role == 0 && !self.games.lower_open && !self.h.prefs.flag("singleScreen", false) {
-            self.displays[1] = match Display::secondary(env, &self.activity, self.id) {
+        let secondary_target = if self.role == 0 {
+            match window::choose(env, &self.activity) {
                 Ok(v) => v,
-                Err(e) => {
-                    report(env, &format!("Second display unavailable: {e}"));
+                Err(_) => {
+                    clear(env);
                     None
                 }
-            };
+            }
+        } else {
+            None
+        };
+        self.h.info.physical = secondary_target.is_some();
+        if let Some((display, id)) = secondary_target
+            && !self.games.lower_open
+            && !self.h.prefs.flag("singleScreen", false)
+        {
+            self.displays[1] =
+                match Display::secondary_on(env, &self.activity, self.id, &display, id) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        report(env, &format!("Second display unavailable: {e}"));
+                        None
+                    }
+                };
         }
         if self.displays[0]
             .as_ref()
@@ -249,7 +278,10 @@ impl Runtime {
             self.protected = false;
             self.sync_editor(env)?;
         }
-        self.redraw(env)
+        if redraw {
+            self.redraw(env)?;
+        }
+        Ok(())
     }
     fn relayout(&mut self) {
         if self.displays[1].is_none() {
@@ -335,9 +367,28 @@ impl Runtime {
     pub fn display_mut(&mut self, slot: usize) -> Option<&mut Display> {
         self.displays.get_mut(slot)?.as_mut()
     }
-    pub fn redraw(&self, env: &mut Env) -> Result<()> {
-        for display in self.displays.iter().flatten() {
-            display.surface.invalidate(env)?;
+    pub fn redraw(&mut self, env: &mut Env) -> Result<()> {
+        let grid_slot = self.h.grid_slot();
+        let fast_grid = self.try_fast_grid_move(env, grid_slot)?;
+        if fast_grid {
+            self.fetch_images(env)?;
+        }
+        let settle_upper = fast_grid
+            && self.h.dual
+            && self.h.hw.motion
+            && self.h.now.saturating_sub(self.h.focus.selected_at) < 40;
+        for (slot, display) in self.displays.iter_mut().enumerate() {
+            let Some(display) = display else { continue };
+            if fast_grid && slot == grid_slot {
+                continue;
+            }
+            if settle_upper && slot != grid_slot {
+                // Sync the upper artwork display right as the 120 ms focus slide
+                // lands so both windows never contend on the single RenderThread.
+                display.surface.schedule(env, 128)?;
+            } else {
+                display.surface.invalidate(env)?;
+            }
         }
         Ok(())
     }
@@ -346,6 +397,10 @@ impl Runtime {
     }
     pub fn changed(&mut self, env: &mut Env) -> Result<()> {
         self.publish_artwork();
+        if self.images.has_retired() {
+            self.discard_layers(env);
+            self.images.recycle_retired(env);
+        }
         self.sync_editor(env)?;
         self.sync_video(env);
         self.update_score();
@@ -367,6 +422,59 @@ impl Runtime {
         self.redraw(env)
     }
     pub fn scan(&mut self, env: &mut Env) -> Result<()> {
+        self.scan_with(env, None)
+    }
+    fn finish_scan(
+        &mut self,
+        env: &mut Env,
+        generation: u64,
+        data: Option<(
+            crate::library::storage::Storage,
+            Scan,
+            crate::players::Installed,
+        )>,
+    ) -> Result<()> {
+        if self.scan_generation != generation {
+            return Ok(());
+        }
+        self.h.now = now(env)?;
+        self.h.reading = false;
+        if let Some((storage, data, installed)) = data {
+            self.h.storage = storage;
+            self.clear_images(env);
+            self.h.install(data, installed);
+            self.sheets.close_missing_items(&self.h);
+            self.update_matches();
+            self.restore_view();
+            self.sync_trophies(env, false)?;
+            self.probe_games(env)?;
+            if self.visible && self.role == 0 && !self.sheets.open() && !self.pages.open() {
+                if !self.h.hw.file_access && !self.offered_access {
+                    self.offered_access = true;
+                    self.request_access();
+                } else if self.h.hw.file_access
+                    && self.h.b.games().next().is_none()
+                    && !self.h.prefs.flag("library.setupSeen", false)
+                {
+                    self.h.prefs.set("library.setupSeen", true);
+                    self.setup_folders(env)?;
+                } else if let Some(msg) = self.h.b.first_warning() {
+                    self.message(env, msg)?;
+                }
+            }
+        } else {
+            self.message(
+                env,
+                "Unable to read the library. Check file access and scan again.",
+            )?;
+        }
+        self.changed(env)
+    }
+    pub(super) fn scan_with(
+        &mut self,
+        env: &mut Env,
+        early: Option<startup::EarlyScan>,
+    ) -> Result<()> {
         self.h.reading = true;
         self.scan_access = self.h.hw.file_access;
         self.scan_generation += 1;
@@ -377,12 +485,38 @@ impl Runtime {
         let main = self.main.clone();
         self.worker.post(env, move |env| {
             let result = (|| -> Result<_> {
-                let storage = system::storage(env, &context)?;
-                let apps = system::apps(env, &context, None)?;
-                let data = Scan::run(&storage, &prefs, apps);
+                let (storage, mut data, apps) = if let Some(rx) = early {
+                    // Overlap PackageManager app queries with the already-running filesystem scan.
+                    let apps = system::apps(env, &context, None)?;
+                    match rx.recv() {
+                        Ok((storage, data)) => (storage, data, apps),
+                        Err(_) => {
+                            let storage = system::storage(env, &context)?;
+                            let data = Scan::read_storage(&storage, &prefs);
+                            (storage, data, apps)
+                        }
+                    }
+                } else {
+                    let storage = system::storage(env, &context)?;
+                    let (data, apps) = std::thread::scope(|scope| {
+                        let scan_storage = &storage;
+                        let scan_prefs = &prefs;
+                        let disk =
+                            scope.spawn(move || Scan::read_storage(scan_storage, scan_prefs));
+                        let apps = system::apps(env, &context, None);
+                        let data = disk.join().unwrap_or_else(|_| Scan {
+                            warnings: vec!["Could not read the library.".into()],
+                            ..Default::default()
+                        });
+                        (data, apps)
+                    });
+                    (storage, data, apps?)
+                };
+                data.set_apps(apps, &prefs, &storage.private);
                 let installed = system::installed(env, &context, &data.catalog)?;
                 Ok((storage, data, installed))
             })();
+            purge_memory(false);
             let data = match result {
                 Ok(v) => Some(v),
                 Err(e) => {
@@ -391,48 +525,52 @@ impl Runtime {
                 }
             };
             main.post(env, move |env| {
-                Runtime::with(env, id, (), |env, rt| {
-                    if rt.scan_generation != generation {
-                        return Ok(());
-                    }
-                    rt.h.now = now(env)?;
-                    rt.h.reading = false;
-                    if let Some((storage, data, installed)) = data {
-                        rt.h.storage = storage;
-                        rt.images.clear();
-                        rt.h.install(data, installed);
-                        rt.sheets.close_missing_items(&rt.h);
-                        rt.update_matches();
-                        rt.restore_view();
-                        rt.sync_trophies(env, false)?;
-                        rt.probe_games(env)?;
-                        if rt.visible && rt.role == 0 && !rt.sheets.open() && !rt.pages.open() {
-                            if !rt.h.hw.file_access && !rt.offered_access {
-                                rt.offered_access = true;
-                                rt.request_access();
-                            } else if rt.h.hw.file_access
-                                && rt.h.b.games().next().is_none()
-                                && !rt.h.prefs.flag("library.setupSeen", false)
-                            {
-                                rt.h.prefs.set("library.setupSeen", true);
-                                rt.setup_folders(env)?;
-                            } else if let Some(msg) = rt.h.b.warnings.first() {
-                                rt.message(env, msg)?;
-                            }
-                        }
-                    } else {
-                        rt.message(
-                            env,
-                            "Unable to read the library. Check file access and scan again.",
-                        )?;
-                    }
-                    rt.changed(env)
-                })
+                Runtime::with(env, id, (), |env, rt| rt.finish_scan(env, generation, data))
             })
         })
     }
     pub fn message(&self, env: &mut Env, s: &str) -> Result<()> {
         launch::toast(env, &self.activity, s)
+    }
+    fn refresh_hardware(&mut self, env: &mut Env) -> Result<()> {
+        let epoch = self.epoch;
+        self.hw_generation = self.hw_generation.wrapping_add(1);
+        let generation = self.hw_generation;
+        let id = self.id;
+        let context = self.context.clone();
+        let main = self.main.clone();
+        self.worker.post(env, move |env| {
+            let hw = hardware::snapshot(env, &context);
+            main.post(env, move |env| {
+                Runtime::with(env, id, (), |env, rt| {
+                    if !rt.visible || rt.epoch != epoch || rt.hw_generation != generation {
+                        return Ok(());
+                    }
+                    let mut hw = hw;
+                    if let Some(c) = &rt.companion {
+                        hw.brightness = c.light.percent();
+                    }
+                    let write_changed = rt.h.hw.write_settings != hw.write_settings;
+                    let changed = hw != rt.h.hw;
+                    if changed {
+                        rt.h.hw = hw;
+                    }
+                    if rt.role == 0 && rt.active && rt.scan_access != rt.h.hw.file_access {
+                        rt.scan(env)?;
+                    }
+                    if changed {
+                        if rt.pages.open() {
+                            rt.pages.refresh(&rt.h);
+                        }
+                        if write_changed && rt.role == 1 {
+                            rt.lower_state(env, rt.active)?;
+                        }
+                        rt.redraw(env)?;
+                    }
+                    Ok(())
+                })
+            })
+        })
     }
     fn status_tick(&self, env: &mut Env) -> Result<()> {
         let epoch = self.epoch;
@@ -446,19 +584,9 @@ impl Runtime {
                     return Ok(());
                 }
                 rt.h.wall_time = wall();
-                let mut hw = hardware::snapshot(env, &rt.activity);
                 rt.audio_state(env);
                 rt.sync_music(env);
-                if let Some(c) = &rt.companion {
-                    hw.brightness = c.light.percent();
-                }
-                if hw != rt.h.hw {
-                    rt.h.hw = hw;
-                    if rt.role == 0 && rt.active && rt.scan_access != rt.h.hw.file_access {
-                        rt.scan(env)?;
-                    }
-                    rt.redraw(env)?;
-                }
+                rt.refresh_hardware(env)?;
                 if rt.access_changed() {
                     rt.check_management(env)?;
                 }
@@ -490,13 +618,12 @@ impl Runtime {
             Start => {
                 self.visible = true;
                 if self.role == 0 {
-                    self.attach(env)?;
+                    self.attach_with_redraw(env, false)?;
                     if let Some(notice) = self.h.prefs.take_recovery_notice() {
                         self.message(env, notice)?;
                     }
                     self.restore_view();
                 }
-                self.audio_state(env);
                 self.epoch += 1;
                 self.status_tick(env)?;
                 for d in self.displays.iter_mut().flatten() {
@@ -504,6 +631,8 @@ impl Runtime {
                 }
                 // Some OEMs skip onEnterAnimationComplete for disabled transitions.
                 self.publish_after_enter(env, 900)?;
+                self.publish_artwork();
+                return self.redraw(env);
             }
             Resume => {
                 self.active = true;
@@ -514,17 +643,35 @@ impl Runtime {
                     }
                     self.check_management(env)?;
                 }
-                self.audio_state(env);
                 self.resume_at = self.h.now;
-                self.h.hw = hardware::snapshot(env, &self.activity);
+                self.refresh_hardware(env)?;
                 if self.role == 1 {
                     self.lower_tick(env)?;
                     self.lower_state(env, true)?;
                 }
-                if self.role == 0 && self.scan_access != self.h.hw.file_access {
-                    self.scan(env)?;
+                // Defer AudioManager IPC and SoundPool warmup until after the first
+                // frame renders so hot returns stay off the critical path.
+                let id = self.id;
+                let epoch = self.epoch;
+                let _ = self.main.delay(env, 16, move |env| {
+                    Runtime::with(env, id, (), |env, rt| {
+                        if rt.visible && rt.active && rt.epoch == epoch {
+                            rt.audio_state(env);
+                            rt.sync_audio(env);
+                        }
+                        Ok(())
+                    })
+                });
+                self.publish_artwork();
+                self.sync_editor(env)?;
+                self.sync_video(env);
+                self.update_score();
+                self.refresh_packages(env)?;
+                if self.pages.open() {
+                    self.pages.refresh(&self.h);
                 }
-                window::immersive(env, &self.activity)?;
+                self.persist(env)?;
+                return self.redraw(env);
             }
             Pause => {
                 self.active = false;
@@ -547,8 +694,11 @@ impl Runtime {
                 // A Presentation outlives its owner unless dismissed. Leaving
                 // it up can steal focus from the game or a new default Home.
                 self.close_secondary(env);
-                self.images.clear();
-                self.images.prune(3 * 1024 * 1024);
+                self.discard_layers(env);
+                // Keep a tiny working set for fast hot returns (< 5 s), then
+                // release everything else once truly settled in the background.
+                self.images.release_background(4 * 1024 * 1024);
+                self.images.recycle_retired(env);
                 for d in self.displays.iter_mut().flatten() {
                     d.surface.entering();
                 }
@@ -556,8 +706,24 @@ impl Runtime {
                     let finishing = call!(env, &*self.activity, "isFinishing", "()Z")?.z()?;
                     self.flush_play(env, finishing)?;
                 }
-                self.sound.close(env);
+                self.sync_music(env);
                 self.epoch += 1;
+                purge_memory(false);
+                let id = self.id;
+                let epoch = self.epoch;
+                let _ = self.main.delay(env, 5000, move |env| {
+                    Runtime::with(env, id, (), |env, rt| {
+                        if !rt.visible && rt.epoch == epoch {
+                            rt.discard_layers(env);
+                            rt.images.clear_background();
+                            rt.images.recycle_retired(env);
+                            rt.pens.trim_caches();
+                            rt.sound.close(env);
+                            purge_memory(true);
+                        }
+                        Ok(())
+                    })
+                });
             }
             WindowFocus(active) => {
                 if active {
@@ -568,6 +734,7 @@ impl Runtime {
             }
             Configuration => {
                 self.h.hw = hardware::snapshot(env, &self.activity);
+                self.hw_generation = self.hw_generation.wrapping_add(1);
                 if let Some(primary) = self.displays[0].as_mut() {
                     primary.metrics = window::metrics(env, &self.activity)?.0;
                 }
@@ -626,14 +793,25 @@ impl Runtime {
                             clear(env);
                             Default::default()
                         });
+                    self.hw_generation = self.hw_generation.wrapping_add(1);
                     self.redraw(env)?;
                 }
                 return Ok(());
             }
             Save(data) => self.save(env, data)?,
             Trim => {
-                self.images
-                    .prune(if self.visible { 12 * 1024 * 1024 } else { 0 });
+                if self.visible {
+                    self.images.prune(8 * 1024 * 1024);
+                    self.images.recycle_retired(env);
+                    self.pens.trim_caches();
+                    purge_memory(false);
+                } else {
+                    self.discard_layers(env);
+                    self.images.clear_background_aggressive();
+                    self.images.recycle_retired(env);
+                    self.pens.trim_caches();
+                    purge_memory(true);
+                }
             }
             Intent(_) | Destroy => {}
         }
@@ -689,9 +867,29 @@ impl Runtime {
             self.images.prepare(plan, &self.h.b);
         }
         self.images.begin_frame(slot);
-        self.frame(env, slot, Some(&canvas), time)?;
+        let hardware = maybe(env, |env| canvas.is_hardware_accelerated(env)).unwrap_or(false);
+        if !hardware || !self.draw_layered(env, slot, &canvas, w, h, time)? {
+            self.frame(env, slot, Some(&canvas), time)?;
+        }
+        // Keep active overlay textures pinned until the overlay redraws or hides.
+        if let Some(layers) = self.displays[slot].as_ref().and_then(|d| d.layers.as_ref())
+            && !layers.overlay_images.is_empty()
+        {
+            self.images.touch(slot, &layers.overlay_images);
+        }
         self.images.finish_frame();
+        self.images.recycle_retired(env);
         self.remember_manual(env)?;
+        self.fetch_images(env)
+    }
+    pub fn draw_overlay_view<'a>(
+        &mut self,
+        env: &mut Env<'a>,
+        slot: usize,
+        canvas: JObject<'a>,
+        time: i64,
+    ) -> Result<()> {
+        self.draw_overlay(env, slot, canvas, time)?;
         self.fetch_images(env)
     }
     // Android can query the next focus target as soon as an accessibility
@@ -721,6 +919,8 @@ impl Runtime {
             pens: &mut self.pens,
             images: &mut self.images,
             failed: false,
+            used_images: None,
+            missed_image: false,
         };
         let mut draw = Draw::new(&mut frame, panel, self.h.palette(), time, self.h.hw.motion);
         draw.show_focus = !self.sheets.open();
@@ -822,9 +1022,11 @@ impl Runtime {
                             for (display, needed) in rt.displays.iter().zip(redraw) {
                                 if needed && let Some(display) = display {
                                     display.surface.invalidate(env)?;
+                                    display.surface.invalidate_overlay(env)?;
                                 }
                             }
                         }
+                        rt.images.recycle_retired(env);
                         rt.fetch_images(env)
                     })
                 })
