@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.15.1
+
+- Grids now fill from the top left on **Home**, in folders, in **Apps**, and in the companion app drawer. Short pages no longer float in the middle of the screen, and every page starts in the same place.
+- **Up** and **Down** keep your column as you move between rows. If the next row is shorter, focus goes to its last item.
+- Picking up a tile in the top row to move it no longer shifts the grid.
+- A short last row in **Quick controls** keeps the normal tile size instead of stretching across the panel.
+
 ## 0.15.0
 
 - **Home**, **Settings**, and the companion screen now share one grid, focus highlight, and controller layout. On single-screen handhelds, game artwork and device status sit beside the library. On dual-screen handhelds, the preview moves to the other display, and swapping screens clears old touch targets cleanly.
