@@ -637,7 +637,7 @@ fn load_prefs(path: &Path) -> Result<Map<String, Value>> {
     match serde_json::from_slice(&bytes) {
         Ok(map) => Ok(map),
         Err(e) => {
-            let aside = path.with_extension("json.damaged");
+            let aside = unique_damaged_path(path);
             std::fs::rename(path, &aside)
                 .with_context(|| format!("Moving aside {}", path.display()))?;
             eprintln!(
@@ -647,4 +647,17 @@ fn load_prefs(path: &Path) -> Result<Map<String, Value>> {
             Ok(Map::new())
         }
     }
+}
+fn unique_damaged_path(path: &Path) -> PathBuf {
+    let base = path.with_extension("json.damaged");
+    if !base.exists() {
+        return base;
+    }
+    for n in 1u32..=1000 {
+        let candidate = path.with_extension(format!("json.damaged.{n}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    path.with_extension(format!("json.damaged.{}", wall()))
 }

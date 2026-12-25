@@ -12,6 +12,7 @@ use crate::{
 use indexmap::IndexMap;
 use std::{
     collections::{HashMap, HashSet},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -141,13 +142,20 @@ impl Card {
             roots: vec![self.roms()],
             ..Default::default()
         };
+        let mut seen_dirs = HashSet::new();
         let mut folders: Vec<_> = std::fs::read_dir(self.roms())
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| !n.starts_with('.'))
+            .filter_map(|e| {
+                let path = e.path();
+                let meta = path.metadata().ok()?;
+                if !meta.is_dir() || !seen_dirs.insert((meta.dev(), meta.ino())) {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().into_owned();
+                (!name.starts_with('.')).then_some(name)
+            })
             .collect();
         folders.sort_by_key(|n| n.to_lowercase());
         // Folders that share a tag share an emulator, so they form one system.
@@ -195,7 +203,7 @@ impl Card {
             );
             let platform = Arc::new(platform);
             let mut maps = HashMap::new();
-            for (n, (folder, dir, roms)) in found.iter().enumerate() {
+            for (folder, dir, roms) in &found {
                 for rom in roms {
                     let relative = rom
                         .strip_prefix(dir)
@@ -207,12 +215,9 @@ impl Card {
                     if let Some(name) = name {
                         fields.insert("name".into(), name);
                     }
-                    // The first folder keeps plain keys; later ones are kept apart.
-                    let key = if n == 0 {
-                        relative
-                    } else {
-                        format!("{folder}/{relative}")
-                    };
+                    // Include the folder name so keys stay stable if another
+                    // folder with the same tag is added or renamed later.
+                    let key = format!("{folder}/{relative}");
                     let mut entry = Entry::game(platform.clone(), rom.clone(), &key, fields);
                     entry.art.cover = Picture::file(cover);
                     scan.games.push(entry);
@@ -239,8 +244,14 @@ fn first_disc(rom: &Path) -> PathBuf {
     std::fs::read_to_string(rom)
         .ok()
         .and_then(|text| {
-            let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
-            Some(rom.with_file_name(line))
+            let line = text
+                .strip_prefix('\u{feff}')
+                .unwrap_or(&text)
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('#'))?;
+            let normalized = line.replace('\\', "/");
+            Some(rom.with_file_name(normalized))
         })
         .filter(|disc| disc.is_file())
         .unwrap_or_else(|| rom.to_owned())
@@ -295,6 +306,10 @@ fn art(dir: &Path, stem: &str) -> Option<PathBuf> {
 /// Playlists stand in for their discs and cue sheets for their tracks.
 fn roms(dir: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
     let mut found = IndexMap::new();
+    let mut visited = HashSet::new();
+    if let Ok(meta) = dir.metadata() {
+        visited.insert((meta.dev(), meta.ino()));
+    }
     let mut pending = vec![dir.to_owned()];
     while let Some(dir) = pending.pop() {
         let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -308,7 +323,9 @@ fn roms(dir: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
         for path in paths {
             let Ok(info) = path.metadata() else { continue };
             if info.is_dir() {
-                pending.push(path);
+                if visited.insert((info.dev(), info.ino())) {
+                    pending.push(path);
+                }
             } else if info.is_file() && !files::name(&path).eq_ignore_ascii_case("map.txt") {
                 found.insert(path, info);
             }
@@ -361,7 +378,10 @@ mod tests {
         write("Roms/PlayStation (PS)/Game/Game (Disc 1).cue");
         write("Roms/PlayStation (PS)/Game/Game (Disc 1).bin");
         write("Roms/PlayStation (PS)/Game/Loose.chd");
-        text("Roms/PlayStation (PS)/Game/Game.m3u", "Game (Disc 1).cue\n");
+        text(
+            "Roms/PlayStation (PS)/Game/Game.m3u",
+            "\u{feff}#EXTM3U\nGame (Disc 1).cue\n",
+        );
         text(
             "Roms/PlayStation (PS)/Game/Game (Disc 1).cue",
             "FILE \"Game (Disc 1).bin\" BINARY\n",
@@ -387,13 +407,13 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "gb/Tetris.gb",
+                "gb/Game Boy (GB)/Tetris.gb",
                 "gb/Game Boy Hacks (GB)/Hack.gb",
-                "psx/Other.cue",
-                "psx/Stray.bin",
-                "psx/Game/Game.m3u",
-                "psx/Game/Loose.chd",
-                "sgb/Tetris.gb",
+                "psx/PlayStation (PS)/Other.cue",
+                "psx/PlayStation (PS)/Stray.bin",
+                "psx/PlayStation (PS)/Game/Game.m3u",
+                "psx/PlayStation (PS)/Game/Loose.chd",
+                "sgb/Super Game Boy (SGB)/Tetris.gb",
             ],
         );
         assert_eq!(lib.scan.games[0].title, "Tetris DX");
@@ -427,5 +447,33 @@ mod tests {
         assert_eq!(system("SGB"), (Some("gb"), "sgb".into()));
         assert_eq!(system("NES"), (Some("nes"), "nes.pak".into()));
         assert_eq!(system("HOMEBREW"), (None, "homebrew".into()));
+    }
+    #[test]
+    fn first_disc_handles_bom_comments_and_backslashes_and_scan_skips_symlink_cycles() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("Emus/tg5040/PS.pak")).unwrap();
+        fs::write(root.join("Emus/tg5040/PS.pak/launch.sh"), "#!/bin/sh\n").unwrap();
+        let ps = root.join("Roms/PlayStation (PS)");
+        fs::create_dir_all(ps.join("Discs")).unwrap();
+        let disc = ps.join("Discs/Game (Disc 1).chd");
+        fs::write(&disc, b"disc").unwrap();
+        let m3u = ps.join("Game.m3u");
+        fs::write(
+            &m3u,
+            "\u{feff}#EXTM3U\r\n  # comment\r\nDiscs\\Game (Disc 1).chd\r\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&ps, ps.join("Discs/loop")).unwrap();
+
+        assert_eq!(first_disc(&m3u), disc);
+        let card = Card {
+            root: root.into(),
+            platform: "tg5040".into(),
+        };
+        let lib = card.scan();
+        let keys: Vec<_> = lib.scan.games.iter().map(|g| g.key.as_str()).collect();
+        assert_eq!(keys, ["psx/PlayStation (PS)/Game.m3u"]);
     }
 }

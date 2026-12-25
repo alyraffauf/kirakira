@@ -35,7 +35,11 @@ struct PageKey {
     version: u64,
     page: usize,
     density: Density,
+    /// Selected row affects row lifts (immediately when `motion` is false).
+    active_row: usize,
     hw: Hardware,
+    /// Excludes `Hit::Tile(active_idx)` so pressing A on the focused tile does
+    /// not rebuild chrome or unselected tile sprites.
     pressed: Hit,
     suspended: usize,
     swap_ab: bool,
@@ -53,6 +57,9 @@ struct CaptionKey {
     scale_bits: u32,
     width: u32,
     height: u32,
+    /// Ensures a caption cached while the heart glyph is still decoding
+    /// refreshes once the decode completes.
+    images_gen: u64,
 }
 
 struct Sprite {
@@ -155,15 +162,7 @@ fn merge_dirty(mut rects: Vec<ClipRect>) -> Vec<ClipRect> {
 }
 
 fn bounds_of(rects: &[ClipRect]) -> ClipRect {
-    rects.iter().copied().fold(
-        ClipRect {
-            l: 0,
-            t: 0,
-            r: 0,
-            b: 0,
-        },
-        ClipRect::union,
-    )
+    rects.iter().copied().fold(ClipRect::EMPTY, ClipRect::union)
 }
 
 fn rect_to_clip(r: crate::ui::Rect, scale: f32, pad: i32) -> ClipRect {
@@ -172,6 +171,39 @@ fn rect_to_clip(r: crate::ui::Rect, scale: f32, pad: i32) -> ClipRect {
         t: (r.t * scale).floor() as i32 - pad,
         r: (r.r * scale).ceil() as i32 + pad,
         b: (r.b * scale).ceil() as i32 + pad,
+    }
+}
+
+/// Composite `backdrop -> particles -> foreground` onto `frame`, either over
+/// specific dirty rectangles or across the entire screen.
+fn compose(
+    frame: &mut Pixmap,
+    bg: &Pixmap,
+    particles: Option<&Pixmap>,
+    particle_rects: &[ClipRect],
+    fg: &Pixmap,
+    dirty: Option<&[ClipRect]>,
+) {
+    match dirty {
+        Some(rects) => {
+            for &r in rects {
+                paint::copy_rect(frame, bg, r);
+                if let Some(pbuf) = particles {
+                    paint::composite_rect(frame, pbuf, r);
+                }
+                paint::composite_rect(frame, fg, r);
+            }
+        }
+        None => {
+            let full = ClipRect::full(frame.width(), frame.height());
+            frame.data_mut().copy_from_slice(bg.data());
+            if let Some(pbuf) = particles {
+                for &r in particle_rects {
+                    paint::composite_rect(frame, pbuf, r);
+                }
+            }
+            paint::composite_rect(frame, fg, full);
+        }
     }
 }
 
@@ -215,31 +247,21 @@ impl Layers {
     pub fn mark_foreground_dirty(&mut self) {
         self.fg_valid = false;
     }
-    /// Mark the frame unsynced (a page or sheet drew directly onto `frame`).
-    pub fn mark_frame_unsynced(&mut self) {
-        self.frame_synced = false;
-        self.fg_valid = false;
+    fn drop_grid_cache(&mut self) {
         self.page_key = None;
         self.tile_sprites.clear();
         self.overlay_box = None;
     }
-    /// Drop all cached offscreen pixmaps (before launching an emulator or resizing).
-    pub fn clear(&mut self) {
-        self.backdrop = None;
-        self.backdrop_key = None;
-        self.particles = None;
-        self.particle_rects.clear();
-        self.foreground = None;
-        self.fg_valid = false;
-        self.fg_animating = false;
-        self.fg_screen = None;
-        self.chrome = None;
-        self.page_key = None;
-        self.tile_sprites.clear();
-        self.captions.clear();
-        self.caption_band = None;
-        self.overlay_box = None;
+    /// Mark the frame unsynced (a page or sheet drew directly onto `frame`).
+    pub fn mark_frame_unsynced(&mut self) {
         self.frame_synced = false;
+        self.fg_valid = false;
+        self.drop_grid_cache();
+    }
+    /// Drop all cached offscreen pixmaps and scratch allocations (before
+    /// launching an emulator or resizing).
+    pub fn clear(&mut self) {
+        *self = Self::default();
     }
 
     /// Render the library screen (`!pages.open() && !sheets.open()`) into `frame`,
@@ -256,7 +278,6 @@ impl Layers {
         previous_focus: Option<FocusSlide>,
     ) -> FrameResult {
         let (w, h_px) = (frame.width(), frame.height());
-        let full = ClipRect::full(w, h_px);
         let panel = h.panels[0];
         let palette = h.palette();
         let motion = h.hw.motion;
@@ -312,7 +333,8 @@ impl Layers {
                 particle_next = d.next_frame;
                 drop(d);
                 debug_assert!(canvas.balanced());
-                self.particle_rects = canvas.take_dirty();
+                // Merge immediately so full redraws never double-blend overlapping particles.
+                self.particle_rects = merge_dirty(canvas.take_dirty());
             }
         } else if !old_particle_rects.is_empty()
             && let Some(pbuf) = self.particles.as_mut()
@@ -342,13 +364,14 @@ impl Layers {
                     present: false,
                 };
             }
-            for &r in &dirty {
-                paint::copy_rect(frame, bg, r);
-                if show_particles && let Some(pbuf) = self.particles.as_ref() {
-                    paint::composite_rect(frame, pbuf, r);
-                }
-                paint::composite_rect(frame, fg, r);
-            }
+            compose(
+                frame,
+                bg,
+                show_particles.then_some(self.particles.as_ref()).flatten(),
+                &self.particle_rects,
+                fg,
+                Some(&dirty),
+            );
             return FrameResult {
                 next_frame: particle_next,
                 slide: previous_focus,
@@ -386,9 +409,7 @@ impl Layers {
         }
 
         // 5. General library foreground fallback (page turns, row lifts, entering, empty, moving).
-        self.page_key = None;
-        self.tile_sprites.clear();
-        self.overlay_box = None;
+        self.drop_grid_cache();
         let (fg_next, slide) = if let Some(fg) = ensure_pixmap(&mut self.foreground, w, h_px) {
             fg.data_mut().fill(0);
             let mut canvas = Canvas::new(fg, Some(glyphs), images);
@@ -406,13 +427,14 @@ impl Layers {
             (None, None)
         };
         if let (Some(bg), Some(fg)) = (self.backdrop.as_ref(), self.foreground.as_ref()) {
-            frame.data_mut().copy_from_slice(bg.data());
-            if show_particles && let Some(pbuf) = self.particles.as_ref() {
-                for &r in &self.particle_rects {
-                    paint::composite_rect(frame, pbuf, r);
-                }
-            }
-            paint::composite_rect(frame, fg, full);
+            compose(
+                frame,
+                bg,
+                show_particles.then_some(self.particles.as_ref()).flatten(),
+                &self.particle_rects,
+                fg,
+                None,
+            );
         }
         self.fg_valid = true;
         self.fg_animating = fg_next.is_some();
@@ -449,10 +471,16 @@ impl Layers {
         let palette = h.palette();
         let motion = h.hw.motion;
         let active_idx = h.b.cursor;
+        let cols = layout.grid.columns as usize;
         let dock_cues = h.b.highlighted().map_or((false, false), |item| {
             let show = !item.is_setup();
             (show, show && !item.folder() && item.setting().is_none())
         });
+        let non_active_pressed = if h.focus.pressed == Hit::Tile(active_idx) {
+            Hit::None
+        } else {
+            h.focus.pressed
+        };
         let page_key = PageKey {
             size: (w, h_px),
             theme: palette.id,
@@ -460,8 +488,9 @@ impl Layers {
             version: h.b.version,
             page: h.b.page_index(),
             density: h.density,
+            active_row: (active_idx - start) / cols,
             hw: h.hw.clone(),
-            pressed: h.focus.pressed,
+            pressed: non_active_pressed,
             suspended: h.running.suspended.len(),
             swap_ab: h.prefs.flag("swapAB", false),
             button_style: pages::style(h),
@@ -505,7 +534,6 @@ impl Layers {
             }
         }
 
-        let cols = layout.grid.columns as usize;
         let mut neighbor_top = f32::INFINITY;
         for i in start..end {
             if i != active_idx
@@ -527,12 +555,7 @@ impl Layers {
 
         let old_overlay = self.overlay_box.take();
         let mut new_active_rects = Vec::new();
-        let mut caption_rect = ClipRect {
-            l: 0,
-            t: 0,
-            r: 0,
-            b: 0,
-        };
+        let mut caption_rect = ClipRect::EMPTY;
         let mut clear_box = full;
 
         let (fg_next, slide) = if let Some(fg) = ensure_pixmap(&mut self.foreground, w, h_px) {
@@ -553,7 +576,7 @@ impl Layers {
                 fg.data_mut().fill(0);
             }
 
-            let settled = !motion || time.saturating_sub(h.focus.selected_at) >= 120;
+            let settled = !motion || FocusSlide::progress(time, h.focus.selected_at) >= 1.;
             // 1. Active tile + sliding focus backing (drawn beneath unselected tiles).
             let (active_top, active_next, slide) = {
                 // Settled active tiles cache bicubic immediately; animating tiles use direct scaling.
@@ -575,8 +598,17 @@ impl Layers {
                 new_active_rects = canvas.take_dirty();
                 out
             };
+            if incremental {
+                debug_assert!(
+                    new_active_rects
+                        .iter()
+                        .all(|r| r.intersect(clear_box) == *r),
+                    "active tile painted outside clear_box"
+                );
+            }
 
             // 2. Unselected tiles + header + dock on top of sliding backing.
+            // The floating caption sits above the tiles and never overlaps the bottom dock.
             let comp_area = if incremental { clear_box } else { full };
             for i in start..end {
                 if i != active_idx
@@ -590,7 +622,7 @@ impl Layers {
                 paint::composite_rect(fg, chrome, comp_area);
             }
 
-            // 3. Caption bubble on top of everything (cached across focus-slide frames).
+            // 3. Caption bubble on top of tiles and header (cached across focus-slide frames).
             let row_top = neighbor_top.min(active_top);
             caption_rect = draw_or_blit_caption(
                 &mut self.captions,
@@ -625,24 +657,26 @@ impl Layers {
             rects.extend_from_slice(&self.particle_rects);
             let rects = merge_dirty(rects);
             if let (Some(bg), Some(fg)) = (self.backdrop.as_ref(), self.foreground.as_ref()) {
-                for &r in &rects {
-                    paint::copy_rect(frame, bg, r);
-                    if show_particles && let Some(pbuf) = self.particles.as_ref() {
-                        paint::composite_rect(frame, pbuf, r);
-                    }
-                    paint::composite_rect(frame, fg, r);
-                }
+                compose(
+                    frame,
+                    bg,
+                    show_particles.then_some(self.particles.as_ref()).flatten(),
+                    &self.particle_rects,
+                    fg,
+                    Some(&rects),
+                );
             }
             rects
         } else {
             if let (Some(bg), Some(fg)) = (self.backdrop.as_ref(), self.foreground.as_ref()) {
-                frame.data_mut().copy_from_slice(bg.data());
-                if show_particles && let Some(pbuf) = self.particles.as_ref() {
-                    for &r in &self.particle_rects {
-                        paint::composite_rect(frame, pbuf, r);
-                    }
-                }
-                paint::composite_rect(frame, fg, full);
+                compose(
+                    frame,
+                    bg,
+                    show_particles.then_some(self.particles.as_ref()).flatten(),
+                    &self.particle_rects,
+                    fg,
+                    None,
+                );
             }
             Vec::new()
         };
@@ -678,20 +712,10 @@ fn draw_or_blit_caption(
 ) -> ClipRect {
     const MAX_CAPTIONS: usize = 8;
     if h.focus.status.is_some() || !row_top.is_finite() {
-        return ClipRect {
-            l: 0,
-            t: 0,
-            r: 0,
-            b: 0,
-        };
+        return ClipRect::EMPTY;
     }
     let Some(item) = h.b.selected() else {
-        return ClipRect {
-            l: 0,
-            t: 0,
-            r: 0,
-            b: 0,
-        };
+        return ClipRect::EMPTY;
     };
     layout.caption_above(row_top, layout.tile(h.b.cursor));
     let panel = h.panels[0];
@@ -705,17 +729,19 @@ fn draw_or_blit_caption(
         scale_bits: panel.scale.to_bits(),
         width: fg.width(),
         height: fg.height(),
+        images_gen: images.generation(),
     };
     let pos = cache.iter().position(|c| {
         let delta = cy_px - c.cy_px;
         c.key == key && (!settled || (delta - delta.round()).abs() < 0.05)
     });
-    if pos.is_none() {
-        cache.retain(|c| c.key != key);
-    }
     let idx = if let Some(i) = pos {
-        Some(i)
+        // Move hit to the back so eviction removes the least recently used entry.
+        let entry = cache.remove(i);
+        cache.push(entry);
+        Some(cache.len() - 1)
     } else {
+        cache.retain(|c| c.key != key);
         // Render the bubble once into a reusable horizontal band, then crop tightly.
         let cy_i = cy_px.round() as i32;
         let pad = (120. * panel.scale).ceil() as i32;
@@ -777,12 +803,7 @@ fn draw_or_blit_caption(
         paint::composite_at(fg, &c.pixmap, c.x, y, full);
         return rect;
     }
-    ClipRect {
-        l: 0,
-        t: 0,
-        r: 0,
-        b: 0,
-    }
+    ClipRect::EMPTY
 }
 
 #[cfg(test)]
@@ -841,16 +862,31 @@ mod tests {
         (dir, h, glyphs, imgs)
     }
 
-    fn max_diff(a: &Pixmap, b: &Pixmap) -> (u8, usize) {
+    fn max_diff_outside(a: &Pixmap, b: &Pixmap, skip: Option<ClipRect>) -> (u8, usize) {
+        let w = a.width() as i32;
+        let h = a.height() as i32;
         let mut max = 0u8;
         let mut bad = 0usize;
-        for (x, y) in a.data().iter().zip(b.data().iter()) {
-            let d = x.abs_diff(*y);
-            if d > max {
-                max = d;
-            }
-            if d > 5 {
-                bad += 1;
+        for y in 0..h {
+            for x in 0..w {
+                if let Some(s) = skip
+                    && x >= s.l
+                    && x < s.r
+                    && y >= s.t
+                    && y < s.b
+                {
+                    continue;
+                }
+                let o = ((y * w + x) * 4) as usize;
+                for c in 0..4 {
+                    let d = a.data()[o + c].abs_diff(b.data()[o + c]);
+                    if d > max {
+                        max = d;
+                    }
+                    if d > 5 {
+                        bad += 1;
+                    }
+                }
             }
         }
         (max, bad)
@@ -877,6 +913,29 @@ mod tests {
         d.restore();
     }
 
+    fn warm(
+        layers: &mut Layers,
+        frame: &mut Pixmap,
+        h: &mut Home,
+        glyphs: &mut Glyphs,
+        imgs: &mut Images,
+        start_t: i64,
+        screen: ScreenId,
+    ) -> Option<FocusSlide> {
+        let mut focus = None;
+        for i in 0..4 {
+            let t = start_t + i * 48;
+            h.now = t;
+            let res = layers.render_library(frame, h, glyphs, imgs, t, screen, focus);
+            focus = res.slide;
+            imgs.finish_frame();
+            if imgs.drain_pending() {
+                layers.mark_foreground_dirty();
+            }
+        }
+        focus
+    }
+
     #[test]
     fn layered_compositor_matches_direct_render_across_sparkles_and_focus_slides() {
         let (_dir, mut h, mut glyphs, mut imgs) = setup();
@@ -885,26 +944,15 @@ mod tests {
         let mut direct = Pixmap::new(1024, 768).unwrap();
         let screen = ScreenId::default();
 
-        // Warm image decodes and scaled caches deterministically (after testing::home's h.now=15800).
-        let mut focus = None;
-        for i in 0..4 {
-            let t = 20_000 + i * 48;
-            h.now = t;
-            let res = layers.render_library(
-                &mut layered,
-                &mut h,
-                &mut glyphs,
-                &mut imgs,
-                t,
-                screen,
-                focus,
-            );
-            focus = res.slide;
-            imgs.finish_frame();
-            if imgs.drain_pending() {
-                layers.mark_foreground_dirty();
-            }
-        }
+        let mut focus = warm(
+            &mut layers,
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            20_000,
+            screen,
+        );
 
         // 1. Sparkle-only idle frames.
         for step in 0..3 {
@@ -924,7 +972,7 @@ mod tests {
                 "sparkle frame should emit dirty rects"
             );
             render_direct(&mut direct, &mut h, &mut glyphs, &mut imgs, t, focus);
-            let (max, bad) = max_diff(&layered, &direct);
+            let (max, bad) = max_diff_outside(&layered, &direct, None);
             assert!(
                 max <= 5,
                 "sparkle step {step}: max diff {max} ({bad} channels > 5)"
@@ -933,7 +981,7 @@ mod tests {
             imgs.finish_frame();
         }
 
-        // 2. Move focus right and step through the 120 ms focus-slide animation, then move back.
+        // 2. Move focus right and left across the 120 ms focus-slide animation.
         for (base_t, key) in [(23_000, Key::Right), (24_000, Key::Left)] {
             h.now = base_t;
             h.key(key, false);
@@ -952,24 +1000,146 @@ mod tests {
                     prev,
                 );
                 render_direct(&mut direct, &mut h, &mut glyphs, &mut imgs, t, prev);
-                let (max, bad) = max_diff(&layered, &direct);
-                // During intermediate growth frames, the cached caption sprite blits
-                // at integer pixel y (within 0.5 px of direct draw, affecting at most
-                // ~0.2% of pixels along crisp text edges); settled frames match within 5/255.
-                if dt >= 140 {
-                    assert!(
-                        max <= 5,
-                        "settled {key:?} dt={dt}: max diff {max} ({bad} channels > 5)"
-                    );
-                } else {
-                    assert!(
-                        bad < 8000,
-                        "mid-slide {key:?} dt={dt}: too many differing channels ({bad}, max={max})"
-                    );
-                }
+                // On mid-slide frames, check everything outside the caption band
+                // (where integer-snapped caption blitting can differ by <0.5 px).
+                let skip = (dt < 140).then(|| {
+                    layers
+                        .captions
+                        .last()
+                        .map_or(ClipRect::EMPTY, |c| ClipRect {
+                            l: c.x - 2,
+                            t: c.y - 16,
+                            r: c.x + c.pixmap.width() as i32 + 2,
+                            b: c.y + c.pixmap.height() as i32 + 16,
+                        })
+                });
+                let (max, bad) = max_diff_outside(&layered, &direct, skip);
+                assert!(
+                    max <= 5,
+                    "{key:?} dt={dt}: max diff {max} ({bad} channels > 5)"
+                );
                 focus = res.slide;
                 imgs.finish_frame();
             }
         }
+    }
+
+    #[test]
+    fn cache_invalidates_on_late_caption_glyph_favorite_toggle_and_static_row_jump() {
+        let (_dir, mut h, mut glyphs, mut imgs) = setup();
+        let mut layers = Layers::default();
+        let mut layered = Pixmap::new(1024, 768).unwrap();
+        let mut direct = Pixmap::new(1024, 768).unwrap();
+        let screen = ScreenId::default();
+
+        // Enter a game folder so captions render the favorite heart glyph.
+        h.now = 20_000;
+        h.tab("sys0");
+        h.hw.motion = false;
+        // First render before heart glyph decodes: caption gets cached without heart.
+        let t0 = 21_000;
+        h.now = t0;
+        layers.render_library(
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            t0,
+            screen,
+            None,
+        );
+        imgs.finish_frame();
+        assert!(imgs.drain_pending(), "initial decodes should finish");
+        layers.mark_foreground_dirty();
+
+        // Next render after decode finishes must invalidate the heartless caption.
+        let t1 = 21_200;
+        h.now = t1;
+        let focus = warm(
+            &mut layers,
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            t1,
+            screen,
+        );
+        render_direct(&mut direct, &mut h, &mut glyphs, &mut imgs, t1 + 144, focus);
+        let (max, bad) = max_diff_outside(&layered, &direct, None);
+        assert!(max <= 5, "after late glyph decode: max={max} bad={bad}");
+
+        // Pressing A on the active tile stays incremental (no page rebuild).
+        h.focus.pressed = Hit::Tile(h.b.cursor);
+        layers.mark_foreground_dirty();
+        let t2 = 22_000;
+        h.now = t2;
+        let res = layers.render_library(
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            t2,
+            screen,
+            focus,
+        );
+        assert!(
+            !res.dirty.is_empty(),
+            "pressing active tile should update incrementally without rebuilding the page"
+        );
+        render_direct(&mut direct, &mut h, &mut glyphs, &mut imgs, t2, focus);
+        let (max, bad) = max_diff_outside(&layered, &direct, None);
+        assert!(max <= 5, "active tile pressed: max={max} bad={bad}");
+        h.focus.pressed = Hit::None;
+
+        // Vertical navigation with motion=false changes row lifts immediately.
+        h.now = 23_000;
+        h.key(Key::Down, false);
+        layers.mark_foreground_dirty();
+        let t3 = 23_000;
+        h.now = t3;
+        layers.render_library(
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            t3,
+            screen,
+            focus,
+        );
+        render_direct(&mut direct, &mut h, &mut glyphs, &mut imgs, t3, focus);
+        let (max, bad) = max_diff_outside(&layered, &direct, None);
+        assert!(max <= 5, "motion=false vertical jump: max={max} bad={bad}");
+
+        // Toggling favorite updates the caption bubble heart.
+        let key = h.b.selected().unwrap().key.clone();
+        h.b.favorite(&mut h.prefs, &key);
+        layers.mark_foreground_dirty();
+        let t4 = 24_000;
+        h.now = t4;
+        layers.render_library(
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            t4,
+            screen,
+            focus,
+        );
+        imgs.drain_pending();
+        layers.mark_foreground_dirty();
+        let t5 = 24_100;
+        h.now = t5;
+        layers.render_library(
+            &mut layered,
+            &mut h,
+            &mut glyphs,
+            &mut imgs,
+            t5,
+            screen,
+            focus,
+        );
+        render_direct(&mut direct, &mut h, &mut glyphs, &mut imgs, t5, focus);
+        let (max, bad) = max_diff_outside(&layered, &direct, None);
+        assert!(max <= 5, "after favorite toggle: max={max} bad={bad}");
     }
 }

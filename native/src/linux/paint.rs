@@ -114,6 +114,122 @@ fn stroke(width: f32) -> Stroke {
     }
 }
 
+fn intersect_mask_with_rect(mask: &mut Mask, rect: ClipRect, ox: i32, oy: i32) {
+    let w = mask.width() as i32;
+    let h = mask.height() as i32;
+    let local = ClipRect {
+        l: (rect.l - ox).clamp(0, w),
+        t: (rect.t - oy).clamp(0, h),
+        r: (rect.r - ox).clamp(0, w),
+        b: (rect.b - oy).clamp(0, h),
+    };
+    let stride = w as usize;
+    let data = mask.data_mut();
+    if local.empty() {
+        data.fill(0);
+        return;
+    }
+    if local.t > 0 {
+        data[..local.t as usize * stride].fill(0);
+    }
+    for y in local.t..local.b {
+        let row = y as usize * stride;
+        if local.l > 0 {
+            data[row..row + local.l as usize].fill(0);
+        }
+        if local.r < w {
+            data[row + local.r as usize..row + stride].fill(0);
+        }
+    }
+    if local.b < h {
+        data[local.b as usize * stride..].fill(0);
+    }
+}
+
+/// Shared row geometry for axis-aligned rounded rectangles (`fill_rrect` and `clipped_box_image`).
+struct RRectGeom {
+    dl: f32,
+    dt: f32,
+    dr: f32,
+    db: f32,
+    cx: f32,
+    cy: f32,
+    hx: f32,
+    hy: f32,
+    rad: f32,
+    inner_hx: f32,
+    inner_hy: f32,
+    r_out_sq: f32,
+    r_in_sq: f32,
+}
+impl RRectGeom {
+    fn new(dl: f32, dt: f32, dr: f32, db: f32, rad: f32) -> Self {
+        let hx = (dr - dl) * 0.5;
+        let hy = (db - dt) * 0.5;
+        let rad = rad.min(hx).min(hy).max(0.0);
+        let r_in = (rad - 0.5).max(0.0);
+        Self {
+            dl,
+            dt,
+            dr,
+            db,
+            cx: (dl + dr) * 0.5,
+            cy: (dt + db) * 0.5,
+            hx,
+            hy,
+            rad,
+            inner_hx: hx - rad,
+            inner_hy: hy - rad,
+            r_out_sq: (rad + 0.5) * (rad + 0.5),
+            r_in_sq: r_in * r_in,
+        }
+    }
+    /// Returns `(xl, xr, fl, fr, v_cov)` with normalized `xl <= fl <= fr <= xr`
+    /// so `(xl..fl).chain(fr..xr)` never visits a pixel twice.
+    #[inline]
+    fn row_spans(&self, py: f32, clip: ClipRect) -> Option<(i32, i32, i32, i32, f32)> {
+        let qy = (py - self.cy).abs() - self.inner_hy;
+        if self.rad <= 0.0 || qy <= -0.5 {
+            let v_cov = if self.rad <= 0.0 {
+                ((py - self.dt + 0.5).min(self.db - py + 0.5)).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            if v_cov <= 0.0 {
+                return None;
+            }
+            let fl = ((self.dl + 0.5).ceil() as i32).clamp(clip.l, clip.r);
+            let fr = ((self.dr - 0.5).floor() as i32).clamp(clip.l, clip.r);
+            let (fl, fr) = if fl < fr { (fl, fr) } else { (clip.l, clip.l) };
+            return Some((clip.l, clip.r, fl, fr, v_cov));
+        }
+        let dy = qy.max(0.0);
+        let dy_sq = dy * dy;
+        if dy_sq >= self.r_out_sq {
+            return None;
+        }
+        let outer_dx = (self.r_out_sq - dy_sq).sqrt();
+        let xl = ((self.cx - self.inner_hx - outer_dx).floor() as i32).max(clip.l);
+        let xr = ((self.cx + self.inner_hx + outer_dx).ceil() as i32).min(clip.r);
+        if xl >= xr {
+            return None;
+        }
+        let v_cov = (0.5 - (qy - self.rad)).clamp(0.0, 1.0);
+        if v_cov <= 0.0 {
+            return None;
+        }
+        if dy_sq < self.r_in_sq {
+            let inner_dx = (self.r_in_sq - dy_sq).sqrt();
+            let fl = ((self.cx - self.inner_hx - inner_dx).ceil() as i32).clamp(xl, xr);
+            let fr = ((self.cx + self.inner_hx + inner_dx).floor() as i32).clamp(xl, xr);
+            let (fl, fr) = if fl < fr { (fl, fr) } else { (xl, xl) };
+            Some((xl, xr, fl, fr, v_cov))
+        } else {
+            Some((xl, xr, xl, xl, v_cov))
+        }
+    }
+}
+
 #[derive(Clone)]
 struct State {
     transform: Transform,
@@ -240,15 +356,23 @@ impl<'a> Canvas<'a> {
         let t = self.state.transform;
         t.kx == 0. && t.ky == 0. && t.sx > 0. && t.sy > 0.
     }
-    /// Materialize a tiny-skia Mask from `clip_rect` only when a general path
-    /// actually straddles the rectangular clip boundary.
-    fn mask_for_bounds(
-        &mut self,
-        dev_l: f32,
-        dev_t: f32,
-        dev_r: f32,
-        dev_b: f32,
-    ) -> Option<Rc<Mask>> {
+    fn device_bounds(&self, l: f32, t: f32, r: f32, b: f32) -> (f32, f32, f32, f32) {
+        let mut pts = [
+            tiny_skia::Point::from_xy(l, t),
+            tiny_skia::Point::from_xy(r, t),
+            tiny_skia::Point::from_xy(l, b),
+            tiny_skia::Point::from_xy(r, b),
+        ];
+        self.state.transform.map_points(&mut pts);
+        let dl = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+        let dt = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+        let dr = pts.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+        let db = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+        (dl, dt, dr, db)
+    }
+    /// Return a mask for a general tiny-skia draw without mutating `state.clip_mask`,
+    /// so subsequent fast-path draws in the same save scope stay accelerated.
+    fn mask_for_bounds(&self, dev_l: f32, dev_t: f32, dev_r: f32, dev_b: f32) -> Option<Rc<Mask>> {
         if let Some(mask) = &self.state.clip_mask {
             return Some(mask.clone());
         }
@@ -277,9 +401,7 @@ impl<'a> Canvas<'a> {
                 data[start..start + row_len].fill(255);
             }
         }
-        let rc = Rc::new(mask);
-        self.state.clip_mask = Some(rc.clone());
-        Some(rc)
+        Some(Rc::new(mask))
     }
     fn fill(&mut self, path: &Path, paint: &Paint, line: Option<&Stroke>) {
         if self.state.clip_rect.empty() {
@@ -287,18 +409,12 @@ impl<'a> Canvas<'a> {
         }
         let b = path.bounds();
         let pad = line.map_or(1.0, |s| s.width * 0.5 + 1.5);
-        let corners = [
-            tiny_skia::Point::from_xy(b.left() - pad, b.top() - pad),
-            tiny_skia::Point::from_xy(b.right() + pad, b.top() - pad),
-            tiny_skia::Point::from_xy(b.left() - pad, b.bottom() + pad),
-            tiny_skia::Point::from_xy(b.right() + pad, b.bottom() + pad),
-        ];
-        let mut pts = corners;
-        self.state.transform.map_points(&mut pts);
-        let dl = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
-        let dt = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
-        let dr = pts.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
-        let db = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+        let (dl, dt, dr, db) = self.device_bounds(
+            b.left() - pad,
+            b.top() - pad,
+            b.right() + pad,
+            b.bottom() + pad,
+        );
         if !self.state.clip_rect.intersects_bounds(dl, dt, dr, db) {
             return;
         }
@@ -348,17 +464,7 @@ impl<'a> Canvas<'a> {
             return;
         }
         let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
-        let mut pts = [
-            tiny_skia::Point::from_xy(r.l, r.t),
-            tiny_skia::Point::from_xy(r.r, r.t),
-            tiny_skia::Point::from_xy(r.l, r.b),
-            tiny_skia::Point::from_xy(r.r, r.b),
-        ];
-        self.state.transform.map_points(&mut pts);
-        let dl = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
-        let dt = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
-        let dr = pts.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
-        let db = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+        let (dl, dt, dr, db) = self.device_bounds(r.l, r.t, r.r, r.b);
         if !self.state.clip_rect.intersects_bounds(dl, dt, dr, db) {
             return;
         }
@@ -456,16 +562,7 @@ impl<'a> Canvas<'a> {
         };
         let tw = target.width() as i32;
         let data = target.data_mut();
-        let cx = (dl + dr) * 0.5;
-        let cy = (dt + db) * 0.5;
-        let hx = (dr - dl) * 0.5;
-        let hy = (db - dt) * 0.5;
-        let rad = rad.min(hx).min(hy).max(0.0);
-        let inner_hx = hx - rad;
-        let inner_hy = hy - rad;
-        let r_out_sq = (rad + 0.5) * (rad + 0.5);
-        let r_in = (rad - 0.5).max(0.0);
-        let r_in_sq = r_in * r_in;
+        let g = RRectGeom::new(dl, dt, dr, db, rad);
 
         for y in clip.t..clip.b {
             let py = y as f32 + 0.5;
@@ -473,91 +570,33 @@ impl<'a> Canvas<'a> {
             if src >> 24 == 0 {
                 continue;
             }
-            let qy = (py - cy).abs() - inner_hy;
+            let Some((xl, xr, fl, fr, v_cov)) = g.row_spans(py, clip) else {
+                continue;
+            };
             let row_off = ((y - oy) * tw - ox) as isize;
-            if rad <= 0.0 || qy <= -0.5 {
-                let v_cov = if rad <= 0.0 {
-                    ((py - dt + 0.5).min(db - py + 0.5)).clamp(0.0, 1.0)
+            if fl < fr {
+                let row_px = if v_cov >= 1.0 {
+                    src
                 } else {
-                    1.0
+                    scale_u32(src, (v_cov * 255.0).round() as u32)
                 };
-                if v_cov <= 0.0 {
-                    continue;
-                }
-                let full_l = (dl + 0.5).ceil() as i32;
-                let full_r = (dr - 0.5).floor() as i32;
-                let fl = full_l.clamp(clip.l, clip.r);
-                let fr = full_r.clamp(clip.l, clip.r);
-                if fl < fr {
-                    let row_px = if v_cov >= 1.0 {
-                        src
-                    } else {
-                        scale_u32(src, (v_cov * 255.0).round() as u32)
-                    };
-                    let s = ((row_off + fl as isize) as usize) * 4;
-                    let e = ((row_off + fr as isize) as usize) * 4;
-                    fill_row_premul(&mut data[s..e], row_px);
-                }
-                for x in (clip.l..fl).chain(fr..clip.r) {
-                    let px = x as f32 + 0.5;
-                    let h_cov = ((px - dl + 0.5).min(dr - px + 0.5)).clamp(0.0, 1.0);
-                    let cov = (h_cov * v_cov * 255.0).round() as u32;
-                    if cov > 0 {
-                        let o = ((row_off + x as isize) as usize) * 4;
-                        let px_out = blend_over_u32(read_px(&data[o..o + 4]), scale_u32(src, cov));
-                        write_px(&mut data[o..o + 4], px_out);
-                    }
-                }
-                continue;
+                let s = ((row_off + fl as isize) as usize) * 4;
+                let e = ((row_off + fr as isize) as usize) * 4;
+                fill_row_premul(&mut data[s..e], row_px);
             }
-            let dy = qy.max(0.0);
-            let dy_sq = dy * dy;
-            if dy_sq >= r_out_sq {
-                continue;
-            }
-            let outer_dx = (r_out_sq - dy_sq).sqrt();
-            let x_out_l = (cx - inner_hx - outer_dx).floor() as i32;
-            let x_out_r = (cx + inner_hx + outer_dx).ceil() as i32;
-            let xl = x_out_l.max(clip.l);
-            let xr = x_out_r.min(clip.r);
-            if xl >= xr {
-                continue;
-            }
-            let v_cov = (0.5 - (qy - rad)).clamp(0.0, 1.0);
-            if dy_sq < r_in_sq && v_cov > 0.0 {
-                let inner_dx = (r_in_sq - dy_sq).sqrt();
-                let fl = ((cx - inner_hx - inner_dx).ceil() as i32).clamp(xl, xr);
-                let fr = ((cx + inner_hx + inner_dx).floor() as i32).clamp(xl, xr);
-                if fl < fr {
-                    let mid_px = if v_cov >= 1.0 {
-                        src
-                    } else {
-                        scale_u32(src, (v_cov * 255.0).round() as u32)
-                    };
-                    let s = ((row_off + fl as isize) as usize) * 4;
-                    let e = ((row_off + fr as isize) as usize) * 4;
-                    fill_row_premul(&mut data[s..e], mid_px);
-                }
-                for x in (xl..fl).chain(fr..xr) {
-                    let px = x as f32 + 0.5;
-                    let dist = rrect_sdf(px, py, cx, cy, hx, hy, rad);
-                    let cov = ((0.5 - dist).clamp(0.0, 1.0) * 255.0).round() as u32;
-                    if cov > 0 {
-                        let o = ((row_off + x as isize) as usize) * 4;
-                        let px_out = blend_over_u32(read_px(&data[o..o + 4]), scale_u32(src, cov));
-                        write_px(&mut data[o..o + 4], px_out);
-                    }
-                }
-            } else {
-                for x in xl..xr {
-                    let px = x as f32 + 0.5;
-                    let dist = rrect_sdf(px, py, cx, cy, hx, hy, rad);
-                    let cov = ((0.5 - dist).clamp(0.0, 1.0) * 255.0).round() as u32;
-                    if cov > 0 {
-                        let o = ((row_off + x as isize) as usize) * 4;
-                        let px_out = blend_over_u32(read_px(&data[o..o + 4]), scale_u32(src, cov));
-                        write_px(&mut data[o..o + 4], px_out);
-                    }
+            for x in (xl..fl).chain(fr..xr) {
+                let px = x as f32 + 0.5;
+                let cov = if g.rad <= 0.0 {
+                    let h_cov = ((px - g.dl + 0.5).min(g.dr - px + 0.5)).clamp(0.0, 1.0);
+                    (h_cov * v_cov * 255.0).round() as u32
+                } else {
+                    let dist = rrect_sdf(px, py, g.cx, g.cy, g.hx, g.hy, g.rad);
+                    ((0.5 - dist).clamp(0.0, 1.0) * 255.0).round() as u32
+                };
+                if cov > 0 {
+                    let o = ((row_off + x as isize) as usize) * 4;
+                    let px_out = blend_over_u32(read_px(&data[o..o + 4]), scale_u32(src, cov));
+                    write_px(&mut data[o..o + 4], px_out);
                 }
             }
         }
@@ -680,8 +719,14 @@ impl<'a> Canvas<'a> {
                 }
             } else {
                 // Top or bottom edge band: flat horizontal middle can fill in one run.
-                let flat_l = ((cx - inner_hx_o).ceil() as i32).clamp(xl, xr);
-                let flat_r = ((cx + inner_hx_o).floor() as i32).clamp(xl, xr);
+                let flat_hx = if has_hole {
+                    inner_hx_o.min(inner_hx_i)
+                } else {
+                    inner_hx_o
+                };
+                let fl = ((cx - flat_hx).ceil() as i32).clamp(xl, xr);
+                let fr = ((cx + flat_hx).floor() as i32).clamp(xl, xr);
+                let (flat_l, flat_r) = if fl < fr { (fl, fr) } else { (xl, xl) };
                 for x in xl..flat_l {
                     paint_px(data, x);
                 }
@@ -770,26 +815,22 @@ impl<'a> Canvas<'a> {
                 b: (r.b * t.sy + t.ty).round() as i32,
             };
             self.state.clip_rect = self.state.clip_rect.intersect(dev);
+            if let Some(old) = self.state.clip_mask.take() {
+                let (ox, oy) = self.origin();
+                let mut mask = Rc::unwrap_or_clone(old);
+                intersect_mask_with_rect(&mut mask, self.state.clip_rect, ox, oy);
+                self.state.clip_mask = Some(Rc::new(mask));
+            }
             return;
         }
         let (tw, th) = self.target_size();
         if tw == 0 || th == 0 {
-            self.state.clip_rect = ClipRect {
-                l: 0,
-                t: 0,
-                r: 0,
-                b: 0,
-            };
+            self.state.clip_rect = ClipRect::EMPTY;
             return;
         }
         let Some(path) = outline(shape) else {
             // Nothing survives an empty clip.
-            self.state.clip_rect = ClipRect {
-                l: 0,
-                t: 0,
-                r: 0,
-                b: 0,
-            };
+            self.state.clip_rect = ClipRect::EMPTY;
             self.state.clip_mask = Mask::new(tw, th).map(Rc::new);
             return;
         };
@@ -803,6 +844,7 @@ impl<'a> Canvas<'a> {
             }
             None => Mask::new(tw, th).map(|mut mask| {
                 mask.fill_path(&path, FillRule::Winding, true, transform);
+                intersect_mask_with_rect(&mut mask, self.state.clip_rect, ox, oy);
                 mask
             }),
         };
@@ -810,39 +852,14 @@ impl<'a> Canvas<'a> {
     }
     fn push_layer(&mut self, bounds: Rect, alpha: u8) {
         self.saved.push(self.state.clone());
-        let mut pts = [
-            tiny_skia::Point::from_xy(bounds.l, bounds.t),
-            tiny_skia::Point::from_xy(bounds.r, bounds.t),
-            tiny_skia::Point::from_xy(bounds.l, bounds.b),
-            tiny_skia::Point::from_xy(bounds.r, bounds.b),
-        ];
-        self.state.transform.map_points(&mut pts);
-        let dl = pts
-            .iter()
-            .map(|p| p.x)
-            .fold(f32::INFINITY, f32::min)
-            .floor() as i32;
-        let dt = pts
-            .iter()
-            .map(|p| p.y)
-            .fold(f32::INFINITY, f32::min)
-            .floor() as i32;
-        let dr = pts
-            .iter()
-            .map(|p| p.x)
-            .fold(f32::NEG_INFINITY, f32::max)
-            .ceil() as i32;
-        let db = pts
-            .iter()
-            .map(|p| p.y)
-            .fold(f32::NEG_INFINITY, f32::max)
-            .ceil() as i32;
+        let (dl, dt, dr, db) = self.device_bounds(bounds.l, bounds.t, bounds.r, bounds.b);
         let dev = self.state.clip_rect.intersect(ClipRect {
-            l: dl,
-            t: dt,
-            r: dr,
-            b: db,
+            l: dl.floor() as i32,
+            t: dt.floor() as i32,
+            r: dr.ceil() as i32,
+            b: db.ceil() as i32,
         });
+        let rotated = !self.axis_aligned();
         self.state.layer = true;
         self.state.clip_rect = dev;
         // Parent clip mask applies when restoring the layer back onto its parent.
@@ -858,6 +875,10 @@ impl<'a> Canvas<'a> {
             y: dev.t,
             opacity: alpha,
         });
+        // Preserve rotated layer bounds inside the tight axis-aligned allocation.
+        if rotated && !dev.empty() {
+            self.clip(Shape::Box(bounds, 0.));
+        }
     }
     fn restore(&mut self) {
         let Some(previous) = self.saved.pop() else {
@@ -953,9 +974,12 @@ impl<'a> Canvas<'a> {
         if fast {
             let dev_size = size * t.sx;
             let dev_y = (y * t.sy + t.ty).round() as i32;
+            let scale = glyphs.scale(size, weight);
+            let mut fallback_paint: Option<Paint> = None;
             for ch in s.chars() {
                 let (glyph, adv) = glyphs.step(ch, size, weight);
-                let dev_x = ((start_x + pen) * t.sx + t.tx).round() as i32;
+                let pen_before = pen;
+                let dev_x = ((start_x + pen_before) * t.sx + t.tx).round() as i32;
                 pen += adv;
                 if let Some(bmp) = glyphs.bitmap(weight, dev_size, glyph) {
                     let (bx, by, bw, bh) = (
@@ -965,6 +989,17 @@ impl<'a> Canvas<'a> {
                         bmp.height as i32,
                     );
                     self.blend_alpha_mask(bmp.alpha.as_slice(), bw, bh, bx, by, c);
+                } else if let Some(path) = glyphs.outline(weight, glyph) {
+                    let paint = fallback_paint.get_or_insert_with(|| {
+                        let mut p = Paint::default();
+                        p.set_color(color(c));
+                        p
+                    });
+                    self.state.transform = t
+                        .pre_translate(start_x + pen_before, y)
+                        .pre_scale(scale, -scale);
+                    self.fill(path, paint, None);
+                    self.state.transform = t;
                 }
             }
             self.glyphs = Some(glyphs);
@@ -1185,21 +1220,12 @@ impl<'a> Canvas<'a> {
         let sw = texture.pixmap.width() as i32;
         let sh = texture.pixmap.height() as i32;
         let exact_1to1 = sw == dw && sh == dh;
-        let clip = self
-            .state
-            .clip_rect
-            .intersect(ClipRect {
-                l: dl.floor() as i32,
-                t: dt.floor() as i32,
-                r: dr.ceil() as i32,
-                b: db.ceil() as i32,
-            })
-            .intersect(ClipRect {
-                l: ix,
-                t: iy,
-                r: ix + dw,
-                b: iy + dh,
-            });
+        let clip = self.state.clip_rect.intersect(ClipRect {
+            l: dl.floor() as i32,
+            t: dt.floor() as i32,
+            r: dr.ceil() as i32,
+            b: db.ceil() as i32,
+        });
         if clip.empty() {
             return true;
         }
@@ -1211,16 +1237,7 @@ impl<'a> Canvas<'a> {
         let tw = target.width() as i32;
         let ddata = target.data_mut();
         let sdata = texture.pixmap.data();
-        let cx = (dl + dr) * 0.5;
-        let cy = (dt + db) * 0.5;
-        let hx = (dr - dl) * 0.5;
-        let hy = (db - dt) * 0.5;
-        let dev_rad = (rad * t.sx).min(hx).min(hy).max(0.0);
-        let inner_hx = hx - dev_rad;
-        let inner_hy = hy - dev_rad;
-        let r_out_sq = (dev_rad + 0.5) * (dev_rad + 0.5);
-        let r_in = (dev_rad - 0.5).max(0.0);
-        let r_in_sq = r_in * r_in;
+        let g = RRectGeom::new(dl, dt, dr, db, rad * t.sx);
         let step_x = ((sw as u64) << 16) / dw as u64;
         let step_y = ((sh as u64) << 16) / dh as u64;
         let max_sx = (sw - 1) as usize;
@@ -1228,50 +1245,29 @@ impl<'a> Canvas<'a> {
 
         for y in clip.t..clip.b {
             let py = y as f32 + 0.5;
+            let Some((xl, xr, raw_fl, raw_fr, v_cov)) = g.row_spans(py, clip) else {
+                continue;
+            };
             let sy = if exact_1to1 {
-                (y - iy) as usize
+                (y - iy).clamp(0, sh - 1) as usize
+            } else if y <= iy {
+                0
             } else {
                 ((((y - iy) as u64 * step_y + (step_y >> 1)) >> 16) as usize).min(max_sy)
             };
-            let qy = (py - cy).abs() - inner_hy;
             let dst_base = ((y - oy) * tw - ox) as isize;
             let src_row_off = sy * sw as usize * 4;
 
-            let (xl, xr, fl, fr, v_cov) = if dev_rad <= 0.0 || qy <= -0.5 {
-                let vc = if dev_rad <= 0.0 {
-                    ((py - dt + 0.5).min(db - py + 0.5)).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                let fl = ((dl + 0.5).ceil() as i32).clamp(clip.l, clip.r);
-                let fr = ((dr - 0.5).floor() as i32).clamp(clip.l, clip.r);
-                (clip.l, clip.r, fl, fr, vc)
+            // Only run the unmasked interior copy when vertically 100% covered
+            // and inside the unpadded source x range `[ix, ix + dw)`.
+            let (fl, fr) = if v_cov >= 1.0 && raw_fl < raw_fr {
+                let bl = raw_fl.clamp(ix, ix + dw).clamp(xl, xr);
+                let br = raw_fr.clamp(ix, ix + dw).clamp(xl, xr);
+                if bl < br { (bl, br) } else { (xl, xl) }
             } else {
-                let dy = qy.max(0.0);
-                let dy_sq = dy * dy;
-                if dy_sq >= r_out_sq {
-                    continue;
-                }
-                let outer_dx = (r_out_sq - dy_sq).sqrt();
-                let xl = ((cx - inner_hx - outer_dx).floor() as i32).max(clip.l);
-                let xr = ((cx + inner_hx + outer_dx).ceil() as i32).min(clip.r);
-                if xl >= xr {
-                    continue;
-                }
-                let vc = (0.5 - (qy - dev_rad)).clamp(0.0, 1.0);
-                if dy_sq < r_in_sq && vc >= 1.0 {
-                    let inner_dx = (r_in_sq - dy_sq).sqrt();
-                    let fl = ((cx - inner_hx - inner_dx).ceil() as i32).clamp(xl, xr);
-                    let fr = ((cx + inner_hx + inner_dx).floor() as i32).clamp(xl, xr);
-                    (xl, xr, fl, fr, 1.0)
-                } else {
-                    (xl, xr, xl, xl, vc)
-                }
+                (xl, xl)
             };
-            if v_cov <= 0.0 {
-                continue;
-            }
-            if fl < fr && v_cov >= 1.0 {
+            if fl < fr {
                 let ds = ((dst_base + fl as isize) as usize) * 4;
                 if exact_1to1 {
                     let ss = src_row_off + (fl - ix) as usize * 4;
@@ -1302,18 +1298,21 @@ impl<'a> Canvas<'a> {
             }
             for x in (xl..fl).chain(fr..xr) {
                 let px = x as f32 + 0.5;
-                let cov = if dev_rad <= 0.0 {
-                    (((px - dl + 0.5).min(dr - px + 0.5)).clamp(0.0, 1.0) * v_cov * 255.0).round()
-                        as u32
+                let cov = if g.rad <= 0.0 {
+                    (((px - g.dl + 0.5).min(g.dr - px + 0.5)).clamp(0.0, 1.0) * v_cov * 255.0)
+                        .round() as u32
                 } else {
-                    ((0.5 - rrect_sdf(px, py, cx, cy, hx, hy, dev_rad)).clamp(0.0, 1.0) * 255.0)
+                    ((0.5 - rrect_sdf(px, py, g.cx, g.cy, g.hx, g.hy, g.rad)).clamp(0.0, 1.0)
+                        * 255.0)
                         .round() as u32
                 };
                 if cov == 0 {
                     continue;
                 }
                 let sx = if exact_1to1 {
-                    (x - ix) as usize
+                    (x - ix).clamp(0, sw - 1) as usize
+                } else if x <= ix {
+                    0
                 } else {
                     ((((x - ix) as u64 * step_x + (step_x >> 1)) >> 16) as usize).min(max_sx)
                 };
@@ -1658,5 +1657,60 @@ mod tests {
         }
         assert_eq!(pixel(&p, 20, 4), [255, 255, 255, 255]);
         assert_eq!(pixel(&p, 20, 20), [0x20, 0x40, 0x60, 255]);
+    }
+    #[test]
+    fn mixed_rect_and_rounded_clips_intersect_in_either_order() {
+        for rect_first in [true, false] {
+            let mut p = Pixmap::new(40, 40).unwrap();
+            let mut none = NoTextures;
+            {
+                let mut c = Canvas::new(&mut p, None, &mut none);
+                if rect_first {
+                    c.draw(Op::Clip(Shape::Box(Rect::new(0., 0., 20., 40.), 0.)));
+                    c.draw(Op::Clip(Shape::Box(Rect::new(10., 0., 30., 40.), 6.)));
+                } else {
+                    c.draw(Op::Clip(Shape::Box(Rect::new(10., 0., 30., 40.), 6.)));
+                    c.draw(Op::Clip(Shape::Box(Rect::new(0., 0., 20., 40.), 0.)));
+                }
+                c.draw(Op::Draw(Shape::Circle(20., 20., 18.), Ink::Solid(WHITE)));
+            }
+            assert_eq!(pixel(&p, 15, 20), [255, 255, 255, 255]);
+            assert_eq!(pixel(&p, 5, 20), [0, 0, 0, 0]);
+            assert_eq!(pixel(&p, 25, 20), [0, 0, 0, 0]);
+        }
+    }
+    #[test]
+    fn fractional_square_clipped_image_paints_top_and_bottom_centers() {
+        struct Single(Rc<Texture>);
+        impl Textures for Single {
+            fn size(&mut self, _: &Image) -> Option<Size> {
+                Some(self.0.size)
+            }
+            fn get(&mut self, _: &Image) -> Option<Rc<Texture>> {
+                Some(self.0.clone())
+            }
+            fn scaled(&mut self, _: &Image, _: u32, _: u32, _: bool) -> Option<Rc<Texture>> {
+                Some(self.0.clone())
+            }
+            fn failed(&self, _: &Image) -> bool {
+                false
+            }
+        }
+        let mut src = Pixmap::new(20, 20).unwrap();
+        src.fill(tiny_skia::Color::WHITE);
+        let mut tex = Single(Rc::new(Texture::new(src, Size::new(20, 20), false)));
+        let mut dst = Pixmap::new(24, 24).unwrap();
+        let img = Image::Glyph("x".into());
+        {
+            let mut c = Canvas::new(&mut dst, None, &mut tex);
+            let r = Rect::new(2., 2.5, 22., 22.5);
+            c.draw(Op::ClippedImage(&img, r, Shape::Box(r, 0.)));
+        }
+        // Fractional first scanline center (x=12, y=2) must be partially painted, not blank.
+        assert!(
+            pixel(&dst, 12, 2)[3] > 0,
+            "missing center of fractional top row"
+        );
+        assert_eq!(pixel(&dst, 12, 10), [255, 255, 255, 255]);
     }
 }

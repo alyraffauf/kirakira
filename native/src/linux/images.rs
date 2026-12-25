@@ -8,10 +8,12 @@ use crate::{
 };
 use std::{
     collections::{HashMap, HashSet},
+    hash::Hash,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
         Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
 };
@@ -19,6 +21,9 @@ use tiny_skia::{IntSize, Pixmap};
 
 const BUDGET: usize = 96 << 20;
 const SCALED_BUDGET: usize = 32 << 20;
+/// Cap any single cached scaled texture at half the scaled cache budget;
+/// larger transient draws fall back to direct scaling.
+const MAX_SCALED_BYTES: usize = SCALED_BUDGET / 2;
 /// The most one decode may allocate, so two workers stay well inside the
 /// handheld's memory.
 const DECODE_LIMIT: u64 = 64 << 20;
@@ -28,7 +33,33 @@ pub struct Sources {
     pub assets: PathBuf,
     pub cache: PathBuf,
 }
-type Done = (Image, Option<Texture>);
+type Job = (u64, Image);
+type Done = (u64, Image, Option<Texture>);
+
+fn evict_lru<K: Clone + Eq + Hash>(
+    map: &mut HashMap<K, (Rc<Texture>, u64)>,
+    bytes: &mut usize,
+    target_bytes: usize,
+    current_frame: u64,
+) {
+    if *bytes <= target_bytes {
+        return;
+    }
+    let mut by_age: Vec<_> = map
+        .iter()
+        .filter(|(_, (_, used))| *used < current_frame)
+        .map(|(k, (t, used))| (*used, t.bytes(), k.clone()))
+        .collect();
+    by_age.sort_by_key(|(used, ..)| *used);
+    for (_, entry_bytes, key) in by_age {
+        if *bytes <= target_bytes {
+            break;
+        }
+        if map.remove(&key).is_some() {
+            *bytes = bytes.saturating_sub(entry_bytes);
+        }
+    }
+}
 
 pub struct Images {
     ready: HashMap<Image, (Rc<Texture>, u64)>,
@@ -38,8 +69,12 @@ pub struct Images {
     asked: HashMap<(Image, u32, u32), u64>,
     pending: HashSet<Image>,
     failed: HashSet<Image>,
-    jobs: Sender<Image>,
+    jobs: Sender<Job>,
+    queue: Arc<Mutex<Receiver<Job>>>,
     done: Receiver<Done>,
+    /// Shared across workers so `clear()` drops queued jobs and in-flight
+    /// decodes immediately instead of holding textures while an emulator runs.
+    epoch: Arc<AtomicU64>,
     frame: u64,
     bytes: usize,
     scaled_bytes: usize,
@@ -47,23 +82,37 @@ pub struct Images {
 }
 impl Images {
     pub fn new(sources: Sources, workers: usize, wake: impl Fn() + Send + Sync + 'static) -> Self {
-        let (jobs, queue) = channel::<Image>();
-        let (reply, done) = channel();
-        let queue = Arc::new(Mutex::new(queue));
+        let (jobs, queue_rx) = channel::<Job>();
+        let (reply, done) = channel::<Done>();
+        let queue = Arc::new(Mutex::new(queue_rx));
+        let epoch = Arc::new(AtomicU64::new(0));
         let wake = Arc::new(wake);
         for _ in 0..workers.max(1) {
-            let (queue, reply, sources, wake) =
-                (queue.clone(), reply.clone(), sources.clone(), wake.clone());
+            let (queue, reply, sources, epoch, wake) = (
+                queue.clone(),
+                reply.clone(),
+                sources.clone(),
+                epoch.clone(),
+                wake.clone(),
+            );
             std::thread::spawn(move || {
                 loop {
-                    let Ok(image) = queue.lock().map(|q| q.recv()) else {
+                    let Ok(job) = queue.lock().map(|q| q.recv()) else {
                         return;
                     };
-                    let Ok(image) = image else {
+                    let Ok((job_epoch, image)) = job else {
                         return;
                     };
+                    if epoch.load(Ordering::Acquire) != job_epoch {
+                        continue;
+                    }
                     let texture = load(&sources, &image);
-                    if reply.send((image, texture)).is_err() {
+                    // Drop obsolete decodes immediately rather than queuing them
+                    // while the main thread is blocked inside an emulator.
+                    if epoch.load(Ordering::Acquire) != job_epoch {
+                        continue;
+                    }
+                    if reply.send((job_epoch, image, texture)).is_err() {
                         return;
                     }
                     wake();
@@ -77,7 +126,9 @@ impl Images {
             pending: HashSet::new(),
             failed: HashSet::new(),
             jobs,
+            queue,
             done,
+            epoch,
             frame: 0,
             bytes: 0,
             scaled_bytes: 0,
@@ -87,25 +138,27 @@ impl Images {
     pub fn generation(&self) -> u64 {
         self.generation
     }
+    fn accept(&mut self, reply_epoch: u64, image: Image, texture: Option<Texture>) -> bool {
+        if reply_epoch != self.epoch.load(Ordering::Acquire) || !self.pending.remove(&image) {
+            return false;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        match texture {
+            Some(t) => {
+                self.bytes += t.bytes();
+                self.ready.insert(image, (Rc::new(t), self.frame));
+            }
+            None => {
+                self.failed.insert(image);
+            }
+        }
+        true
+    }
     /// Accept finished decodes. Returns true when something new can be drawn.
     pub fn collect(&mut self) -> bool {
         let mut any = false;
-        while let Ok((image, texture)) = self.done.try_recv() {
-            // A decode started before `clear` may describe old files.
-            if !self.pending.remove(&image) {
-                continue;
-            }
-            any = true;
-            self.generation = self.generation.wrapping_add(1);
-            match texture {
-                Some(t) => {
-                    self.bytes += t.bytes();
-                    self.ready.insert(image, (Rc::new(t), self.frame));
-                }
-                None => {
-                    self.failed.insert(image);
-                }
-            }
+        while let Ok((reply_epoch, image, texture)) = self.done.try_recv() {
+            any |= self.accept(reply_epoch, image, texture);
         }
         any
     }
@@ -113,23 +166,10 @@ impl Images {
     pub fn drain_pending(&mut self) -> bool {
         let mut any = self.collect();
         while !self.pending.is_empty() {
-            let Ok((image, texture)) = self.done.recv() else {
+            let Ok((reply_epoch, image, texture)) = self.done.recv() else {
                 break;
             };
-            if !self.pending.remove(&image) {
-                continue;
-            }
-            any = true;
-            self.generation = self.generation.wrapping_add(1);
-            match texture {
-                Some(t) => {
-                    self.bytes += t.bytes();
-                    self.ready.insert(image, (Rc::new(t), self.frame));
-                }
-                None => {
-                    self.failed.insert(image);
-                }
-            }
+            any |= self.accept(reply_epoch, image, texture);
         }
         any
     }
@@ -138,42 +178,28 @@ impl Images {
         let frame = self.frame;
         self.asked.retain(|_, asked| *asked >= frame);
         if self.scaled_bytes > SCALED_BUDGET {
-            let mut by_age: Vec<_> = self
-                .scaled
-                .iter()
-                .filter(|(_, (_, used))| *used < frame)
-                .map(|(k, (t, used))| (*used, t.bytes(), k.clone()))
-                .collect();
-            by_age.sort_by_key(|(used, ..)| *used);
-            for (_, bytes, key) in by_age {
-                if self.scaled_bytes <= SCALED_BUDGET * 3 / 4 {
-                    break;
-                }
-                self.scaled.remove(&key);
-                self.scaled_bytes -= bytes;
-            }
+            evict_lru(
+                &mut self.scaled,
+                &mut self.scaled_bytes,
+                SCALED_BUDGET * 3 / 4,
+                frame,
+            );
         }
         if self.bytes > BUDGET {
-            let mut by_age: Vec<_> = self
-                .ready
-                .iter()
-                .filter(|(_, (_, used))| *used < self.frame)
-                .map(|(k, (t, used))| (*used, t.bytes(), k.clone()))
-                .collect();
-            by_age.sort_by_key(|(used, ..)| *used);
-            for (_, bytes, key) in by_age {
-                if self.bytes <= BUDGET * 3 / 4 {
-                    break;
-                }
-                self.ready.remove(&key);
-                self.bytes -= bytes;
-            }
+            evict_lru(&mut self.ready, &mut self.bytes, BUDGET * 3 / 4, frame);
         }
         self.frame += 1;
     }
-    /// Free every texture while another program runs. Artwork files can
-    /// also change meanwhile, so everything decodes again afterwards.
+    /// Free every texture while another program runs, discarding queued jobs
+    /// and completed replies so artwork memory is released before the emulator
+    /// starts. Artwork files can also change meanwhile, so everything decodes
+    /// again afterwards.
     pub fn clear(&mut self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        if let Ok(q) = self.queue.try_lock() {
+            while q.try_recv().is_ok() {}
+        }
+        while self.done.try_recv().is_ok() {}
         self.ready.clear();
         self.scaled.clear();
         self.asked.clear();
@@ -191,7 +217,8 @@ impl Textures for Images {
             return Some(t.size);
         }
         if !self.failed.contains(image) && self.pending.insert(image.clone()) {
-            let _ = self.jobs.send(image.clone());
+            let current = self.epoch.load(Ordering::Acquire);
+            let _ = self.jobs.send((current, image.clone()));
         }
         None
     }
@@ -205,6 +232,10 @@ impl Textures for Images {
             *used = self.frame;
             return Some(t.clone());
         }
+        let projected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+        if projected > MAX_SCALED_BYTES {
+            return None;
+        }
         let source = self.get(image)?;
         if !immediate
             && self.asked.insert(key.clone(), self.frame) != Some(self.frame.wrapping_sub(1))
@@ -212,6 +243,17 @@ impl Textures for Images {
             return None;
         }
         self.asked.remove(&key);
+        if self.scaled_bytes.saturating_add(projected) > SCALED_BUDGET {
+            evict_lru(
+                &mut self.scaled,
+                &mut self.scaled_bytes,
+                SCALED_BUDGET.saturating_sub(projected),
+                self.frame,
+            );
+            if self.scaled_bytes.saturating_add(projected) > SCALED_BUDGET {
+                return None;
+            }
+        }
         let resized = Rc::new(source.resized(w, h)?);
         self.scaled_bytes += resized.bytes();
         self.scaled.insert(key, (resized.clone(), self.frame));
@@ -394,5 +436,23 @@ mod tests {
         assert_eq!((t.size.w, t.size.h), (192., 96.));
         let t = load(&sources(), &Image::Cover(path, 512)).unwrap();
         assert_eq!((t.size.w, t.size.h), (400., 200.));
+    }
+    #[test]
+    fn clear_rejects_stale_epoch_replies_and_caps_oversized_scaled_entries() {
+        let mut imgs = Images::new(sources(), 1, || {});
+        let img = Image::Glyph("heart-fill".into());
+        assert!(imgs.size(&img).is_none());
+        imgs.drain_pending();
+        assert!(imgs.size(&img).is_some());
+        // Oversized 4096x4096 scaled request (64 MiB) is rejected before allocation.
+        assert!(imgs.scaled(&img, 4096, 4096, true).is_none());
+        assert_eq!(imgs.scaled_bytes, 0);
+        // Stale epoch reply must not remove a fresh pending marker after clear().
+        imgs.clear();
+        assert!(imgs.size(&img).is_none());
+        assert!(!imgs.accept(0, img.clone(), None));
+        assert!(imgs.pending.contains(&img));
+        imgs.drain_pending();
+        assert!(imgs.size(&img).is_some());
     }
 }

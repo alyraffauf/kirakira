@@ -13,6 +13,12 @@ pub struct ClipRect {
     pub b: i32,
 }
 impl ClipRect {
+    pub const EMPTY: Self = Self {
+        l: 0,
+        t: 0,
+        r: 0,
+        b: 0,
+    };
     pub fn full(w: u32, h: u32) -> Self {
         Self {
             l: 0,
@@ -391,6 +397,8 @@ pub fn rrect_sdf(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, rad: f32)
     outside + inside - rad
 }
 
+/// Interpolate straight (unpremultiplied) RGBA stops and premultiply the
+/// result, matching Skia and tiny-skia linear gradients.
 #[inline(always)]
 pub fn eval_gradient(colors: &[Color], t: f32) -> u32 {
     let t = t.clamp(0.0, 1.0);
@@ -398,15 +406,18 @@ pub fn eval_gradient(colors: &[Color], t: f32) -> u32 {
     let scaled = t * last as f32;
     let i = (scaled as usize).min(last - 1);
     let frac = scaled - i as f32;
-    let p0 = premul_u32(colors[i]).to_le_bytes();
-    let p1 = premul_u32(colors[i + 1]).to_le_bytes();
-    let mut out = [0u8; 4];
-    for c in 0..4 {
-        out[c] = (f32::from(p0[c]) + (f32::from(p1[c]) - f32::from(p0[c])) * frac)
+    let c0 = colors[i].to_be_bytes();
+    let c1 = colors[i + 1].to_be_bytes();
+    let mix = |a: u8, b: u8| {
+        (f32::from(a) + (f32::from(b) - f32::from(a)) * frac)
             .round()
-            .clamp(0.0, 255.0) as u8;
-    }
-    u32::from_le_bytes(out)
+            .clamp(0.0, 255.0) as u32
+    };
+    let a = mix(c0[0], c1[0]);
+    let r = div255(mix(c0[1], c1[1]) * a) as u8;
+    let g = div255(mix(c0[2], c1[2]) * a) as u8;
+    let b = div255(mix(c0[3], c1[3]) * a) as u8;
+    u32::from_le_bytes([r, g, b, a as u8])
 }
 
 #[cfg(test)]
