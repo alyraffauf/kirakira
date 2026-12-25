@@ -7,6 +7,8 @@ mod device;
 mod input;
 mod launcher;
 mod library;
+#[cfg(not(target_os = "android"))]
+pub mod linux;
 mod players;
 mod services;
 mod sessions;

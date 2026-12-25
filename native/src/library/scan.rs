@@ -385,6 +385,14 @@ fn candidates(
             candidates.insert(file, info);
         }
     }
+    unreferenced(candidates, &job.dir, warnings)
+}
+/// Drops the files that a playlist or cue sheet under `root` stands in for.
+pub(crate) fn unreferenced(
+    mut candidates: IndexMap<PathBuf, Metadata>,
+    root: &Path,
+    warnings: &mut Vec<String>,
+) -> IndexMap<PathBuf, Metadata> {
     let mut hidden = HashSet::new();
     for (owner, info) in &candidates {
         let cue = extension(owner).eq_ignore_ascii_case("cue");
@@ -409,7 +417,7 @@ fn candidates(
                 continue;
             }
             let path = files::normalize(&owner.with_file_name(target.replace('\\', "/")));
-            if !path.starts_with(&job.dir) {
+            if !path.starts_with(root) {
                 continue;
             }
             if let Ok(other) = path.metadata()
