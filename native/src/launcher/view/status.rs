@@ -3,7 +3,7 @@ use crate::device::{Access, Hardware};
 use crate::launcher::{home::Home, interaction::status::*};
 use Point::*;
 
-const NAMES: [&str; 4] = ["Home", "Now playing", "Quick controls", "Settings"];
+const NAMES: [&str; 4] = ["Home", "View sessions", "Quick controls", "Settings"];
 
 impl Draw<'_> {
     fn battery(&mut self, x: f32, y: f32, hw: &Hardware, focused: bool) {
@@ -121,6 +121,23 @@ impl Draw<'_> {
         );
         self.indicators(hw, focused, r.l + 54., time, battery);
     }
+    pub(super) fn session_light(&mut self, x: f32, y: f32, radius: f32) {
+        let p = self.p;
+        self.circle(x, y, radius * 1.32, p.tile);
+        self.circle(x, y, radius, p.pick(0xff058657, 0xff36d699));
+        self.circle(
+            x,
+            y - radius * 0.10,
+            radius * 0.78,
+            p.pick(0xff14ba7a, 0xff5cecb0),
+        );
+        self.circle(
+            x - radius * 0.22,
+            y - radius * 0.40,
+            radius * 0.25,
+            0x99ffffff,
+        );
+    }
     pub fn session_count(&mut self, x: f32, y: f32, size: f32, count: usize) {
         let p = self.p;
         self.circle(x, y, size * 0.77, p.pick(0xff087c56, 0xff62e4af));
@@ -164,11 +181,29 @@ impl Draw<'_> {
         let span = fixed + width;
         let quick = Rect::new(end - span * scale - 24., 0., end + 24., h);
         let focus = home.focus.status.filter(|_| preview.is_none());
+        let interactive = preview.is_none() && self.show_focus;
+        let score = home
+            .progress
+            .strip_suffix(" earned")
+            .unwrap_or(&home.progress);
+        let progress =
+            (interactive && !score.is_empty()).then(|| self.width(score, 36.).min(210.) + 98.);
+        let size = p.pick(40., 35.);
+        let playing = (interactive && !home.running.suspended.is_empty()).then(|| {
+            // Reserve the trophy and clock before fitting the session title.
+            let end = (quick.l - 16. - progress.map_or(0., |w| w + 16.)).min(p.w * 0.5);
+            let width = (self.width(&home.running.title, size) + 108.).min(end - left.r);
+            Rect::new(left.r, 0., left.r + width, h)
+        });
         if over_photo {
-            let radius = preview.map_or(185., |title| self.width(title, 40.) + 90.);
+            let (x, radius) = match (preview, playing) {
+                (Some(title), _) => (56., self.width(title, 40.) + 90.),
+                (None, Some(r)) => (r.r * 0.5, r.r * 0.88),
+                _ => (56., 185.),
+            };
             self.paint(
-                Shape::Box(Rect::new(0., 0., 56. + radius, 22. + radius), 0.),
-                Ink::Radial(56., 22., radius, &[0x88090510, 0x44090510, 0x00090510]),
+                Shape::Box(Rect::new(0., 0., x + radius, 22. + radius), 0.),
+                Ink::Radial(x, 22., radius, &[0x88090510, 0x44090510, 0x00090510]),
             );
         }
         if let Some(title) = preview {
@@ -193,7 +228,38 @@ impl Draw<'_> {
                 p.pick(68., 61.),
                 if over_photo { WHITE } else { ink },
             );
-            self.activity(home, Rect::new(left.r + 16., 0., quick.l - 16., h));
+            if let Some(r) = playing {
+                let label = format!("Now playing, {}", home.running.title);
+                let ink = self.header_action(action(PLAYING, r, label), pressed);
+                self.session_light(r.l + 43., y, p.pick(12., 10.));
+                self.fit(
+                    &home.running.title,
+                    r.l + 72.,
+                    y + size * 0.34,
+                    size,
+                    r.w() - 108.,
+                    if over_photo { WHITE } else { ink },
+                    Align::Left,
+                );
+            }
+            if let Some(width) = progress {
+                let x = playing.unwrap_or(left).r + 16.;
+                let face = self.key_base(Rect::new(x, y - 33., x + width, y + 37.), false);
+                self.glyph("trophy-fill", x + 37., face.y(), 42., self.p.star_gold);
+                self.fit(
+                    score,
+                    x + 70.,
+                    face.y() + 12.,
+                    36.,
+                    width - 98.,
+                    self.p.ink,
+                    Align::Left,
+                );
+                self.node(
+                    Node::new(Hit::None, face, home.progress.replace(" / ", " of "))
+                        .role(Role::Text),
+                );
+            }
             self.header_action(action(QUICK, quick, home.hw.quick_label()), pressed);
             let ink = self.header_action(action(SETTINGS, gear, "Open settings".into()), pressed);
             self.glyph("gear-six-fill", gear.x(), y, p.pick(61., 55.), ink);
@@ -215,69 +281,6 @@ impl Draw<'_> {
             -battery,
         );
         self.restore();
-    }
-
-    fn activity(&mut self, home: &Home, mut area: Rect) {
-        let y = area.y();
-        if !home.progress.is_empty() {
-            let score = home
-                .progress
-                .strip_suffix(" earned")
-                .unwrap_or(&home.progress);
-            let len = self.width(score, 36.).min(210.);
-            let face = self.key_base(
-                Rect::new(area.l, y - 33., area.l + len + 98., y + 37.),
-                false,
-            );
-            self.glyph("trophy-fill", area.l + 37., face.y(), 42., self.p.star_gold);
-            self.fit(
-                score,
-                area.l + 70.,
-                face.y() + 12.,
-                36.,
-                len,
-                self.p.ink,
-                Align::Left,
-            );
-            self.node(
-                Node::new(Hit::None, face, home.progress.replace(" / ", " of ")).role(Role::Text),
-            );
-            area.l = face.r + 16.;
-        }
-        let name = &home.running.title;
-        if !home.b.home() || name.is_empty() || area.w() < 150. {
-            return;
-        }
-        let w = (self.width(name, 36.) + 87.).min(498.).min(area.w());
-        let x = (self.panel.w * 0.5)
-            .min(area.r - w / 2.)
-            .max(area.l + w / 2.);
-        let r = Rect::centered(x, y, w, area.h());
-        let selected = home.focus.status == Some(PLAYING);
-        let hit = Hit::Status(PLAYING);
-        let face = self.key_face(
-            Rect::centered(x, y, w, 74.),
-            KeyState {
-                selected,
-                pressed: home.focus.pressed == hit,
-            },
-        );
-        self.circle(
-            r.l + 32.,
-            face.y(),
-            9.5,
-            self.p.pick(0xff00b36b, 0xff36e89b),
-        );
-        self.fit(
-            name,
-            r.l + 56.,
-            face.y() + 12.,
-            36.,
-            w - 82.,
-            self.foreground(selected, self.p.ink),
-            Align::Left,
-        );
-        self.node(Node::new(hit, r, format!("Now playing, {name}")).selected(selected));
     }
 
     pub fn volume_hud(&mut self, hw: &Hardware) {

@@ -553,28 +553,6 @@ impl Draw<'_> {
         self.glyph("heart-fill", x, y + r * 0.05, r * 1.46, 0xffff4574);
         self.circle(x - r * 0.2, y - r * 0.2, 1.8f32.max(r * 0.15), 0xd8ffffff);
     }
-    fn suspended_light(&mut self, tile: Rect, selected: bool) {
-        // Keep the live light on the case, inside the selection surface.
-        let size = tile.w();
-        let radius = (size * 0.027).max(3.7);
-        let y = if selected {
-            tile.b
-        } else {
-            tile.b - (size * 0.038).max(7.)
-        };
-        let light = Rect::centered(tile.x(), y, size * 0.30, radius * 2.);
-        let green = self.p.pick(0xff00e783, 0xff48f5ad);
-        for dx in [-0.4, -0.2, 0., 0.2, 0.4] {
-            self.glow(light.x() + dx * light.w(), y, radius * 4., alpha(green, 62));
-        }
-        let bezel = light.inset(-radius * 0.34);
-        self.gradient(bezel, bezel.h() * 0.5, &[0xff78efbb, green, 0xff69dda5]);
-        self.gradient(
-            light,
-            radius,
-            &[WHITE, 0xffa4ffcd, green, 0xff00d471, 0xff00b458],
-        );
-    }
     pub(super) fn game_case(
         &mut self,
         image: &Image,
@@ -645,7 +623,8 @@ impl Draw<'_> {
             }
         };
         if live && !item.folder() {
-            self.suspended_light(r, selected);
+            let radius = (r.w().min(r.h()) * 0.065).clamp(7., 11.);
+            self.session_light(r.x(), r.b - radius * 0.9, radius);
         }
         if item.favorite {
             self.favorite_badge(r);

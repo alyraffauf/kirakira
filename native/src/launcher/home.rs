@@ -193,7 +193,7 @@ impl Home {
     pub fn set_running(&mut self, running: crate::sessions::now::Status) {
         self.running = running;
         // The grid can redraw before the artwork display updates its targets.
-        if self.running.title.is_empty() {
+        if self.running.suspended.is_empty() {
             self.focus.targets.retain(|(id, _)| *id != status::PLAYING);
             if self.focus.status == Some(status::PLAYING) {
                 self.focus.status = None;
@@ -331,11 +331,16 @@ impl Home {
                     .map_or(self.selected_x(), |(_, r)| r.x())
             };
             let x = x / self.panel().w;
-            self.focus.status = self
-                .focus
-                .targets
+            // Match Start's first choice while a session is available.
+            let targets = &self.focus.targets;
+            self.focus.status = targets
                 .iter()
-                .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                .find(|t| t.0 == status::PLAYING)
+                .or_else(|| {
+                    targets
+                        .iter()
+                        .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+                })
                 .map(|t| t.0);
         }
         self.sound(Cue::Focus, k.delta());

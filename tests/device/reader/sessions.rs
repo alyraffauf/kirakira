@@ -168,7 +168,20 @@ impl Driver<'_, '_> {
         });
         intent.flags = crate::players::intent::NEW_TASK;
         ensure!(launch::start(self.env, &ctx, &intent, None, None)?);
-        self.selected(&format!("Suspended, {name}, app"))?;
+        let tile = self.selected(&format!("Suspended, {name}, app"))?;
+        if tile.display != 0 {
+            // The stock app is in the first row of the disposable Apps grid.
+            let playing = self.find(&format!("Now playing, {name}"))?;
+            ensure!(playing.display != tile.display);
+            self.repeat(UP, 2)?;
+            self.selected(&playing.label)?;
+            self.key(ENTER)?;
+            self.find("Session options")?;
+            self.key(BACK)?;
+            self.selected(&playing.label)?;
+            self.key(BACK)?;
+            self.selected(&tile.label)?;
+        }
         self.sessions()?;
         self.key(START)?;
         self.click("Activity log")?;

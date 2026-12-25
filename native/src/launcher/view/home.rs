@@ -695,9 +695,48 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_keeps_its_target_until_the_last_session_leaves() {
+        use crate::launcher::interaction::status::PLAYING;
+        let mut h = home(true);
+        h.tab(browser::APPS);
+        h.running.suspended.insert(h.b.app_keys()[0].clone());
+        h.running.title = "App 0".into();
+        let mut idle = Canvas::default();
+        let mut d = Draw::new(&mut idle, h.panels[0], h.palette(), h.now, false);
+        library_screen(&mut d, &mut h, 0);
+        let first = d.tree;
+        assert!(idle.labels.contains(&h.running.title));
+        assert!(!idle.labels.iter().any(|s| s == "Now playing"));
+        let button = first
+            .nodes
+            .iter()
+            .find(|n| n.hit == Hit::Status(PLAYING))
+            .unwrap();
+        h.focus.status = Some(PLAYING);
+        h.running.suspended.insert(h.b.app_keys()[1].clone());
+        h.running.title = "Second app (+1)".into();
+        let mut canvas = Canvas::default();
+        let mut d = Draw::new(&mut canvas, h.panels[0], h.palette(), h.now, false);
+        library_screen(&mut d, &mut h, 0);
+        let selected = d.tree.active().unwrap();
+        assert_eq!(selected.rect.l, button.rect.l);
+        assert_eq!(selected.hit, button.hit);
+        assert_eq!(selected.label, "Now playing, Second app (+1)");
+        assert!(canvas.labels.iter().any(|s| s == "View sessions"));
+        assert!(canvas.labels.contains(&h.running.title));
+
+        h.set_running(Default::default());
+        assert!(h.focus.status.is_none());
+        assert!(!h.focus.targets.iter().any(|t| t.0 == PLAYING));
+        assert!(tree(&mut h, 1).active().is_some());
+        assert!(!tree(&mut h, 0).nodes.iter().any(|n| n.hit == button.hit));
+    }
+
+    #[test]
     fn artwork_and_header_never_compete_for_the_same_press() {
         use crate::launcher::interaction::status::{HOME, PLAYING, SETTINGS};
         let mut h = home(true);
+        h.running.suspended.insert(h.b.app_keys()[0].clone());
         h.running.title = "An unusually long suspended game title ".repeat(3);
         h.progress = "1234 / 5678 earned".into();
         for (width, height) in [(1920, 1080), (1280, 960), (640, 480)] {
@@ -714,6 +753,12 @@ mod tests {
                     assert_eq!(t.hit(r.x(), r.y()), target.hit);
                     assert!(r.l >= end && r.w() >= 100. && r.h() >= 100.);
                     end = r.r;
+                    let progress = t
+                        .nodes
+                        .iter()
+                        .find(|n| n.label == "1234 of 5678 earned")
+                        .unwrap();
+                    assert!(!r.intersects(progress.rect));
                     let artwork = t.nodes.iter().find(|n| n.hit == Hit::Artwork).unwrap();
                     assert!(!r.intersects(artwork.rect));
                     assert_eq!(t.hit(artwork.rect.x(), artwork.rect.y()), Hit::Artwork);
