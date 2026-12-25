@@ -1,38 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-case "${1:-home}" in
-  home|settings|status|swap|details|item-menu|options|sessions|companion|empty-tray|--build-only) ;;
-  *) echo "Usage: $0 [home|settings|status|swap|details|item-menu|options|sessions|companion|empty-tray|--build-only]" >&2; exit 2 ;;
-esac
+if [[ $# == 0 ]]; then set -- home; fi
+for screen in "$@"; do
+  case "$screen" in
+    fuzz-*)
+      if [[ ! $screen =~ ^fuzz-[1-9][0-9]{0,8}$ || ${ANDROID_SERIAL:-} != emulator-* ||
+            ${KIRAKIRA_OUT:-} != "$PWD"/build/emulator.* || ! -d $KIRAKIRA_OUT/avd ]]; then
+        echo "Use ./tests/device/emulator.sh ./tests/device/run.sh fuzz-<seed> with a positive 1–9 digit seed" >&2
+        exit 2
+      fi ;;
+    home|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade) ;;
+    --build-only) [[ $# == 1 ]] || { echo "--build-only takes no other arguments" >&2; exit 2; } ;;
+    *) echo "Usage: $0 [home|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade|fuzz-<seed>]... or --build-only" >&2; exit 2 ;;
+  esac
+done
 . ./android.sh
 export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
-key="$HOME/.android/kirakira-dev.keystore"
-test -f "$key" || { echo 'Run ./build.sh first' >&2; exit 1; }
 mkdir -p build
 work=$(mktemp -d build/reader.XXXXXX)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/classes" "$work/dex"
-# shellcheck source=kotlin.sh
-. ./kotlin.sh
-compile_kotlin "$work/classes" "$platform:$stdlib" tests/device/Reader.kt
-jar cf "$work/test.jar" -C "$work/classes" .
+kirakira_entrypoints reader "$work/dex"
+KIRAKIRA_PROFILE=${KIRAKIRA_PROFILE:-dev} ./native.sh "$work/dex" --reader
 aapt2 link -I "$platform" --manifest tests/device/AndroidManifest.xml -o "$work/reader.apk"
-d8 --release --min-api 33 --lib "$platform" --output "$work/dex" "$work/test.jar" "$stdlib"
 (
   cd "$work/dex"
-  shopt -s nullglob
-  dex=(classes*.dex)
-  (( ${#dex[@]} > 0 )) || { echo "d8 produced no dex files" >&2; exit 1; }
-  zip -q ../reader.apk "${dex[@]}"
+  zip -0 -q ../reader.apk classes*.dex lib/*/libkirakira.so
 )
-zipalign -f 4 "$work/reader.apk" "$work/aligned.apk"
-apksigner sign --ks "$key" --ks-pass pass:android --out "$work/test.apk" "$work/aligned.apk"
-apksigner verify "$work/test.apk"
+zipalign -P 16 -f 4 "$work/reader.apk" "$work/aligned.apk"
+kirakira_sign_local "$work/aligned.apk" "$work/test.apk"
 if [[ ${1:-} == --build-only ]]; then
   mv "$work/test.apk" build/kirakira-reader.apk
   exit 0
 fi
+: "${ANDROID_SERIAL:?Choose the intended Android device with ANDROID_SERIAL}"
 adb get-state >/dev/null
 package=town.aly.kirakira.check
 if adb shell pm path "$package" | grep -q '^package:'; then
@@ -41,5 +42,9 @@ if adb shell pm path "$package" | grep -q '^package:'; then
 fi
 adb install -t --no-incremental "$work/test.apk"
 trap 'adb uninstall "$package"; rm -rf "$work"' EXIT
-adb shell am instrument -w -e screen "${1:-home}" "$package/.Reader" | tee "$work/result"
-grep -q '^KiraKira accessibility passed' "$work/result"
+# Keep a single installation while checking multiple states on the same display pair.
+for screen in "$@"; do
+  echo "Checking $screen"
+  adb shell am instrument -w -e screen "$screen" "$package/.Reader" | tee "$work/result"
+  grep -q '^KiraKira accessibility passed' "$work/result"
+done

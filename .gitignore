@@ -1,4 +1,5 @@
 build/
+/native/target/
 *.keystore
 .DS_Store
 local.properties

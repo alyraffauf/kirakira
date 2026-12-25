@@ -32,6 +32,7 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
     outputs:
       sha256: ${{ steps.verify.outputs.sha256 }}
+      arm64: ${{ steps.verify.outputs.arm64 }}
     steps:
       - name: Check release tag
         run: |
@@ -84,11 +85,14 @@ jobs:
           if [[ ! -x "$tools/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
           fi
-          "$tools/zipalign" -c 4 kirakira.apk
-          "$tools/apksigner" verify --print-certs kirakira.apk | tee "$RUNNER_TEMP/cert.txt"
           expected=f3c0f1cd2c9bf542104fb52c0d4b1c52241404648f5b018ae10f5bfc8127408f
-          grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/cert.txt"
+          for apk in kirakira.apk kirakira-arm64-v8a.apk; do
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+            grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/cert.txt"
+          done
           echo "sha256=$(sha256sum kirakira.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "arm64=$(sha256sum kirakira-arm64-v8a.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Download the latest stable APK
         env:
@@ -99,10 +103,12 @@ jobs:
       - name: Verify package, tag and version progression
         env:
           SHA256: ${{ steps.verify.outputs.sha256 }}
+          ARM64: ${{ steps.verify.outputs.arm64 }}
         run: |
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
-          python3 .github/release.py "$RUNNER_TEMP/previous/kirakira.apk" kirakira.apk "$TAG" > release-notes.md
-          printf "\nDownload **kirakira.apk** for Android 13 or newer.\n\nAPK SHA-256 \`%s\`\n" "$SHA256" >> release-notes.md
+          python3 .github/release.py "$RUNNER_TEMP/previous/kirakira.apk" kirakira.apk "$TAG" kirakira-arm64-v8a.apk > release-notes.md
+          printf '\nFor 64-bit ARM handhelds, download **kirakira-arm64-v8a.apk**. For other devices or if unsure, use **kirakira.apk**. Both require Android 13 or newer.\n\n' >> release-notes.md
+          printf 'SHA-256\n\n    %s  kirakira.apk\n    %s  kirakira-arm64-v8a.apk\n' "$SHA256" "$ARM64" >> release-notes.md
           cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save the verified APK and release notes
@@ -111,6 +117,7 @@ jobs:
           name: kirakira-${{ env.TAG }}
           path: |
             kirakira.apk
+            kirakira-arm64-v8a.apk
             release-notes.md
           if-no-files-found: error
           compression-level: 0
@@ -127,14 +134,16 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kirakira-${{ github.ref_name }}
-      - name: Publish kirakira.apk on GitHub Releases
+      - name: Publish both APKs on GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           SHA256: ${{ needs.prepare.outputs.sha256 }}
+          ARM64: ${{ needs.prepare.outputs.arm64 }}
         run: |
           echo "$SHA256  kirakira.apk" | sha256sum -c -
+          echo "$ARM64  kirakira-arm64-v8a.apk" | sha256sum -c -
           # Accept lightweight and annotated tags, but never a moved or deleted tag.
           git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" \
             "$GITHUB_REF" "$GITHUB_REF^{}" | cut -f1 | grep -Fx "$GITHUB_SHA"
-          gh release create "$GITHUB_REF_NAME" kirakira.apk -R "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" kirakira.apk kirakira-arm64-v8a.apk -R "$GITHUB_REPOSITORY" \
             --verify-tag --title "KiraKira $GITHUB_REF_NAME" --notes-file release-notes.md

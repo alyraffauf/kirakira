@@ -3,11 +3,60 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from release import check, notes, version
+from release import check, check_apks, notes, version
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_arm64_is_an_exact_subset_of_universal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            full = Path(directory) / "all.apk"
+            slim = Path(directory) / "arm64.apk"
+            with ZipFile(full, "w") as apk:
+                apk.writestr("classes.dex", b"dex")
+                apk.writestr("resources.arsc", b"resources")
+                for abi in ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]:
+                    apk.writestr(f"lib/{abi}/libkirakira.so", abi.encode())
+            for data in [b"arm64-v8a", b"x86"]:
+                with ZipFile(slim, "w") as apk:
+                    apk.writestr("classes.dex", b"dex")
+                    apk.writestr("resources.arsc", b"resources")
+                    apk.writestr("lib/arm64-v8a/libkirakira.so", data)
+                if data == b"arm64-v8a":
+                    check_apks(full, slim)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "differs"):
+                        check_apks(full, slim)
+            with ZipFile(slim, "a") as apk:
+                apk.writestr("lib/x86/libkirakira.so", b"x86")
+            with self.assertRaisesRegex(SystemExit, "Unexpected files"):
+                check_apks(full, slim)
+
+    def test_install_requires_stored_nonempty_native_code_and_resources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            full, slim = (Path(directory) / name for name in ("all.apk", "arm.apk"))
+            for target, member, payload in [
+                (full, "lib/x86/libkirakira.so", b"code"),
+                (slim, "lib/arm64-v8a/libkirakira.so", b"code"),
+                (full, "resources.arsc", b"res"),
+                (slim, "resources.arsc", b""),
+            ]:
+                with self.subTest(apk=target, entry=member):
+                    for path in (full, slim):
+                        abis = ["arm64-v8a"]
+                        if path == full:
+                            abis.extend(["armeabi-v7a", "x86", "x86_64"])
+                        entries = {f"lib/{abi}/libkirakira.so": b"code" for abi in abis}
+                        entries["resources.arsc"] = b"res"
+                        with ZipFile(path, "w") as apk:
+                            for name, data in entries.items():
+                                bad = path == target and name == member
+                                apk.writestr(name, payload if bad else data,
+                                             ZIP_DEFLATED if bad and payload else ZIP_STORED)
+                    with self.assertRaisesRegex(SystemExit, "uncompressed"):
+                        check_apks(full, slim)
+
     def _write_manifest(self, directory: str, attrs: str) -> Path:
         manifest = Path(directory) / "AndroidManifest.xml"
         manifest.write_text(

@@ -1,0 +1,261 @@
+use crate::players::intent::{Extra, Intent};
+use anyhow::{Context, Result, ensure};
+use serde_json::Value;
+use std::collections::HashMap;
+
+#[derive(Default)]
+struct Shortcut(HashMap<String, String>);
+impl Shortcut {
+    fn parse(input: &str) -> Result<Self> {
+        let mut fields = HashMap::new();
+        let mut put = |key: &str, value: &str| {
+            if !key.trim().is_empty() && !value.trim().is_empty() {
+                fields.insert(key.trim().to_ascii_lowercase(), value.trim().to_owned());
+            }
+        };
+        if input.starts_with('{') {
+            // Apply case-insensitive names in document order, like the text format.
+            let parsed = serde_json::from_str::<serde_json::Map<String, Value>>(input)
+                .context("Invalid JSON shortcut")?;
+            for (k, v) in parsed {
+                match v {
+                    Value::String(s) => put(&k, &s),
+                    Value::Number(_) | Value::Bool(_) => put(&k, &v.to_string()),
+                    _ => {}
+                }
+            }
+        } else {
+            for line in input.split(['\r', '\n']).map(str::trim) {
+                if line.starts_with([';', '#']) || line.starts_with('[') && line.ends_with(']') {
+                    continue;
+                }
+                if let Some((k, v)) = line.split_once(['=', ':']) {
+                    put(k, v);
+                }
+            }
+        }
+        Ok(Self(fields))
+    }
+    fn field(&self, keys: &[&str]) -> &str {
+        keys.iter()
+            .find_map(|k| self.0.get(*k))
+            .map_or("", String::as_str)
+    }
+    fn flag(&self, keys: &[&str], default: bool) -> bool {
+        match self.field(keys).to_ascii_lowercase().as_str() {
+            "" => default,
+            "yes" | "true" | "1" => true,
+            _ => false,
+        }
+    }
+}
+fn uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(i, c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
+}
+pub fn moonlight(intent: &mut Intent, input: &str, fallback: &str) -> Result<()> {
+    let s = input.trim_start_matches('\u{feff}').trim();
+    ensure!(!s.is_empty(), "Empty streaming shortcut");
+    let shorthand = !s.starts_with('{')
+        && !s.contains(['\r', '\n'])
+        && s.find(['|', '=', ':'])
+            .is_some_and(|i| s.as_bytes()[i] == b'|');
+    let kv = if shorthand {
+        Shortcut::default()
+    } else {
+        Shortcut::parse(s)?
+    };
+    let (host, id, mut app, app_id) = if kv.0.is_empty() && !s.starts_with('{') {
+        let (first, second) = s
+            .split_once('|')
+            .map_or((s, ""), |(a, b)| (a.trim(), b.trim()));
+        if uuid(first) {
+            if second.parse::<i32>().is_ok() {
+                ("", first, "", second)
+            } else {
+                ("", first, second, "")
+            }
+        } else {
+            (first, "", second, "")
+        }
+    } else {
+        (
+            kv.field(&["name", "host", "pc"]),
+            kv.field(&["uuid", "hostuuid", "host_uuid"]),
+            kv.field(&["appname", "app_name", "app"]),
+            kv.field(&["appid", "app_id", "id"]),
+        )
+    };
+    ensure!(
+        !host.is_empty() || !id.is_empty(),
+        "Streaming shortcut needs a host Name or UUID"
+    );
+    ensure!(
+        id.is_empty() || uuid(id),
+        "Invalid host UUID in streaming shortcut"
+    );
+    ensure!(
+        app_id.is_empty() || app_id.parse::<i32>().is_ok(),
+        "Invalid numeric AppId in streaming shortcut"
+    );
+    if app.is_empty() && app_id.is_empty() {
+        app = fallback.trim();
+    }
+    intent.string("UUID", id);
+    intent.string("Name", host);
+    intent.string("AppId", app_id);
+    intent.string("AppName", app);
+    if kv.flag(&["hdr"], false) {
+        intent.extras.insert("HDR".into(), Extra::Boolean(true));
+    }
+    Ok(())
+}
+pub fn gamehub(intent: &mut Intent, input: &str, fallback: &str) -> Result<()> {
+    let s = input.trim_start_matches('\u{feff}').trim();
+    ensure!(!s.is_empty(), "Empty GameHub shortcut");
+    let kv = Shortcut::parse(s)?;
+    let steam = match kv.field(&["steamappid", "steam_app_id", "appid"]) {
+        "" => s.parse::<i32>().ok().filter(|i| *i > 0),
+        id => Some(
+            id.parse::<i32>()
+                .ok()
+                .filter(|i| *i > 0)
+                .context("Invalid steamAppId in GameHub shortcut")?,
+        ),
+    };
+    let id = kv.field(&["id", "gameid", "game_id"]);
+    let local = kv.field(&["localgameid", "local_game_id"]);
+    ensure!(
+        steam.is_some() || !id.is_empty() || !local.is_empty(),
+        "GameHub shortcut needs steamAppId, id, or localGameId"
+    );
+    let name = kv.field(&["localappname", "local_app_name", "name"]);
+    intent.string("id", id);
+    intent.string("localGameId", local);
+    intent.string(
+        "localAppName",
+        if name.is_empty() {
+            fallback.trim()
+        } else {
+            name
+        },
+    );
+    intent.extras.insert(
+        "autoStartGame".into(),
+        Extra::Boolean(kv.flag(&["autostartgame", "autostart"], true)),
+    );
+    if intent.package() == "gamehub.lite" {
+        intent.action = "gamehub.lite.LAUNCH_GAME".into();
+        if let Some(steam) = steam {
+            intent.string("steamAppId", &steam.to_string());
+        }
+    } else {
+        let game_type = kv
+            .field(&["gametype", "game_type"])
+            .parse()
+            .unwrap_or_default();
+        let kind = kv.field(&["type"]).parse().unwrap_or(1);
+        intent
+            .extras
+            .insert("gameType".into(), Extra::Int(game_type));
+        intent.extras.insert("type".into(), Extra::Int(kind));
+        if let Some(steam) = steam {
+            intent.extras.insert("steamAppId".into(), Extra::Int(steam));
+        }
+        if !id.is_empty() {
+            intent.string("localPkg", &format!("xj.gamehub.game{id}"));
+        }
+        intent.string(
+            "therouter_path",
+            &format!(
+                "/launcher/ui/gamedetail/GameDetailActivity?id={id}&type={kind}&localGameId={local}"
+            ),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_colon_delimited_title_can_contain_an_equals_sign() {
+        let mut intent = Intent::default();
+        moonlight(&mut intent, "Name: Studio\nAppName: A=B", "Fallback").unwrap();
+        assert_eq!(intent.extras["AppName"], Extra::String("A=B".into()));
+    }
+    #[test]
+    fn json_shortcut_uses_the_last_matching_field_in_document_order() {
+        let raw = r#"{"Name":"Studio","AppName":"First"," appname ":"Last"}"#;
+        // Hash iteration order used to make the same shortcut open different games.
+        for _ in 0..32 {
+            let mut intent = Intent::default();
+            moonlight(&mut intent, raw, "").unwrap();
+            assert_eq!(intent.extras["AppName"], Extra::String("Last".into()));
+        }
+    }
+    #[test]
+    fn id_and_name_keep_their_types() {
+        let mut intent = Intent::default();
+        moonlight(&mut intent, "host|Game: Chapter 1 = Survival", "").unwrap();
+        assert_eq!(
+            intent.extras["AppName"],
+            Extra::String("Game: Chapter 1 = Survival".into())
+        );
+        let mut intent = Intent::default();
+        moonlight(
+            &mut intent,
+            "12345678-1234-1234-1234-123456789abc|42",
+            "unused",
+        )
+        .unwrap();
+        assert_eq!(intent.extras["AppId"], Extra::String("42".into()));
+        assert!(!intent.extras.contains_key("AppName"));
+        moonlight(
+            &mut intent,
+            r#"{"pc":"desktop","hdr":true,"app_id":32}"#,
+            "unused",
+        )
+        .unwrap();
+        assert_eq!(intent.extras["HDR"], Extra::Boolean(true));
+        for bad in [
+            "",
+            "uuid=hi",
+            "{}",
+            "{\"name\":\"cpu\",\"appid\":\"bad\"}",
+            "|no host",
+        ] {
+            assert!(moonlight(&mut intent, bad, "").is_err());
+        }
+    }
+    #[test]
+    fn carriage_returns_separate_streaming_shortcut_fields() {
+        let mut intent = Intent::default();
+        moonlight(&mut intent, "Name=Studio\rAppName=Portal", "Fallback").unwrap();
+        assert_eq!(intent.extras["Name"], Extra::String("Studio".into()));
+        assert_eq!(intent.extras["AppName"], Extra::String("Portal".into()));
+    }
+    #[test]
+    fn lite_expects_string_ids() {
+        let mut i = Intent::default();
+        gamehub(&mut i, "123", "PC").unwrap();
+        assert_eq!(i.extras["steamAppId"], Extra::Int(123));
+        let mut i = Intent {
+            package: "gamehub.lite".into(),
+            ..Default::default()
+        };
+        gamehub(&mut i, "steam_app_id=123\nid=10\nautoStart=no", "PC").unwrap();
+        assert_eq!(i.extras["steamAppId"], Extra::String("123".into()));
+        assert_eq!(i.extras["autoStartGame"], Extra::Boolean(false));
+        assert!(!i.extras.contains_key("type"));
+        for bad in ["-1", "0", "id=\nsteamappid=bad", "{"] {
+            assert!(gamehub(&mut i, bad, "title").is_err());
+        }
+    }
+}

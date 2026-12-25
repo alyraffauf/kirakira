@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     env:
       SIGN_MAIN: &sign-main ${{ github.repository == 'alyraffauf/kirakira' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     steps:
@@ -48,26 +48,25 @@ jobs:
           if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]]; then BASE=HEAD^; fi
           git show "$BASE:AndroidManifest.xml" > "$RUNNER_TEMP/previous.xml"
           python3 .github/release.py "$RUNNER_TEMP/previous.xml" AndroidManifest.xml
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-        with:
-          distribution: temurin
-          java-version: '21'
       - name: Ensure Android SDK 35
         run: |
-          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]]; then
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           fi
-      - name: Check architecture with deslop-please
-        run: ./deslop.sh
-      - name: Lint Kotlin
+      - name: Set up the native toolchain
+        run: |
+          ndk=28.2.13676358
+          if [[ ! -d "$ANDROID_HOME/ndk/$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt \
+            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+          echo "RUSTUP_TOOLCHAIN=1.95.0" >> "$GITHUB_ENV"
+      - name: Check Rust and generated Android entry points
         run: ./lint.sh
-      - name: Save Detekt report
-        if: always() && hashFiles('build/lint/detekt.html') != ''
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: detekt
-          path: build/lint/detekt.html
-          retention-days: 14
+      - name: Check host and Android architecture with deslop-please
+        run: ./deslop.sh
       - name: Regression tests and fixed-seed properties
         run: ./test.sh
       - name: Explore fresh histories
@@ -85,7 +84,9 @@ jobs:
           retention-days: 14
       - name: Build and verify preview APK
         if: env.SIGN_MAIN != 'true'
-        run: ./build.sh
+        run: |
+          ./build.sh
+          python3 .github/release.py --check-apks build/kirakira.apk build/kirakira-arm64-v8a.apk
       - name: Build and verify Android test client
         if: env.SIGN_MAIN != 'true'
         run: ./tests/device/run.sh --build-only
@@ -94,19 +95,25 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: kirakira-preview-${{ github.sha }}
-          path: build/kirakira.apk
+          path: |
+            build/kirakira.apk
+            build/kirakira-arm64-v8a.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
       - name: Build unsigned APK
         if: *sign-main
-        run: ./build.sh --unsigned
+        run: |
+          ./build.sh --unsigned
+          python3 .github/release.py --check-apks build/kirakira-unsigned.apk build/kirakira-arm64-v8a-unsigned.apk
       - name: Stage aligned APK for signing
         if: *sign-main
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: signing-input
-          path: build/kirakira-unsigned.apk
+          path: |
+            build/kirakira-unsigned.apk
+            build/kirakira-arm64-v8a-unsigned.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
@@ -142,20 +149,26 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
           unset KEYSTORE_BASE64
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
-            --ks "$key" --ks-key-alias kirakira --ks-pass env:KEYSTORE_PASSWORD \
-            --out kirakira.apk input/kirakira-unsigned.apk
+          for name in kirakira kirakira-arm64-v8a; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+              --ks "$key" --ks-key-alias kirakira --ks-pass env:KEYSTORE_PASSWORD \
+              --out "$name.apk" "input/$name-unsigned.apk"
+          done
       - name: Verify signature and pinned certificate
         shell: bash
         run: |
           expected=f3c0f1cd2c9bf542104fb52c0d4b1c52241404648f5b018ae10f5bfc8127408f
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs kirakira.apk | tee "$RUNNER_TEMP/cert.txt"
-          grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/cert.txt"
-      - name: Upload signed APK
+          for apk in kirakira.apk kirakira-arm64-v8a.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+            grep -Fxq "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/cert.txt"
+          done
+      - name: Upload signed APKs
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: kirakira-apk-${{ github.sha }}
-          path: kirakira.apk
+          path: |
+            kirakira.apk
+            kirakira-arm64-v8a.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

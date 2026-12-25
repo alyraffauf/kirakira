@@ -42,7 +42,7 @@
     <application android:label="KiraKira" android:icon="@drawable/kirakira"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false"
-        android:hardwareAccelerated="true">
+        android:hardwareAccelerated="true" android:extractNativeLibs="false">
         <provider android:name=".RomProvider" android:authorities="town.aly.kirakira.rom"
             android:exported="false" android:grantUriPermissions="true"/>
         <provider android:name=".ShizukuProvider" android:authorities="town.aly.kirakira.shizuku"
