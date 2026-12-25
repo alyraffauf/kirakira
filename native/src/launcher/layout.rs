@@ -258,7 +258,6 @@ pub struct Layout {
     lift: f32,
     pub caption_y: f32,
     pub shift: f32,
-    pub home: bool,
 }
 impl Layout {
     pub const FOCUS_GROWTH: f32 = 0.08;
@@ -277,7 +276,7 @@ impl Layout {
         }
     }
     pub fn folder_preview(panel: Panel, density: Density, has_art: bool) -> Self {
-        Self::collection(panel, density, false, has_art, 0)
+        Self::collection(panel, density, false, has_art)
     }
     pub fn cover_pixels(self) -> u16 {
         // Size for the peak of the focus bounce, including taller fitted cases.
@@ -285,18 +284,21 @@ impl Layout {
     }
     pub fn library(panel: Panel, b: &Browser, density: Density) -> Self {
         let len = b.items_count();
-        let mut layout = Self::collection(panel, density, b.home(), b.has_art, len);
-        if !b.moving() && len > 0 {
-            layout.place_rows(len);
-            let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
-            layout.raised[..row].fill(1.);
+        let mut layout = Self::collection(panel, density, b.home(), b.has_art);
+        if len > 0 {
+            layout.place_rows();
+            // Moving has no caption, so no row needs to make room for one.
+            if !b.moving() {
+                let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
+                layout.raised[..row].fill(1.);
+            }
         }
         layout
     }
-    pub fn apps(panel: Panel, density: Density, len: usize) -> Self {
-        Self::collection(panel, density, false, false, len)
+    pub fn apps(panel: Panel, density: Density) -> Self {
+        Self::collection(panel, density, false, false)
     }
-    fn collection(panel: Panel, density: Density, home: bool, has_art: bool, len: usize) -> Self {
+    fn collection(panel: Panel, density: Density, home: bool, has_art: bool) -> Self {
         let profile = Self::profile(panel, has_art);
         let [columns, rows, size, pitch, step, top, shift] =
             grid::layout(profile, density as i32, home);
@@ -314,11 +316,6 @@ impl Layout {
             },
             panel.pick(166., 126.),
         );
-        let top = if home && shift == 0. && len <= (grid.columns * grid.rows) as usize {
-            panel.h * 0.5 - 26. - (rows - 1.) * (step + gap) * 0.5
-        } else {
-            top + gap
-        };
         Self {
             panel,
             grid,
@@ -327,23 +324,18 @@ impl Layout {
             step: step + gap,
             case_height: ((step + gap) * 0.78).min(size * 1.07),
             caption_y,
-            top,
+            top: top + gap,
             raised: RowLifts::default(),
             lift: 0.,
             shift,
-            home,
         }
     }
-    fn place_rows(&mut self, len: usize) {
+    fn place_rows(&mut self) {
         let p = self.panel;
-        // Compute the pitch for a full page. center() also uses it for
-        // partially filled pages, including the other side of a swipe.
+        // Place rows as if the page were full and had page dots, so the first
+        // row never moves with the number of items or pages.
         let gaps = (self.grid.rows - 1) as f32;
-        let bottom = if len > self.capacity() {
-            p.page_dots_y() - 36.
-        } else {
-            p.dock() - p.pick(36., 48.)
-        };
+        let bottom = p.page_dots_y() - 36.;
         // Reserve the largest slot so a late cover or a horizontal move
         // never pushes the other rows around. Only compress empty space.
         let height = self.case_height.max(self.size);
@@ -386,11 +378,11 @@ impl Layout {
         } else {
             0.
         };
-        // A full row bounds every shorter, centered row. Leave the middle
-        // of each outer tile available for dropping, even on dense grids.
+        // Leave the middle of each outer tile available for dropping, even
+        // on dense grids.
         let last = self.grid.columns as usize - 1;
-        let first_x = self.center(0, self.capacity()).0;
-        let last_x = self.center(last, self.capacity()).0;
+        let first_x = self.center(0).0;
+        let last_x = self.center(last).0;
         let zone = ((w - left) * 0.09).min(150.);
         if x < (left + zone).min(first_x - self.size * 0.25) {
             -1
@@ -400,25 +392,19 @@ impl Layout {
             0
         }
     }
-    pub fn center(self, i: usize, len: usize) -> (f32, f32) {
-        let page = i / self.capacity() * self.capacity();
-        let n = len.saturating_sub(page).min(self.capacity());
+    /// Every slot is fixed. Pages fill from the top left, however few items
+    /// they hold.
+    pub fn center(self, i: usize) -> (f32, f32) {
         let cols = self.grid.columns as usize;
-        let line = (i - page) / cols;
-        let row_size = if self.home || n <= cols {
-            n.saturating_sub(line * cols).min(cols)
-        } else {
-            cols
-        };
-        let offset = self.shift - (row_size as f32 - 1.) * self.pitch / 2.;
+        let line = i % self.capacity() / cols;
+        let offset = self.shift - (cols as f32 - 1.) * self.pitch / 2.;
         let x = self.panel.w * 0.5 + offset + (i % cols) as f32 * self.pitch;
-        let spare = (self.grid.rows as usize).saturating_sub(n.div_ceil(cols));
         let rise = self.raised[line] * self.lift;
-        let y = self.top + (line as f32 + spare as f32 * 0.5) * self.step - rise;
+        let y = self.top + line as f32 * self.step - rise;
         (x, y)
     }
-    pub fn tile(self, i: usize, len: usize) -> Rect {
-        let (x, y) = self.center(i, len);
+    pub fn tile(self, i: usize) -> Rect {
+        let (x, y) = self.center(i);
         Rect::square(x, y, self.size)
     }
 }
@@ -560,6 +546,35 @@ mod tests {
         );
     }
     #[test]
+    fn the_first_tile_stays_put_however_many_items_there_are() {
+        for (width, height) in [(1920, 1080), (1280, 960), (2392, 1080)] {
+            let panel = Panel::new(
+                Metrics {
+                    width,
+                    height,
+                    ..Default::default()
+                },
+                false,
+            );
+            let mut b = Browser::new(&mut Prefs::default());
+            for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
+                b.tab = tab.to_owned();
+                for density in Density::ALL {
+                    b.items = vec![String::new()];
+                    let single = Layout::library(panel, &b, density).tile(0);
+                    assert!(single.x() < panel.w * 0.5);
+                    for count in [2, 7, 100] {
+                        b.items = vec![String::new(); count];
+                        let layout = Layout::library(panel, &b, density);
+                        for first in (0..count).step_by(layout.capacity()) {
+                            assert_eq!(layout.tile(first), single, "{tab} {density:?} {count}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
     fn active_tile_does_not_run_into_header_or_dock() {
         for (w, h) in [
             (1920, 1080),
@@ -587,7 +602,7 @@ mod tests {
                             b.has_art = art;
                             let layout = Layout::library(panel, &b, d);
                             for i in 0..layout.capacity() {
-                                let r = layout.tile(i, layout.capacity()).enlarge(1.036);
+                                let r = layout.tile(i).enlarge(1.036);
                                 assert!(
                                     r.l > 0.
                                         && r.r < panel.w

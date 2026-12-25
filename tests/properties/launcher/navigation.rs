@@ -31,11 +31,7 @@ fn vertical(from: usize, count: usize, cols: usize, direction: i32) -> usize {
     if wanted >= count.div_ceil(cols) {
         return from;
     }
-    let center = |i: usize| 2 * (i % cols) as i32 - (count - i / cols * cols).min(cols) as i32;
-    let start = wanted * cols;
-    (start..(start + cols).min(count))
-        .min_by_key(|&i| ((center(i) - center(from)).abs(), std::cmp::Reverse(i)))
-        .unwrap()
+    (wanted * cols + from % cols).min(count - 1)
 }
 fn replay(count: usize, history: Vec<u8>) {
     let mut p = Prefs::default();
@@ -261,7 +257,7 @@ proptest! {
             rows: rows as i32,
         };
         let dir = if forward { 1 } else { -1 };
-        let actual = grid.destination(from as i32, count as i32, dir, false, count as i32);
+        let actual = grid.destination(from as i32, count as i32, dir, count as i32);
         prop_assert_eq!(
             actual,
             Some(horizontal(from, count, cols, cols * rows, dir) as i32)

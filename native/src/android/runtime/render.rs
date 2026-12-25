@@ -244,7 +244,7 @@ impl Runtime {
         {
             let idx = start + r * cols;
             if idx < end {
-                *slot_bits = layout.center(idx, self.h.b.items_count()).1.to_bits();
+                *slot_bits = layout.center(idx).1.to_bits();
             }
         }
         window::GridPageKey {
@@ -354,7 +354,7 @@ impl Runtime {
         } else {
             cap_r
         };
-        let anchor = layout.center(i, self.h.b.items_count()).0;
+        let anchor = layout.center(i).0;
         let cap_x = anchor
             .max(cap_start + 20. + cap_half)
             .min(panel.w - cap_half - 20.);
@@ -791,7 +791,7 @@ impl Runtime {
                 let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
                 draw.local(0., 0., scale);
                 for i in start..end {
-                    let base = layout.tile(i, self.h.b.items_count());
+                    let base = layout.tile(i);
                     if base.r + layout.size * 0.25 < boundary
                         || base.l - layout.size * 0.25 > panel.w
                     {

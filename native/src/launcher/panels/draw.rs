@@ -712,9 +712,8 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
         });
     }
     let col = Controls::COLS;
+    let w = (r.w() - 50.) / col as f32;
     for (i, &action) in q.actions.iter().enumerate() {
-        let visible = (q.actions.len() - i / col * col).min(col);
-        let w = (r.w() - 50.) / visible as f32;
         let x = r.l + 25. + w * (i % col) as f32;
         let y = r.t + 451. + 165. * (i / col) as f32;
         let (glyph, title, info, on) = quick::tile(action, h);
