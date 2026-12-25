@@ -26,6 +26,14 @@ pub fn clock(seconds: i64) -> (String, String, u32) {
         month as u32 + 1,
     )
 }
+/// The local UTC offset at a wall time in milliseconds.
+pub fn offset_minutes(ms: i64) -> i32 {
+    let t = ms / 1000;
+    // SAFETY: localtime_r writes only the tm it is given.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&t, &mut tm) };
+    (tm.tm_gmtoff / 60) as i32
+}
 fn read(path: &Path) -> Option<String> {
     Some(std::fs::read_to_string(path).ok()?.trim().to_owned())
 }

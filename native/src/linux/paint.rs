@@ -463,7 +463,10 @@ impl<'a> Canvas<'a> {
 impl Painter for Canvas<'_> {
     fn draw(&mut self, op: Op<'_>) {
         match op {
-            Op::Save => self.saved.push(self.state.clone()),
+            Op::Save => {
+                self.saved.push(self.state.clone());
+                self.state.layer = false;
+            }
             Op::Layer(_, alpha) => {
                 self.saved.push(self.state.clone());
                 let (w, h) = self.size();
@@ -550,7 +553,7 @@ mod tests {
         [c.red(), c.green(), c.blue(), c.alpha()]
     }
     #[test]
-    fn layers_fade_and_clips_bound_later_drawing() {
+    fn layers_fade_nested_saves_and_clips_bound_later_drawing() {
         let mut p = Pixmap::new(40, 20).unwrap();
         let mut none = NoTextures;
         let mut c = Canvas::new(&mut p, None, &mut none);
@@ -562,6 +565,9 @@ mod tests {
         ));
         c.draw(Op::Restore);
         c.draw(Op::Layer(Rect::new(0., 0., 40., 20.), 128));
+        // A save inside the layer must not end the layer when restored.
+        c.draw(Op::Save);
+        c.draw(Op::Restore);
         c.draw(Op::Translate(20., 0.));
         c.draw(Op::Draw(
             Shape::Box(Rect::new(0., 0., 20., 20.), 0.),

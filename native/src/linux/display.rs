@@ -53,8 +53,8 @@ struct FixInfo {
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
 
+/// The mapping outlives the device file, which closes once it is mapped.
 pub struct Framebuffer {
-    file: File,
     map: *mut u8,
     len: usize,
     stride: usize,
@@ -93,7 +93,6 @@ impl Framebuffer {
             bail!("Could not map {}", path.display());
         }
         Ok(Self {
-            file,
             map: map.cast(),
             len,
             stride: fix.line_length as usize,
@@ -101,15 +100,6 @@ impl Framebuffer {
         })
     }
     fn present(&mut self, frame: &Pixmap) {
-        // Another program may have flipped pages. Draw on the visible one.
-        // SAFETY: The struct matches fb_var_screeninfo.
-        unsafe {
-            libc::ioctl(
-                self.file.as_raw_fd(),
-                FBIOGET_VSCREENINFO as _,
-                &mut self.info,
-            )
-        };
         let bytes = self.info.bits_per_pixel as usize / 8;
         let origin = self.info.yoffset as usize * self.stride + self.info.xoffset as usize * bytes;
         let (w, h) = (

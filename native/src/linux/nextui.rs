@@ -1,76 +1,95 @@
 //! NextUI's SD card layout. Each `Roms/<Name> (TAG)` folder is a system
 //! when an emulator pak for TAG exists, and box art sits in `.media`.
-use crate::library::{
-    catalog::{Platform, valid_id},
-    entry::{Entry, Fields, Picture},
-    files,
-    scan::Scan,
+use crate::{
+    library::{
+        catalog::{Command, Platform, valid_id},
+        entry::{Entry, Fields, Picture},
+        files,
+        scan::{self, Scan},
+    },
+    players,
 };
+use indexmap::IndexMap;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
-/// The KiraKira system whose icon and profile match a NextUI pak tag.
-fn system(tag: &str) -> Option<&'static str> {
-    Some(match tag.to_ascii_uppercase().as_str() {
-        "GB" | "SGB" => "gb",
-        "GBC" => "gbc",
-        "GBA" | "MGBA" => "gba",
-        "FC" | "NES" => "nes",
-        "FDS" => "fds",
-        "SFC" | "SUPA" | "SNES" => "snes",
-        "MD" | "GEN" => "genesis",
-        "SMS" => "mastersystem",
-        "GG" => "gamegear",
-        "SEGACD" | "MDCD" => "segacd",
-        "32X" => "sega32x",
-        "SATURN" => "saturn",
-        "DC" => "dreamcast",
-        "PS" | "PSX" => "psx",
-        "PSP" => "psp",
-        "N64" => "n64",
-        "NDS" => "nds",
-        "PCE" | "TG16" => "pcengine",
-        "PCECD" => "pcenginecd",
-        "PCFX" => "pcfx",
-        "PKM" => "pokemini",
-        "VB" => "virtualboy",
-        "GW" => "gameandwatch",
-        "NGP" => "ngp",
-        "NGPC" => "ngpc",
-        "WS" => "wonderswan",
-        "WSC" => "wonderswancolor",
-        "LYNX" => "atarilynx",
-        "A2600" => "atari2600",
-        "A5200" => "atari5200",
-        "A7800" => "atari7800",
-        "A800" => "atari800",
-        "JAGUAR" => "atarijaguar",
-        "COLECO" => "colecovision",
-        "INTV" => "intellivision",
-        "VECTREX" => "vectrex",
-        "ODYSSEY" | "O2" => "odyssey2",
-        "SUPERVISION" => "supervision",
-        "PICO" | "P8" | "PICO8" => "pico8",
-        "TIC" => "tic80",
-        "MSX" => "msx",
-        "C64" => "c64",
-        "AMIGA" => "amiga",
-        "CPC" => "amstradcpc",
-        "ZXS" | "ZX" => "zxspectrum",
-        "X68000" => "x68000",
-        "DOS" => "dos",
-        "SCUMMVM" => "scummvm",
-        "PORTS" => "ports",
-        "3DO" => "3do",
-        "NEOGEO" => "neogeo",
-        "NEOCD" => "neogeocd",
-        "CPS1" | "CPS2" | "CPS3" => "cps",
-        "FBN" | "FBNEO" | "MAME" | "ARCADE" => "arcade",
-        _ => return None,
-    })
+/// KiraKira systems by NextUI pak tag. The first tag is the system's own;
+/// the others are alternate emulators that keep a system of their own.
+const SYSTEMS: &[(&str, &[&str])] = &[
+    ("gb", &["GB", "SGB"]),
+    ("gbc", &["GBC"]),
+    ("gba", &["GBA", "MGBA"]),
+    ("nes", &["FC", "NES"]),
+    ("fds", &["FDS"]),
+    ("snes", &["SFC", "SUPA", "SNES"]),
+    ("genesis", &["MD", "GEN"]),
+    ("mastersystem", &["SMS"]),
+    ("gamegear", &["GG"]),
+    ("segacd", &["SEGACD", "MDCD"]),
+    ("sega32x", &["32X"]),
+    ("saturn", &["SATURN"]),
+    ("dreamcast", &["DC"]),
+    ("psx", &["PS", "PSX"]),
+    ("psp", &["PSP"]),
+    ("n64", &["N64"]),
+    ("nds", &["NDS"]),
+    ("pcengine", &["PCE", "TG16"]),
+    ("pcenginecd", &["PCECD"]),
+    ("pcfx", &["PCFX"]),
+    ("pokemini", &["PKM"]),
+    ("virtualboy", &["VB"]),
+    ("gameandwatch", &["GW"]),
+    ("ngp", &["NGP"]),
+    ("ngpc", &["NGPC"]),
+    ("wonderswan", &["WS"]),
+    ("wonderswancolor", &["WSC"]),
+    ("atarilynx", &["LYNX"]),
+    ("atari2600", &["A2600"]),
+    ("atari5200", &["A5200"]),
+    ("atari7800", &["A7800"]),
+    ("atari800", &["A800"]),
+    ("atarijaguar", &["JAGUAR"]),
+    ("colecovision", &["COLECO"]),
+    ("intellivision", &["INTV"]),
+    ("vectrex", &["VECTREX"]),
+    ("odyssey2", &["ODYSSEY", "O2"]),
+    ("supervision", &["SUPERVISION"]),
+    ("pico8", &["P8", "PICO", "PICO8"]),
+    ("tic80", &["TIC"]),
+    ("msx", &["MSX"]),
+    ("c64", &["C64"]),
+    ("amiga", &["AMIGA"]),
+    ("amstradcpc", &["CPC"]),
+    ("zxspectrum", &["ZXS", "ZX"]),
+    ("x68000", &["X68000"]),
+    ("dos", &["DOS"]),
+    ("scummvm", &["SCUMMVM"]),
+    ("ports", &["PORTS"]),
+    ("3do", &["3DO"]),
+    ("neogeo", &["NEOGEO"]),
+    ("neogeocd", &["NEOCD"]),
+    ("cps", &["CPS1", "CPS2", "CPS3"]),
+    ("arcade", &["FBN", "FBNEO", "MAME", "ARCADE"]),
+];
+/// The system a tag shows as, and the id it keeps. An id depends only on its
+/// tag, so play history stays put when folders are added or renamed.
+fn system(tag: &str) -> (Option<&'static str>, String) {
+    let tag = tag.to_ascii_uppercase();
+    let Some((base, tags)) = SYSTEMS
+        .iter()
+        .find(|(_, tags)| tags.contains(&tag.as_str()))
+    else {
+        return (None, tag.to_ascii_lowercase());
+    };
+    if tags[0] == tag {
+        return (Some(base), (*base).to_owned());
+    }
+    let id = tag.to_ascii_lowercase();
+    let taken = SYSTEMS.iter().any(|(other, _)| *other == id);
+    (Some(base), if taken { format!("{id}.pak") } else { id })
 }
 /// `01) Game Boy Advance (GBA)` is shown as `Game Boy Advance`, tag `GBA`.
 pub fn parse(folder: &str) -> Option<(String, &str)> {
@@ -122,7 +141,6 @@ impl Card {
             roots: vec![self.roms()],
             ..Default::default()
         };
-        let mut emulators = HashMap::new();
         let mut folders: Vec<_> = std::fs::read_dir(self.roms())
             .into_iter()
             .flatten()
@@ -132,54 +150,72 @@ impl Card {
             .filter(|n| !n.starts_with('.'))
             .collect();
         folders.sort_by_key(|n| n.to_lowercase());
-        let mut taken = HashSet::new();
+        // Folders that share a tag share an emulator, so they form one system.
+        let mut tags: IndexMap<String, Vec<(String, String)>> = IndexMap::new();
         for folder in folders {
-            let Some((title, tag)) = parse(&folder) else {
+            if let Some((title, tag)) = parse(&folder) {
+                let tag = tag.to_ascii_uppercase();
+                tags.entry(tag).or_default().push((title, folder));
+            }
+        }
+        let mut emulators = HashMap::new();
+        for (tag, folders) in tags {
+            let (base, id) = system(&tag);
+            let Some(launch) = self.emulator(&tag) else {
                 continue;
             };
-            let Some(launch) = self.emulator(tag) else {
-                continue;
-            };
-            let dir = self.roms().join(&folder);
-            let roms = roms(&dir);
-            if roms.is_empty() {
+            if !valid_id(&id) {
                 continue;
             }
-            let known = system(tag).filter(|id| !taken.contains(*id));
-            let id = known.map_or_else(|| tag.to_ascii_lowercase(), str::to_owned);
-            if !valid_id(&id) || !taken.insert(id.clone()) {
-                continue;
-            }
-            let formats: HashSet<_> = roms
+            let found: Vec<_> = folders
                 .iter()
+                .map(|(_, folder)| {
+                    let dir = self.roms().join(folder);
+                    let roms = roms(&dir, &mut scan.warnings);
+                    (folder, dir, roms)
+                })
+                .filter(|(_, _, roms)| !roms.is_empty())
+                .collect();
+            let Some((first, _, _)) = found.first() else {
+                continue;
+            };
+            let formats: HashSet<_> = found
+                .iter()
+                .flat_map(|(_, _, roms)| roms)
                 .map(|r| files::extension(r).to_ascii_lowercase())
                 .collect();
-            let mut platform = Platform::new(
+            let title = &folders.iter().find(|(_, f)| f == *first).unwrap().0;
+            let platform = Platform::external(
                 &id,
-                &title,
-                &folder,
+                title,
+                first,
                 &formats.into_iter().collect::<Vec<_>>().join(" "),
+                base.unwrap_or(&id),
+                Command::parse(&format!("{tag}.pak"), players::INJECT),
             );
-            if known.is_none()
-                && let Some(base) = system(tag)
-            {
-                platform.borrow_art(base);
-            }
             let platform = Arc::new(platform);
-            let names = names(&dir);
-            for rom in roms {
-                let relative = rom
-                    .strip_prefix(&dir)
-                    .unwrap_or(&rom)
-                    .to_string_lossy()
-                    .into_owned();
-                let mut fields = Fields::new();
-                if let Some(name) = names.get(&relative) {
-                    fields.insert("name".into(), name.clone());
+            for (n, (folder, dir, roms)) in found.iter().enumerate() {
+                let names = names(dir);
+                for rom in roms {
+                    let relative = rom
+                        .strip_prefix(dir)
+                        .unwrap_or(rom)
+                        .to_string_lossy()
+                        .into_owned();
+                    let mut fields = Fields::new();
+                    if let Some(name) = names.get(&relative) {
+                        fields.insert("name".into(), name.clone());
+                    }
+                    // The first folder keeps plain keys; later ones are kept apart.
+                    let key = if n == 0 {
+                        relative
+                    } else {
+                        format!("{folder}/{relative}")
+                    };
+                    let mut entry = Entry::game(platform.clone(), rom.clone(), &key, fields);
+                    entry.art.cover = Picture::file(art(rom));
+                    scan.games.push(entry);
                 }
-                let mut entry = Entry::game(platform.clone(), rom.clone(), &relative, fields);
-                entry.art.cover = Picture::file(art(&rom));
-                scan.games.push(entry);
             }
             emulators.insert(id, launch);
             scan.systems.push(platform);
@@ -204,39 +240,30 @@ fn art(rom: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 /// Playlists stand in for their discs and cue sheets for their tracks.
-fn roms(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
+fn roms(dir: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut found = IndexMap::new();
     let mut pending = vec![dir.to_owned()];
     while let Some(dir) = pending.pop() {
-        let mut found: Vec<PathBuf> = std::fs::read_dir(&dir)
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
             .filter(|p| !files::name(p).starts_with('.'))
             .collect();
-        found.sort();
-        let has = |ext: &str| {
-            found
-                .iter()
-                .any(|p| p.is_file() && files::extension(p).eq_ignore_ascii_case(ext))
-        };
-        let (m3u, cue) = (has("m3u"), has("cue"));
-        for path in found {
-            if path.is_dir() {
+        paths.sort();
+        for path in paths {
+            let Ok(info) = path.metadata() else { continue };
+            if info.is_dir() {
                 pending.push(path);
-                continue;
-            }
-            let ext = files::extension(&path).to_ascii_lowercase();
-            let skip = files::name(&path).eq_ignore_ascii_case("map.txt")
-                || m3u && ext != "m3u"
-                || cue && ext == "bin";
-            if !skip {
-                out.push(path);
+            } else if info.is_file() && !files::name(&path).eq_ignore_ascii_case("map.txt") {
+                found.insert(path, info);
             }
         }
     }
-    out
+    scan::unreferenced(found, dir, warnings)
+        .into_keys()
+        .collect()
 }
 
 #[cfg(test)]
@@ -275,10 +302,24 @@ mod tests {
             "Tetris.gb\tTetris DX\n",
         )
         .unwrap();
+        write("Roms/Game Boy Hacks (GB)/Hack.gb");
+        let text = |p: &str, body: &str| fs::write(root.join(p), body).unwrap();
         write("Roms/PlayStation (PS)/Game/Game.m3u");
         write("Roms/PlayStation (PS)/Game/Game (Disc 1).cue");
+        write("Roms/PlayStation (PS)/Game/Game (Disc 1).bin");
+        write("Roms/PlayStation (PS)/Game/Loose.chd");
+        text("Roms/PlayStation (PS)/Game/Game.m3u", "Game (Disc 1).cue\n");
+        text(
+            "Roms/PlayStation (PS)/Game/Game (Disc 1).cue",
+            "FILE \"Game (Disc 1).bin\" BINARY\n",
+        );
         write("Roms/PlayStation (PS)/Other.cue");
+        text(
+            "Roms/PlayStation (PS)/Other.cue",
+            "FILE \"Other.bin\" BINARY\n",
+        );
         write("Roms/PlayStation (PS)/Other.bin");
+        write("Roms/PlayStation (PS)/Stray.bin");
         write("Roms/Game Gear (GG)/Sonic.gg");
         let card = Card {
             root: root.into(),
@@ -287,13 +328,35 @@ mod tests {
         let lib = card.scan();
         let ids: Vec<_> = lib.scan.systems.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["gb", "psx", "sgb"], "Game Gear has no emulator");
-        let titles: Vec<_> = lib.scan.games.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["Tetris DX", "Other", "Game", "Tetris"]);
-        assert_eq!(lib.scan.games[3].key, "sgb/Tetris.gb");
+        let keys: Vec<_> = lib.scan.games.iter().map(|g| g.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "gb/Tetris.gb",
+                "gb/Game Boy Hacks (GB)/Hack.gb",
+                "psx/Other.cue",
+                "psx/Stray.bin",
+                "psx/Game/Game.m3u",
+                "psx/Game/Loose.chd",
+                "sgb/Tetris.gb",
+            ],
+        );
+        assert_eq!(lib.scan.games[0].title, "Tetris DX");
         assert!(lib.scan.games[0].art.cover.exists());
-        assert_eq!(lib.scan.games[0].key, "gb/Tetris.gb");
         assert!(lib.emulators["psx"].ends_with("Emus/tg5040/PS.pak/launch.sh"));
         assert_eq!(lib.scan.systems[0].portrait.as_deref(), Some("gb"));
         assert_eq!(lib.scan.systems[2].portrait, lib.scan.systems[0].portrait);
+        let pak: Vec<_> = lib.scan.systems[2]
+            .commands()
+            .map(|c| c.display())
+            .collect();
+        assert_eq!(pak, ["SGB.pak"]);
+    }
+    #[test]
+    fn alternate_tags_keep_their_own_ids() {
+        assert_eq!(system("gb"), (Some("gb"), "gb".into()));
+        assert_eq!(system("SGB"), (Some("gb"), "sgb".into()));
+        assert_eq!(system("NES"), (Some("nes"), "nes.pak".into()));
+        assert_eq!(system("HOMEBREW"), (None, "homebrew".into()));
     }
 }

@@ -17,7 +17,7 @@ use crate::{
         pages::{Link, Output, Page, Pages},
         panels::{self, Command, ResultAction, Sheets},
     },
-    library::{prefs::Prefs, storage::Storage},
+    library::{files, prefs::Prefs, storage::Storage},
     sessions::history::Tracker,
     ui::{Draw, FocusSlide, Metrics, ScreenId, home, screen_id},
 };
@@ -153,6 +153,8 @@ struct App {
     due: Option<i64>,
     status_at: i64,
     trace: bool,
+    launches: u64,
+    display_path: PathBuf,
     quit: bool,
 }
 
@@ -181,10 +183,7 @@ impl App {
         std::fs::create_dir_all(&config.data)
             .with_context(|| format!("Creating {}", config.data.display()))?;
         let prefs_file = config.data.join("prefs.json");
-        let saved: Map<String, Value> = std::fs::read(&prefs_file)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let saved = load_prefs(&prefs_file)?;
         let display = display::Display::open(&config.display, config.size)?;
         let (width, height) = display.size();
         let frame = Pixmap::new(width, height).context("Empty display")?;
@@ -240,6 +239,8 @@ impl App {
             due: None,
             status_at: 0,
             trace: env("KIRAKIRA_TRACE").is_some(),
+            launches: 0,
+            display_path: config.display,
             quit: false,
         };
         app.refresh_status();
@@ -279,10 +280,17 @@ impl App {
         if woke {
             self.wake.drain();
         }
+        // A controller removed while held must not keep repeating.
+        self.pad.retain_devices(&self.input.ids());
         if self.images.collect() {
             self.dirty = true;
         }
+        // Presses queued before a game started belong to that game.
+        let launches = self.launches;
         for event in events {
+            if self.quit || self.launches != launches {
+                break;
+            }
             self.event(event);
         }
         let now = self.now();
@@ -387,6 +395,10 @@ impl App {
         match out {
             Some(Output::Route(route)) => self.route(Some(route)),
             Some(Output::Link(Link::Prompt(request))) => self.sheets.prompt(&mut self.h, request),
+            Some(Output::Link(Link::Activity)) => {
+                let sheet = panels::sessions::activity(&self.h, status::offset_minutes);
+                self.sheets.push(&mut self.h, sheet);
+            }
             // The remaining links open Android settings, accounts or files.
             Some(Output::Link(_)) => self.h.sound(Cue::Bump, 0),
             None => {}
@@ -420,6 +432,17 @@ impl App {
                     self.handle(result);
                 }
                 LaunchAgain => self.launch(&key),
+                Activity(key) => match self.h.b.entry(&key) {
+                    Some(e) => {
+                        let sheet = if e.rom().is_some() {
+                            panels::items::details(&self.h, e)
+                        } else {
+                            panels::items::organize(&self.h, e)
+                        };
+                        self.sheets.push(&mut self.h, sheet);
+                    }
+                    None => self.h.sound(Cue::Bump, 0),
+                },
                 _ => self.h.sound(Cue::Bump, 0),
             },
             ResultAction::Notice(text) => eprintln!("KiraKira: {text}"),
@@ -444,22 +467,30 @@ impl App {
         };
         self.sheets.clear();
         self.pages.close();
-        self.h.prefs.set(format!("play/{key}"), wall());
+        self.launches += 1;
         let started = self.now();
         let session = self
             .tracker
             .begin(&mut self.h.prefs, &entry, started, wall(), 0);
         self.save_prefs();
         self.input.close();
+        // NextUI ignores a pak's exit status, and so do we. Only a pak
+        // that never ran is left out of the history.
         let status = std::process::Command::new("/bin/sh")
             .arg(&launch)
             .arg(rom)
             .status();
-        if let Err(e) = status {
-            eprintln!("KiraKira: Could not start {}: {e}", launch.display());
-        }
         self.input.reopen();
         self.pad.reset();
+        self.reopen_display();
+        if let Err(e) = status {
+            eprintln!("KiraKira: Could not start {}: {e}", launch.display());
+            self.tracker.cancel(&mut self.h.prefs);
+            self.h.sound(Cue::Bump, 0);
+            self.dirty = true;
+            return;
+        }
+        self.h.prefs.set(format!("play/{key}"), wall());
         let ended = self.now();
         self.tracker
             .finish(&mut self.h.prefs, Some(session), ended, wall(), false);
@@ -471,6 +502,26 @@ impl App {
         self.refresh_status();
         self.focus = None;
         self.dirty = true;
+    }
+    /// An emulator may change the display mode or flip pages.
+    fn reopen_display(&mut self) {
+        let size = (self.frame.width(), self.frame.height());
+        match display::Display::open(&self.display_path, size) {
+            Ok(display) => self.display = display,
+            Err(e) => eprintln!("KiraKira: {e:#}"),
+        }
+        let (w, h) = self.display.size();
+        if (w, h) != size
+            && let Some(frame) = Pixmap::new(w, h)
+        {
+            self.frame = frame;
+            let screen = Metrics {
+                width: w as i32,
+                height: h as i32,
+                ..Default::default()
+            };
+            self.h.attach([screen, Metrics::default()], false);
+        }
     }
     fn render(&mut self) {
         let time = self.now();
@@ -530,16 +581,32 @@ impl App {
                 }
             }
             let bytes = serde_json::to_vec(&*saved)?;
-            write_atomic(path, &bytes)
+            files::replace(path, &bytes)
         });
         if let Err(e) = result {
             eprintln!("KiraKira: Could not save settings: {e:#}");
         }
     }
 }
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let partial = path.with_extension("partial");
-    std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, path)?;
-    Ok(())
+/// Start fresh only without a file. A damaged file is set aside rather than
+/// overwritten, so favorites and play history can still be recovered.
+fn load_prefs(path: &Path) -> Result<Map<String, Value>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e) => return Err(e).with_context(|| format!("Reading {}", path.display())),
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(map) => Ok(map),
+        Err(e) => {
+            let aside = path.with_extension("json.damaged");
+            std::fs::rename(path, &aside)
+                .with_context(|| format!("Moving aside {}", path.display()))?;
+            eprintln!(
+                "KiraKira: Moved unreadable settings to {}: {e}",
+                aside.display()
+            );
+            Ok(Map::new())
+        }
+    }
 }

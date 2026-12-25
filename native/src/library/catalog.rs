@@ -192,14 +192,26 @@ impl Platform {
             compound,
         }
     }
-    /// A second system for the same hardware keeps that hardware's label
-    /// and artwork under its own id.
+    /// A system launched by an outside program. A second system for the
+    /// same hardware keeps that hardware's (`art`) label and artwork.
     #[cfg(not(target_os = "android"))]
-    pub fn borrow_art(&mut self, id: &str) {
-        let art = Self::new(id, "", id, "");
-        self.label = art.label;
-        self.portrait = art.portrait;
-        self.banner = art.banner;
+    pub(crate) fn external(
+        id: &str,
+        title: &str,
+        folder: &str,
+        formats: &str,
+        art: &str,
+        command: Command,
+    ) -> Self {
+        let mut system = Self::new(id, title, folder, formats);
+        if art != id {
+            let art = Self::new(art, "", art, "");
+            system.label = art.label;
+            system.portrait = art.portrait;
+            system.banner = art.banner;
+        }
+        system.commands.insert(command.label.clone(), command);
+        system
     }
     pub fn configured(&self) -> bool {
         !self.commands.is_empty()

@@ -259,15 +259,15 @@ impl Device {
     /// False once the device is gone.
     fn read(&mut self, time: i64, out: &mut Vec<Event>) -> bool {
         let mut buf = [0u8; EVENT * 32];
-        loop {
+        let open = loop {
             match self.file.read(&mut buf) {
-                Ok(0) => return false,
+                Ok(0) => break false,
                 Ok(n) => self.pending.extend_from_slice(&buf[..n]),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break true,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return false,
+                Err(_) => break false,
             }
-        }
+        };
         let whole = self.pending.len() / EVENT * EVENT;
         let events: Vec<u8> = self.pending.drain(..whole).collect();
         for raw in events.chunks_exact(EVENT) {
@@ -275,7 +275,7 @@ impl Device {
             let e: RawEvent = unsafe { std::ptr::read_unaligned(raw.as_ptr().cast()) };
             self.apply(e.kind, e.code, e.value, time, out);
         }
-        true
+        open
     }
 }
 
@@ -323,6 +323,9 @@ impl Input {
             .collect();
     }
     /// Wait up to `timeout` ms for input or for `wake` to become readable.
+    pub fn ids(&self) -> Vec<i32> {
+        self.devices.iter().map(|d| d.id).collect()
+    }
     pub fn wait(&mut self, wake: i32, timeout: i32, time: impl Fn() -> i64) -> (Vec<Event>, bool) {
         let mut fds: Vec<_> = std::iter::once(wake)
             .chain(self.devices.iter().map(Device::fd))
