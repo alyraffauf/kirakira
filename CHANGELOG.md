@@ -2,9 +2,9 @@
 
 ## 0.15.1
 
-- Grids now fill from the top left on **Home**, in folders, in **Apps**, and in the companion app drawer. Short pages no longer float in the middle of the screen, and the first tile stays in the same place on every page.
+- Grids now fill from the top left on **Home**, in folders, in **Apps**, and in the companion app drawer. Short pages no longer float in the middle of the screen, and every page starts in the same place.
 - **Up** and **Down** keep your column as you move between rows. If the next row is shorter, focus goes to its last item.
-- Picking up a tile to move it no longer changes the spacing between rows.
+- Picking up a tile in the top row to move it no longer shifts the grid.
 - A short last row in **Quick controls** keeps the normal tile size instead of stretching across the panel.
 
 ## 0.15.0
