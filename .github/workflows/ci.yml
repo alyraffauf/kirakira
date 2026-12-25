@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Lint shell scripts
-        run: shellcheck -x ./*.sh art/render.sh tests/device/*.sh
+        run: shellcheck -x ./*.sh nextui/*.sh art/render.sh tests/device/*.sh
       - name: Lint workflows
         run: |
           archive="$RUNNER_TEMP/actionlint.tar.gz"
@@ -61,7 +61,7 @@ jobs:
           fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
           rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt \
-            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+            --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android,aarch64-unknown-linux-musl
           echo "RUSTUP_TOOLCHAIN=1.95.0" >> "$GITHUB_ENV"
       - name: Check Rust and generated Android entry points
         run: ./lint.sh
@@ -87,6 +87,17 @@ jobs:
         run: |
           ./build.sh
           python3 .github/release.py --check-apks build/kirakira.apk build/kirakira-arm64-v8a.apk
+      - name: Build NextUI pak
+        run: |
+          ./pak.sh
+          file build/nextui/Tools/tg5040/KiraKira.pak/kirakira | grep -q 'ARM aarch64.*statically linked'
+      - name: Upload NextUI pak
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: kirakira-nextui-${{ github.sha }}
+          path: build/KiraKira-nextui.zip
+          if-no-files-found: error
+          retention-days: 14
       - name: Build and verify Android test client
         if: env.SIGN_MAIN != 'true'
         run: ./tests/device/run.sh --build-only

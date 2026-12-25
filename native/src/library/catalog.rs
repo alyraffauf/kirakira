@@ -192,6 +192,15 @@ impl Platform {
             compound,
         }
     }
+    /// A second system for the same hardware keeps that hardware's label
+    /// and artwork under its own id.
+    #[cfg(not(target_os = "android"))]
+    pub fn borrow_art(&mut self, id: &str) {
+        let art = Self::new(id, "", id, "");
+        self.label = art.label;
+        self.portrait = art.portrait;
+        self.banner = art.banner;
+    }
     pub fn configured(&self) -> bool {
         !self.commands.is_empty()
     }

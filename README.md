@@ -151,6 +151,21 @@ adb shell am start --display 0 -n town.aly.kirakira/.Home
 
 The first build creates a local signing key at `~/.android/kirakira-dev.keystore`. Keep it to update in place. No games, artwork, or emulators are bundled.
 
+### NextUI handhelds (preview)
+
+KiraKira also runs on Linux handhelds with [NextUI](https://github.com/LoveRetro/NextUI), such as the TrimUI Brick. Build the pak with `nix develop -c ./pak.sh` and unzip `build/KiraKira-nextui.zip` at the root of the SD card. Open **Tools → KiraKira** in NextUI.
+
+KiraKira reads the systems in `Roms` that have a NextUI emulator pak and shows box art from each folder's `.media` directory. Choosing a game starts that pak, and quitting the game returns to KiraKira. Press **B** on Home to go back to NextUI. Settings live in `.userdata/<platform>/KiraKira`, and the log is `KiraKira.txt` in NextUI's logs folder.
+
+The preview draws in software and has no Android apps, accounts, scraping, text entry, sound, sleep or brightness control. Set `KIRAKIRA_TRACE=1` in `launch.sh` to log frame times.
+
+<details>
+<summary>Run the pak on a computer</summary>
+
+`cargo run --release` in `native` runs the same frontend against a NextUI card layout. Point `SDCARD_PATH` at a folder with `Roms` and `.system/tg5040/paks/Emus`, set `KIRAKIRA_ASSETS` to the repository's `assets` folder, and set `KIRAKIRA_DISPLAY` to a `.png` path to receive each frame. `KIRAKIRA_INPUT` takes colon-separated evdev nodes or FIFOs of `struct input_event` records. `KIRAKIRA_SIZE` sets the frame size, such as `1280x720`.
+
+</details>
+
 ### First launch
 
 1. Place ROMs in ES-DE folders such as `ROMs/roms/gba/` (removable storage is checked before internal storage) and install your [emulators](docs/guide.md#library-and-launching).
