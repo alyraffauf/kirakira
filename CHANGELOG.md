@@ -1,5 +1,11 @@
 # KiraKira releases
 
+## 0.15.2
+
+- On dual-screen handhelds, your most recently suspended game or app now appears beside **Home** on the artwork screen with a green dot, even in folders and **Apps**. Moving from the grid to the artwork screen with a controller lands on its title, where the prompt reads **View sessions**. Press Confirm to open **Now playing**.
+- Suspended tiles in the grid and tray show a small green dot at the bottom instead of a light along the edge.
+- The selected game or app tile and its label no longer flicker after the grid slides into place, such as when opening a folder, returning **Home**, or opening **Apps**.
+
 ## 0.15.1
 
 - Grids now fill from the top left on **Home**, in folders, in **Apps**, and in the companion app drawer. Short pages no longer float in the middle of the screen, and every page starts in the same place.
