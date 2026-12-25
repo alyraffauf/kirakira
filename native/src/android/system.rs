@@ -349,14 +349,47 @@ pub fn apps(env: &mut Env, ctx: &JObject, package: Option<&str>) -> Result<Vec<L
     }
     Ok(apps)
 }
+fn installed_packages(env: &mut Env, pm: &JObject) -> Option<HashSet<String>> {
+    maybe(env, |env| {
+        let list = call!(
+            env,
+            pm,
+            "getInstalledPackages",
+            "(I)Ljava/util/List;",
+            Int(0)
+        )?
+        .l()?;
+        let list = env.cast_local::<JList>(list)?;
+        let count = list.size(env)?;
+        let mut pkgs = HashSet::with_capacity(count.max(0) as usize);
+        for i in 0..count {
+            env.with_local_frame(8, |env| -> Result<()> {
+                let info = list.get(env, i)?;
+                let name = field!(env, &info, "packageName", "Ljava/lang/String;")?.l()?;
+                let pkg = string(env, name)?;
+                if !pkg.is_empty() {
+                    pkgs.insert(pkg);
+                }
+                Ok(())
+            })?;
+        }
+        Ok(pkgs)
+    })
+}
 pub fn installed(env: &mut Env, ctx: &JObject, catalog: &Catalog) -> Result<Installed> {
     let pm = manager(env, ctx)?;
+    let present = installed_packages(env, &pm);
     let mut found = Installed::default();
     let targets: HashSet<_> = catalog
         .packages
         .values()
         .flatten()
         .filter_map(|s| Component::parse(s))
+        .filter(|target| {
+            present
+                .as_ref()
+                .is_none_or(|pkgs| pkgs.contains(&target.package))
+        })
         .collect();
     for target in targets {
         let available = env.with_local_frame(10, |env| -> Result<bool> {

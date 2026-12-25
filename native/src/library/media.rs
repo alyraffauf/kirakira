@@ -281,18 +281,21 @@ fn walk(
             if seen >= max_files {
                 return;
             }
-            let path = entry.path();
-            if path.is_dir() {
-                if depth < max_depth && !path.is_symlink() {
-                    queue.push((path, depth + 1));
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                if depth < max_depth {
+                    queue.push((entry.path(), depth + 1));
                 }
-            } else if accept(&path)
-                && path.is_file()
-                && let Some(key) = path.strip_prefix(root).ok().and_then(Path::to_str)
-            {
-                seen += 1;
-                let key = relative_stem(key).to_owned();
-                visit(&key, path);
+            } else if ft.is_file() || ft.is_symlink() {
+                let path = entry.path();
+                if accept(&path)
+                    && (ft.is_file() || path.is_file())
+                    && let Some(key) = path.strip_prefix(root).ok().and_then(Path::to_str)
+                {
+                    seen += 1;
+                    let key = relative_stem(key).to_owned();
+                    visit(&key, path);
+                }
             }
         }
     }
@@ -393,9 +396,11 @@ impl SystemMedia {
             result.manuals.add(&k, p);
         }
         let base = private.join("scraped_media").join(system);
-        result.covers[2].images(&base.join("covers"), 64);
-        result.heroes[2].images(&base.join("heroes"), 64);
-        result.logos[2].images(&base.join("logos"), 64);
+        if base.is_dir() {
+            result.covers[2].images(&base.join("covers"), 64);
+            result.heroes[2].images(&base.join("heroes"), 64);
+            result.logos[2].images(&base.join("logos"), 64);
+        }
         result.meta = metadata(private, system);
         result
     }

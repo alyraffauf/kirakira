@@ -57,16 +57,20 @@ pub struct Scan {
     pub fingerprint: String,
 }
 impl Scan {
-    pub fn run(storage: &Storage, prefs: &Prefs, apps: Vec<Launchable>) -> Self {
+    pub fn read_storage(storage: &Storage, prefs: &Prefs) -> Self {
         let roots = storage.roots(prefs);
         let volumes = storage.media_roots(&roots);
         let catalog = Catalog::load(&volumes, storage.frontend.as_deref());
-        let mut scan = Self::read(roots, volumes, catalog, prefs, &storage.private);
-        scan.apps = apps
-            .into_iter()
-            .map(|a| a.entry(prefs, &storage.private))
-            .collect();
-        scan.apps.sort_by_cached_key(|e| e.title.to_lowercase());
+        Self::read(roots, volumes, catalog, prefs, &storage.private)
+    }
+    pub fn set_apps(&mut self, apps: Vec<Launchable>, prefs: &Prefs, private: &Path) {
+        self.apps = apps.into_iter().map(|a| a.entry(prefs, private)).collect();
+        self.apps.sort_by_cached_key(|e| e.title.to_lowercase());
+    }
+    #[cfg(test)]
+    pub fn run(storage: &Storage, prefs: &Prefs, apps: Vec<Launchable>) -> Self {
+        let mut scan = Self::read_storage(storage, prefs);
+        scan.set_apps(apps, prefs, &storage.private);
         scan
     }
     pub fn read(
@@ -147,9 +151,13 @@ impl Scan {
                 &mut games,
             );
         }
+        let has_custom = prefs.strings("customArt.cover/").next().is_some()
+            || prefs.strings("customArt.hero/").next().is_some();
         for game in &mut games {
             game.restore(prefs);
-            media::apply_custom(game, prefs, private);
+            if has_custom {
+                media::apply_custom(game, prefs, private);
+            }
         }
         let fingerprint = fingerprint(&games);
         Self {
