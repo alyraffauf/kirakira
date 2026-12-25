@@ -624,7 +624,9 @@ impl Draw<'_> {
         };
         if live && !item.folder() {
             let radius = (r.w().min(r.h()) * 0.065).clamp(7., 11.);
-            self.session_light(r.x(), r.b - radius * 0.9, radius);
+            let y = r.b - radius * 0.9;
+            self.circle(r.x(), y, radius * 1.32, self.p.tile);
+            self.session_light(r.x(), y, radius);
         }
         if item.favorite {
             self.favorite_badge(r);

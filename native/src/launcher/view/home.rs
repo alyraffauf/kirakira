@@ -452,8 +452,13 @@ fn artwork(d: &mut Draw, h: &Home) {
     let mut over_photo = false;
     if current < count {
         d.sliding_pages(&h.focus.artwork, current, count, |d, i| {
-            if let Some(item) = row.get(i).and_then(|k| b.entry(k)) {
-                over_photo |= hero::title_art(d, item);
+            if let Some(item) = row.get(i).and_then(|k| b.entry(k))
+                && hero::title_art(d, item)
+            {
+                over_photo = true;
+                if d.show_focus && !h.running.suspended.is_empty() {
+                    hero::Stage::shade_header(d);
+                }
             }
         });
         if let Some(node) = d.tree.nodes.iter_mut().find(|n| n.hit == Hit::Artwork)
@@ -701,6 +706,7 @@ mod tests {
         h.tab(browser::APPS);
         h.running.suspended.insert(h.b.app_keys()[0].clone());
         h.running.title = "App 0".into();
+        h.b.go(1);
         let mut idle = Canvas::default();
         let mut d = Draw::new(&mut idle, h.panels[0], h.palette(), h.now, false);
         library_screen(&mut d, &mut h, 0);
@@ -752,6 +758,9 @@ mod tests {
                     assert_eq!(target.hit, Hit::Status(i));
                     assert_eq!(t.hit(r.x(), r.y()), target.hit);
                     assert!(r.l >= end && r.w() >= 100. && r.h() >= 100.);
+                    if i == PLAYING {
+                        assert!(r.w() >= 108. + 100., "no room for the session title");
+                    }
                     end = r.r;
                     let progress = t
                         .nodes

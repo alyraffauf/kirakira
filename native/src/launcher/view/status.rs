@@ -123,7 +123,6 @@ impl Draw<'_> {
     }
     pub(super) fn session_light(&mut self, x: f32, y: f32, radius: f32) {
         let p = self.p;
-        self.circle(x, y, radius * 1.32, p.tile);
         self.circle(x, y, radius, p.pick(0xff058657, 0xff36d699));
         self.circle(
             x,
@@ -195,15 +194,11 @@ impl Draw<'_> {
             let width = (self.width(&home.running.title, size) + 108.).min(end - left.r);
             Rect::new(left.r, 0., left.r + width, h)
         });
-        if over_photo {
-            let (x, radius) = match (preview, playing) {
-                (Some(title), _) => (56., self.width(title, 40.) + 90.),
-                (None, Some(r)) => (r.r * 0.5, r.r * 0.88),
-                _ => (56., 185.),
-            };
+        if over_photo && playing.is_none() {
+            let radius = preview.map_or(185., |title| self.width(title, 40.) + 90.);
             self.paint(
-                Shape::Box(Rect::new(0., 0., x + radius, 22. + radius), 0.),
-                Ink::Radial(x, 22., radius, &[0x88090510, 0x44090510, 0x00090510]),
+                Shape::Box(Rect::new(0., 0., 56. + radius, 22. + radius), 0.),
+                Ink::Radial(56., 22., radius, &[0x88090510, 0x44090510, 0x00090510]),
             );
         }
         if let Some(title) = preview {
@@ -238,7 +233,11 @@ impl Draw<'_> {
                     y + size * 0.34,
                     size,
                     r.w() - 108.,
-                    if over_photo { WHITE } else { ink },
+                    if over_photo && pressed != Hit::Status(PLAYING) {
+                        WHITE
+                    } else {
+                        ink
+                    },
                     Align::Left,
                 );
             }
