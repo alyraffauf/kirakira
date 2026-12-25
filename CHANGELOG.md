@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.15.0
+
+- **Home**, **Settings**, and the companion screen now share one grid, focus highlight, and controller layout. On single-screen handhelds, game artwork and device status sit beside the library. On dual-screen handhelds, the preview moves to the other display, and swapping screens clears old touch targets cleanly.
+- Upgrading from 0.14.0 keeps your favorites, pins, shortcut tray order, grid size, and screen order. Finishing an artwork download or toggling a favorite from the companion no longer interrupts a tile move in progress.
+- Faster cold launches, hot returns, and library scans, with lower browsing CPU use and smoother grid scrolling while keeping seasonal effects, focus slides, and artwork intact.
+- Lower memory use while idle, browsing large libraries, or sitting in the background during play, with faster cache trimming when you switch to a game or another app.
+
 ## 0.14.0
 
 - Use the D-pad or left stick to reach the status bar on the artwork screen. Press **Up** from the toolbar, or **Down** from the tray if you swapped screens. Release and press again to cross screens.
