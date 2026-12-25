@@ -325,6 +325,7 @@ impl Opening {
             touch: Default::default(),
             epoch: 0,
             hw_generation: 0,
+            audio_generation: 0,
             scan_generation: 0,
             scan_access: false,
             resume_at: 0,

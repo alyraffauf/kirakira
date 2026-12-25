@@ -380,6 +380,7 @@ impl Tree {
 #[derive(Clone, Copy)]
 pub(crate) struct FocusSlide {
     hit: Hit,
+    source: Option<Hit>,
     from: Rect,
     shown: Rect,
     since: i64,
@@ -387,6 +388,12 @@ pub(crate) struct FocusSlide {
 impl FocusSlide {
     const MS: i64 = 120;
 
+    pub(crate) fn source(self) -> Option<Hit> {
+        self.source
+    }
+    pub(crate) fn origin(self) -> Rect {
+        self.from
+    }
     pub(crate) fn shown(self) -> Rect {
         self.shown
     }
@@ -401,6 +408,7 @@ impl FocusSlide {
     fn next(previous: Option<Self>, hit: Hit, target: Rect, now: i64) -> Self {
         let mut slide = Self {
             hit,
+            source: None,
             from: target,
             shown: target,
             since: now.saturating_sub(Self::MS),
@@ -418,9 +426,11 @@ impl FocusSlide {
             return slide;
         }
         if hit == last.hit {
+            slide.source = last.source;
             slide.from = last.from;
             slide.since = last.since;
         } else {
+            slide.source = Some(last.hit);
             slide.from = last.shown;
             slide.since = now;
         }
@@ -434,6 +444,8 @@ impl FocusSlide {
                 mix(f.r, target.r),
                 mix(f.b, target.b),
             );
+        } else {
+            slide.source = None;
         }
         slide
     }
@@ -881,13 +893,19 @@ mod tests {
         let (_, start, _) = draw(0, None, Hit::Tile(0), a, true);
         let (shown, next, frame) = draw(20, start, Hit::Tile(1), b, true);
         assert_eq!((shown, frame), (a, Some(0)));
+        assert_eq!(next.unwrap().source(), Some(Hit::Tile(0)));
+        assert_eq!(next.unwrap().origin(), a);
         let (mid, moved, _) = draw(80, next, Hit::Tile(1), b, true);
         assert!(a.x() < mid.x() && mid.x() < b.x());
         assert!(a.h() < mid.h() && mid.h() < b.h());
+        assert_eq!(moved.unwrap().source(), Some(Hit::Tile(0)));
+        assert_eq!(moved.unwrap().origin(), a);
         let (shown, back, _) = draw(80, moved, Hit::Tile(0), a, true);
         assert_eq!(shown, mid);
-        let (shown, _, frame) = draw(200, back, Hit::Tile(0), a, true);
+        assert_eq!(back.unwrap().source(), Some(Hit::Tile(1)));
+        let (shown, settled, frame) = draw(200, back, Hit::Tile(0), a, true);
         assert_eq!((shown, frame), (a, None));
+        assert_eq!(settled.unwrap().source(), None);
         let (shown, state, frame) = draw(90, back, Hit::Tile(0), a, false);
         assert_eq!((shown, frame), (a, None));
         assert!(state.is_none());

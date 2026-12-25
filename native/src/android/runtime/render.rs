@@ -301,8 +301,8 @@ impl Runtime {
             peak_slot.r + pad,
             peak_slot.b + pad,
         );
-        // Compute the fitted active frame top using the same layout code that
-        // draw_overlay uses so wide covers align the heart hit target and art.
+        // Compute the settled (motion=false, t=1.0) fitted active frame top so
+        // overlay bounds and Hit::Favorite match the final caption position.
         let fitted_top = {
             let mut frame = Frame {
                 env,
@@ -313,7 +313,7 @@ impl Runtime {
                 used_images: None,
                 missed_image: false,
             };
-            let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
+            let mut draw = Draw::new(&mut frame, panel, palette, time, false);
             draw.local(0., 0., scale);
             let top = home::draw_grid_tile(&mut draw, &self.h, layout, i, true);
             draw.restore();
@@ -383,11 +383,12 @@ impl Runtime {
                 || previous_focus.is_some_and(|prev| !prev.settled_on(Hit::Tile(i), time)));
         let bounds = if slide_animating && let Some(prev) = previous_focus {
             let p = prev.shown();
+            let o = prev.origin();
             let union = Rect::new(
-                active_rect.l.min(p.l - 24.),
-                active_rect.t.min(p.t - 24.),
-                active_rect.r.max(p.r + 24.),
-                active_rect.b.max(p.b + 24.),
+                active_rect.l.min(p.l.min(o.l) - pad),
+                active_rect.t.min(p.t.min(o.t) - pad),
+                active_rect.r.max(p.r.max(o.r) + pad),
+                active_rect.b.max(p.b.max(o.b) + pad),
             );
             to_px(union)
         } else {
@@ -672,6 +673,20 @@ impl Runtime {
             draw.previous_focus = previous_focus;
             draw.local(0., 0., panel.scale);
             let top = home::draw_grid_tile(&mut draw, &self.h, layout, active_idx, true);
+            // Keep the previous tile's artwork visible above the sliding focus
+            // backing across every animation frame until the slide settles.
+            if motion
+                && let Some(slide) = draw.slide
+                && let Some(Hit::Tile(prev_idx)) = slide.source()
+                && prev_idx != active_idx
+                && !slide.settled_on(Hit::Tile(active_idx), time)
+            {
+                let start = self.h.b.page_index() * layout.capacity();
+                let end = self.h.b.items_count().min(start + layout.capacity());
+                if (start..end).contains(&prev_idx) {
+                    let _ = home::draw_grid_tile(&mut draw, &self.h, layout, prev_idx, false);
+                }
+            }
             draw.restore();
             (top, draw.slide, draw.next_frame)
         };
@@ -941,6 +956,15 @@ impl Runtime {
                     draw.previous_focus = previous_focus;
                     draw.local(0., 0., scale);
                     let top = home::draw_grid_tile(&mut draw, &self.h, layout, i, true);
+                    if motion
+                        && let Some(slide) = draw.slide
+                        && let Some(Hit::Tile(prev_idx)) = slide.source()
+                        && prev_idx != i
+                        && !slide.settled_on(Hit::Tile(i), time)
+                        && (start..end).contains(&prev_idx)
+                    {
+                        let _ = home::draw_grid_tile(&mut draw, &self.h, layout, prev_idx, false);
+                    }
                     draw.restore();
                     (top, draw.slide, draw.next_frame)
                 };

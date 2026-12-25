@@ -195,6 +195,7 @@ pub struct Runtime {
     pub touch: input::Pointer,
     epoch: u64,
     hw_generation: u64,
+    audio_generation: u64,
     pub scan_generation: u64,
     scan_access: bool,
     pub resume_at: i64,
@@ -536,6 +537,7 @@ impl Runtime {
         let epoch = self.epoch;
         self.hw_generation = self.hw_generation.wrapping_add(1);
         let generation = self.hw_generation;
+        let audio_generation = self.audio_generation;
         let id = self.id;
         let context = self.context.clone();
         let main = self.main.clone();
@@ -547,6 +549,12 @@ impl Runtime {
                         return Ok(());
                     }
                     let mut hw = hw;
+                    if rt.audio_generation != audio_generation {
+                        // Preserve fresher volume/mute state from an intervening audio broadcast
+                        // without discarding unrelated battery, network, or permission updates.
+                        hw.volume = rt.h.hw.volume;
+                        hw.muted = rt.h.hw.muted;
+                    }
                     if let Some(c) = &rt.companion {
                         hw.brightness = c.light.percent();
                     }

@@ -299,7 +299,7 @@ impl Runtime {
             "android.media.VOLUME_CHANGED_ACTION" | "android.media.STREAM_MUTE_CHANGED_ACTION"
         ) {
             hardware::audio(env, &self.activity, &mut self.h.hw)?;
-            self.hw_generation = self.hw_generation.wrapping_add(1);
+            self.audio_generation = self.audio_generation.wrapping_add(1);
             self.redraw(env)
         } else {
             self.audio_state(env);

@@ -366,6 +366,14 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
             Int(-1)
         )?
         .i()?;
+        hw.write_settings = static_call!(
+            env,
+            "android/provider/Settings$System",
+            "canWrite",
+            "(Landroid/content/Context;)Z",
+            obj(ctx)
+        )?
+        .z()?;
         let role = service(env, ctx, "role")?;
         let name = env.new_string("android.app.role.HOME")?;
         hw.home = call!(
