@@ -200,11 +200,11 @@ pub fn create(env: &mut Env, activity: &JObject, role: i32, saved: &JObject) -> 
                 return window::finish(env, &opening.activity);
             };
             let worker = opening.worker.clone();
-            if let Err(e) = opening.attach(env, id, home, online, early_scan) {
-                worker.close(env);
-                return Err(e);
+            let result = opening.attach(env, id, home, online, early_scan);
+            if result.is_err() {
+                preserving_exception(env, |env| worker.close(env));
             }
-            Ok(())
+            result
         })
     })?;
     STARTING.with(|map| map.borrow_mut().insert(id, opening));

@@ -2,6 +2,18 @@
 //! tight grid-overlay updates for the Android runtime.
 use super::*;
 
+fn record_node<'a, T>(
+    env: &mut Env<'a>,
+    node: &graphics::RenderNode,
+    draw: impl FnOnce(&mut Env<'a>, &Canvas<'a>) -> Result<T>,
+) -> Result<T> {
+    let rec = node.begin_recording(env)?;
+    let result = env
+        .cast_local::<Canvas>(rec)
+        .and_then(|canvas| draw(env, &canvas));
+    finish_with(env, result, |env| node.end_recording(env))
+}
+
 impl Runtime {
     fn is_interactive(&self) -> bool {
         self.touch.down
@@ -569,33 +581,32 @@ impl Runtime {
                     next_frame = Some(next_frame.map_or(delay, |t| t.min(delay)));
                 }
             } else {
+                layers.content_key = None;
                 layers.content.set_position(env, 0, 0, w, h)?;
                 layers.content_images.clear();
                 let previous_focus = self.displays[slot]
                     .as_ref()
                     .filter(|display| display.surface.tree.screen == screen)
                     .and_then(|display| display.focus);
-                let rec = layers.content.begin_recording(env)?;
-                let rec_canvas = env.cast_local::<Canvas>(rec)?;
-                let (mut tree, content_next, focus, failed) = {
-                    let mut frame = Frame {
-                        env,
-                        canvas: Some(&rec_canvas),
-                        pens: &mut self.pens.shapes,
-                        text: Some(&mut self.pens.text),
-                        images: &mut self.images,
-                        failed: false,
-                        used_images: Some(&mut layers.content_images),
-                        missed_image: false,
-                    };
-                    let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
-                    draw.previous_focus = previous_focus;
-                    draw.local(0., 0., panel.scale);
-                    home::library_foreground(&mut draw, &mut self.h, slot);
-                    draw.restore();
-                    (draw.tree, draw.next_frame, draw.slide, frame.failed)
-                };
-                layers.content.end_recording(env)?;
+                let (mut tree, content_next, focus, failed) =
+                    record_node(env, &layers.content, |env, rec_canvas| {
+                        let mut frame = Frame {
+                            env,
+                            canvas: Some(rec_canvas),
+                            pens: &mut self.pens.shapes,
+                            text: Some(&mut self.pens.text),
+                            images: &mut self.images,
+                            failed: false,
+                            used_images: Some(&mut layers.content_images),
+                            missed_image: false,
+                        };
+                        let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
+                        draw.previous_focus = previous_focus;
+                        draw.local(0., 0., panel.scale);
+                        home::library_foreground(&mut draw, &mut self.h, slot);
+                        draw.restore();
+                        Ok((draw.tree, draw.next_frame, draw.slide, frame.failed))
+                    })?;
                 let settled = !interactive
                     && !failed
                     && content_next.is_none_or(|ms| ms > 0)
@@ -785,49 +796,48 @@ impl Runtime {
             }
             self.images.touch(slot, &layers.grid_page.images);
         } else {
+            layers.grid_page.key = None;
             layers.grid_page.node.set_position(env, 0, 0, w, h)?;
             layers.grid_page.images.clear();
             layers.grid_tile_tops.clear();
-            let rec = layers.grid_page.node.begin_recording(env)?;
-            let rec_canvas = env.cast_local::<Canvas>(rec)?;
-            let (chrome_nodes, pages, missed, failed) = {
-                let mut frame = Frame {
-                    env,
-                    canvas: Some(&rec_canvas),
-                    pens: &mut self.pens.shapes,
-                    text: Some(&mut self.pens.text),
-                    images: &mut self.images,
-                    failed: false,
-                    used_images: Some(&mut layers.grid_page.images),
-                    missed_image: false,
-                };
-                let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
-                draw.local(0., 0., scale);
-                home::draw_folder_background(&mut draw, &self.h, layout);
-                for i in start..end {
-                    let base = layout.tile(i);
-                    if base.r + layout.size * 0.25 < boundary
-                        || base.l - layout.size * 0.25 > panel.w
-                    {
-                        layers.grid_tile_tops.push(f32::INFINITY);
-                        continue;
+            let (chrome_nodes, pages, missed, failed) =
+                record_node(env, &layers.grid_page.node, |env, rec_canvas| {
+                    let mut frame = Frame {
+                        env,
+                        canvas: Some(rec_canvas),
+                        pens: &mut self.pens.shapes,
+                        text: Some(&mut self.pens.text),
+                        images: &mut self.images,
+                        failed: false,
+                        used_images: Some(&mut layers.grid_page.images),
+                        missed_image: false,
+                    };
+                    let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
+                    draw.local(0., 0., scale);
+                    home::draw_folder_background(&mut draw, &self.h, layout);
+                    for i in start..end {
+                        let base = layout.tile(i);
+                        if base.r + layout.size * 0.25 < boundary
+                            || base.l - layout.size * 0.25 > panel.w
+                        {
+                            layers.grid_tile_tops.push(f32::INFINITY);
+                            continue;
+                        }
+                        let top = home::draw_grid_tile(&mut draw, &self.h, layout, i, false);
+                        layers.grid_tile_tops.push(top);
                     }
-                    let top = home::draw_grid_tile(&mut draw, &self.h, layout, i, false);
-                    layers.grid_tile_tops.push(top);
-                }
-                draw.tree.nodes.clear();
-                draw.tree.pages = None;
-                home::draw_grid_header(&mut draw, &self.h, layout);
-                home::draw_grid_dock(&mut draw, &self.h, layout);
-                draw.restore();
-                (
-                    draw.tree.nodes,
-                    draw.tree.pages,
-                    frame.missed_image,
-                    frame.failed,
-                )
-            };
-            layers.grid_page.node.end_recording(env)?;
+                    draw.tree.nodes.clear();
+                    draw.tree.pages = None;
+                    home::draw_grid_header(&mut draw, &self.h, layout);
+                    home::draw_grid_dock(&mut draw, &self.h, layout);
+                    draw.restore();
+                    Ok((
+                        draw.tree.nodes,
+                        draw.tree.pages,
+                        frame.missed_image,
+                        frame.failed,
+                    ))
+                })?;
             if !missed && !failed && !layers.grid_page_composited {
                 window::set_compositing_layer(env, &layers.grid_page.node, true, None);
                 layers.grid_page_composited = true;
@@ -863,29 +873,28 @@ impl Runtime {
             if hero_valid {
                 self.images.touch(slot, &layers.side_hero.images);
             } else {
+                layers.side_hero.key = None;
                 let hero_w = ((panel.artwork_width() + 32.) * scale).ceil().min(w as f32) as i32;
                 layers.side_hero.node.set_position(env, 0, 0, hero_w, h)?;
                 layers.side_hero.images.clear();
-                let rec = layers.side_hero.node.begin_recording(env)?;
-                let rec_canvas = env.cast_local::<Canvas>(rec)?;
-                let (nodes, missed, failed) = {
-                    let mut frame = Frame {
-                        env,
-                        canvas: Some(&rec_canvas),
-                        pens: &mut self.pens.shapes,
-                        text: Some(&mut self.pens.text),
-                        images: &mut self.images,
-                        failed: false,
-                        used_images: Some(&mut layers.side_hero.images),
-                        missed_image: false,
-                    };
-                    let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
-                    draw.local(0., 0., scale);
-                    home::draw_grid_side_hero(&mut draw, &self.h, layout);
-                    draw.restore();
-                    (draw.tree.nodes, frame.missed_image, frame.failed)
-                };
-                layers.side_hero.node.end_recording(env)?;
+                let (nodes, missed, failed) =
+                    record_node(env, &layers.side_hero.node, |env, rec_canvas| {
+                        let mut frame = Frame {
+                            env,
+                            canvas: Some(rec_canvas),
+                            pens: &mut self.pens.shapes,
+                            text: Some(&mut self.pens.text),
+                            images: &mut self.images,
+                            failed: false,
+                            used_images: Some(&mut layers.side_hero.images),
+                            missed_image: false,
+                        };
+                        let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
+                        draw.local(0., 0., scale);
+                        home::draw_grid_side_hero(&mut draw, &self.h, layout);
+                        draw.restore();
+                        Ok((draw.tree.nodes, frame.missed_image, frame.failed))
+                    })?;
                 layers.side_hero.nodes = nodes;
                 layers.side_hero.missed_image = missed;
                 layers.side_hero.record_epoch = image_epoch;
@@ -1055,33 +1064,32 @@ impl Runtime {
                 if cap_valid {
                     self.images.touch(slot, &layers.grid_caption.images);
                 } else {
+                    layers.grid_caption.key = None;
                     layers
                         .grid_caption
                         .node
                         .set_position(env, 0, cap_top_px, w, cap_bottom_px)?;
                     layers.grid_caption.pos = cap_pos;
                     layers.grid_caption.images.clear();
-                    let rec = layers.grid_caption.node.begin_recording(env)?;
-                    let rec_canvas = env.cast_local::<Canvas>(rec)?;
-                    rec_canvas.translate(env, 0., -(cap_top_px as f32))?;
-                    let (nodes, missed, failed) = {
-                        let mut frame = Frame {
-                            env,
-                            canvas: Some(&rec_canvas),
-                            pens: &mut self.pens.shapes,
-                            text: Some(&mut self.pens.text),
-                            images: &mut self.images,
-                            failed: false,
-                            used_images: Some(&mut layers.grid_caption.images),
-                            missed_image: false,
-                        };
-                        let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
-                        draw.local(0., 0., scale);
-                        home::draw_grid_caption(&mut draw, &self.h, layout, f32::INFINITY);
-                        draw.restore();
-                        (draw.tree.nodes, frame.missed_image, frame.failed)
-                    };
-                    layers.grid_caption.node.end_recording(env)?;
+                    let (nodes, missed, failed) =
+                        record_node(env, &layers.grid_caption.node, |env, rec_canvas| {
+                            rec_canvas.translate(env, 0., -(cap_top_px as f32))?;
+                            let mut frame = Frame {
+                                env,
+                                canvas: Some(rec_canvas),
+                                pens: &mut self.pens.shapes,
+                                text: Some(&mut self.pens.text),
+                                images: &mut self.images,
+                                failed: false,
+                                used_images: Some(&mut layers.grid_caption.images),
+                                missed_image: false,
+                            };
+                            let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
+                            draw.local(0., 0., scale);
+                            home::draw_grid_caption(&mut draw, &self.h, layout, f32::INFINITY);
+                            draw.restore();
+                            Ok((draw.tree.nodes, frame.missed_image, frame.failed))
+                        })?;
                     layers.grid_caption.nodes = nodes;
                     layers.grid_caption.missed_image = missed;
                     layers.grid_caption.record_epoch = image_epoch;

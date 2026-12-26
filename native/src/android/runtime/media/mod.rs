@@ -172,6 +172,18 @@ impl Video {
             }
         }
         if let Some(v) = self.view.take() {
+            // Detach the listener before removeView so TextureView detachment
+            // does not synchronously re-enter Runtime::with while HOSTS is borrowed.
+            maybe(env, |env| {
+                call!(
+                    env,
+                    &*v,
+                    "setSurfaceTextureListener",
+                    "(Landroid/view/TextureView$SurfaceTextureListener;)V",
+                    obj(&JObject::null())
+                )
+                .map(drop)
+            });
             maybe(env, |env| {
                 let parent = call!(env, &*v, "getParent", "()Landroid/view/ViewParent;")?.l()?;
                 if !parent.is_null() {
