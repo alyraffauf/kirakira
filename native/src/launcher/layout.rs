@@ -262,6 +262,9 @@ pub struct Layout {
 }
 impl Layout {
     pub const FOCUS_GROWTH: f32 = 0.08;
+    pub const MAX_FOCUS_BORDER: f32 = 8.;
+    pub const SLIDE_X: f32 = 410.;
+    pub const SLIDE_Y: f32 = 390.;
 
     fn focused_height(self) -> f32 {
         self.size.max(self.case_height) * (1. + Self::FOCUS_GROWTH)
@@ -317,23 +320,25 @@ impl Layout {
         let width = panel.w - 2. * panel.inset - 2. * shift;
         let pitch = (width - 64.) / columns as f32;
         let top = panel.header_height();
-        let step = (panel.page_dots_y() - 24. - top) / rows as f32;
+        let height = panel.page_dots_y() - 24. - top;
+        // Keep adjacent tiles within the focus animation's travel limits.
+        let step = (height / rows as f32).min(Self::SLIDE_Y);
+        let pitch = pitch.min(step * 1.15).min(Self::SLIDE_X);
         // Reserve space for the 8% focus bounce, border and shadow.
-        let fill = if profile == 1 && density == Density::Medium {
-            0.78
-        } else {
-            0.89
+        let fill = match (profile, density) {
+            (1, Density::Medium) => 0.78,
+            (3, Density::Medium) => 0.92,
+            _ => 0.89,
         };
         let size = (pitch * fill).min(step * 0.90).floor();
-        let pitch = pitch.min(step * 1.15);
         Self {
             panel,
             grid: Grid { columns, rows },
             size,
             pitch,
             step,
-            case_height: size,
-            top: top + step * 0.5,
+            case_height: (size * 1.07).min(step * 0.90),
+            top: top + (height - step * (rows - 1) as f32) * 0.5,
             raised: RowLifts::default(),
             lift: 0.,
             header_caption: true,

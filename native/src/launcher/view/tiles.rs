@@ -576,7 +576,7 @@ impl Draw<'_> {
         frame
     }
     fn tile_focus(&mut self, hit: Hit, frame: Rect, radius: f32) {
-        let border = (frame.w().min(frame.h()) * 0.043).clamp(4., 8.);
+        let border = (frame.w().min(frame.h()) * 0.043).clamp(4., Layout::MAX_FOCUS_BORDER);
         let target = frame.inset(-border);
         let rect = if matches!(hit, Hit::Tile(_)) {
             self.slide_focus(hit, target)

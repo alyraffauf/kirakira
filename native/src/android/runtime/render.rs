@@ -331,7 +331,7 @@ impl Runtime {
         let cap_r = panel.caption_radius();
         let cap_top = cap_y - cap_r - 32.;
         let cap_bottom = cap_y + cap_r + Panel::CAPTION_TIP + 36.;
-        let area = layout.caption_area();
+        let area = crate::ui::Controls::caption_area(layout);
         let cap_half = if let Some(item) = self.h.b.selected() {
             let icon = if !item.folder() && !item.is_setup() {
                 50.

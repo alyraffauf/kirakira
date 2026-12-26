@@ -15,27 +15,21 @@ pub struct Controls {
     header: &'static [usize],
 }
 
-impl Layout {
-    pub fn caption_area(self) -> Rect {
-        if self.header_caption {
-            let buttons = Controls::library(self).rects;
-            Rect::new(
-                buttons[0].r,
-                0.,
-                buttons[GRID].l,
-                self.panel.header_height(),
-            )
+impl Controls {
+    pub fn caption_area(layout: Layout) -> Rect {
+        let panel = layout.panel;
+        if layout.header_caption {
+            let buttons = Self::library(layout).rects;
+            Rect::new(buttons[0].r, 0., buttons[GRID].l, panel.header_height())
         } else {
-            let mut area = self.panel.below_header();
-            if self.side() {
-                area.l = self.panel.art_edge();
+            let mut area = panel.below_header();
+            if layout.side() {
+                area.l = panel.art_edge();
             }
             area
         }
     }
-}
 
-impl Controls {
     pub fn library(layout: Layout) -> Self {
         Self::new(layout.panel, layout.side())
     }

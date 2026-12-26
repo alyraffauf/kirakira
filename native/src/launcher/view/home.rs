@@ -118,7 +118,7 @@ fn header(d: &mut Draw, h: &Home, layout: Layout, rects: &[Rect; controls::COUNT
 }
 
 fn caption(d: &mut Draw, h: &Home, layout: Layout) {
-    let area = layout.caption_area();
+    let area = Controls::caption_area(layout);
     let middle = (area.x(), layout.caption_y);
     if let Some(i) = h.focus.tool {
         d.bubble(&tool_name(h, i), None, middle, area, false);
@@ -372,15 +372,16 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
         d.tree.collection = Some((n.div_ceil(cols), cols));
         if move_page {
             d.save();
-            d.clip(
-                Rect::new(
-                    if layout.side() { rects[0].l - 16. } else { 0. },
-                    rects[0].b,
-                    panel.w,
-                    panel.dock(),
-                ),
-                0.,
-            );
+            // Home fills the page up to the header. Keep the focus outline
+            // visible as the first row and column slide into place.
+            let mut clip = Rect::new(0., rects[0].b, panel.w, panel.dock());
+            if b.home() {
+                clip.l = layout.shift * 2.;
+                clip.t -= Layout::MAX_FOCUS_BORDER;
+            } else if layout.side() {
+                clip.l = rects[0].l - 16.;
+            }
+            d.clip(clip, 0.);
             if turn.duration > 0 {
                 d.animate();
             }

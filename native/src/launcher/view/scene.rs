@@ -418,7 +418,7 @@ impl FocusSlide {
         let delta = (target.x() - last.shown.x()).abs();
         let rise = (target.y() - last.shown.y()).abs();
         let nearby = match (last.hit, hit) {
-            (Hit::Tile(_), Hit::Tile(_)) => delta <= 410. && rise <= 390.,
+            (Hit::Tile(_), Hit::Tile(_)) => delta <= Layout::SLIDE_X && rise <= Layout::SLIDE_Y,
             (Hit::Option(_), Hit::Option(_)) => delta < 1. && rise <= target.h() * 2.5,
             _ => false,
         };
