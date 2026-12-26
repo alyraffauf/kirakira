@@ -16,14 +16,24 @@ pub enum Button {
     Stick,
     R3,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PromptStyle {
+    Nintendo,
+    Xbox,
+    PlayStation,
+}
 pub struct ButtonStyle {
-    pub kind: usize,
+    pub(super) kind: PromptStyle,
     pub swapped: bool,
 }
 impl ButtonStyle {
     pub fn read(h: &Home) -> Self {
         Self {
-            kind: pages::style(h),
+            kind: match pages::style(h) {
+                1 => PromptStyle::Xbox,
+                2 => PromptStyle::PlayStation,
+                _ => PromptStyle::Nintendo,
+            },
             swapped: h.prefs.flag("swapAB", false),
         }
     }
@@ -36,7 +46,7 @@ impl ButtonStyle {
     }
     pub fn name(&self, b: Button) -> &'static str {
         use Button::*;
-        (match self.mapped(b) {
+        let [nintendo, xbox, playstation] = match self.mapped(b) {
             Confirm => ["A", "A", "Cross"],
             Cancel => ["B", "B", "Circle"],
             X => ["X", "X", "Square"],
@@ -47,12 +57,17 @@ impl ButtonStyle {
             Select => ["Select", "View", "Share"],
             Stick => ["Right stick"; 3],
             R3 => ["R3", "Right stick click", "R3"],
-        })[self.kind]
+        };
+        match self.kind {
+            PromptStyle::Nintendo => nintendo,
+            PromptStyle::Xbox => xbox,
+            PromptStyle::PlayStation => playstation,
+        }
     }
     fn text(&self, b: Button) -> &'static str {
         match b {
             Button::Stick => "R-Stick",
-            Button::R3 if self.kind == 1 => "RS",
+            Button::R3 if self.kind == PromptStyle::Xbox => "RS",
             _ => self.name(b),
         }
     }
@@ -68,10 +83,10 @@ impl ButtonStyle {
         let width = self.width(d, b, r);
         let mapped = self.mapped(b);
         let base = match (self.kind, mapped) {
-            (1, Button::Confirm) => 0xff2ea043,
-            (1, Button::Cancel) => 0xffd94343,
-            (1, Button::X) => 0xff2b7de9,
-            (1, Button::Y) => 0xffd99b1e,
+            (PromptStyle::Xbox, Button::Confirm) => 0xff2ea043,
+            (PromptStyle::Xbox, Button::Cancel) => 0xffd94343,
+            (PromptStyle::Xbox, Button::X) => 0xff2b7de9,
+            (PromptStyle::Xbox, Button::Y) => 0xffd99b1e,
             _ => p.pick(0xff566d8a, 0xff31425b),
         };
         let area = Rect::centered(left + width * 0.5, y, width, r * 2.);
@@ -98,13 +113,17 @@ impl ButtonStyle {
         let s = r * 0.50;
         let w = r * 0.15;
         match (self.kind, mapped) {
-            (2, Button::Confirm) => {
+            (PromptStyle::PlayStation, Button::Confirm) => {
                 d.line(x - s, y - s, x + s, y + s, ink.unwrap_or(0xff7aa2ff), w);
                 d.line(x + s, y - s, x - s, y + s, ink.unwrap_or(0xff7aa2ff), w);
             }
-            (2, Button::Cancel) => d.ring(x, y, s * 1.22, ink.unwrap_or(0xffff6b7a), w),
-            (2, Button::X) => d.edge(Rect::square(x, y, 2. * s), 1., ink.unwrap_or(0xffe07be0), w),
-            (2, Button::Y) => d.path(
+            (PromptStyle::PlayStation, Button::Cancel) => {
+                d.ring(x, y, s * 1.22, ink.unwrap_or(0xffff6b7a), w)
+            }
+            (PromptStyle::PlayStation, Button::X) => {
+                d.edge(Rect::square(x, y, 2. * s), 1., ink.unwrap_or(0xffe07be0), w)
+            }
+            (PromptStyle::PlayStation, Button::Y) => d.path(
                 &[
                     Move(x, y - s * 1.3),
                     Line(x + s * 1.3, y + s),

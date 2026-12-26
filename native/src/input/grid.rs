@@ -39,7 +39,7 @@ impl Grid {
     }
     /// Preserve the departing row, but measure the page in the arriving grid.
     pub fn enter(self, row: i32, delta: i32, count: i32) -> i32 {
-        if count <= 0 {
+        if count <= 0 || self.columns <= 0 || self.rows <= 0 {
             return 0;
         }
         let capacity = self.columns * self.rows;

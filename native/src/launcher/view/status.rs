@@ -62,7 +62,8 @@ impl Draw<'_> {
             _ => p.star_gold,
         };
         let color = self.foreground(focused, color);
-        if let Some(bars) = n.signal {
+        if let Some(level) = n.signal {
+            let bars = level as u8;
             if bars < 3 {
                 self.glyph(
                     "wifi-high-bold",
@@ -263,11 +264,11 @@ impl Draw<'_> {
             let ink = self.header_action(action(SETTINGS, gear, "Open settings".into()), pressed);
             self.glyph("gear-six-fill", gear.x(), y, p.pick(61., 55.), ink);
             if self.show_focus
-                && let Some(i) = focus
+                && let Some(name) = focus.and_then(|i| NAMES.get(i))
                 && let Some(n) = self.tree.active()
             {
                 let center = (n.rect.x(), h + p.caption_radius() + 6.);
-                self.bubble(NAMES[i], None, center, p.below_header(), false);
+                self.bubble(name, None, center, p.below_header(), false);
             }
         }
         self.local(end, y, scale);

@@ -178,11 +178,11 @@ impl Gui {
                 }
                 return Some(r);
             }
-            Command::Quick(quick::Action::Swap) => {
+            Command::Quick(quick::Action::Tile(quick::TileAction::Swap)) => {
                 self.sheets.pop();
                 return Some(Route::Swap);
             }
-            Command::Quick(quick::Action::Switch) => {
+            Command::Quick(quick::Action::Tile(quick::TileAction::Switch)) => {
                 self.sheets.pop();
                 self.h.prefs.set("singleScreen", self.h.dual);
                 self.h.attach(self.metrics, self.h.info.physical);

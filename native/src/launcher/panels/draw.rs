@@ -1193,6 +1193,21 @@ mod tests {
     }
 
     #[test]
+    fn confirm_before_redraw_does_not_run_a_disconnected_display_action() {
+        let mut h = home(true);
+        h.info.physical = true;
+        h.info.access = crate::launcher::pages::Access::Ready;
+        let mut sheets = Sheets::default();
+        sheets.route(&mut h, Route::Quick);
+        let tree = overlay(&h, &mut sheets);
+        let swap = tree.nodes.iter().find(|n| n.key == "Swap screens").unwrap();
+        sheets.hit(&mut h, swap.hit, Gesture::Preview);
+        h.info.physical = false;
+        h.attach([crate::testing::screen(640, 480); 2], false);
+        assert_eq!(sheets.key(&mut h, Key::Confirm), ResultAction::Changed);
+    }
+
+    #[test]
     fn quick_controls_follow_the_action_when_a_display_disconnects() {
         let mut h = home(true);
         h.info.physical = true;
@@ -1208,7 +1223,10 @@ mod tests {
         assert_eq!(tree.active().unwrap().key, "Screenshot");
         assert_eq!(
             sheets.key(&mut h, Key::Confirm),
-            ResultAction::Command(Command::Quick(quick::Action::Screenshot), String::new())
+            ResultAction::Command(
+                Command::Quick(quick::Action::Tile(quick::TileAction::Screenshot)),
+                String::new()
+            )
         );
     }
 
@@ -1242,7 +1260,19 @@ mod tests {
         let mut sheets = Sheets::default();
         sheets.route(&mut h, Route::Quick);
         let tree = overlay(&h, &mut sheets);
-        for index in 0..2 {
+        for (index, action) in [quick::Action::Mute, quick::Action::Link]
+            .into_iter()
+            .enumerate()
+        {
+            let button = tree
+                .nodes
+                .iter()
+                .find(|n| n.hit == Hit::Action(index))
+                .unwrap();
+            assert_eq!(
+                sheets.hit(&mut h, button.hit, Gesture::Tap),
+                ResultAction::Command(Command::Quick(action), String::new())
+            );
             let hit = Hit::Slider(index);
             let slider = tree.nodes.iter().find(|n| n.hit == hit).unwrap();
             assert_eq!(slider.scroll, Some((true, true)));

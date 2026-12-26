@@ -10,7 +10,7 @@ pub enum Source {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
+pub enum TileAction {
     Wifi,
     Bluetooth,
     Swap,
@@ -18,6 +18,10 @@ pub enum Action {
     Blank,
     Screenshot,
     Sleep,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Tile(TileAction),
     Volume(i32),
     Brightness(i32),
     Mute,
@@ -26,7 +30,7 @@ pub enum Action {
 
 #[derive(Clone, Debug)]
 pub struct Controls {
-    pub actions: Vec<Action>,
+    pub actions: Vec<TileAction>,
     pub index: usize,
     pub companion: bool,
 }
@@ -39,8 +43,8 @@ pub fn sheet(h: &Home, source: Source) -> Sheet {
     controls.sync(h);
     Sheet::new("Quick controls", Body::Quick(controls), vec![])
 }
-pub fn tile(a: Action, h: &Home) -> (&'static str, &'static str, String, bool) {
-    use Action::*;
+pub fn tile(a: TileAction, h: &Home) -> (&'static str, &'static str, String, bool) {
+    use TileAction::*;
     match a {
         Wifi => (
             "wifi-high-bold",
@@ -84,7 +88,6 @@ pub fn tile(a: Action, h: &Home) -> (&'static str, &'static str, String, bool) {
             "Turn screen off".into(),
             false,
         ),
-        _ => unreachable!(),
     }
 }
 fn run(action: Action) -> ResultAction {
@@ -93,7 +96,7 @@ fn run(action: Action) -> ResultAction {
 impl Controls {
     pub const COLS: usize = 3;
     pub fn sync(&mut self, h: &Home) {
-        use Action::*;
+        use TileAction::*;
         // Displays and accessibility access can change while this sheet is open.
         let selected = self
             .index
@@ -115,11 +118,11 @@ impl Controls {
         if h.info.access == Access::Ready {
             self.actions.extend([Screenshot, Sleep]);
         }
-        if let Some(action) = selected {
+        if self.index >= 2 {
             self.index = self
                 .actions
                 .iter()
-                .position(|&a| a == action)
+                .position(|&a| Some(a) == selected)
                 .map_or(0, |i| i + 2);
         }
     }
@@ -160,11 +163,20 @@ impl Controls {
         }
     }
     pub fn key(&mut self, h: &mut Home, k: Key) -> ResultAction {
+        let was_tile = self.index >= 2;
+        self.sync(h);
+        // A disappearing tile must not redirect input to the volume slider.
+        if was_tile && self.index < 2 {
+            return ResultAction::Changed;
+        }
         if k == Key::Confirm {
             return run(match self.index {
                 0 => Action::Mute,
                 1 => Action::Link,
-                i => self.actions[i - 2],
+                i => match self.actions.get(i - 2) {
+                    Some(&tile) => Action::Tile(tile),
+                    None => return ResultAction::Ignored,
+                },
             });
         }
         if k.arrow() {

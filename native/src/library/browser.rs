@@ -484,7 +484,8 @@ impl Browser {
             && !self.entry_at(&self.items, 0).is_some_and(Entry::is_setup)
     }
     pub fn bottom_row(&self) -> bool {
-        (self.cursor / self.grid.columns as usize + 1) * self.grid.columns as usize
+        let columns = self.grid.columns.max(1) as usize;
+        (self.cursor / columns + 1) * columns
             >= self.items.len().min(self.start() + self.capacity())
     }
     pub fn capacity(&self) -> usize {
@@ -817,6 +818,7 @@ impl Browser {
             .iter()
             .position(|k| k == &self.tab)
             .unwrap_or_else(|| self.position(HOME, keys.len()));
+        let capacity = capacity.max(1);
         let start = cursor / capacity * capacity;
         &keys[start..keys.len().min(start + capacity)]
     }
@@ -956,7 +958,9 @@ impl Browser {
     }
     /// Stage a tile on the visible grid without editing the saved shelf.
     pub fn preview_home(&mut self) {
-        let key = self.items[self.cursor].clone();
+        let Some(key) = self.items.get(self.cursor).cloned() else {
+            return;
+        };
         let source = self.tab.clone();
         self.open(HOME);
         self.items.retain(|k| !self.index[k].is_setup());
@@ -1045,7 +1049,7 @@ impl Browser {
             return (&self.tab, index as usize);
         }
         let tab = self.adjacent(delta);
-        let row = (self.cursor - self.start()) as i32 / self.grid.columns;
+        let row = (self.cursor - self.start()) as i32 / self.grid.columns.max(1);
         let (grid, count) = if tab == self.tab {
             (self.grid, self.items.len())
         } else {
@@ -1086,6 +1090,17 @@ mod tests {
         entry::{Component, Fields},
     };
     use std::sync::Arc;
+    #[test]
+    fn empty_preview_and_zero_page_size_are_safe() {
+        let mut b = sample();
+        b.home_backdrop = vec!["a".into(), "b".into()];
+        assert_eq!(b.home_backdrop(0), b.home_backdrop(1));
+        b.items.clear();
+        b.grid.columns = 0;
+        b.preview_home();
+        assert!(b.items.is_empty());
+        assert!(b.bottom_row());
+    }
     #[test]
     fn rebinding_the_companion_drops_the_previous_game() {
         let mut source = sample();

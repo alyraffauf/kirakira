@@ -7,7 +7,7 @@ use crate::{
     },
     library::{files, prefs::Prefs},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -66,7 +66,9 @@ impl Custom {
     pub fn store(&self, private: &Path, bytes: &[u8]) -> Result<String> {
         ensure!(!bytes.is_empty(), "Empty image");
         let name = self.path();
-        let (base, ext) = name.rsplit_once('.').unwrap();
+        let (base, ext) = name
+            .rsplit_once('.')
+            .context("Missing custom art extension")?;
         let path = format!("{base}.{:x}.{ext}", Sha256::digest(bytes));
         files::replace(&private.join("custom-art").join(&path), bytes)?;
         Ok(path)
@@ -163,6 +165,10 @@ pub fn downloaded(
         valid_id(system) && files::relative(relative),
         "Invalid media path"
     );
+    ensure!(
+        relative.matches('/').count() <= SCRAPED_MEDIA_DEPTH,
+        "Media path too deep"
+    );
     let ext = match extension
         .trim_start_matches('.')
         .to_ascii_lowercase()
@@ -185,6 +191,10 @@ fn record_dir(private: &Path, system: &str) -> PathBuf {
 fn metadata_file(private: &Path, system: &str, game: &str) -> PathBuf {
     record_dir(private, system).join(format!("{}.json", key_hash(game)))
 }
+// Per directory tree, including nested folders for multi-disc games.
+pub(super) const MAX_SYSTEM_MEDIA_FILES: usize = 32_768;
+const MAX_METADATA_RECORDS: usize = 32_768;
+const SCRAPED_MEDIA_DEPTH: usize = 8;
 const MAX_RECORD: usize = 4 * 1024 * 1024;
 fn read_map(path: &Path, max: usize) -> Result<Map<String, Value>> {
     Ok(serde_json::from_slice(&files::read(path, max)?)?)
@@ -198,11 +208,11 @@ pub fn save_metadata(private: &Path, system: &str, relative: &str, fields: &Fiel
     let mut saved = json!({});
     if path.exists() {
         let mut map = read_map(&path, MAX_RECORD)?;
-        ensure!(
-            map.len() == 1 && map.get(relative).is_some_and(Value::is_object),
-            "Invalid metadata sidecar"
-        );
-        saved = map.remove(relative).unwrap();
+        ensure!(map.len() == 1, "Invalid metadata sidecar");
+        saved = map
+            .remove(relative)
+            .filter(Value::is_object)
+            .context("Invalid metadata sidecar")?;
     }
     for name in SCRAPED_FIELDS {
         if let Some(value) = fields.get(name).map(|s| s.trim()).filter(|s| !s.is_empty()) {
@@ -217,7 +227,7 @@ pub fn save_metadata(private: &Path, system: &str, relative: &str, fields: &Fiel
     files::replace(&path, &bytes)?;
     Ok(())
 }
-fn metadata(private: &Path, system: &str) -> HashMap<String, Fields> {
+fn metadata(private: &Path, system: &str, limit: usize) -> HashMap<String, Fields> {
     let mut out = HashMap::<String, Fields>::new();
     let mut load = |file: &Path, max: usize| {
         let Ok(map) = read_map(file, max) else { return };
@@ -239,13 +249,13 @@ fn metadata(private: &Path, system: &str) -> HashMap<String, Fields> {
         &private.join("scraped_meta").join(format!("{system}.json")),
         32 * 1024 * 1024,
     );
-    if let Ok(d) = record_dir(private, system).read_dir() {
-        for file in d.flatten() {
-            if files::extension(&file.path()) == "json" {
-                load(&file.path(), MAX_RECORD);
-            }
-        }
-    }
+    walk(
+        &record_dir(private, system),
+        0,
+        limit,
+        |p| files::extension(p) == "json",
+        |_, p| load(&p, MAX_RECORD),
+    );
     out
 }
 pub(super) fn images(root: &Path, depth: usize, limit: usize, visit: impl FnMut(&str, PathBuf)) {
@@ -328,7 +338,7 @@ impl Index {
         })
     }
     fn images(&mut self, path: &Path, depth: usize) {
-        images(path, depth, usize::MAX, |k, p| self.add(k, p));
+        images(path, depth, MAX_SYSTEM_MEDIA_FILES, |k, p| self.add(k, p));
     }
 }
 #[derive(Default)]
@@ -366,12 +376,12 @@ impl SystemMedia {
                 walk(
                     &base.join("manuals"),
                     4,
-                    usize::MAX,
-                    |_| true,
+                    MAX_SYSTEM_MEDIA_FILES,
+                    |p| files::extension(p).eq_ignore_ascii_case("pdf") || files::image(p),
                     |k, p| {
                         if files::extension(&p).eq_ignore_ascii_case("pdf") {
                             result.manuals.add(k, p);
-                        } else if files::image(&p) {
+                        } else {
                             pages.push((k.to_owned(), p));
                         }
                     },
@@ -379,16 +389,14 @@ impl SystemMedia {
                 walk(
                     &base.join("videos"),
                     4,
-                    usize::MAX,
-                    |_| true,
-                    |k, p| {
-                        if matches!(
-                            files::extension(&p).to_ascii_lowercase().as_str(),
+                    MAX_SYSTEM_MEDIA_FILES,
+                    |p| {
+                        matches!(
+                            files::extension(p).to_ascii_lowercase().as_str(),
                             "mp4" | "mkv" | "webm" | "m4v"
-                        ) {
-                            result.videos.add(k, p);
-                        }
+                        )
                     },
+                    |k, p| result.videos.add(k, p),
                 );
             }
         }
@@ -397,11 +405,11 @@ impl SystemMedia {
         }
         let base = private.join("scraped_media").join(system);
         if base.is_dir() {
-            result.covers[2].images(&base.join("covers"), 64);
-            result.heroes[2].images(&base.join("heroes"), 64);
-            result.logos[2].images(&base.join("logos"), 64);
+            result.covers[2].images(&base.join("covers"), SCRAPED_MEDIA_DEPTH);
+            result.heroes[2].images(&base.join("heroes"), SCRAPED_MEDIA_DEPTH);
+            result.logos[2].images(&base.join("logos"), SCRAPED_MEDIA_DEPTH);
         }
-        result.meta = metadata(private, system);
+        result.meta = metadata(private, system, MAX_METADATA_RECORDS);
         result
     }
     pub fn apply(&mut self, item: &mut Entry) {
@@ -437,6 +445,22 @@ mod tests {
         let target = base.join(path);
         files::replace(&target, b"art").unwrap();
         target
+    }
+    #[test]
+    fn scraped_art_stops_at_the_depth_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("scraped_media/gb/covers/a/b/c/d/e/f/g/h");
+        let path = |game| downloaded(root.path(), "gb", Slot::Cover, game, "jpg");
+        assert_eq!(
+            path("a/b/c/d/e/f/g/h/inside.gb").unwrap(),
+            dir.join("inside.jpg")
+        );
+        assert!(path("a/b/c/d/e/f/g/h/i/outside.gb").is_err());
+        put(&dir, "inside.jpg");
+        put(&dir, "i/outside.jpg");
+        let media = SystemMedia::load("gb", &[], root.path());
+        assert!(media.covers[2].exact.contains_key("a/b/c/d/e/f/g/h/inside"));
+        assert_eq!(media.covers[2].exact.len(), 1);
     }
     #[test]
     fn mixed_directories_spend_the_image_allowance_only_on_images() {
@@ -498,6 +522,22 @@ mod tests {
         p.set(custom.key(), "../../outside");
         assert!(custom.resolve(&p, r).is_none());
         assert_eq!(prune_custom(&p, r), 1);
+    }
+    #[test]
+    fn metadata_limits_sidecars_without_counting_unrelated_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = record_dir(root.path(), "gb");
+        put(&dir, "0.log");
+        for name in ["A", "B", "C"] {
+            save_metadata(
+                root.path(),
+                "gb",
+                name,
+                &[("genre".into(), "RPG".into())].into(),
+            )
+            .unwrap();
+        }
+        assert_eq!(metadata(root.path(), "gb", 2).len(), 2);
     }
     #[test]
     fn partial_scrapes_preserve_legacy_metadata() {

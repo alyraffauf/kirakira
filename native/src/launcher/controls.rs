@@ -99,15 +99,15 @@ impl Controls {
         self.rects[i].x()
     }
     pub fn nearest(&self, x: f32) -> usize {
-        *self
-            .header
+        self.header
             .iter()
             .min_by(|&&a, &&b| {
                 (self.center(a) - x)
                     .abs()
                     .total_cmp(&(self.center(b) - x).abs())
             })
-            .unwrap()
+            .copied()
+            .unwrap_or(0)
     }
 }
 

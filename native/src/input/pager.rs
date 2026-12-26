@@ -58,6 +58,7 @@ impl Pager {
     }
 
     fn advance(&mut self, pages: i32, step: i32) {
+        let pages = pages.max(1);
         self.selected =
             (i64::from(self.selected) + i64::from(step)).rem_euclid(i64::from(pages)) as i32;
         self.last_step = step;
@@ -73,6 +74,7 @@ impl Pager {
     }
 
     pub fn settle(&mut self, pages: i32, width: f32, step: i32) {
+        let pages = pages.max(1);
         self.advance(pages, step);
         // Remove complete laps before converting to pixels so even a large
         // repeated command retains the visible part of an in-flight swipe.
@@ -104,6 +106,17 @@ impl Pager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nonpositive_page_counts_stay_on_page_zero() {
+        let mut p = Pager::default();
+        for pages in [0, -2] {
+            p.jump(pages, -1);
+            assert_eq!(p.selected, 0);
+            p.settle(pages, 1280., 1);
+            assert_eq!((p.selected, p.offset), (0, 0.));
+        }
+    }
 
     #[test]
     fn reversal_and_cancellation_keep_the_original_page() {

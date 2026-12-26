@@ -37,14 +37,24 @@ struct Rate {
     next: Option<Instant>,
     limited: Option<Instant>,
 }
-static RATES: std::sync::LazyLock<[Mutex<Rate>; 4]> = std::sync::LazyLock::new(Default::default);
+fn rate_for(provider: Provider) -> &'static Mutex<Rate> {
+    use std::sync::LazyLock;
+    static RELEASES: LazyLock<Mutex<Rate>> = LazyLock::new(Default::default);
+    static RETRO: LazyLock<Mutex<Rate>> = LazyLock::new(Default::default);
+    static STEAM: LazyLock<Mutex<Rate>> = LazyLock::new(Default::default);
+    static SCREEN: LazyLock<Mutex<Rate>> = LazyLock::new(Default::default);
+    match provider {
+        Provider::Releases => &RELEASES,
+        Provider::Retro => &RETRO,
+        Provider::Steam => &STEAM,
+        Provider::Screen => &SCREEN,
+    }
+}
 fn pace(service: Provider, cancel: &Cancel) -> net::Result<()> {
     loop {
         cancel.check()?;
         let delay = {
-            let mut rate = RATES[service as usize]
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut rate = rate_for(service).lock().unwrap_or_else(|e| e.into_inner());
             let now = Instant::now();
             if let Some(until) = rate.limited
                 && until > now
@@ -105,9 +115,7 @@ impl Client for Http<'_, '_> {
                 }
                 Ok(Response::Redirect(_)) => return Err(Error::Insecure),
                 Err(Error::Limited(ms)) => {
-                    let mut rate = RATES[provider as usize]
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner());
+                    let mut rate = rate_for(provider).lock().unwrap_or_else(|e| e.into_inner());
                     rate.limited = rate
                         .limited
                         .max(Some(Instant::now() + Duration::from_millis(ms)));

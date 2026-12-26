@@ -2,7 +2,10 @@ use crate::android::{runtime::Runtime, *};
 use crate::{
     launcher::{
         home::Route,
-        panels::{self, Submission, quick::Action},
+        panels::{
+            self, Submission,
+            quick::{Action, TileAction},
+        },
     },
     players::intent::Intent,
 };
@@ -38,6 +41,7 @@ impl Runtime {
     }
     pub fn quick_action(&mut self, env: &mut Env, a: Action) -> Result<()> {
         use Action::*;
+        use TileAction::*;
         match a {
             Volume(_) | Mute => {
                 let level = if let Volume(v) = a {
@@ -78,7 +82,7 @@ impl Runtime {
                     self.open_first(env, &["android.settings.DISPLAY_SETTINGS"])?;
                 }
             }
-            Wifi => self.open_first(
+            Tile(Wifi) => self.open_first(
                 env,
                 &[
                     "android.settings.panel.action.INTERNET_CONNECTIVITY",
@@ -86,7 +90,7 @@ impl Runtime {
                     "android.settings.SETTINGS",
                 ],
             )?,
-            Bluetooth => self.open_first(
+            Tile(Bluetooth) => self.open_first(
                 env,
                 &[
                     "android.settings.BLUETOOTH_SETTINGS",
@@ -94,25 +98,25 @@ impl Runtime {
                     "android.settings.SETTINGS",
                 ],
             )?,
-            Swap => {
+            Tile(Swap) => {
                 self.sheets.pop();
                 return self.route(env, Some(Route::Swap));
             }
-            Switch => {
+            Tile(Switch) => {
                 self.sheets.pop();
                 self.h
                     .prefs
                     .set("singleScreen", !self.h.prefs.flag("singleScreen", false));
                 self.attach(env)?;
             }
-            Blank => {
+            Tile(Blank) => {
                 if let Some(c) = &mut self.companion {
                     self.sheets.pop();
                     c.blank = true;
                 }
             }
-            Screenshot => return self.system_key(env, management::Quick::Screenshot),
-            Sleep => return self.system_key(env, management::Quick::Sleep),
+            Tile(Screenshot) => return self.system_key(env, management::Quick::Screenshot),
+            Tile(Sleep) => return self.system_key(env, management::Quick::Sleep),
         }
         self.changed(env)
     }

@@ -16,12 +16,19 @@ pub enum Transport {
     #[default]
     Other,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SignalLevel {
+    VeryWeak,
+    Weak,
+    Fair,
+    Strong,
+}
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Network {
     pub access: Access,
     pub transport: Transport,
     pub band: &'static str,
-    pub signal: Option<usize>,
+    pub signal: Option<SignalLevel>,
 }
 impl Network {
     pub fn connected(
@@ -51,10 +58,10 @@ impl Network {
                 _ => "",
             };
             n.signal = match rssi {
-                -60..=-1 => Some(3),
-                -70..=-61 => Some(2),
-                -80..=-71 => Some(1),
-                -126..=-81 => Some(0),
+                -60..=-1 => Some(SignalLevel::Strong),
+                -70..=-61 => Some(SignalLevel::Fair),
+                -80..=-71 => Some(SignalLevel::Weak),
+                -126..=-81 => Some(SignalLevel::VeryWeak),
                 _ => None,
             };
         }
@@ -87,14 +94,12 @@ impl Network {
             s.push(self.band);
         }
         if let Some(b) = self.signal {
-            s.push(
-                [
-                    "very weak signal",
-                    "weak signal",
-                    "fair signal",
-                    "strong signal",
-                ][b],
-            );
+            s.push(match b {
+                SignalLevel::VeryWeak => "very weak signal",
+                SignalLevel::Weak => "weak signal",
+                SignalLevel::Fair => "fair signal",
+                SignalLevel::Strong => "strong signal",
+            });
         }
         s.push(match self.access {
             Access::Offline => "offline",
@@ -228,6 +233,18 @@ impl Hardware {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wifi_signal_descriptions_follow_rssi() {
+        for (rssi, label) in [
+            (-81, "very weak"),
+            (-80, "weak"),
+            (-70, "fair"),
+            (-60, "strong"),
+        ] {
+            let n = Network::connected(Transport::Wifi, true, false, 0, rssi);
+            assert_eq!(n.description(), format!("Wi-Fi, {label} signal, online"));
+        }
+    }
     #[test]
     fn hardware_readings() {
         assert_eq!(Hardware::battery(1, 3, 5, 1, -1), (33, true));
