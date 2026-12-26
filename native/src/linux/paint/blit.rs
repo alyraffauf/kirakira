@@ -217,12 +217,7 @@ impl SurfaceState<'_> {
         }
     }
     fn blit_clipped(&mut self, texture: &Texture, rect: BlitRect, bounds: Rect, radius: f32) {
-        let clip = self.state.clip_rect.intersect(ClipRect {
-            l: bounds.l.floor() as i32,
-            t: bounds.t.floor() as i32,
-            r: bounds.r.ceil() as i32,
-            b: bounds.b.ceil() as i32,
-        });
+        let clip = self.state.clip_rect.intersect(ClipRect::enclosing(bounds));
         if clip.empty() {
             return;
         }
@@ -272,17 +267,12 @@ impl SurfaceState<'_> {
         }
     }
     pub(super) fn blend_alpha_mask(&mut self, alpha: &[u8], rect: BlitRect, tint: Color) {
-        let BlitRect { x, y, w, h } = rect;
+        let BlitRect { x, y, w, .. } = rect;
         let src = premul_u32(tint);
         if src >> 24 == 0 {
             return;
         }
-        let clip = self.state.clip_rect.intersect(ClipRect {
-            l: x,
-            t: y,
-            r: x + w,
-            b: y + h,
-        });
+        let clip = self.state.clip_rect.intersect(rect.clip());
         if clip.empty() {
             return;
         }

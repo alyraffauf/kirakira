@@ -1,6 +1,6 @@
 //! Low-level RGBA8888 pixel blending, clipping rects, and texture spans for
 //! the Linux software renderer.
-use crate::ui::{Color, Image, Size};
+use crate::ui::{Color, Image, Rect, Size};
 use std::rc::Rc;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
@@ -13,6 +13,15 @@ pub struct ClipRect {
     pub b: i32,
 }
 impl ClipRect {
+    pub(super) fn enclosing(bounds: Rect) -> Self {
+        Self {
+            l: bounds.l.floor() as i32,
+            t: bounds.t.floor() as i32,
+            r: bounds.r.ceil() as i32,
+            b: bounds.b.ceil() as i32,
+        }
+    }
+
     pub const EMPTY: Self = Self {
         l: 0,
         t: 0,

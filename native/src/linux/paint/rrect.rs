@@ -195,18 +195,7 @@ impl SurfaceState<'_> {
     }
 
     pub(super) fn fill_rrect(&mut self, bounds: Rect, rad: f32, row_color: impl Fn(f32) -> u32) {
-        let Rect {
-            l: dl,
-            t: dt,
-            r: dr,
-            b: db,
-        } = bounds;
-        let clip = self.state.clip_rect.intersect(ClipRect {
-            l: dl.floor() as i32,
-            t: dt.floor() as i32,
-            r: dr.ceil() as i32,
-            b: db.ceil() as i32,
-        });
+        let clip = self.state.clip_rect.intersect(ClipRect::enclosing(bounds));
         if clip.empty() {
             return;
         }
@@ -258,19 +247,11 @@ impl SurfaceState<'_> {
             return;
         }
         let half = width * 0.5;
-        let Rect {
-            l: dl,
-            t: dt,
-            r: dr,
-            b: db,
-        } = bounds;
-        let (ol, ot, or, ob) = (dl - half, dt - half, dr + half, db + half);
-        let clip = self.state.clip_rect.intersect(ClipRect {
-            l: ol.floor() as i32,
-            t: ot.floor() as i32,
-            r: or.ceil() as i32,
-            b: ob.ceil() as i32,
-        });
+        let outer_bounds = bounds.inset(-half);
+        let clip = self
+            .state
+            .clip_rect
+            .intersect(ClipRect::enclosing(outer_bounds));
         if clip.empty() {
             return;
         }
@@ -284,21 +265,15 @@ impl SurfaceState<'_> {
 
         let center = (bounds.x(), bounds.y());
         let outer = RRectGeom::centered(
-            Rect::new(ol, ot, or, ob),
+            outer_bounds,
             center,
-            ((or - ol) * 0.5, (ob - ot) * 0.5),
+            (outer_bounds.w() * 0.5, outer_bounds.h() * 0.5),
             if rad > 0. { rad + half } else { 0. },
         );
         let hx = bounds.w() * 0.5 - half;
         let hy = bounds.h() * 0.5 - half;
-        let hole = (hx > 0.5 && hy > 0.5).then(|| {
-            RRectGeom::centered(
-                Rect::new(dl + half, dt + half, dr - half, db - half),
-                center,
-                (hx, hy),
-                rad - half,
-            )
-        });
+        let hole = (hx > 0.5 && hy > 0.5)
+            .then(|| RRectGeom::centered(bounds.inset(half), center, (hx, hy), rad - half));
         let flat = hole
             .as_ref()
             .map_or(outer.inner_hx, |g| outer.inner_hx.min(g.inner_hx));
