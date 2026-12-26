@@ -45,7 +45,7 @@ impl CaptionCache {
         let Some(item) = h.b.selected() else {
             return ClipRect::EMPTY;
         };
-        layout.caption_above(row_top, layout.tile(h.b.cursor));
+        layout.caption_above(row_top, layout.tile(h.b.cursor()));
         let panel = h.panels[0];
         let palette = h.palette();
         let cy_px = layout.caption_y * panel.scale;
@@ -53,7 +53,7 @@ impl CaptionCache {
             theme: palette.id,
             title: item.title.clone(),
             favorite: (!item.folder() && !item.is_setup()).then_some(item.favorite),
-            anchor_px: (layout.center(h.b.cursor).0 * panel.scale).round() as i32,
+            anchor_px: (layout.center(h.b.cursor()).0 * panel.scale).round() as i32,
             scale_bits: panel.scale.to_bits(),
             width: fg.width(),
             height: fg.height(),

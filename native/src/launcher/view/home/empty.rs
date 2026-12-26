@@ -1,11 +1,12 @@
 use super::*;
-fn collection_icon(tab: &str) -> &'static str {
+use browser::Tab;
+fn collection_icon(tab: &Tab) -> &'static str {
     match tab {
-        browser::SEARCH => "magnifying-glass-bold",
-        browser::FAVORITES => "heart-fill",
-        browser::RECENT => "clock-counter-clockwise-bold",
-        browser::APPS => "squares-four-fill",
-        _ => "folder-open-fill",
+        Tab::Search => "magnifying-glass-bold",
+        Tab::Favorites => "heart-fill",
+        Tab::Recent => "clock-counter-clockwise-bold",
+        Tab::Apps => "squares-four-fill",
+        Tab::Folder(_) | Tab::Home | Tab::All => "folder-open-fill",
     }
 }
 
@@ -17,27 +18,27 @@ pub(super) fn empty(d: &mut Draw, h: &Home, layout: Layout) {
     let x = panel.w * 0.5 + layout.shift;
     let y = panel.h * 0.40;
     let size = panel.pick(196., 156.);
-    let symbol = collection_icon(&b.tab);
+    let symbol = collection_icon(b.tab());
     d.glass(Rect::square(x, y, size), false);
     d.glyph(symbol, x, y, size * 0.61, p.accent_soft);
-    let text = match (empty, b.tab.as_str()) {
+    let text = match (empty, b.tab()) {
         (Some(Empty::Scanning), _) => "Scanning library…",
         (Some(Empty::Customize), _) => "Customize your Home screen",
         (Some(_), _) => "Add your games",
-        (None, browser::FAVORITES) => "No favorites yet",
-        (None, browser::APPS) => "No apps available",
-        (None, browser::RECENT) => "Nothing played yet",
-        (None, browser::SEARCH) => "No matching games",
-        _ => "Empty folder",
+        (None, Tab::Favorites) => "No favorites yet",
+        (None, Tab::Apps) => "No apps available",
+        (None, Tab::Recent) => "Nothing played yet",
+        (None, Tab::Search) => "No matching games",
+        (None, Tab::Home | Tab::All | Tab::Folder(_)) => "Empty folder",
     };
     let hint = match empty {
         Some(v) => v.hint(),
-        None => match b.tab.as_str() {
-            browser::FAVORITES => "Hold a game, app or shortcut to add it to favorites.",
-            browser::RECENT => "Games you open will appear here.",
-            browser::SEARCH => "Change your filters or try another title.",
-            browser::APPS => "",
-            _ => "Open a game or app’s options to add it here.",
+        None => match b.tab() {
+            Tab::Favorites => "Hold a game, app or shortcut to add it to favorites.",
+            Tab::Recent => "Games you open will appear here.",
+            Tab::Search => "Change your filters or try another title.",
+            Tab::Apps => "",
+            Tab::Folder(_) | Tab::Home | Tab::All => "Open a game or app’s options to add it here.",
         },
     };
     let max = panel.w - 2. * layout.shift - 180.;
@@ -63,10 +64,12 @@ pub(super) fn empty(d: &mut Draw, h: &Home, layout: Layout) {
     );
     if empty != Some(Empty::Scanning) {
         let label = empty.map_or(
-            match b.tab.as_str() {
-                browser::SEARCH => "Change filters",
-                browser::APPS => "Back to Home",
-                _ => "Browse games",
+            match b.tab() {
+                Tab::Search => "Change filters",
+                Tab::Apps => "Back to Home",
+                Tab::Home | Tab::All | Tab::Folder(_) | Tab::Recent | Tab::Favorites => {
+                    "Browse games"
+                }
             },
             Empty::label,
         );
@@ -87,7 +90,7 @@ pub(super) fn empty(d: &mut Draw, h: &Home, layout: Layout) {
         );
         d.node(
             Node::new(Hit::Empty, area, label)
-                .key(&b.tab)
+                .key(b.tab().as_key())
                 .selected(h.grid_focus()),
         );
     }
@@ -115,7 +118,12 @@ pub(super) fn artwork(d: &mut Draw, h: &Home) {
         }
     } else {
         // The grid owns the instructions and action. Keep the folder here.
-        hero::collection(d, &b.title(), b.entry(&b.tab), collection_icon(&b.tab));
+        hero::collection(
+            d,
+            &b.title(),
+            b.entry(b.tab().as_key()),
+            collection_icon(b.tab()),
+        );
     }
     if over_photo && d.show_focus && !h.running.suspended.is_empty() {
         hero::Stage::shade_header(d);

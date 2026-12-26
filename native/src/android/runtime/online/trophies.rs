@@ -185,7 +185,7 @@ impl SyncCompletion {
         }
         Runtime::with(env, id, (), |env, rt| {
             rt.online.syncing = None;
-            let stale = fingerprint != rt.h.b.fingerprint;
+            let stale = fingerprint != rt.h.b.fingerprint();
             if let Some((_, hashes)) = next.as_mut() {
                 if stale {
                     hashes.discard_removals();
@@ -249,7 +249,7 @@ impl Runtime {
         self.update_score();
     }
     pub fn sync_trophies(&mut self, env: &mut Env, manual: bool) -> Result<()> {
-        if self.h.info.account.is_empty() || !self.h.b.loaded {
+        if self.h.info.account.is_empty() || !self.h.b.loaded() {
             return Ok(());
         }
         if self.online.syncing.is_some() || self.online.badges.is_some() {
@@ -257,7 +257,7 @@ impl Runtime {
             return Ok(());
         }
         let now = wall();
-        let fingerprint = self.h.b.fingerprint.clone();
+        let fingerprint = self.h.b.fingerprint().to_owned();
         if self.h.book.plan(manual, now, &fingerprint) == SyncScope::None {
             return Ok(());
         }

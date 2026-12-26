@@ -2,6 +2,9 @@
 //! reads run off the UI thread. Only the current activity owns the model.
 
 use crate::android::{runtime::Runtime, *};
+use crate::library::browser::Edit;
+#[cfg(test)]
+use crate::library::browser::Navigate;
 mod companion;
 mod manager;
 use crate::launcher::transition::Transition;
@@ -451,10 +454,7 @@ impl Runtime {
         launch(env, display) || display != 0 && launch(env, 0)
     }
     pub fn refresh_stats(&mut self, key: &str) {
-        if let Some(e) = self.h.b.entry_mut(key) {
-            e.refresh_stats(&self.h.prefs);
-            self.h.b.rebuild();
-        }
+        self.h.b.edit(&mut self.h.prefs, Edit::RefreshStats(key));
     }
     pub fn return_home(&mut self, env: &mut Env) -> Result<()> {
         self.stop_companion(env, true)?;
@@ -719,7 +719,7 @@ mod tests {
             true
         ));
         games.sync(&mut h);
-        h.b.go(h.b.items_count() - 1);
+        h.b.navigate(Navigate::Tile(h.b.items_count() - 1));
         tree(&mut h, 1);
         h.key(Key::Down, false);
         let tray = tree(&mut h, 0).active().unwrap().hit;

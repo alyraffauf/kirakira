@@ -86,12 +86,12 @@ fn paint_order(h: &Home, start: usize, end: usize) -> impl Iterator<Item = usize
     let b = &h.b;
     // Paint the sliding backing before its neighbours. Only a dragged item
     // needs to cover other tiles.
-    let current = (start..end).contains(&b.cursor).then_some(b.cursor);
+    let current = (start..end).contains(&b.cursor()).then_some(b.cursor());
     let dragging = h.focus.drag.is_some();
     current
         .filter(|_| !dragging)
         .into_iter()
-        .chain((start..end).filter(|&i| i != b.cursor))
+        .chain((start..end).filter(|&i| i != b.cursor()))
         .chain(current.filter(|_| dragging))
 }
 
@@ -115,26 +115,26 @@ pub(super) fn draw_page(
     } else {
         0.
     };
-    if (start..end).contains(&b.cursor) {
+    if (start..end).contains(&b.cursor()) {
         d.previous_focus = d
             .previous_focus
-            .filter(|slide| slide.on_page(b.cursor, layout.capacity()));
+            .filter(|slide| slide.on_page(b.cursor(), layout.capacity()));
     }
     for i in paint_order(h, start, end) {
-        let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
+        let Some(item) = b.items().get(i).and_then(|key| b.entry(key)) else {
             continue;
         };
         let base = layout.tile(i).offset(dx, 0.);
         if base.r + layout.size * 0.25 < boundary || base.l - layout.size * 0.25 > panel.w {
             continue;
         }
-        let active = h.grid_focus() && b.cursor == i;
+        let active = h.grid_focus() && b.cursor() == i;
         let live = h.running.suspended.contains(&item.key);
         let slot = tile_transform(d, h, layout, i, base, active);
         let focus = active.then_some(if sliding { Hit::None } else { Hit::Tile(i) });
         let frame = d.tile_at(item, slot, focus, live, layout.cover_pixels());
 
-        if i / cols == b.cursor / cols {
+        if i / cols == b.cursor() / cols {
             // Only the pointed tip needs to clear the selected case.
             // The rest of the title clears taller neighbors in mixed rows.
             let tip = f32::from(!active) * Panel::CAPTION_TIP;
@@ -210,7 +210,7 @@ pub fn draw_grid_side_hero(d: &mut Draw, h: &Home, layout: Layout) {
 /// Paints one grid tile at `slot`, returning its painted frame top edge.
 pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: bool) -> f32 {
     let b = &h.b;
-    let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
+    let Some(item) = b.items().get(i).and_then(|key| b.entry(key)) else {
         return f32::INFINITY;
     };
     let live = h.running.suspended.contains(&item.key);
@@ -244,7 +244,7 @@ pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: 
 /// Builds the accessibility node for tile `i` on a stationary grid page.
 pub fn grid_tile_node(h: &Home, layout: Layout, i: usize, active: bool) -> Option<Node> {
     let b = &h.b;
-    let item = b.key_at(i, false).and_then(|key| b.entry(key))?;
+    let item = b.items().get(i).and_then(|key| b.entry(key))?;
     let base = layout.tile(i);
     let start = b.page_index() * layout.capacity();
     let cols = layout.grid.columns as usize;

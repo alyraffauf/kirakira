@@ -318,7 +318,7 @@ impl Layers {
         {
             let start = h.b.page_index() * layout.capacity();
             let end = h.b.items_count().min(start + layout.capacity());
-            if (start..end).contains(&h.b.cursor) {
+            if (start..end).contains(&h.b.cursor()) {
                 return self.render_stationary_grid(frame, &mut ctx, layout, start..end, particles);
             }
         }

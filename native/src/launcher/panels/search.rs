@@ -1,6 +1,7 @@
 //! Search uses a draft until the user opens the grid. Dismissing the
 //! sheet leaves the browser's current folder and selection untouched.
 use super::*;
+use crate::library::browser::Navigate;
 pub(crate) const QUERY_LIMIT: usize = 64;
 pub const KEYS: [&str; 40] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Q", "W", "E", "R", "T", "Y", "U", "I", "O",
@@ -27,7 +28,7 @@ pub struct Search {
     pub list: ListCursor,
 }
 pub fn sheet(h: &Home) -> Sheet {
-    let filter = h.b.filter.clone();
+    let filter = h.b.filter().clone();
     let mut s = Search {
         field: Field::new("Search query", &filter.query),
         filter,
@@ -61,13 +62,13 @@ impl Search {
             self.list.index = i;
         }
         self.results = results;
-        self.revision = h.b.search_revision;
+        self.revision = h.b.search_revision();
         if self.section == 2 && self.results.is_empty() {
             self.area(-1);
         }
     }
     pub fn sync(&mut self, h: &Home, panel: Panel) {
-        if self.revision != h.b.search_revision {
+        if self.revision != h.b.search_revision() {
             self.reload(h);
         }
         self.scroll(panel, 0);
@@ -320,7 +321,7 @@ pub fn apply(sheets: &mut Sheets, h: &mut Home, action: Action) -> ResultAction 
         }
         Action::Apply(key) => {
             h.clear_focus();
-            h.b.apply(s.filter.clone(), key.as_deref());
+            h.b.navigate(Navigate::Search(s.filter.clone(), key.as_deref()));
             h.refresh_layout();
             sheets.clear();
             h.sound(Cue::Confirm, 0);
