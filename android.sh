@@ -4,6 +4,7 @@ export ANDROID_API=35
 export ANDROID_BUILD_TOOLS=35.0.0
 export ANDROID_NDK=28.2.13676358
 export ANDROID_MIN_SDK=33
+. ./cargo.sh
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z $sdk ]]; then
   case $(uname -s) in
@@ -25,16 +26,8 @@ fi
 kirakira_tool() (
   local package=$1 version=$2 executable=$3
   shift 3
-  local root="$PWD/build/tools/$package-$version"
-  if [[ ! -x "$root/bin/$executable" ]]; then
-    mkdir -p "$root/bin" || return
-    local stage
-    stage=$(mktemp -d "$root/install.XXXXXXXX") || return
-    trap 'rm -rf "$stage"' EXIT
-    cargo install --locked --debug --root "$stage" --version "=$version" "$@" "$package" >&2 || return
-    mv -f "$stage/bin/$executable" "$root/bin/$executable" || return
-  fi
-  printf '%s\n' "$root/bin/$executable"
+  kirakira_install_tool "$KIRAKIRA_CACHE_DIR/tools/$package-$version" "$executable" \
+    --version "=$version" "$@" "$package"
 )
 
 kirakira_entrypoints() (
@@ -43,8 +36,9 @@ kirakira_entrypoints() (
   local stage
   stage=$(mktemp -d "$out/stage.XXXXXXXX")
   trap 'rm -rf "$stage"' EXIT
-  cargo run --quiet --locked --manifest-path native/Cargo.toml -p kirakira-entrypoints -- \
-    "$platform" "$kind" "$stage/src.smali"
+  kirakira_with_lock build "$KIRAKIRA_BUILD_SLOTS" \
+    cargo run --quiet --locked --manifest-path native/Cargo.toml -p kirakira-entrypoints -- \
+      "$platform" "$kind" "$stage/src.smali"
   assembler=$(kirakira_tool smali 0.7.0 smali2dex --example smali2dex)
   "$assembler" "$stage/src.smali" "$out/classes.dex"
   [[ -s $out/classes.dex ]] || { echo "Missing DEX for $kind" >&2; return 1; }

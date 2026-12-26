@@ -2,6 +2,7 @@
 # Cross-compile KiraKira for ARM64 NextUI handhelds and assemble the pak.
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./cargo.sh
 if (( $# > 0 )); then
   echo "Usage: ./pak.sh" >&2
   exit 2
@@ -13,9 +14,11 @@ target=aarch64-unknown-linux-musl
 key=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL
 export "${key}_LINKER=rust-lld"
 export "${key}_RUSTFLAGS=-C linker-flavor=ld.lld -C link-self-contained=yes"
+
 # Speed over binary size for the software renderer; Android keeps opt-level="s".
-CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --locked --release -p kirakira --bin kirakira --target "$target" \
-  --manifest-path native/Cargo.toml
+kirakira_with_lock build "$KIRAKIRA_BUILD_SLOTS" \
+  env CARGO_PROFILE_RELEASE_OPT_LEVEL=3 cargo build --locked --release -p kirakira --bin kirakira \
+    --target "$target" --manifest-path native/Cargo.toml
 
 # Unzip at the root of the SD card. NextUI lists the pak under Tools.
 out=build/nextui

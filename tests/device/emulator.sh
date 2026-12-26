@@ -2,6 +2,7 @@
 # Run a command against a fresh two-screen KiraKira install, then discard the AVD.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+. ./cargo.sh
 if [[ -z ${KIRAKIRA_AVD_IMAGE:-} || ! -x ${ANDROID_HOME:-}/emulator/emulator ]]; then
   echo 'Run nix develop .#emulator -c ./tests/device/emulator.sh [command ...]' >&2
   exit 2
@@ -14,6 +15,9 @@ fi
 if [[ -n ${KIRAKIRA_UPGRADE_FROM:-} && ( ! -f "$KIRAKIRA_UPGRADE_FROM" || ${KIRAKIRA_FIRST_RUN:-0} == 1 ) ]]; then
   echo 'KIRAKIRA_UPGRADE_FROM needs an existing APK and the default sample library.' >&2
   exit 2
+fi
+if [[ ${KIRAKIRA_LOCK_emulator:-0} != 1 ]]; then
+  kirakira_with_lock --exec emulator "$KIRAKIRA_EMULATOR_SLOTS" "$PWD/tests/device/emulator.sh" "$@"
 fi
 mkdir -p build
 KIRAKIRA_OUT=$(mktemp -d "$PWD/build/emulator.XXXXXXXX")
@@ -100,7 +104,25 @@ unset ANDROID_SERIAL
 locks="$HOME/.android/kirakira-ports"
 mkdir -p "$locks"
 devices=$(adb devices)
-for port in {5554..5584..2}; do
+ports=()
+if [[ ${KIRAKIRA_LOCK_SLOT_emulator:-} =~ ^[0-9]+$ ]]; then
+  preferred=$((5554 + 2 * KIRAKIRA_LOCK_SLOT_emulator))
+  if (( preferred <= 5584 )); then
+    ports+=("$preferred")
+  fi
+  start=$((5554 + 2 * KIRAKIRA_EMULATOR_SLOTS))
+  for (( port = start; port <= 5584; port += 2 )); do
+    ports+=("$port")
+  done
+  for (( port = 5554; port < start && port <= 5584; port += 2 )); do
+    if (( port != preferred )); then
+      ports+=("$port")
+    fi
+  done
+else
+  ports=({5554..5584..2})
+fi
+for port in "${ports[@]}"; do
   if ! grep -q "^emulator-${port}[[:space:]]" <<<"$devices" &&
     mkdir "$locks/port-$port.lock" 2>/dev/null; then
     port_lock="$locks/port-$port.lock"
