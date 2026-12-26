@@ -71,7 +71,7 @@ fn subheader(d: &mut Draw, h: &Home, e: &Entry, overlay: Overlay) {
     let tabs = overlay != Overlay::Drawer && e.art.manual.is_some();
     let title_zone = Rect::new(back.r, 0., w - if tabs { 488. } else { 430. }, HEADER);
     d.heading(title, title_zone);
-    d.node(Node::new(Hit::None, title_zone, title).role(Role::Text));
+    d.node(Node::new(Hit::None, title_zone, title).kind(NodeKind::Text));
     if tabs {
         for (i, (label, selected)) in [
             ("Info", overlay == Overlay::Info),
@@ -201,21 +201,15 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
         let start = thumb.r + 42.;
         d.fit(
             e.platform(),
-            start,
-            bottom - 211.,
-            35.,
+            (start, bottom - 211.),
+            TextStyle::bold(35., p.accent_ink, Align::Left),
             w - start - 45.,
-            p.accent_ink,
-            Align::Left,
         );
         d.fit(
             &e.title,
-            start,
-            bottom - 133.,
-            61.,
+            (start, bottom - 133.),
+            TextStyle::bold(61., p.ink, Align::Left),
             w - start - 45.,
-            p.ink,
-            Align::Left,
         );
         (start, bottom - 65.)
     } else {
@@ -224,22 +218,24 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
         d.tile(e, Rect::square(w / 2., y, edge), false, false);
         d.fit(
             &e.title,
-            w / 2.,
-            y + edge * 0.5 + 88.,
-            60.,
+            (w / 2., y + edge * 0.5 + 88.),
+            TextStyle::bold(60., p.ink, Align::Center),
             w - 115.,
-            p.ink,
-            Align::Center,
         );
         let width = d.width(&time, 38.) + 59. + score_w;
         ((w - width) * 0.5, (y + edge * 0.5 + 161.).min(bottom - 38.))
     };
     d.glyph("timer-duotone", x + 22., y, 46., p.accent);
-    d.fit(&time, x + 58., y + 13., 38., 350., p.ink, Align::Left);
+    d.fit(
+        &time,
+        (x + 58., y + 13.),
+        TextStyle::bold(38., p.ink, Align::Left),
+        350.,
+    );
     let summary = format!("Playing {}, elapsed {time}", tiles::entry_label(e));
     d.node(
         Node::new(Hit::None, area.inset(24.), summary)
-            .role(Role::Text)
+            .kind(NodeKind::Text)
             .key("playing"),
     );
     if let Some(score) = score {
@@ -247,12 +243,9 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
         d.glyph("trophy-fill", start, y, 47., p.star_gold);
         d.fit(
             &format!("{} / {}", score.earned, score.total),
-            start + 39.,
-            y + 10.,
-            34.,
+            (start + 39., y + 10.),
+            TextStyle::bold(34., p.ink, Align::Left),
             240.,
-            p.ink,
-            Align::Left,
         );
         let bar = Rect::new(start + 39., y + 23., start + 230., y + 29.);
         d.round(bar, 3., p.hairline);
@@ -294,7 +287,7 @@ fn drawer(d: &mut Draw, h: &Home, c: &mut Companion, e: &Entry) {
     let area = Rect::new(0., HEADER, w, y - 36.);
     let parent = d.node(
         Node::new(Hit::List, area, "Apps")
-            .role(Role::Grid)
+            .kind(NodeKind::Grid)
             .scroll(current > 0, current + 1 < count),
     );
     if len == 0 {
@@ -336,7 +329,7 @@ fn info(d: &mut Draw, h: &Home, c: &mut Companion, e: &Entry) {
     let height = copy.height + 32.;
     c.info_max = (height - body.h()).max(0.);
     c.info_scroll = c.info_scroll.clamp(0., c.info_max);
-    let mut node = Node::new(Hit::Scroll, body, &copy.text).role(Role::Text);
+    let mut node = Node::new(Hit::Scroll, body, &copy.text).kind(NodeKind::Text);
     if c.info_max > 0. {
         node = node.scroll(c.info_scroll > 0., c.info_scroll < c.info_max);
     }
@@ -377,7 +370,7 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
             "Opening manual…"
         };
         d.center(state, r.x(), r.y(), 35., p.ink);
-        d.node(Node::new(Hit::None, r, state).role(Role::Text));
+        d.node(Node::new(Hit::None, r, state).kind(NodeKind::Text));
         return;
     }
     let image = if path
@@ -410,12 +403,13 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
         };
         d.center(state, r.x(), r.y(), 34., p.muted);
         d.node(
-            Node::new(Hit::None, Rect::centered(r.x(), r.y(), r.w(), 64.), state).role(Role::Text),
+            Node::new(Hit::None, Rect::centered(r.x(), r.y(), r.w(), 64.), state)
+                .kind(NodeKind::Text),
         );
     }
     d.node(
         Node::new(Hit::Manual, r, &page)
-            .role(Role::Image)
+            .kind(NodeKind::Image)
             .scroll(m.page > 0, m.page + 1 < m.total),
     );
     d.shelf();
@@ -424,12 +418,9 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
     let mut x = w - 30. - step * 2.5;
     d.fit(
         &page,
-        48.,
-        y + 14.,
-        39.,
+        (48., y + 14.),
+        TextStyle::bold(39., p.ink, Align::Left),
         x - step * 0.5 - 75.,
-        p.ink,
-        Align::Left,
     );
     for (title, label, hit, enabled) in [
         ("Previous", "Previous page", Hit::Page(-1), m.page > 0),
@@ -445,12 +436,9 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
         let key = d.key_base(zone, false);
         d.fit(
             title,
-            x,
-            key.y() + 13.,
-            38.,
+            (x, key.y() + 13.),
+            TextStyle::bold(38., if enabled { p.ink } else { p.muted }, Align::Center),
             key.w() - 26.,
-            if enabled { p.ink } else { p.muted },
-            Align::Center,
         );
         d.node(
             Node::new(
@@ -682,7 +670,7 @@ mod tests {
             sheets.draw(&h, d, h.grid_slot())
         });
         assert_eq!(t.active().unwrap().hit, Hit::Slider(1));
-        assert_eq!(t.nodes.iter().filter(|n| n.role == Role::Slider).count(), 2);
+        assert_eq!(t.nodes.iter().filter(|n| n.slider().is_some()).count(), 2);
         let moon = actions
             .iter()
             .find(|n| n.hit == Hit::Companion(BLANK))

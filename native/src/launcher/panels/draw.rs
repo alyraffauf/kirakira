@@ -49,14 +49,10 @@ fn heading(d: &mut Draw, r: Rect, title: &str) {
     let title_ink = d.ellipsis(title, text.w(), 47., Weight::Heavy);
     d.label(
         &title_ink,
-        text.l,
-        text.y() + 16.,
-        47.,
-        d.p.ink,
-        Weight::Heavy,
-        Align::Left,
+        (text.l, text.y() + 16.),
+        TextStyle::new(47., d.p.ink, Weight::Heavy, Align::Left),
     );
-    d.node(Node::new(Hit::None, text, title).role(Role::Text));
+    d.node(Node::new(Hit::None, text, title).kind(NodeKind::Text));
 }
 fn option(d: &mut Draw, r: Rect, o: &Choice, h: &Home, selected: bool) {
     let p = d.p;
@@ -92,22 +88,20 @@ fn option(d: &mut Draw, r: Rect, o: &Choice, h: &Home, selected: bool) {
     let desc = !o.detail.is_empty();
     d.fit(
         &o.name,
-        start,
-        y + if desc { -3. } else { 13. },
-        if desc { 36. } else { 39. },
+        (start, y + if desc { -3. } else { 13. }),
+        TextStyle::bold(
+            if desc { 36. } else { 39. },
+            d.foreground(selected, if o.muted { p.muted } else { p.ink }),
+            Align::Left,
+        ),
         width,
-        d.foreground(selected, if o.muted { p.muted } else { p.ink }),
-        Align::Left,
     );
     if desc {
         d.fit(
             &o.detail,
-            start,
-            y + 32.,
-            27.,
+            (start, y + 32.),
+            TextStyle::bold(27., d.foreground(selected, p.muted), Align::Left),
             width,
-            d.foreground(selected, p.muted),
-            Align::Left,
         );
     }
     if o.active {
@@ -130,14 +124,11 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
         let stats = Rect::new(area.l + 16., r.t + 94., area.r - 24., r.t + 146.);
         d.fit(
             &s.message,
-            stats.l,
-            stats.y() + 10.,
-            31.,
+            (stats.l, stats.y() + 10.),
+            TextStyle::bold(31., p.muted, Align::Left),
             stats.w(),
-            p.muted,
-            Align::Left,
         );
-        d.node(Node::new(Hit::None, stats, &s.message).role(Role::Text));
+        d.node(Node::new(Hit::None, stats, &s.message).kind(NodeKind::Text));
         let section = if s
             .options
             .get(s.list.index)
@@ -150,14 +141,11 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
         let label = Rect::new(stats.l, stats.b, stats.r, area.t);
         d.fit(
             section,
-            label.l,
-            label.y() + 11.,
-            33.,
+            (label.l, label.y() + 11.),
+            TextStyle::bold(33., p.accent, Align::Left),
             label.w(),
-            p.accent,
-            Align::Left,
         );
-        d.node(Node::new(Hit::None, label, section).role(Role::Text));
+        d.node(Node::new(Hit::None, label, section).kind(NodeKind::Text));
     }
     let action = if sessions { "Resume" } else { "Select" };
     ChoiceList {
@@ -203,14 +191,13 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
             format!("{}, {}", item.name, item.detail)
         };
         let mut n = Node::new(Hit::Option(i), row.intersection(area), &name)
-            .role(Role::Option)
+            .kind(NodeKind::Option {
+                active: item.active,
+            })
             .key(format!("{}|{}|{}", s.key, s.title, name))
             .selected(selected)
             .parent(parent)
             .preview();
-        if item.active {
-            n.checked = Some(true);
-        }
         if matches!(s.body, Body::Sessions) {
             n = n.hold("Session options");
         }
@@ -239,7 +226,7 @@ impl ChoiceList<'_> {
         let ListCursor { first, index } = self.list;
         let end = (first + rows.count).min(len);
         let node = Node::new(Hit::List, area, self.title)
-            .role(Role::List)
+            .kind(NodeKind::List)
             .key(self.title);
         let parent = d.node(if len > rows.count {
             node.scroll(first > 0, end < len)
@@ -318,12 +305,9 @@ impl ChoiceList<'_> {
         if !sessions && len > rows.count {
             d.fit(
                 &format!("{} / {len}", index + 1),
-                r.l + 51.,
-                y + 12.,
-                35.,
+                (r.l + 51., y + 12.),
+                TextStyle::bold(35., p.muted, Align::Left),
                 r.w() - 610.,
-                p.muted,
-                Align::Left,
             );
         }
     }
@@ -349,12 +333,13 @@ fn field(d: &mut Draw, r: Rect, f: &Field, i: usize, active: bool) {
     };
     d.fit(
         &value,
-        r.l + Field::PADDING,
-        r.y() + 12.,
-        Field::SIZE,
+        (r.l + Field::PADDING, r.y() + 12.),
+        TextStyle::bold(
+            Field::SIZE,
+            d.foreground(active, if f.value.is_empty() { p.muted } else { p.ink }),
+            Align::Left,
+        ),
         r.w() - 2. * Field::PADDING,
-        d.foreground(active, if f.value.is_empty() { p.muted } else { p.ink }),
-        Align::Left,
     );
     let label = if f.value.is_empty() || f.secret {
         f.name.into()
@@ -363,7 +348,7 @@ fn field(d: &mut Draw, r: Rect, f: &Field, i: usize, active: bool) {
     };
     d.node(
         Node::new(Hit::Field(i), r, label)
-            .role(Role::Input)
+            .kind(NodeKind::Input)
             .key(f.name)
             .selected(active),
     );
@@ -458,16 +443,12 @@ fn article(d: &mut Draw, h: &Home, s: &mut Sheet) {
     for (i, line) in lines.iter().enumerate().skip(start).take(count) {
         d.label(
             line,
-            area.l,
-            area.t + 35. + i as f32 * 47. - s.offset,
-            35.,
-            d.p.ink,
-            Weight::Normal,
-            Align::Left,
+            (area.l, area.t + 35. + i as f32 * 47. - s.offset),
+            TextStyle::new(35., d.p.ink, Weight::Normal, Align::Left),
         );
     }
     d.restore();
-    let mut n = Node::new(Hit::Scroll, area, &s.message).role(Role::Text);
+    let mut n = Node::new(Hit::Scroll, area, &s.message).kind(NodeKind::Text);
     if end > 0. {
         widgets::scrollbar(
             d,
@@ -504,12 +485,8 @@ fn prompt(d: &mut Draw, h: &Home, s: &Sheet) {
         for line in &lines {
             d.label(
                 line,
-                r.l + 46.,
-                y + 34.,
-                35.,
-                p.ink,
-                Weight::Normal,
-                Align::Left,
+                (r.l + 46., y + 34.),
+                TextStyle::new(35., p.ink, Weight::Normal, Align::Left),
             );
             y += line_h;
         }
@@ -519,7 +496,7 @@ fn prompt(d: &mut Draw, h: &Home, s: &Sheet) {
                 Rect::new(r.l + 42., r.t + header, r.r - 42., y),
                 &s.message,
             )
-            .role(Role::Text),
+            .kind(NodeKind::Text),
         );
     }
     for i in 0..fields {
@@ -532,14 +509,11 @@ fn prompt(d: &mut Draw, h: &Home, s: &Sheet) {
         let err = Rect::new(r.l + 45., y, r.r - 45., y + 50.);
         d.fit(
             &s.error,
-            err.l,
-            y + 36.,
-            32.,
+            (err.l, y + 36.),
+            TextStyle::bold(32., p.accent_ink, Align::Left),
             err.w(),
-            p.accent_ink,
-            Align::Left,
         );
-        d.node(Node::new(Hit::None, err, &s.error).role(Role::Text));
+        d.node(Node::new(Hit::None, err, &s.error).kind(NodeKind::Text));
     }
     let width = (r.w() - 90.).min(s.options.len() as f32 * 404.);
     d.sheet_shelf(r, 145.);
@@ -582,14 +556,11 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
     };
     d.fit(
         shown,
-        summary.r,
-        summary.y() + 12.,
-        34.,
+        (summary.r, summary.y() + 12.),
+        TextStyle::bold(34., p.muted, Align::Right),
         summary.w(),
-        p.muted,
-        Align::Right,
     );
-    d.node(Node::new(Hit::None, summary, status).role(Role::Text));
+    d.node(Node::new(Hit::None, summary, status).kind(NodeKind::Text));
     let linked = (q.companion || h.dual) && h.linked_brightness();
     let scope = if linked {
         "Both screens"
@@ -644,21 +615,15 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
         );
         d.fit(
             name,
-            x + 47.,
-            y + 61.,
-            35.,
+            (x + 47., y + 61.),
+            TextStyle::bold(35., d.foreground(selected, p.ink), Align::Left),
             340.,
-            d.foreground(selected, p.ink),
-            Align::Left,
         );
         d.fit(
             &value,
-            button.l - 40.,
-            y + 61.,
-            35.,
+            (button.l - 40., y + 61.),
+            TextStyle::bold(35., d.foreground(selected, p.muted), Align::Right),
             216.,
-            d.foreground(selected, p.muted),
-            Align::Right,
         );
         let zone = Rect::new(x, y + 74., button.l - 40., y + 136.);
         let label = if !audio && name == scope {
@@ -672,7 +637,7 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
         } else {
             crate::device::Hardware::MIN_BRIGHTNESS
         };
-        d.slider(slider, Slider { minimum, percent }, color, (18., p.tile));
+        d.slider(slider, Slider::new(minimum, percent), color, (18., p.tile));
         let dual = h.dual || q.companion;
         let text = if audio {
             if hw.muted { "Unmute" } else { "Mute" }
@@ -735,21 +700,15 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
         );
         d.fit(
             title,
-            x + 106.,
-            tile.y() - 3.,
-            33.,
+            (x + 106., tile.y() - 3.),
+            TextStyle::bold(33., d.foreground(selected, p.ink), Align::Left),
             w - 128.,
-            d.foreground(selected, p.ink),
-            Align::Left,
         );
         d.fit(
             &info,
-            x + 106.,
-            tile.y() + 36.,
-            28.,
+            (x + 106., tile.y() + 36.),
+            TextStyle::bold(28., d.foreground(selected, p.muted), Align::Left),
             w - 128.,
-            d.foreground(selected, p.muted),
-            Align::Left,
         );
         d.node(
             Node::new(Hit::Action(i + 2), tile, format!("{title}, {info}"))
@@ -782,14 +741,11 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
     let badge = Rect::new(query.r + 10., query.t, r.r - 32., query.b);
     d.fit(
         &count,
-        badge.x(),
-        badge.y() + 12.,
-        34.,
+        (badge.x(), badge.y() + 12.),
+        TextStyle::bold(34., p.muted, Align::Center),
         badge.w() - 10.,
-        p.muted,
-        Align::Center,
     );
-    d.node(Node::new(Hit::None, badge, count).role(Role::Text));
+    d.node(Node::new(Hit::None, badge, count).kind(NodeKind::Text));
     let chips = s.chips(h);
     let row = if wide { 6 } else { 3 };
     let step = if wide { 93. } else { 78. };
@@ -826,12 +782,9 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
         };
         d.fit(
             label,
-            rect.x() + inset * 0.5,
-            rect.y() + 11.,
-            32.,
+            (rect.x() + inset * 0.5, rect.y() + 11.),
+            TextStyle::bold(32., d.foreground(selected, ink), Align::Center),
             rect.w() - 22. - inset,
-            d.foreground(selected, ink),
-            Align::Center,
         );
         let label = match i {
             0 => name.replace("System: ", "System filter, "),
@@ -882,12 +835,9 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
             };
             d.fit(
                 text,
-                key.x(),
-                key.y() + size * 0.34,
-                size,
+                (key.x(), key.y() + size * 0.34),
+                TextStyle::bold(size, d.foreground(selected, p.ink), Align::Center),
                 key.w() - 9.,
-                d.foreground(selected, p.ink),
-                Align::Center,
             );
             let name = match i {
                 29 => "Hyphen",
@@ -911,7 +861,7 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
     let start = s.list.first.min(n.saturating_sub(rows));
     let list = d.node(
         Node::new(Hit::List, area, "Search results")
-            .role(Role::List)
+            .kind(NodeKind::List)
             .scroll(start > 0, start + rows < n),
     );
     if n == 0 {
@@ -926,17 +876,17 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
         for (i, line) in lines.iter().enumerate() {
             d.fit(
                 line,
-                area.x(),
-                area.y() + 12. + (i as f32 - (lines.len() - 1) as f32 * 0.5) * 44.,
-                32.,
+                (
+                    area.x(),
+                    area.y() + 12. + (i as f32 - (lines.len() - 1) as f32 * 0.5) * 44.,
+                ),
+                TextStyle::bold(32., p.muted, Align::Center),
                 area.w() - 63.,
-                p.muted,
-                Align::Center,
             );
         }
         d.node(
             Node::new(Hit::None, area, message)
-                .role(Role::Text)
+                .kind(NodeKind::Text)
                 .parent(list),
         );
     }
@@ -962,21 +912,15 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
         let width = rect.w() - 146.;
         d.fit(
             &item.title,
-            rect.l + 115.,
-            rect.y() - 1.,
-            33.,
+            (rect.l + 115., rect.y() - 1.),
+            TextStyle::bold(33., d.foreground(selected, p.ink), Align::Left),
             width,
-            d.foreground(selected, p.ink),
-            Align::Left,
         );
         d.fit(
             secondary,
-            rect.l + 115.,
-            rect.y() + 28.,
-            25.,
+            (rect.l + 115., rect.y() + 28.),
+            TextStyle::bold(25., d.foreground(selected, p.muted), Align::Left),
             width,
-            d.foreground(selected, p.muted),
-            Align::Left,
         );
         d.node(
             Node::new(Hit::Option(i), rect, format!("{}, {secondary}", item.title))
@@ -1051,15 +995,17 @@ fn viewer(d: &mut Draw, h: &Home, title: &str, v: &Viewer) {
     let title_zone = Rect::new(42., 0., r.r - 480., 106.);
     d.fit(
         &caption,
-        title_zone.l,
-        69.,
-        42.,
+        (title_zone.l, 69.),
+        TextStyle::bold(42., d.p.ink, Align::Left),
         title_zone.w() - 25.,
-        d.p.ink,
-        Align::Left,
     );
-    d.fit(&label, r.r - 42., 68., 37., 432., d.p.muted, Align::Right);
-    d.node(Node::new(Hit::None, Rect::new(0., 0., r.r, 106.), &label).role(Role::Text));
+    d.fit(
+        &label,
+        (r.r - 42., 68.),
+        TextStyle::bold(37., d.p.muted, Align::Right),
+        432.,
+    );
+    d.node(Node::new(Hit::None, Rect::new(0., 0., r.r, 106.), &label).kind(NodeKind::Text));
     let view = Rect::new(r.l, 106., r.r, panel.dock() + panel.radius());
     d.fill(view, BLACK);
     let image = Rect::new(0., view.t, r.r, panel.dock());
@@ -1073,7 +1019,7 @@ fn viewer(d: &mut Draw, h: &Home, title: &str, v: &Viewer) {
     d.node(
         Node::new(Hit::Viewer, image, format!("{label} for {title}"))
             .key(path.to_string_lossy())
-            .role(Role::Image),
+            .kind(NodeKind::Image),
     );
     d.shelf();
     let buttons = ButtonStyle::read(h);
@@ -1239,12 +1185,12 @@ mod tests {
         let t = overlay(&h, &mut sheets);
         for (i, minimum) in [0, 2].into_iter().enumerate() {
             let n = t.nodes.iter().find(|n| n.hit == Hit::Slider(i)).unwrap();
-            assert_eq!(n.scroll, Some((false, true)));
-            let value = n.value.unwrap();
-            assert_eq!(value.minimum, minimum);
+            assert_eq!(n.scroll_actions(), Some((false, true)));
+            let value = n.slider().unwrap();
+            assert_eq!(value.minimum(), minimum);
             assert_eq!(value.fraction(), 0.);
             for percent in minimum..=100 {
-                let level = Slider { percent, minimum };
+                let level = Slider::new(minimum, percent);
                 assert_eq!(level.at(level.fraction()), percent);
             }
         }
@@ -1274,7 +1220,7 @@ mod tests {
             );
             let hit = Hit::Slider(index);
             let slider = tree.nodes.iter().find(|n| n.hit == hit).unwrap();
-            assert_eq!(slider.scroll, Some((true, true)));
+            assert_eq!(slider.scroll_actions(), Some((true, true)));
             assert!(!slider.clickable());
             assert!(matches!(
                 sheets.hit(&mut h, hit, Gesture::Tap),
@@ -1408,7 +1354,7 @@ mod tests {
             let content = tree.nodes.iter().find(|n| n.hit == Hit::Scroll).unwrap();
             assert!(content.label.contains("No game metadata found yet."));
             assert!(!content.label.contains(".bin"));
-            assert!(content.scroll.is_none());
+            assert!(content.scroll_actions().is_none());
             assert!(content.rect.b < tree.active().unwrap().rect.t);
             s.key(&mut h, Key::Down);
             assert_eq!(overlay(&h, &mut s).active().unwrap().label, "Play");
@@ -1455,7 +1401,7 @@ mod tests {
             ] {
                 assert!(summary.label.contains(needle), "{needle}");
             }
-            assert_eq!(summary.scroll, Some((false, true)));
+            assert_eq!(summary.scroll_actions(), Some((false, true)));
             assert_eq!(first.active().unwrap().label, "Resume");
             let actions = |t: &Tree| {
                 t.nodes
@@ -1724,7 +1670,7 @@ mod tests {
         assert_eq!(
             tree.nodes
                 .iter()
-                .find(|n| n.checked == Some(true))
+                .find(|n| n.checked() == Some(true))
                 .unwrap()
                 .hit,
             Hit::Option(0)

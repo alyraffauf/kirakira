@@ -32,14 +32,11 @@ impl Pages {
             let zone = Rect::new(split, r.t + 15., r.r - 42., r.t + 98.);
             d.fit(
                 &summary,
-                zone.r,
-                zone.y() + 11.,
-                32.,
+                (zone.r, zone.y() + 11.),
+                TextStyle::bold(32., d.p.muted, Align::Right),
                 zone.w(),
-                d.p.muted,
-                Align::Right,
             );
-            d.node(Node::new(Hit::None, zone, summary).role(Role::Text));
+            d.node(Node::new(Hit::None, zone, summary).kind(NodeKind::Text));
         } else {
             heading(d, r, page.title());
         }
@@ -48,14 +45,11 @@ impl Pages {
             let zone = Rect::new(area.l + 17., r.t + 101., area.r - 18., area.t - 6.);
             d.fit(
                 &caption,
-                zone.l,
-                zone.y() + 11.,
-                32.,
+                (zone.l, zone.y() + 11.),
+                TextStyle::bold(32., d.p.muted, Align::Left),
                 zone.w(),
-                d.p.muted,
-                Align::Left,
             );
-            d.node(Node::new(Hit::None, zone, caption).role(Role::Text));
+            d.node(Node::new(Hit::None, zone, caption).kind(NodeKind::Text));
         }
         let (action, spoken) = self
             .item()
@@ -155,16 +149,17 @@ impl Pages {
                 }
                 d.fit(
                     name,
-                    rect.x(),
-                    y + 11.,
-                    32.,
+                    (rect.x(), y + 11.),
+                    TextStyle::bold(
+                        32.,
+                        if checked {
+                            if p.dark { 0xff271827 } else { WHITE }
+                        } else {
+                            p.ink
+                        },
+                        Align::Center,
+                    ),
                     rect.w() - 12.,
-                    if checked {
-                        if p.dark { 0xff271827 } else { WHITE }
-                    } else {
-                        p.ink
-                    },
-                    Align::Center,
                 );
                 if target.valid() {
                     d.node(
@@ -246,12 +241,9 @@ impl Pages {
                 let max = d.width(&value, 38.).min(r.w() * 0.36);
                 d.fit(
                     &value,
-                    stop,
-                    y + 13.,
-                    38.,
+                    (stop, y + 13.),
+                    TextStyle::bold(38., d.foreground(highlighted, p.muted), Align::Right),
                     max,
-                    d.foreground(highlighted, p.muted),
-                    Align::Right,
                 );
                 stop -= max + 22.;
             }
@@ -262,12 +254,9 @@ impl Pages {
         }
         d.fit(
             &item.name,
-            left + 66.,
-            y + 14.,
-            41.,
+            (left + 66., y + 14.),
+            TextStyle::bold(41., d.foreground(highlighted, p.ink), Align::Left),
             stop - left - 75.,
-            d.foreground(highlighted, p.ink),
-            Align::Left,
         );
     }
     fn guide(&self, h: &Home, d: &mut Draw) {
@@ -308,14 +297,13 @@ impl Pages {
         let tip = "Tap to select, tap again to open. Hold for options. Swipe to turn the page.";
         d.fit(
             tip,
-            area.x(),
-            area.b - 12.,
-            36.,
+            (area.x(), area.b - 12.),
+            TextStyle::bold(36., d.p.muted, Align::Center),
             area.w(),
-            d.p.muted,
-            Align::Center,
         );
-        d.node(Node::new(Hit::None, area, format!("{}. {tip}", text.join(". "))).role(Role::Text));
+        d.node(
+            Node::new(Hit::None, area, format!("{}. {tip}", text.join(". "))).kind(NodeKind::Text),
+        );
         d.sheet_shelf(r, 130.);
         let back = Rect::centered(r.x(), r.b - 65., 287., 86.);
         buttons.key(d, Button::Cancel, "Back", back, KeyState::default());

@@ -101,15 +101,17 @@ impl Pages {
                 }
             }
             let title = y + s * 0.86;
-            d.fit(label, x, title, 76., panel.w - 210., d.p.ink, Align::Center);
+            d.fit(
+                label,
+                (x, title),
+                TextStyle::bold(76., d.p.ink, Align::Center),
+                panel.w - 210.,
+            );
             d.fit(
                 &detail,
-                x,
-                title + 86.,
-                43.,
+                (x, title + 86.),
+                TextStyle::bold(43., d.p.muted, Align::Center),
                 panel.w - 230.,
-                d.p.muted,
-                Align::Center,
             );
             if !h.info.account.is_empty()
                 && matches!(
@@ -120,7 +122,12 @@ impl Pages {
                 for (n, line) in h.book.recent().into_iter().enumerate() {
                     let top = title + 166. + n as f32 * 53.;
                     if top < panel.h - 25. {
-                        d.fit(&line, x, top, 34., panel.w - 270., d.p.muted, Align::Center);
+                        d.fit(
+                            &line,
+                            (x, top),
+                            TextStyle::bold(34., d.p.muted, Align::Center),
+                            panel.w - 270.,
+                        );
                         detail.push_str(", ");
                         detail.push_str(&line);
                     }
@@ -134,7 +141,7 @@ impl Pages {
                 panel.below_header(),
                 format!("{label}, {}, {detail}", page.title()),
             )
-            .role(Role::Text),
+            .kind(NodeKind::Text),
         );
         over_photo
     }
@@ -215,7 +222,7 @@ mod tests {
                 .find(|n| n.label == "Download artwork")
                 .unwrap();
             assert_eq!(last.hit, Hit::Settings(5));
-            assert!(tree.nodes.iter().all(|n| n.scroll.is_none()));
+            assert!(tree.nodes.iter().all(|n| n.scroll_actions().is_none()));
             for delta in [-1, 1] {
                 let arrow = tree
                     .nodes

@@ -114,12 +114,9 @@ impl Draw<'_> {
         }
         self.fit(
             label,
-            icon * 0.5,
-            size * 0.34,
-            size,
+            (icon * 0.5, size * 0.34),
+            TextStyle::bold(size, self.p.ink, Align::Center),
             max,
-            self.p.ink,
-            Align::Center,
         );
         self.restore();
     }
@@ -182,12 +179,9 @@ impl Draw<'_> {
         let r = self.key_face(r, state);
         self.fit(
             text,
-            r.x(),
-            r.y() + size * 0.34,
-            size,
+            (r.x(), r.y() + size * 0.34),
+            TextStyle::bold(size, self.foreground(state.selected, p.ink), Align::Center),
             r.w() - 36.,
-            self.foreground(state.selected, p.ink),
-            Align::Center,
         );
     }
     pub fn sheet(&mut self, r: Rect) {
@@ -241,9 +235,15 @@ impl Draw<'_> {
     }
 }
 
+impl Node {
+    fn header_face(&self) -> Rect {
+        self.rect.inset(10.)
+    }
+}
+
 impl Draw<'_> {
     pub(super) fn header_action(&mut self, node: Node, pressed: Hit) -> Color {
-        let face = node.rect.inset(10.);
+        let face = node.header_face();
         let selected = node.selected;
         if node.hit == pressed {
             self.round(face, 35., self.p.selection);
@@ -259,12 +259,9 @@ impl Draw<'_> {
         let size = self.panel.pick(50., 43.);
         self.fit(
             title,
-            r.l + 32.,
-            r.y() + size * 0.345,
-            size,
+            (r.l + 32., r.y() + size * 0.345),
+            TextStyle::bold(size, self.p.ink, Align::Left),
             r.w() - 44.,
-            self.p.ink,
-            Align::Left,
         );
     }
     /// The single selection surface goes behind the content, including fitted covers.
@@ -358,12 +355,9 @@ impl ButtonStyle {
         self.cap(d, button, left, r.y(), radius);
         d.fit(
             title,
-            left + cap + gap + title_w * 0.5,
-            r.y() + size * 0.345,
-            size,
+            (left + cap + gap + title_w * 0.5, r.y() + size * 0.345),
+            TextStyle::bold(size, d.foreground(state.selected, d.p.ink), Align::Center),
             space,
-            d.foreground(state.selected, d.p.ink),
-            Align::Center,
         );
     }
 }

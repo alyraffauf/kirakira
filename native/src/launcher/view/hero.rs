@@ -16,7 +16,12 @@ fn metadata(d: &mut Draw, item: &Entry, baseline: f32) {
     let rect = Rect::centered(x, baseline - size * 0.35, width + 68., radius * 2.);
     d.round(rect, radius, fill);
     d.edge(rect, radius, edge, 2.);
-    d.fit(title, x, baseline, size, width, text, Align::Center);
+    d.fit(
+        title,
+        (x, baseline),
+        TextStyle::bold(size, text, Align::Center),
+        width,
+    );
 }
 
 pub(super) struct Stage {
@@ -145,17 +150,18 @@ impl Stage {
         d.glyph(icon, x + size * 0.59, y, size * 1.16, tint);
         let baseline = y + font * 0.34;
         if second.is_empty() {
-            d.fit(first, x + gap, baseline, font, max, tint, Align::Left);
+            d.fit(
+                first,
+                (x + gap, baseline),
+                TextStyle::bold(font, tint, Align::Left),
+                max,
+            );
         } else {
             for (line, offset) in [(first, -0.57), (second, 0.57)] {
                 d.label(
                     line,
-                    x + gap,
-                    baseline + font * offset,
-                    font,
-                    tint,
-                    Weight::Bold,
-                    Align::Left,
+                    (x + gap, baseline + font * offset),
+                    TextStyle::bold(font, tint, Align::Left),
                 );
             }
         }
@@ -235,7 +241,12 @@ impl Stage {
             d.center(first, self.cx, y - label, wrapped, ink);
             d.center(second, self.cx, y, wrapped, ink);
         } else {
-            d.fit(title, self.cx, y, label, width, ink, Align::Center);
+            d.fit(
+                title,
+                (self.cx, y),
+                TextStyle::bold(label, ink, Align::Center),
+                width,
+            );
         }
         let size = label * 0.711;
         for (i, line) in d
@@ -245,12 +256,9 @@ impl Stage {
         {
             d.fit(
                 line,
-                self.cx,
-                y + 1.26 * label + i as f32 * size * 1.14,
-                size,
+                (self.cx, y + 1.26 * label + i as f32 * size * 1.14),
+                TextStyle::bold(size, alpha(ink, 218), Align::Center),
                 width,
-                alpha(ink, 218),
-                Align::Center,
             );
         }
     }
@@ -290,12 +298,9 @@ impl Stage {
             let y = cy + stage * 0.78;
             d.fit(
                 &tiles::fallback_title(&item.title),
-                full * 0.5,
-                y,
-                size,
+                (full * 0.5, y),
+                TextStyle::bold(size, p.ink, Align::Center),
                 full - 180.,
-                p.ink,
-                Align::Center,
             );
             metadata(d, item, y + d.panel.pick(74., 66.));
             return;
@@ -318,12 +323,9 @@ impl Stage {
             } else {
                 d.fit(
                     &item.title,
-                    x,
-                    bottom - 32.,
-                    58.,
+                    (x, bottom - 32.),
+                    TextStyle::bold(58., ink, Align::Center),
                     w * 0.67,
-                    ink,
-                    Align::Center,
                 );
             }
             self.platform(d, item, bottom + 51., 46., ink);
@@ -348,12 +350,9 @@ impl Stage {
         } else {
             d.fit(
                 &item.title,
-                x,
-                bottom - size * 0.3,
-                size,
+                (x, bottom - size * 0.3),
+                TextStyle::bold(size, ink, Align::Center),
                 max_w,
-                ink,
-                Align::Center,
             );
         }
         self.platform(d, item, bottom + size * 0.94, size * 0.91, ink);
@@ -434,7 +433,7 @@ pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon
             d.glyph(icon, r.x(), r.y(), r.w() * 0.61, tint);
         }
     });
-    d.node(Node::new(Hit::None, stage.target(d.panel), title).role(Role::Text));
+    d.node(Node::new(Hit::None, stage.target(d.panel), title).kind(NodeKind::Text));
 }
 
 /// Reports whether the header sits over a loaded image, including embedded art.

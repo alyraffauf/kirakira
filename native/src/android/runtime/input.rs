@@ -291,7 +291,7 @@ impl Runtime {
         let slider = if action == 0 { hit } else { self.touch.hit };
         if matches!(slider, Hit::Slider(_)) && (action == 0 || self.touch.down) {
             if let Some(n) = surface.tree.nodes.iter().find(|n| n.hit == slider)
-                && let Some(level) = n.value
+                && let Some(level) = n.slider()
             {
                 let value = level.at((x - n.rect.l) / n.rect.w());
                 self.touch = Pointer {
