@@ -89,22 +89,37 @@ fn banner<R: Read>(
     file.read_exact(&mut block[overlap..]).ok()?;
     encode(&artwork::nds_icon(&block)?)
 }
-pub fn open_zip(path: &Path) -> Option<zip::ZipArchive<File>> {
-    let mut file = File::open(path).ok()?;
-    let length = file.metadata().ok()?.len();
+#[derive(Debug, thiserror::Error)]
+pub enum CartridgeError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("Invalid ZIP")]
+    InvalidZip,
+    #[error(transparent)]
+    Zip(#[from] zip::result::ZipError),
+    #[error("More than one cartridge")]
+    Multiple,
+    #[error("No cartridge")]
+    Missing,
+}
+pub fn open_zip(path: &Path) -> Result<zip::ZipArchive<File>, CartridgeError> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
     let tail_size = length.min(65535 + 22 + 20);
-    file.seek(SeekFrom::End(-(tail_size as i64))).ok()?;
+    file.seek(SeekFrom::End(-(tail_size as i64)))?;
     let mut tail = vec![0u8; tail_size as usize];
-    file.read_exact(&mut tail).ok()?;
-    rom::zip_directory(&tail, length)?;
-    file.rewind().ok()?;
-    let archive = zip::ZipArchive::new(file).ok()?;
-    (archive.len() <= 1024).then_some(archive)
+    file.read_exact(&mut tail)?;
+    rom::zip_directory(&tail, length).ok_or(CartridgeError::InvalidZip)?;
+    file.rewind()?;
+    let archive = zip::ZipArchive::new(file)?;
+    (archive.len() <= 1024)
+        .then_some(archive)
+        .ok_or(CartridgeError::InvalidZip)
 }
 pub(crate) fn cartridge(
     archive: &mut zip::ZipArchive<File>,
     playable: impl Fn(&str) -> bool,
-) -> anyhow::Result<zip::read::ZipFile<'_, File>> {
+) -> Result<zip::read::ZipFile<'_, File>, CartridgeError> {
     let mut slot = None;
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i)?;
@@ -118,13 +133,15 @@ pub(crate) fn cartridge(
         {
             continue;
         }
-        anyhow::ensure!(slot.replace(i).is_none(), "More than one cartridge");
+        if slot.replace(i).is_some() {
+            return Err(CartridgeError::Multiple);
+        }
     }
-    let slot = slot.ok_or_else(|| anyhow::anyhow!("No cartridge"))?;
+    let slot = slot.ok_or(CartridgeError::Missing)?;
     Ok(archive.by_index(slot)?)
 }
 fn zipped(path: &Path) -> Option<Vec<u8>> {
-    let mut archive = open_zip(path)?;
+    let mut archive = open_zip(path).ok()?;
     let f = cartridge(&mut archive, |name| {
         files::extension(Path::new(name)).eq_ignore_ascii_case("nds")
     })

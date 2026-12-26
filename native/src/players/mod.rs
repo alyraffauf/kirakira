@@ -2,7 +2,6 @@
 //! visible in the picker and never silently launches a different emulator.
 pub mod intent;
 pub mod stream;
-
 use crate::{
     library::storage::Storage,
     library::{
@@ -12,10 +11,45 @@ use crate::{
     library::{files, prefs::Prefs},
     players::intent::{Extra, Intent},
 };
-use anyhow::{Context, Result, bail, ensure};
+
 use regex::Regex;
 use std::{collections::HashSet, path::Path, sync::LazyLock};
 
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchError {
+    #[error("Select a game or app")]
+    NoSelection,
+    #[error("Check the SD card and rescan the library")]
+    MissingGame,
+    #[error("Choose an emulator in Options")]
+    NoEmulator,
+    #[error("Invalid app shortcut")]
+    InvalidAppShortcut,
+    #[error("Install {0} or choose another emulator in Options")]
+    NotInstalled(String),
+    #[error("Invalid game shortcut")]
+    InvalidShortcut,
+    #[error("Unsupported ES-DE argument for {0}")]
+    UnsupportedArgument(String),
+    #[error("Storage unavailable")]
+    StorageUnavailable,
+    #[error("Invalid {kind} argument for {label}")]
+    InvalidArgument { kind: &'static str, label: String },
+    #[error("Invalid numeric game ID")]
+    InvalidGameId,
+    #[error("Unsupported ES-DE command for {0}")]
+    UnsupportedCommand(String),
+    #[error("Select a game")]
+    NoGame,
+    #[error("Invalid ROM path")]
+    InvalidPath,
+    #[error("Invalid Vita shortcut")]
+    InvalidVitaShortcut,
+    #[error("Invalid Vita title ID")]
+    InvalidTitleId,
+    #[error(transparent)]
+    StreamingShortcut(#[from] stream::ShortcutError),
+}
 pub const INJECT: &str = "%ANDROIDAPP%=%FILEINJECT%";
 pub fn preference(item: &Entry) -> String {
     if item.folder() {
@@ -186,42 +220,37 @@ impl Installed {
         e: &Entry,
         storage: &Storage,
         application: &str,
-    ) -> Result<Intent> {
+    ) -> Result<Intent, LaunchError> {
         if let Some(app) = e.app() {
             return Ok(Intent::main(app.clone()));
         }
-        let g = e.data().context("Select a game or app")?;
+        let g = e.data().ok_or(LaunchError::NoSelection)?;
         let file = &g.rom;
-        ensure!(
-            file.is_file() || file.is_dir() && g.system.playable(files::name(file)),
-            "Check the SD card and rescan the library"
-        );
+        if !(file.is_file() || file.is_dir() && g.system.playable(files::name(file))) {
+            return Err(LaunchError::MissingGame);
+        }
         let c = self
             .player(catalog, prefs, e)
-            .context("Choose an emulator in Options")?;
+            .ok_or(LaunchError::NoEmulator)?;
         if c.launcher == INJECT {
             let text = shortcut(file, 4096)?;
             if text.contains('/') {
                 return Ok(Intent::main(
-                    Component::parse(&text).context("Invalid app shortcut")?,
+                    Component::parse(&text).ok_or(LaunchError::InvalidAppShortcut)?,
                 ));
             }
-            ensure!(
-                crate::library::entry::valid_package(&text),
-                "Invalid app shortcut"
-            );
+            if !crate::library::entry::valid_package(&text) {
+                return Err(LaunchError::InvalidAppShortcut);
+            }
             return Ok(Intent {
                 package: text,
                 flags: intent::NEW_TASK,
                 ..Default::default()
             });
         }
-        let target = self.target(catalog, &g.system, c).with_context(|| {
-            format!(
-                "Install {} or choose another emulator in Options",
-                c.display()
-            )
-        })?;
+        let target = self
+            .target(catalog, &g.system, c)
+            .ok_or_else(|| LaunchError::NotInstalled(c.display()))?;
         let mut launch = Intent::view(target);
         match c.launcher.as_str() {
             MOONLIGHT | ARTEMIS => {
@@ -234,14 +263,24 @@ impl Installed {
     }
 }
 
-fn shortcut(path: &Path, max: usize) -> Result<String> {
-    ensure!(path.is_file(), "Invalid game shortcut");
-    let text = files::text(path, max).context("Invalid game shortcut")?;
+fn shortcut(path: &Path, max: usize) -> Result<String, LaunchError> {
+    if !path.is_file() {
+        return Err(LaunchError::InvalidShortcut);
+    }
+    let text = files::text(path, max).map_err(|_| LaunchError::InvalidShortcut)?;
     let s = text.trim_start_matches('\u{feff}').trim();
-    ensure!(!s.is_empty(), "Invalid game shortcut");
+    if s.is_empty() {
+        return Err(LaunchError::InvalidShortcut);
+    }
     Ok(s.into())
 }
-fn expand(raw: &str, package: &str, storage: &Storage, file: &Path, label: &str) -> Result<String> {
+fn expand(
+    raw: &str,
+    package: &str,
+    storage: &Storage,
+    file: &Path,
+    label: &str,
+) -> Result<String, LaunchError> {
     static TOKENS: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new("%(?:BASENAME|ROMRAW|ROM|GAMEDIRRAW|GAMEDIR|ROMNAME|FILENAME)%").unwrap()
     });
@@ -259,10 +298,9 @@ fn expand(raw: &str, package: &str, storage: &Storage, file: &Path, label: &str)
             storage.primary().and_then(Path::to_str).unwrap_or(""),
         );
     let plain = TOKENS.replace_all(&argument, "");
-    ensure!(
-        !plain.contains('%') && !plain.split('/').any(|p| p == ".."),
-        "Unsupported ES-DE argument for {label}"
-    );
+    if plain.contains('%') || plain.split('/').any(|p| p == "..") {
+        return Err(LaunchError::UnsupportedArgument(label.into()));
+    }
     Ok(TOKENS
         .replace_all(&argument, |c: &regex::Captures| match &c[0] {
             "%BASENAME%" => files::stem(file),
@@ -272,45 +310,49 @@ fn expand(raw: &str, package: &str, storage: &Storage, file: &Path, label: &str)
         })
         .into_owned())
 }
-fn document(storage: &Storage, e: &Entry, file: &Path) -> Result<String> {
-    let get = |p: &Path| storage.document_id(p).context("Storage unavailable");
+fn document(storage: &Storage, e: &Entry, file: &Path) -> Result<String, LaunchError> {
+    let get = |p: &Path| {
+        storage
+            .document_id(p)
+            .ok_or(LaunchError::StorageUnavailable)
+    };
     let folder = file
         .ancestors()
         .nth(e.key.matches('/').count())
-        .context("Storage unavailable")?;
+        .ok_or(LaunchError::StorageUnavailable)?;
     Ok(format!(
         "content://com.android.externalstorage.documents/tree/{}/document/{}",
         intent::encode(&get(folder)?),
         intent::encode(&get(file)?)
     ))
 }
-fn extra(kind: &str, raw: &str, arg: String, label: &str) -> Result<Extra> {
+fn extra(kind: &str, raw: &str, arg: String, label: &str) -> Result<Extra, LaunchError> {
+    let invalid = |kind| LaunchError::InvalidArgument {
+        kind,
+        label: label.into(),
+    };
     Ok(match kind {
         "EXTRA" => Extra::String(arg),
         "EXTRABOOL" => Extra::Boolean(match arg.trim().to_ascii_lowercase().as_str() {
             "true" | "1" => true,
             "false" | "0" => false,
-            _ => bail!("Invalid boolean argument for {label}"),
+            _ => return Err(invalid("boolean")),
         }),
-        "EXTRAINTEGER" => Extra::Int(arg.parse().context("Invalid numeric game ID")?),
-        "EXTRALONG" => Extra::Long(
-            arg.trim()
-                .parse()
-                .with_context(|| format!("Invalid numeric argument for {label}"))?,
-        ),
+        "EXTRAINTEGER" => Extra::Int(arg.parse().map_err(|_| LaunchError::InvalidGameId)?),
+        "EXTRALONG" => Extra::Long(arg.trim().parse().map_err(|_| invalid("numeric"))?),
         "EXTRAFLOAT" => Extra::Float(
             arg.trim()
                 .parse::<f32>()
                 .ok()
                 .filter(|v| v.is_finite())
-                .with_context(|| format!("Invalid float argument for {label}"))?,
+                .ok_or_else(|| invalid("float"))?,
         ),
         "EXTRASTRINGARRAY" => Extra::Strings(match raw {
             "%ROM%" | "%ROMRAW%" | "%ROMSAF%" | "%ROMPROVIDER%" => vec![arg],
             _ if arg.is_empty() => vec![],
             _ => arg.split(',').map(str::to_string).collect(),
         }),
-        _ => bail!("Unsupported ES-DE command for {label}"),
+        _ => return Err(LaunchError::UnsupportedCommand(label.into())),
     })
 }
 fn template(
@@ -319,11 +361,11 @@ fn template(
     e: &Entry,
     storage: &Storage,
     application: &str,
-) -> Result<()> {
-    let file = e.rom().context("Select a game")?;
-    let rom = file.to_str().context("Invalid ROM path")?;
+) -> Result<(), LaunchError> {
+    let file = e.rom().ok_or(LaunchError::NoGame)?;
+    let rom = file.to_str().ok_or(LaunchError::InvalidPath)?;
     launch.flags |= intent::CLEAR_TOP;
-    let unsupported = || format!("Unsupported ES-DE command for {}", c.label);
+    let unsupported = || LaunchError::UnsupportedCommand(c.label.clone());
     for word in &c.args {
         if matches!(
             word.as_str(),
@@ -331,24 +373,22 @@ fn template(
         ) {
             continue;
         }
-        let (prefix, raw) = word.split_once('=').with_context(unsupported)?;
+        let (prefix, raw) = word.split_once('=').ok_or_else(unsupported)?;
         let key = prefix
             .strip_prefix('%')
             .and_then(|s| s.strip_suffix('%'))
             .filter(|s| !s.is_empty())
-            .with_context(unsupported)?;
+            .ok_or_else(unsupported)?;
         // ES-DE's Vita shortcut contains one title ID, not a path or a
         // comma-delimited command. Read only the selected .psvita file.
         if key == "EXTRAARRAY_AppStartParameters" && raw == "-r,%INJECT%=%BASENAME%.psvita" {
-            ensure!(
-                files::extension(file).eq_ignore_ascii_case("psvita"),
-                "Invalid Vita shortcut"
-            );
+            if !files::extension(file).eq_ignore_ascii_case("psvita") {
+                return Err(LaunchError::InvalidVitaShortcut);
+            }
             let id = shortcut(file, 64)?;
-            ensure!(
-                id.len() == 9 && id.bytes().all(|b| b.is_ascii_alphanumeric()),
-                "Invalid Vita title ID"
-            );
+            if id.len() != 9 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                return Err(LaunchError::InvalidTitleId);
+            }
             launch.extras.insert(
                 "AppStartParameters".into(),
                 Extra::Strings(vec!["-r".into(), id]),
@@ -386,7 +426,7 @@ fn template(
                 let (kind, name) = key
                     .split_once('_')
                     .filter(|(_, v)| !v.is_empty())
-                    .with_context(unsupported)?;
+                    .ok_or_else(unsupported)?;
                 launch
                     .extras
                     .insert(name.into(), extra(kind, raw, arg, &c.label)?);
@@ -481,6 +521,11 @@ mod tests {
             intent::READ_URI | intent::CLEAR_TOP | intent::NEW_TASK
         );
         assert!(launch.clips[0].starts_with("content://town.aly.kirakira.rom/"));
+        std::fs::remove_file(&file).unwrap();
+        assert!(matches!(
+            installed.intent(&cat, &Prefs::default(), &e, &storage, "test"),
+            Err(LaunchError::MissingGame)
+        ));
     }
     #[test]
     fn vita_launch_reads_only_the_selected_shortcut() {
@@ -495,17 +540,23 @@ mod tests {
             );
             let mut intent = Intent::default();
             template(&mut intent, &command, &entry, &Storage::default(), "test")?;
-            Ok::<_, anyhow::Error>(intent.extras)
+            Ok::<_, LaunchError>(intent.extras)
         };
         let valid = "-r,%INJECT%=%BASENAME%.psvita";
         assert_eq!(
             parse(valid).unwrap()["AppStartParameters"],
             Extra::Strings(vec!["-r".into(), "PCSE00001".into()])
         );
-        assert!(parse("-r,%INJECT%=../other.psvita").is_err());
-        assert!(parse("-r,%INJECT%=%BASENAME%.zip").is_err());
+        assert!(matches!(
+            parse("-r,%INJECT%=../other.psvita"),
+            Err(LaunchError::UnsupportedArgument(_))
+        ));
+        assert!(matches!(
+            parse("-r,%INJECT%=%BASENAME%.zip"),
+            Err(LaunchError::UnsupportedArgument(_))
+        ));
         files::replace(&file, b"PCSE00001,-x").unwrap();
-        assert!(parse(valid).is_err());
+        assert!(matches!(parse(valid), Err(LaunchError::InvalidTitleId)));
     }
     #[test]
     fn typed_values_reject_overflow_and_bad_paths() {
@@ -515,7 +566,10 @@ mod tests {
             ("EXTRAINTEGER", "-2147483649"),
             ("EXTRABOOL", "sure"),
         ] {
-            assert!(extra(kind, v, v.into(), "A").is_err());
+            assert!(matches!(
+                extra(kind, v, v.into(), "A"),
+                Err(LaunchError::InvalidArgument { .. } | LaunchError::InvalidGameId)
+            ));
         }
         for v in [
             "%ROMSAF%/nested",
@@ -523,16 +577,16 @@ mod tests {
             "%BASENAME%/../other",
             "../%ROM%",
         ] {
-            assert!(
+            assert!(matches!(
                 expand(
                     v,
                     "pkg",
                     &Storage::default(),
                     Path::new("/ROMs/one.bin"),
                     "A"
-                )
-                .is_err()
-            );
+                ),
+                Err(LaunchError::UnsupportedArgument(_))
+            ));
         }
         assert_eq!(
             extra("EXTRASTRINGARRAY", "a,b,", "a,b,".into(), "A").unwrap(),

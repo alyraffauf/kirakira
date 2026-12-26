@@ -335,7 +335,7 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
                 switch(
                     "music-notes-duotone",
                     "Ambient music",
-                    "appearance.ambientMusic",
+                    prefs::AMBIENT_MUSIC,
                     true,
                 ),
                 Item::link(
@@ -884,7 +884,7 @@ impl Pages {
                 h.sound(Cue::Toggle, if item.checked? { -1 } else { 1 });
                 out = match key {
                     "singleScreen" => Some(Link::Displays),
-                    "appearance.uiSounds" | "appearance.haptics" | "appearance.ambientMusic" => {
+                    "appearance.uiSounds" | "appearance.haptics" | prefs::AMBIENT_MUSIC => {
                         Some(Link::RefreshSound)
                     }
                     _ => None,

@@ -374,6 +374,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "thiserror",
  "tiny-skia",
  "ttf-parser",
  "unicode-normalization",

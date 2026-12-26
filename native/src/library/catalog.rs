@@ -418,10 +418,8 @@ impl Catalog {
                         .push(format!("Could not read {}", path.display()));
                     continue;
                 };
-                if result.layer(file, Some(&profile)).is_err() {
-                    result
-                        .warnings
-                        .push(format!("Check XML in {}", path.display()));
+                if let Err(error) = result.layer(file, Some(&profile)) {
+                    result.warnings.push(error.warning(path.display()));
                 }
             }
         }
@@ -431,23 +429,26 @@ impl Catalog {
         let mut zip = zip::ZipArchive::new(File::open(path)?)?;
         for name in CONFIG {
             if let Ok(entry) = zip.by_name(&format!("assets/systems/android/{name}"))
-                && files::limited(entry, 16 * 1024 * 1024)
-                    .and_then(|data| self.layer(&data[..], None))
-                    .is_err()
+                && let Err(error) = self.layer(entry, None)
             {
-                self.warnings.push(format!("Check XML in ES-DE {name}"));
+                self.warnings
+                    .push(error.warning(format_args!("ES-DE {name}")));
             }
         }
         Ok(())
     }
-    pub(super) fn layer(&mut self, reader: impl Read, profile: Option<&Path>) -> Result<()> {
+    pub(super) fn layer(
+        &mut self,
+        reader: impl Read,
+        profile: Option<&Path>,
+    ) -> Result<(), xml::XmlError> {
         let mut systems = IndexMap::new();
         let mut packages = HashMap::new();
         let (mut id, mut title, mut path, mut formats) =
             (String::new(), String::new(), String::new(), String::new());
         let mut commands = IndexMap::new();
         let mut entries = Vec::new();
-        xml::visit(reader, |stack, element| {
+        xml::visit(reader, xml::CONFIG, |stack, element| {
             let tag = element.name.as_str();
             let text = element.text.trim();
             let parent = stack.last().map(|p| p.name.as_str());
@@ -599,13 +600,13 @@ mod tests {
         assert_eq!(cat.packages["OTHER"], ["org.app/.Start"]);
         assert_eq!(cat.packages["RETROARCH"], orig);
         let xml = r#"<systemList><system><name>escape</name><path>%ROMPATH%/../outside</path></system><system><name>future</name><path>%ROMPATH%/a/b/</path><extra><name>wrong</name></extra><extension>.disc .M3U .iso.gz</extension><command label="empty">  </command><command label="Real">%EMULATOR_OTHER%</command></system></systemList>"#;
-        assert!(
+        assert!(matches!(
             cat.layer(
                 format!("{xml}<missing>").as_bytes(),
                 Some(Path::new("ES-DE"))
-            )
-            .is_err()
-        );
+            ),
+            Err(xml::XmlError::Malformed)
+        ));
         assert!(!cat.systems.contains_key("future"));
         cat.layer(xml.as_bytes(), Some(Path::new("ES-DE"))).unwrap();
         assert!(!cat.systems.contains_key("escape") && !cat.systems.contains_key("wrong"));

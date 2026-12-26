@@ -3,7 +3,7 @@ use crate::{
     audio::track::Track,
     library::{
         entry::Entry,
-        prefs::{Prefs, decode_backup},
+        prefs::{BackupError, Prefs, decode_backup},
     },
     sessions::history::{self, Summary},
 };
@@ -19,11 +19,15 @@ fn malformed_session_labels_cannot_replace_history() {
         let bad = format!(r#"{{"key":"b","startedAt":2,"durationMs":5000,"{field}":false}}"#);
         let mixed = format!("[{bad},{good}]");
         let archive = json!({"prefs":{"activity.log.v1":{"type":"string","value":mixed}}});
-        assert!(prefs.restore(archive.to_string().as_bytes()).is_err());
+        assert!(
+            matches!(prefs.restore(archive.to_string().as_bytes()), Err(BackupError::InvalidPreference(key)) if key == "activity.log.v1")
+        );
         assert_eq!(prefs.changes(), original);
         let mut local = Prefs::default();
         local.set("activity.log.v1", mixed);
-        assert!(local.export().is_err());
+        assert!(
+            matches!(local.export(), Err(BackupError::InvalidPreference(key)) if key == "activity.log.v1")
+        );
         let rows = history::read(&local);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].key, "a");
@@ -34,10 +38,13 @@ fn malformed_session_labels_cannot_replace_history() {
 fn positional_arrays_cannot_replace_the_saved_tray() {
     let mut prefs = Prefs::default();
     prefs.set("shelf.v1", r#"{"names":{},"rows":{"tray":["game"]}}"#);
-    assert!(prefs.restore(br#"{"shelf":[{},{}]}"#).is_err());
+    assert!(matches!(
+        prefs.restore(br#"{"shelf":[{},{}]}"#),
+        Err(BackupError::InvalidShelf)
+    ));
     assert_eq!(prefs.load_or_recover_shelf().row(":tray"), ["game"]);
     prefs.set("shelf.v1", "[{},{}]");
-    assert!(prefs.export().is_err());
+    assert!(matches!(prefs.export(), Err(BackupError::InvalidShelf)));
     prefs.load_or_recover_shelf();
     assert_eq!(prefs.string("shelf.v1.backup"), "[{},{}]");
 }
@@ -91,7 +98,9 @@ fn integer_entries_keep_their_android_width() {
             let bytes = format!(r#"{{"prefs":{{"{key}":{{"type":"{kind}","value":{number}}}}}}}"#);
             let mut prefs = Prefs::default();
             if !(-limit..limit).contains(&number) {
-                assert!(prefs.restore(bytes.as_bytes()).is_err());
+                assert!(
+                    matches!(prefs.restore(bytes.as_bytes()), Err(BackupError::InvalidPreference(k)) if k == key)
+                );
                 assert!(prefs.changes().is_empty());
                 continue;
             }
@@ -126,7 +135,7 @@ fn v1_limits_are_inclusive() {
             if size <= limit {
                 assert_eq!(decoded.unwrap()[key], raw);
             } else {
-                assert!(decoded.is_err());
+                assert!(matches!(decoded, Err(BackupError::InvalidPreference(k)) if k == key));
             }
         }
     }
@@ -221,7 +230,7 @@ proptest! {
                 expected["swap"] = json!(true);
             }
         } else {
-            prop_assert!(result.is_err());
+            prop_assert!(matches!(result, Err(BackupError::InvalidPreference(k) | BackupError::InvalidType(k)) if k == "swap"));
             prop_assert_eq!(prefs.string("gridDensity"), "LARGE");
         }
         prop_assert_eq!(prefs.flag("swap", true), swap.unwrap_or(false));

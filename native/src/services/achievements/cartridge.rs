@@ -8,7 +8,6 @@ use crate::{
         embedded,
     },
 };
-use anyhow::{Result, bail, ensure};
 use md5::{Digest, Md5};
 use std::{
     fs::File,
@@ -16,6 +15,27 @@ use std::{
     path::Path,
 };
 
+#[derive(Debug, thiserror::Error)]
+pub enum HashError {
+    #[error("Invalid cartridge length")]
+    InvalidLength,
+    #[error("Unknown N64 byte order")]
+    UnknownByteOrder,
+    #[error("Incomplete N64 word")]
+    IncompleteWord,
+    #[error("Unexpected extra cartridge data")]
+    ExtraData,
+    #[error("Invalid DS program size")]
+    InvalidProgramSize,
+    #[error("Invalid DS layout")]
+    InvalidLayout,
+    #[error("Truncated DS program")]
+    TruncatedProgram,
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Cartridge(#[from] embedded::CartridgeError),
+}
 const MAX_ROM: u64 = 64 * 1024 * 1024;
 const MAX_PROGRAMS: usize = 16 * 1024 * 1024;
 pub fn canonical(folder: &str) -> &str {
@@ -64,7 +84,7 @@ pub fn stamp(platform: &Platform, key: &str, size: i64, modified: i64) -> String
     format!("{key}/{size}/{modified}{suffix}")
 }
 
-pub fn compute(p: &Platform, path: &Path) -> Result<String> {
+pub fn compute(p: &Platform, path: &Path) -> Result<String, HashError> {
     let folder = p.normalized_id();
     let kind = canonical(&folder);
     if !files::extension(path).eq_ignore_ascii_case("zip") {
@@ -72,7 +92,7 @@ pub fn compute(p: &Platform, path: &Path) -> Result<String> {
         let size = file.metadata()?.len();
         return hash(kind, file, size);
     }
-    let mut zip = embedded::open_zip(path).ok_or_else(|| anyhow::anyhow!("Invalid ZIP"))?;
+    let mut zip = embedded::open_zip(path)?;
     let mut item = embedded::cartridge(&mut zip, |name| p.playable(name))?;
     let size = item.size();
     hash(kind, &mut item, size)
@@ -87,12 +107,14 @@ fn header(system: &str, size: u64, first: &[u8]) -> usize {
         _ => 0,
     }
 }
-fn hash(system: &str, mut input: impl Read, size: u64) -> Result<String> {
+fn hash(system: &str, mut input: impl Read, size: u64) -> Result<String, HashError> {
     let mut digest = Md5::new();
     if system == "nds" {
         ds(&mut input, size, &mut digest)?;
     } else {
-        ensure!((1..=MAX_ROM).contains(&size), "Invalid cartridge length");
+        if !(1..=MAX_ROM).contains(&size) {
+            return Err(HashError::InvalidLength);
+        }
         let mut bytes = vec![0; 65536];
         let mut remaining = size;
         let mut word = 1;
@@ -108,12 +130,14 @@ fn hash(system: &str, mut input: impl Read, size: u64) -> Result<String> {
                         0x80 => 1,
                         0x37 => 2,
                         0x40 => 4,
-                        _ => bail!("Unknown N64 byte order"),
+                        _ => return Err(HashError::UnknownByteOrder),
                     };
                 }
             }
             if word > 1 {
-                ensure!(n.is_multiple_of(word), "Incomplete N64 word");
+                if !n.is_multiple_of(word) {
+                    return Err(HashError::IncompleteWord);
+                }
                 for part in block.chunks_exact_mut(word) {
                     part.reverse();
                 }
@@ -121,15 +145,14 @@ fn hash(system: &str, mut input: impl Read, size: u64) -> Result<String> {
             digest.update(&block[skip..]);
             remaining -= n as u64;
         }
-        ensure!(
-            input.read(&mut [0])? == 0,
-            "Unexpected extra cartridge data"
-        );
+        if input.read(&mut [0])? != 0 {
+            return Err(HashError::ExtraData);
+        }
     }
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<()> {
+fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<(), HashError> {
     let mut header = [0; 512];
     input.read_exact(&mut header)?;
     let get = |h: &[u8], i: usize| u32::from_le_bytes(h[i..i + 4].try_into().unwrap()) as usize;
@@ -140,10 +163,9 @@ fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<()> {
     digest.update(&header[..0x160]);
     let offsets = [get(&header, 0x20), get(&header, 0x30), get(&header, 0x68)];
     let sizes = [get(&header, 0x2c), get(&header, 0x3c), 0xa00];
-    ensure!(
-        sizes[0].saturating_add(sizes[1]) <= MAX_PROGRAMS,
-        "Invalid DS program size"
-    );
+    if sizes[0].saturating_add(sizes[1]) > MAX_PROGRAMS {
+        return Err(HashError::InvalidProgramSize);
+    }
     let mut blocks = sizes.map(|n| vec![0; n]);
     let mut order = [0, 1, 2];
     order.sort_by_key(|&i| (offsets[i], sizes[i]));
@@ -153,16 +175,12 @@ fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<()> {
         if i == 2 && start == 0 {
             continue;
         }
-        ensure!(
-            (pos..=512 * 1024 * 1024).contains(&start),
-            "Invalid DS layout"
-        );
+        if !(pos..=512 * 1024 * 1024).contains(&start) {
+            return Err(HashError::InvalidLayout);
+        }
         let end = start + sizes[i];
-        if i != 2 {
-            ensure!(
-                end as u64 + if prefixed { 512 } else { 0 } <= length,
-                "Truncated DS program"
-            );
+        if i != 2 && (end as u64 + if prefixed { 512 } else { 0 } > length) {
+            return Err(HashError::TruncatedProgram);
         }
         let skip = (start - pos) as u64;
         let skipped = io::copy(&mut input.by_ref().take(skip), &mut io::sink())?;
@@ -173,11 +191,8 @@ fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<()> {
             &mut input.by_ref().take(sizes[i] as u64),
             &mut blocks[i].as_mut_slice(),
         )?;
-        if i != 2 {
-            ensure!(
-                skipped == skip && read == sizes[i] as u64,
-                "Truncated DS program"
-            );
+        if i != 2 && (skipped != skip || read != sizes[i] as u64) {
+            return Err(HashError::TruncatedProgram);
         }
         pos = end;
     }
@@ -221,11 +236,26 @@ mod tests {
         for other in [[0x37, 0x80, 0x40, 0x12], [0x40, 0x12, 0x37, 0x80]] {
             assert_eq!(expected, read("n64", &other));
         }
-        assert!(hash("n64", &[0x37u8][..], 1).is_err());
-        assert!(hash("n64", &[0x15u8][..], 1).is_err());
-        assert!(hash("gb", &[0u8; 8][..], 7).is_err());
-        assert!(hash("gb", &[0u8; 8][..], MAX_ROM + 1).is_err());
-        assert!(hash("gb", io::empty(), 0).is_err());
+        assert!(matches!(
+            hash("n64", &[0x37u8][..], 1),
+            Err(HashError::IncompleteWord)
+        ));
+        assert!(matches!(
+            hash("n64", &[0x15u8][..], 1),
+            Err(HashError::UnknownByteOrder)
+        ));
+        assert!(matches!(
+            hash("gb", &[0u8; 8][..], 7),
+            Err(HashError::ExtraData)
+        ));
+        assert!(matches!(
+            hash("gb", &[0u8; 8][..], MAX_ROM + 1),
+            Err(HashError::InvalidLength)
+        ));
+        assert!(matches!(
+            hash("gb", io::empty(), 0),
+            Err(HashError::InvalidLength)
+        ));
     }
     #[test]
     fn ds_programs_in_logical_order_with_optional_short_icon_and_prefix() {
@@ -250,7 +280,10 @@ mod tests {
         wrapper.extend_from_slice(&raw);
         assert_eq!(read("nds", &wrapper), read("nds", &raw));
         raw[0x20..0x24].copy_from_slice(&513u32.to_le_bytes());
-        assert!(hash("nds", raw.as_slice(), 524).is_err());
+        assert!(matches!(
+            hash("nds", raw.as_slice(), 524),
+            Err(HashError::InvalidLayout)
+        ));
     }
     #[test]
     fn zip_accepts_exactly_one_playable_member() {
@@ -259,6 +292,15 @@ mod tests {
         let path = dir.path().join("game.zip");
         let p = Platform::new("GB", "", "local", "gb zip");
         assert_eq!(console(&p), 4);
+        assert!(matches!(
+            compute(&p, &dir.path().join("missing.gb")),
+            Err(HashError::Io(_))
+        ));
+        files::replace(&path, b"invalid").unwrap();
+        assert!(matches!(
+            compute(&p, &path),
+            Err(HashError::Cartridge(embedded::CartridgeError::InvalidZip))
+        ));
         for n in 0..=2 {
             let mut z = zip::ZipWriter::new(File::create(&path).unwrap());
             z.start_file("__MACOSX/copy.gb", zip::write::SimpleFileOptions::default())
@@ -277,10 +319,18 @@ mod tests {
                 z.write_all(b"abc").unwrap();
             }
             z.finish().unwrap();
-            assert_eq!(
-                compute(&p, &path).ok(),
-                (n == 1).then(|| read("gb", b"abc"))
-            );
+            let result = compute(&p, &path);
+            match n {
+                0 => assert!(matches!(
+                    result,
+                    Err(HashError::Cartridge(embedded::CartridgeError::Missing))
+                )),
+                1 => assert_eq!(result.unwrap(), read("gb", b"abc")),
+                _ => assert!(matches!(
+                    result,
+                    Err(HashError::Cartridge(embedded::CartridgeError::Multiple))
+                )),
+            }
         }
     }
 }

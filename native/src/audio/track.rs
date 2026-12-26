@@ -1,8 +1,7 @@
 use crate::library::{
     files,
-    prefs::{CUSTOM_LABEL, CUSTOM_SHA, CUSTOM_TRACK, Prefs},
+    prefs::{AMBIENT_MUSIC, CUSTOM_LABEL, CUSTOM_SHA, CUSTOM_TRACK, Prefs},
 };
-use anyhow::{Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -10,6 +9,20 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
+
+#[derive(Debug, thiserror::Error)]
+pub enum TrackError {
+    #[error("Selected audio file is empty")]
+    Empty,
+    #[error("Audio file exceeds {} MB limit", max_bytes / (1024 * 1024))]
+    TooLarge { max_bytes: usize },
+    #[error("Unsupported audio format: .{0}")]
+    UnsupportedFormat(String),
+    #[error("This device cannot play the selected file.")]
+    Unplayable,
+    #[error(transparent)]
+    Io(#[from] io::Error),
+}
 pub const LIMIT_BYTES: usize = 24 * 1024 * 1024;
 const TYPES: [&str; 9] = [
     "mp3", "ogg", "oga", "opus", "flac", "wav", "m4a", "aac", "mp4",
@@ -60,17 +73,22 @@ impl Track {
         external: Option<&Path>,
         bytes: &[u8],
         validator: impl FnOnce(&Path) -> bool,
-    ) -> Result<Self> {
-        ensure!(!bytes.is_empty(), "Selected audio file is empty");
-        ensure!(bytes.len() <= LIMIT_BYTES, "Audio file exceeds 24 MB limit");
+    ) -> Result<Self, TrackError> {
+        if bytes.is_empty() {
+            return Err(TrackError::Empty);
+        }
+        if bytes.len() > LIMIT_BYTES {
+            return Err(TrackError::TooLarge {
+                max_bytes: LIMIT_BYTES,
+            });
+        }
         let path = external.and_then(Path::to_str).unwrap_or("");
         let ext = extension(name)
             .or_else(|| extension(path))
             .unwrap_or_else(|| "ogg".into());
-        ensure!(
-            TYPES.contains(&ext.as_str()),
-            "Unsupported audio format: .{ext}"
-        );
+        if !TYPES.contains(&ext.as_str()) {
+            return Err(TrackError::UnsupportedFormat(ext));
+        }
         let relative = format!("home-bgm.{ext}");
         let dir = private.join("custom-audio");
         let sha = format!("{:x}", Sha256::digest(bytes));
@@ -85,9 +103,7 @@ impl Track {
                 if validator(tmp) {
                     Ok(())
                 } else {
-                    Err(io::Error::other(
-                        "This device cannot play the selected file.",
-                    ))
+                    Err(TrackError::Unplayable)
                 }
             },
         )?;
@@ -114,7 +130,7 @@ impl Track {
         p.set(CUSTOM_TRACK, self.path);
         p.set(CUSTOM_SHA, self.sha);
         p.set(CUSTOM_LABEL, self.label);
-        p.set("appearance.ambientMusic", true);
+        p.set(AMBIENT_MUSIC, true);
     }
 }
 pub fn resolve(p: &Prefs, private: &Path) -> Option<PathBuf> {
@@ -195,9 +211,33 @@ mod tests {
         .unwrap();
         assert_eq!(installed.label, "Star Moon");
         installed.install(&mut p);
-        for (name, ok) in [("bad.ogg", false), ("image.png", true)] {
-            assert!(Track::save(root, name, None, b"bad", |_| ok).is_err());
-        }
+        assert!(matches!(
+            Track::save(root, "bad.ogg", None, b"bad", |_| false),
+            Err(TrackError::Unplayable)
+        ));
+        assert!(
+            matches!(Track::save(root, "image.png", None, b"bad", |_| true), Err(TrackError::UnsupportedFormat(ext)) if ext == "png")
+        );
+        assert!(matches!(
+            Track::save(root, "empty.ogg", None, b"", |_| true),
+            Err(TrackError::Empty)
+        ));
+        assert!(matches!(
+            Track::save(root, "big.ogg", None, &vec![0; LIMIT_BYTES + 1], |_| true),
+            Err(TrackError::TooLarge {
+                max_bytes: LIMIT_BYTES
+            })
+        ));
+        assert!(matches!(
+            Track::save(
+                &resolve(&p, root).unwrap(),
+                "file.ogg",
+                None,
+                b"abc",
+                |_| true
+            ),
+            Err(TrackError::Io(_))
+        ));
         assert_eq!(fs::read(resolve(&p, root).unwrap()).unwrap(), b"audio");
         p.set(CUSTOM_TRACK, "/sdcard/not-present.ogg");
         assert!(resolve(&p, root).is_some());

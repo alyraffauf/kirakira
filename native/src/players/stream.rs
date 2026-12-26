@@ -1,12 +1,31 @@
 use crate::players::intent::{Extra, Intent};
-use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::collections::HashMap;
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ShortcutError {
+    #[error("Invalid JSON shortcut")]
+    InvalidJson,
+    #[error("Empty streaming shortcut")]
+    Empty,
+    #[error("Streaming shortcut needs a host Name or UUID")]
+    MissingHost,
+    #[error("Invalid host UUID in streaming shortcut")]
+    InvalidUuid,
+    #[error("Invalid numeric AppId in streaming shortcut")]
+    InvalidAppId,
+    #[error("Empty GameHub shortcut")]
+    EmptyGameHub,
+    #[error("Invalid steamAppId in GameHub shortcut")]
+    InvalidSteamId,
+    #[error("GameHub shortcut needs steamAppId, id, or localGameId")]
+    MissingGame,
+}
 
 #[derive(Default)]
 struct Shortcut(HashMap<String, String>);
 impl Shortcut {
-    fn parse(input: &str) -> Result<Self> {
+    fn parse(input: &str) -> Result<Self, ShortcutError> {
         let mut fields = HashMap::new();
         let mut put = |key: &str, value: &str| {
             if !key.trim().is_empty() && !value.trim().is_empty() {
@@ -16,7 +35,7 @@ impl Shortcut {
         if input.starts_with('{') {
             // Apply case-insensitive names in document order, like the text format.
             let parsed = serde_json::from_str::<serde_json::Map<String, Value>>(input)
-                .context("Invalid JSON shortcut")?;
+                .map_err(|_| ShortcutError::InvalidJson)?;
             for (k, v) in parsed {
                 match v {
                     Value::String(s) => put(&k, &s),
@@ -59,9 +78,11 @@ fn uuid(value: &str) -> bool {
             }
         })
 }
-pub fn moonlight(intent: &mut Intent, input: &str, fallback: &str) -> Result<()> {
+pub fn moonlight(intent: &mut Intent, input: &str, fallback: &str) -> Result<(), ShortcutError> {
     let s = input.trim_start_matches('\u{feff}').trim();
-    ensure!(!s.is_empty(), "Empty streaming shortcut");
+    if s.is_empty() {
+        return Err(ShortcutError::Empty);
+    }
     let shorthand = !s.starts_with('{')
         && !s.contains(['\r', '\n'])
         && s.find(['|', '=', ':'])
@@ -92,18 +113,15 @@ pub fn moonlight(intent: &mut Intent, input: &str, fallback: &str) -> Result<()>
             kv.field(&["appid", "app_id", "id"]),
         )
     };
-    ensure!(
-        !host.is_empty() || !id.is_empty(),
-        "Streaming shortcut needs a host Name or UUID"
-    );
-    ensure!(
-        id.is_empty() || uuid(id),
-        "Invalid host UUID in streaming shortcut"
-    );
-    ensure!(
-        app_id.is_empty() || app_id.parse::<i32>().is_ok(),
-        "Invalid numeric AppId in streaming shortcut"
-    );
+    if host.is_empty() && id.is_empty() {
+        return Err(ShortcutError::MissingHost);
+    }
+    if !id.is_empty() && !uuid(id) {
+        return Err(ShortcutError::InvalidUuid);
+    }
+    if !app_id.is_empty() && app_id.parse::<i32>().is_err() {
+        return Err(ShortcutError::InvalidAppId);
+    }
     if app.is_empty() && app_id.is_empty() {
         app = fallback.trim();
     }
@@ -116,9 +134,11 @@ pub fn moonlight(intent: &mut Intent, input: &str, fallback: &str) -> Result<()>
     }
     Ok(())
 }
-pub fn gamehub(intent: &mut Intent, input: &str, fallback: &str) -> Result<()> {
+pub fn gamehub(intent: &mut Intent, input: &str, fallback: &str) -> Result<(), ShortcutError> {
     let s = input.trim_start_matches('\u{feff}').trim();
-    ensure!(!s.is_empty(), "Empty GameHub shortcut");
+    if s.is_empty() {
+        return Err(ShortcutError::EmptyGameHub);
+    }
     let kv = Shortcut::parse(s)?;
     let steam = match kv.field(&["steamappid", "steam_app_id", "appid"]) {
         "" => s.parse::<i32>().ok().filter(|i| *i > 0),
@@ -126,15 +146,14 @@ pub fn gamehub(intent: &mut Intent, input: &str, fallback: &str) -> Result<()> {
             id.parse::<i32>()
                 .ok()
                 .filter(|i| *i > 0)
-                .context("Invalid steamAppId in GameHub shortcut")?,
+                .ok_or(ShortcutError::InvalidSteamId)?,
         ),
     };
     let id = kv.field(&["id", "gameid", "game_id"]);
     let local = kv.field(&["localgameid", "local_game_id"]);
-    ensure!(
-        steam.is_some() || !id.is_empty() || !local.is_empty(),
-        "GameHub shortcut needs steamAppId, id, or localGameId"
-    );
+    if steam.is_none() && id.is_empty() && local.is_empty() {
+        return Err(ShortcutError::MissingGame);
+    }
     let name = kv.field(&["localappname", "local_app_name", "name"]);
     intent.string("id", id);
     intent.string("localGameId", local);
@@ -224,14 +243,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(intent.extras["HDR"], Extra::Boolean(true));
-        for bad in [
-            "",
-            "uuid=hi",
-            "{}",
-            "{\"name\":\"cpu\",\"appid\":\"bad\"}",
-            "|no host",
+        for (bad, error) in [
+            ("", ShortcutError::Empty),
+            ("uuid=hi", ShortcutError::InvalidUuid),
+            ("{}", ShortcutError::MissingHost),
+            (
+                r#"{"name":"cpu","appid":"bad"}"#,
+                ShortcutError::InvalidAppId,
+            ),
+            ("|no host", ShortcutError::MissingHost),
         ] {
-            assert!(moonlight(&mut intent, bad, "").is_err());
+            assert_eq!(moonlight(&mut intent, bad, ""), Err(error));
         }
     }
     #[test]
@@ -254,8 +276,14 @@ mod tests {
         assert_eq!(i.extras["steamAppId"], Extra::String("123".into()));
         assert_eq!(i.extras["autoStartGame"], Extra::Boolean(false));
         assert!(!i.extras.contains_key("type"));
-        for bad in ["-1", "0", "id=\nsteamappid=bad", "{"] {
-            assert!(gamehub(&mut i, bad, "title").is_err());
+        for (bad, error) in [
+            ("-1", ShortcutError::MissingGame),
+            ("0", ShortcutError::MissingGame),
+            ("id=\nsteamappid=bad", ShortcutError::InvalidSteamId),
+            ("{", ShortcutError::InvalidJson),
+            ("", ShortcutError::EmptyGameHub),
+        ] {
+            assert_eq!(gamehub(&mut i, bad, "title"), Err(error));
         }
     }
 }

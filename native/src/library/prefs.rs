@@ -1,12 +1,33 @@
 //! In-memory snapshot of Android's "kirakira" preferences. We return only the
 //! changes, so another activity or an older install can own unrelated keys.
 use crate::library::shelf::Shelf;
-use anyhow::{Result, bail, ensure};
 use indexmap::IndexSet;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Weak};
+
+#[derive(Debug, thiserror::Error)]
+pub enum BackupError {
+    #[error("Backup file too large")]
+    TooLarge,
+    #[error("Unsupported backup version")]
+    UnsupportedVersion,
+    #[error("Missing backup sections")]
+    MissingSections,
+    #[error("Invalid prefs section")]
+    InvalidPrefs,
+    #[error("Invalid shelf section ({SHELF})")]
+    InvalidShelf,
+    #[error("Invalid preference {0}")]
+    InvalidPreference(String),
+    #[error("Invalid string for {0}")]
+    InvalidString(String),
+    #[error("Invalid type for {0}")]
+    InvalidType(String),
+    #[error("Invalid backup JSON: {0}")]
+    Json(#[from] serde_json::Error),
+}
 
 pub type Snapshot = Weak<Map<String, Value>>;
 pub type Backup = Map<String, Value>;
@@ -16,6 +37,7 @@ pub const SHELF: &str = "shelf.v1";
 pub const HISTORY: &str = "activity.log.v1";
 pub const EXTRAS: &str = "romExtraRoots";
 pub const MAX_EXTRA: usize = 8;
+pub const AMBIENT_MUSIC: &str = "appearance.ambientMusic";
 pub const CUSTOM_TRACK: &str = "appearance.ambientMusicCustom";
 pub const CUSTOM_LABEL: &str = "appearance.ambientMusicLabel";
 pub const CUSTOM_SHA: &str = "appearance.ambientMusicSha256";
@@ -187,10 +209,12 @@ impl Prefs {
     }
     /// Export only explicitly portable keys. Accounts, task handles and grants
     /// are never copied to an external document.
-    pub fn export(&self) -> Result<Vec<u8>> {
+    pub fn export(&self) -> Result<Vec<u8>, BackupError> {
         let mut root = json!({"version":1});
-        if let Some(raw) = self.data.get(SHELF).and_then(Value::as_str) {
-            let shelf = decode_shelf(serde_json::from_str(raw)?)?;
+        if let Some(raw) = self.data.get(SHELF) {
+            let raw = raw.as_str().ok_or(BackupError::InvalidShelf)?;
+            let shelf =
+                decode_shelf(serde_json::from_str(raw).map_err(|_| BackupError::InvalidShelf)?)?;
             root["shelf"] = serde_json::to_value(shelf)?;
         }
         let mut out = Map::new();
@@ -202,11 +226,13 @@ impl Prefs {
         }
         root["prefs"] = out.into();
         let bytes = serde_json::to_vec_pretty(&root)?;
-        ensure!(bytes.len() <= MAX_BACKUP_BYTES, "Backup file too large");
+        if bytes.len() > MAX_BACKUP_BYTES {
+            return Err(BackupError::TooLarge);
+        }
         Ok(bytes)
     }
     #[cfg(test)]
-    pub fn restore(&mut self, bytes: &[u8]) -> Result<()> {
+    pub fn restore(&mut self, bytes: &[u8]) -> Result<(), BackupError> {
         self.apply_backup(decode_backup(bytes)?);
         Ok(())
     }
@@ -235,7 +261,7 @@ fn portable(key: &str) -> Option<&'static str> {
         | "appearance.seasonalEffects"
         | "appearance.uiSounds"
         | "appearance.haptics"
-        | "appearance.ambientMusic" => "boolean",
+        | AMBIENT_MUSIC => "boolean",
         "appearance" | "lightTheme" | "darkTheme" | "sortOrder" | "homeFocus" | "buttonStyle"
         | "romRoot" | EXTRAS | "screenshotDir" | "gridDensity" | HISTORY | CUSTOM_TRACK
         | CUSTOM_LABEL | CUSTOM_SHA => "string",
@@ -249,19 +275,25 @@ fn portable(key: &str) -> Option<&'static str> {
     })
 }
 
-fn validate(key: &str, t: &str, v: &Value) -> Result<()> {
+fn validate(key: &str, t: &str, v: &Value) -> Result<(), BackupError> {
+    let invalid = || BackupError::InvalidPreference(key.into());
     let valid = match t {
         "boolean" => v.is_boolean(),
         "int" => v.as_i64().is_some_and(|x| i32::try_from(x).is_ok()),
         "long" => v.is_i64(),
         "string" => {
             let Some(s) = v.as_str() else {
-                bail!("Invalid string for {key}")
+                return Err(BackupError::InvalidString(key.into()));
             };
             match key {
-                EXTRAS => serde_json::from_str::<Vec<String>>(s)?.len() <= MAX_EXTRA,
+                EXTRAS => {
+                    serde_json::from_str::<Vec<String>>(s)
+                        .map_err(|_| invalid())?
+                        .len()
+                        <= MAX_EXTRA
+                }
                 HISTORY => {
-                    let log: Vec<Value> = serde_json::from_str(s)?;
+                    let log: Vec<Value> = serde_json::from_str(s).map_err(|_| invalid())?;
                     log.len() <= MAX_HISTORY
                         && log
                             .into_iter()
@@ -281,27 +313,28 @@ fn validate(key: &str, t: &str, v: &Value) -> Result<()> {
         }
         _ => false,
     };
-    ensure!(valid, "Invalid preference {key}");
-    Ok(())
+    valid.then_some(()).ok_or_else(invalid)
 }
 
-fn decode_shelf(value: Value) -> Result<Shelf> {
+fn decode_shelf(value: Value) -> Result<Shelf, BackupError> {
     // Serde also accepts positional arrays for named structs. V1 requires an object.
-    ensure!(value.is_object(), "Invalid shelf section");
-    Ok(serde_json::from_value(value)?)
+    if !value.is_object() {
+        return Err(BackupError::InvalidShelf);
+    }
+    serde_json::from_value(value).map_err(|_| BackupError::InvalidShelf)
 }
 
-pub fn decode_backup(bytes: &[u8]) -> Result<Backup> {
-    ensure!(bytes.len() <= MAX_BACKUP_BYTES, "Backup file too large");
+pub fn decode_backup(bytes: &[u8]) -> Result<Backup, BackupError> {
+    if bytes.len() > MAX_BACKUP_BYTES {
+        return Err(BackupError::TooLarge);
+    }
     let mut root: Map<String, Value> = serde_json::from_slice(bytes)?;
-    ensure!(
-        root.get("version").is_none_or(|v| *v == 1),
-        "Unsupported backup version"
-    );
-    ensure!(
-        root.contains_key("prefs") || root.contains_key("shelf"),
-        "Missing backup sections"
-    );
+    if root.get("version").is_some_and(|v| *v != 1) {
+        return Err(BackupError::UnsupportedVersion);
+    }
+    if !root.contains_key("prefs") && !root.contains_key("shelf") {
+        return Err(BackupError::MissingSections);
+    }
     let mut out = Map::new();
     if let Some(value) = root.remove("shelf") {
         let shelf = decode_shelf(value)?;
@@ -309,11 +342,13 @@ pub fn decode_backup(bytes: &[u8]) -> Result<Backup> {
     }
     if let Some(section) = root.get("prefs") {
         let Some(entries) = section.as_object() else {
-            bail!("Invalid prefs section")
+            return Err(BackupError::InvalidPrefs);
         };
         for (k, entry) in entries {
             if let Some(t) = portable(k) {
-                ensure!(entry["type"] == t, "Invalid type for {k}");
+                if entry["type"] != t {
+                    return Err(BackupError::InvalidType(k.clone()));
+                }
                 validate(k, t, &entry["value"])?;
                 out.insert(k.clone(), entry["value"].clone());
             }
@@ -377,7 +412,7 @@ mod tests {
         let mut p = Prefs::default();
         p.set("gridDensity", "COMPACT");
         p.set("star/rom:x/a", false);
-        p.set("appearance.ambientMusic", false);
+        p.set(AMBIENT_MUSIC, false);
         p.set("playtime/gb/game", i64::MAX);
         p.set("account", "excluded");
         p.set("customArt.1", "path");
@@ -398,6 +433,18 @@ mod tests {
     }
 
     #[test]
+    fn export_identifies_malformed_local_values() {
+        let mut prefs = Prefs::default();
+        prefs.set(HISTORY, "{");
+        assert!(
+            matches!(prefs.export(), Err(BackupError::InvalidPreference(key)) if key == HISTORY)
+        );
+        prefs.set(HISTORY, false);
+        assert!(matches!(prefs.export(), Err(BackupError::InvalidString(key)) if key == HISTORY));
+        prefs.set(SHELF, false);
+        assert!(matches!(prefs.export(), Err(BackupError::InvalidShelf)));
+    }
+    #[test]
     fn malformed_backup_does_not_apply_any_edits() {
         let mut prefs = Prefs::default();
         prefs.set("swap", false);
@@ -410,7 +457,10 @@ mod tests {
         ] {
             let raw =
                 format!(r#"{{"prefs":{{"swap":{{"type":"boolean","value":true}}}},{extra}}}"#);
-            assert!(prefs.restore(raw.as_bytes()).is_err());
+            assert!(matches!(
+                prefs.restore(raw.as_bytes()),
+                Err(BackupError::InvalidShelf | BackupError::UnsupportedVersion)
+            ));
         }
         for (k, t, v) in [
             ("swap", "string", json!(true)),
@@ -423,7 +473,9 @@ mod tests {
             (CUSTOM_SHA, "string", json!("x")),
         ] {
             let val = json!({"prefs":{(k):{"type":t,"value":v}}});
-            assert!(prefs.restore(&serde_json::to_vec(&val).unwrap()).is_err());
+            assert!(
+                matches!(prefs.restore(&serde_json::to_vec(&val).unwrap()), Err(BackupError::InvalidType(key) | BackupError::InvalidPreference(key)) if key == k)
+            );
         }
         for raw in [
             b"null".as_slice(),
@@ -431,7 +483,10 @@ mod tests {
             br#"{"prefs":{}}junk"#,
             &vec![b' '; MAX_BACKUP_BYTES + 1],
         ] {
-            assert!(prefs.restore(raw).is_err());
+            assert!(matches!(
+                prefs.restore(raw),
+                Err(BackupError::Json(_) | BackupError::MissingSections | BackupError::TooLarge)
+            ));
         }
         assert!(!prefs.flag("swap", true));
         assert!(take_changes(&mut prefs).is_none());

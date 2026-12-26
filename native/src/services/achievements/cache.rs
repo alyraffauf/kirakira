@@ -133,7 +133,7 @@ pub fn badges(
                 |_| {
                     cancel
                         .check()
-                        .map_err(|_| std::io::ErrorKind::Interrupted.into())
+                        .map_err(|_| std::io::Error::from(std::io::ErrorKind::Interrupted))
                 },
             );
             cancel.check()?;
