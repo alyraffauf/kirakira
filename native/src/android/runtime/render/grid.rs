@@ -390,6 +390,8 @@ impl Renderer<'_> {
     ) -> Result<()> {
         if out.layers.grid_tree_key.as_ref() != Some(&key) {
             let tree = page.build_grid_tree(self.h, out.layers, self.target.screen, caption);
+            // Notification can fail either before or after Surface installs the tree.
+            out.layers.grid_tree_key = None;
             out.surface.update(env, tree, page.layout.panel.scale)?;
             out.layers.grid_tree_key = Some(key);
         }

@@ -1101,6 +1101,11 @@ impl Runtime {
             if canvas.is_some() {
                 display.focus = focus;
             }
+            // Software frames and synchronous control queries replace the layered tree.
+            if let Some(layers) = &mut display.layers {
+                layers.grid_tree_key = None;
+                layers.content_key = None;
+            }
             display.surface.update(env, tree, panel.scale)?;
             if let Some(ms) = next
                 && visible
