@@ -1,5 +1,6 @@
 //! Recent tasks are keyed by game, with one game per player process. Every
 //! destructive operation checks the generation that the user actually saw.
+pub use super::close::Closed;
 use super::session::candidate;
 pub use super::session::{MAX_APPS, SELF, Session, SessionOrigin, package};
 use crate::library::prefs::Prefs;
