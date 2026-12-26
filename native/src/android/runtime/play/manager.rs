@@ -17,10 +17,10 @@ use std::sync::atomic::Ordering;
 #[derive(Default)]
 pub struct State {
     pub connection: Option<Connection>,
-    pub closing: bool,
-    checking: bool,
+    pub closing: jobs::InFlight,
+    checking: jobs::InFlight,
     revision: u64,
-    probing: bool,
+    probing: jobs::InFlight,
     again: bool,
 }
 impl Runtime {
@@ -28,10 +28,10 @@ impl Runtime {
         self.games.management.revision != service::REVISION.load(Ordering::Relaxed)
     }
     pub fn check_management(&mut self, env: &mut Env) -> Result<()> {
-        if self.role != 0 || self.games.management.checking {
+        if self.role != 0 || self.games.management.checking.active() {
             return Ok(());
         }
-        self.games.management.checking = true;
+        let checking = self.games.management.checking.start();
         let (main, ctx, id) = (self.main.clone(), self.context.clone(), self.id);
         self.worker.post(env, move |env| {
             let (access, connection) = status(env, &ctx);
@@ -39,7 +39,7 @@ impl Runtime {
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     let state = &mut rt.games.management;
-                    state.checking = false;
+                    drop(checking);
                     state.revision = revision;
                     rt.h.info.access = access;
                     rt.h.info.provider = connection.as_ref().map_or("Shizuku", Connection::name);
@@ -124,7 +124,7 @@ impl Runtime {
         requested: Vec<Session>,
         index: usize,
     ) -> Result<()> {
-        if self.games.management.closing || self.games.launching {
+        if self.games.management.closing.active() || self.games.launching {
             return Ok(());
         }
         let Some(provider) = self.games.management.connection.clone() else {
@@ -132,8 +132,7 @@ impl Runtime {
         };
         let all = self.games.playing.snapshot();
         let close_apps = self.h.prefs.flag(now::CLOSE_APPS, true);
-        self.games.management.closing = true;
-        self.games.generation += 1;
+        let closing = self.games.management.closing.start();
         let (id, main, serial) = (self.id, self.main.clone(), self.sheets.serial);
         super::LAUNCHES.post(env, move |env| {
             let result = now::close(&requested, &all, close_apps, &[], |pkg| {
@@ -141,7 +140,7 @@ impl Runtime {
             });
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    rt.games.management.closing = false;
+                    drop(closing);
                     for s in &result.games {
                         rt.games.playing.remove(s);
                     }
@@ -173,7 +172,9 @@ impl Runtime {
                     rt.changed(env)
                 })
             })
-        })
+        })?;
+        self.games.generation += 1;
+        Ok(())
     }
     pub(super) fn update_session_list(&mut self) {
         let Some(view) = self
@@ -205,10 +206,9 @@ impl Runtime {
             && self.visible
             && self.games.generation == generation
             && !self.games.launching
-            && !self.games.management.closing
+            && !self.games.management.closing.active()
     }
     fn probe_done(&mut self, env: &mut Env) -> Result<()> {
-        self.games.management.probing = false;
         if std::mem::take(&mut self.games.management.again) {
             self.probe_games(env)?;
         }
@@ -222,11 +222,12 @@ impl Runtime {
         let Some(provider) = self.games.management.connection.clone() else {
             return Ok(());
         };
-        if self.games.management.probing {
+        if self.games.management.probing.active() {
             self.games.management.again = true;
             return Ok(());
         }
-        self.games.management.probing = true;
+        self.games.management.again = false;
+        let probing = self.games.management.probing.start();
         let tracked = self.games.playing.snapshot();
         let (id, main, app) = (self.id, self.main.clone(), self.h.application.clone());
         self.worker.post(env, move |env| {
@@ -235,9 +236,11 @@ impl Runtime {
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     if !rt.probing(gen_id) {
+                        drop(probing);
                         return rt.probe_done(env);
                     }
                     let Some(alive) = alive else {
+                        drop(probing);
                         return rt.probe_done(env);
                     };
                     let discovery = probe.reconcile(&mut rt.games.playing, &rt.h.b, alive);
@@ -245,10 +248,11 @@ impl Runtime {
                     rt.update_session_list();
                     rt.changed(env)?;
                     let Some(discovery) = discovery else {
+                        drop(probing);
                         return rt.probe_done(env);
                     };
                     let main = rt.main.clone();
-                    rt.worker.post(env, move |env| {
+                    let posted = rt.worker.post(env, move |env| {
                         let results = discovery.resolve(wall());
                         main.post(env, move |env| {
                             Runtime::with(env, id, (), |env, rt| {
@@ -260,10 +264,20 @@ impl Runtime {
                                     rt.update_session_list();
                                     rt.changed(env)?;
                                 }
+                                drop(probing);
                                 rt.probe_done(env)
                             })
                         })
-                    })
+                    });
+                    if posted.is_err() {
+                        if rt.games.management.again {
+                            clear(env);
+                        }
+                        if let Err(error) = rt.probe_done(env) {
+                            report(env, &format!("Game probe retry failed: {error}"));
+                        }
+                    }
+                    posted
                 })
             })
         })

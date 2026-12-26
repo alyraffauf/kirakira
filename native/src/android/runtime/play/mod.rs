@@ -86,6 +86,7 @@ impl Launch {
 pub struct Games {
     pub tracker: Tracker,
     pub management: manager::State,
+    manual_loading: jobs::InFlight,
     pub playing: Playing,
     pub snapshot: Vec<Session>,
     pub boot: i32,
@@ -154,7 +155,7 @@ impl Runtime {
         self.games.ticket.clone()
     }
     pub fn fresh(&mut self, env: &mut Env, key: &str) -> Result<()> {
-        if self.games.launching || self.games.management.closing {
+        if self.games.launching || self.games.management.closing.active() {
             return Ok(());
         }
         let Some(entry) = self.h.b.entry(key).filter(|e| !e.folder()).cloned() else {
@@ -259,7 +260,7 @@ impl Runtime {
     }
     fn resume_session(&mut self, env: &mut Env, s: Session) -> Result<()> {
         if self.games.launching
-            || self.games.management.closing
+            || self.games.management.closing.active()
             || !self.games.playing.generation_matches(&s)
         {
             return Ok(());

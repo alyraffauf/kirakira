@@ -20,6 +20,30 @@ static JOBS: LazyLock<Mutex<HashMap<i64, Task>>> = LazyLock::new(Default::defaul
 fn discard(id: i64) -> Option<Task> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner()).remove(&id)
 }
+fn submitted(id: i64, sent: Result<bool>) -> Result<()> {
+    if matches!(sent, Ok(true)) {
+        return Ok(());
+    }
+    discard(id);
+    sent?;
+    Err(jni::errors::Error::JniCall(jni::errors::JniError::Unknown))
+}
+
+/// Only the queued work owns the strong reference. Dropping a rejected
+/// worker or main-thread callback releases the flag on either thread.
+#[derive(Default)]
+pub struct InFlight(std::sync::Weak<()>);
+impl InFlight {
+    pub fn active(&self) -> bool {
+        self.0.strong_count() != 0
+    }
+    pub fn start(&mut self) -> Arc<()> {
+        let ticket = Arc::new(());
+        self.0 = Arc::downgrade(&ticket);
+        ticket
+    }
+}
+
 pub fn run(env: &mut Env, id: i64) {
     if let Some(task) = discard(id)
         && let Err(error) = task(env)
@@ -228,11 +252,10 @@ impl Queue {
             )
             .map(|_| true)
         };
-        if !matches!(sent, Ok(true)) {
+        if sent.is_err() {
             clear(env);
-            discard(id);
         }
-        sent.map(|_| ())
+        submitted(id, sent)
     }
     pub fn close(&self, env: &mut Env) {
         if !self.main {
@@ -245,6 +268,34 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rejected_jobs_release_their_ticket_and_preserve_jni_errors() {
+        let mut pending = InFlight::default();
+        for sent in [Ok(false), Err(jni::errors::Error::JavaException), Ok(true)] {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let ticket = pending.start();
+            JOBS.lock().unwrap().insert(
+                id,
+                Box::new(move |_| {
+                    drop(ticket);
+                    Ok(())
+                }),
+            );
+            assert!(pending.active());
+            let accepted = matches!(sent, Ok(true));
+            let exception = sent.is_err();
+            let result = submitted(id, sent);
+            assert_eq!(result.is_ok(), accepted);
+            assert_eq!(
+                matches!(result, Err(jni::errors::Error::JavaException)),
+                exception
+            );
+            assert_eq!(pending.active(), accepted);
+            assert_eq!(discard(id).is_some(), accepted);
+            assert!(!pending.active());
+        }
+    }
+
     #[test]
     fn stalled_replies_cannot_hold_the_launcher_or_spawn_unbounded_threads() {
         static CALLS: TimedCalls = TimedCalls::new("test");

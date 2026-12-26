@@ -19,7 +19,7 @@ impl Runtime {
     }
     fn warm_sounds(&mut self, env: &mut Env) -> Result<()> {
         let effects = self.h.prefs.flag("appearance.uiSounds", true);
-        let Some(epoch) = self.sound.prepare(env, effects) else {
+        let Some((epoch, loading)) = self.sound.prepare(env, effects) else {
             return Ok(());
         };
         let id = self.id;
@@ -35,6 +35,7 @@ impl Runtime {
             };
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |_, rt| {
+                    drop(loading);
                     rt.sound.ready(
                         epoch,
                         motor,
@@ -68,7 +69,9 @@ impl Runtime {
         if self.role != 0 || !self.visible {
             return;
         }
-        maybe(env, |env| self.warm_sounds(env));
+        if let Err(error) = self.warm_sounds(env) {
+            report(env, &format!("Sound preparation unavailable: {error}"));
+        }
         if let Some((cue, dir)) = cue {
             self.pulse(env, Pulse::from(cue));
             if !self.h.hw.muted && self.h.hw.volume > 0 {

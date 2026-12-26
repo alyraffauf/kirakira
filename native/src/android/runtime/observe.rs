@@ -3,7 +3,7 @@
 //! over any incremental work using an old catalog.
 use crate::android::{runtime::Runtime, *};
 use jni::{JValue::Int, objects::Global};
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 type Owned = Global<JObject<'static>>;
 #[derive(Default)]
 pub struct Observers {
@@ -14,7 +14,7 @@ pub struct Observers {
     changed: HashSet<String>,
     scan: bool,
     due: bool,
-    busy: bool,
+    busy: Option<Arc<HashSet<String>>>,
 }
 fn receiver(env: &mut Env, ctx: &JObject, id: i32, actions: &[&str], files: bool) -> Result<Owned> {
     let receiver = new!(env, "town/aly/kirakira/Receiver", "(I)V", Int(id))?;
@@ -231,7 +231,7 @@ impl Observers {
 }
 enum Refresh {
     Library,
-    Packages(HashSet<String>),
+    Packages(Arc<HashSet<String>>),
 }
 impl Observers {
     fn rescan(&mut self) {
@@ -252,7 +252,15 @@ impl Observers {
         }
     }
     fn schedule(&mut self) -> bool {
-        if self.due || self.busy || (!self.scan && self.changed.is_empty()) {
+        // A rejected worker or reply leaves us the sole owner of the batch.
+        if self
+            .busy
+            .as_ref()
+            .is_some_and(|batch| Arc::strong_count(batch) == 1)
+        {
+            self.complete(false);
+        }
+        if self.due || self.busy.is_some() || (!self.scan && self.changed.is_empty()) {
             return false;
         }
         self.due = true;
@@ -269,13 +277,14 @@ impl Observers {
         if self.changed.is_empty() {
             return None;
         }
-        self.busy = true;
-        Some(Refresh::Packages(std::mem::take(&mut self.changed)))
+        let batch = Arc::new(std::mem::take(&mut self.changed));
+        self.busy = Some(batch.clone());
+        Some(Refresh::Packages(batch))
     }
-    fn complete(&mut self, current: bool, changed: &HashSet<String>) -> bool {
-        self.busy = false;
-        if !current {
-            for name in changed {
+    fn complete(&mut self, current: bool) -> bool {
+        let batch = self.busy.take();
+        if !current && let Some(changed) = batch {
+            for name in changed.iter() {
                 self.package(name.clone());
             }
         }
@@ -322,7 +331,7 @@ impl Runtime {
             return Ok(());
         }
         let id = self.id;
-        self.main.delay(env, 285, move |env| {
+        let posted = self.main.delay(env, 285, move |env| {
             Runtime::with(env, id, (), |env, rt| {
                 let ready = rt.visible && !rt.h.reading && !rt.h.b.moving();
                 let changed = match rt.observers.begin(ready) {
@@ -339,7 +348,7 @@ impl Runtime {
                 rt.worker.post(env, move |env| {
                     let results = maybe(env, |env| {
                         let mut replacements = Vec::new();
-                        for package in &changed {
+                        for package in changed.iter() {
                             let items = env.with_local_frame(24, |env| {
                                 system::apps(env, &ctx, Some(package))
                             })?;
@@ -352,7 +361,7 @@ impl Runtime {
                     main.post(env, move |env| {
                         Runtime::with(env, id, (), |env, rt| {
                             let current = version == rt.scan_generation && !rt.h.b.moving();
-                            if !rt.observers.complete(current, &changed) {
+                            if !rt.observers.complete(current) {
                                 return rt.changed(env);
                             }
                             if let Some((mut entries, installed)) = results {
@@ -375,6 +384,9 @@ impl Runtime {
                     })
                 })
             })
+        });
+        posted.inspect_err(|_| {
+            self.observers.begin(false);
         })
     }
 }
@@ -382,6 +394,25 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discarded_package_work_rejoins_later_changes() {
+        let mut queue = Observers::default();
+        queue.package("net.first".into());
+        assert!(queue.schedule());
+        let batch = queue.begin(true).unwrap();
+        queue.package("net.second".into());
+        assert!(!queue.schedule());
+        drop(batch);
+        assert!(queue.schedule());
+        let Some(Refresh::Packages(names)) = queue.begin(true) else {
+            panic!()
+        };
+        assert_eq!(
+            *names,
+            HashSet::from(["net.first".into(), "net.second".into()])
+        );
+    }
+
     #[test]
     fn deferred_changes_survive_rescan_and_package_bursts() {
         let mut queue = Observers::default();
@@ -396,13 +427,13 @@ mod tests {
         assert_eq!(names.len(), 1);
         queue.package("net.second".into());
         assert!(!queue.schedule());
-        assert!(!queue.complete(false, &names));
+        assert!(!queue.complete(false));
         assert!(queue.schedule());
         let Some(Refresh::Packages(names)) = queue.begin(true) else {
             panic!()
         };
         assert_eq!(names.len(), 2);
-        assert!(queue.complete(true, &names));
+        assert!(queue.complete(true));
         assert!(!queue.schedule());
         for i in 0..25 {
             queue.package(format!("net.item{i}"));
