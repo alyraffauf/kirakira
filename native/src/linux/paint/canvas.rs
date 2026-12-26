@@ -249,6 +249,17 @@ impl SurfaceState<'_> {
             self.state.clip_mask = Mask::new(tw, th).map(Rc::new);
             return;
         };
+        let bounds = path.bounds();
+        let (l, t, r, b) =
+            self.device_bounds(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
+        self.state.clip_rect = self
+            .state
+            .clip_rect
+            .intersect(ClipRect::enclosing(Rect::new(l, t, r, b)));
+        if self.state.clip_rect.empty() {
+            self.state.clip_mask = None;
+            return;
+        }
         let (ox, oy) = self.origin();
         let transform = self.state.transform.post_translate(-ox as f32, -oy as f32);
         let mask = match self.state.clip_mask.take() {

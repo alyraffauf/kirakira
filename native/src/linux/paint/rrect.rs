@@ -272,9 +272,12 @@ impl SurfaceState<'_> {
         );
         let hx = bounds.w() * 0.5 - half;
         let hy = bounds.h() * 0.5 - half;
-        let hole = (hx > 0.5 && hy > 0.5)
+        let inner = (hx > 0. && hy > 0.)
             .then(|| RRectGeom::centered(bounds.inset(half), center, (hx, hy), rad - half));
-        let flat = hole
+        let hole = inner.as_ref().filter(|g| g.hx > 0.5 && g.hy > 0.5);
+        // A subpixel hole cannot remove more than its share of a pixel.
+        let max_inner = (2. * hx).min(1.) * (2. * hy).min(1.);
+        let flat = inner
             .as_ref()
             .map_or(outer.inner_hx, |g| outer.inner_hx.min(g.inner_hx));
         for y in clip.t..clip.b {
@@ -285,12 +288,12 @@ impl SurfaceState<'_> {
             let row_off = ((y - oy) * tw - ox) as isize;
             let coverage = |px| {
                 let out = (0.5 - outer.sdf(px, py)).clamp(0., 1.);
-                let inside = hole
+                let inside = inner
                     .as_ref()
-                    .map_or(0., |g| (0.5 - g.sdf(px, py)).clamp(0., 1.));
+                    .map_or(0., |g| (0.5 - g.sdf(px, py)).clamp(0., max_inner));
                 ((out - inside).max(0.) * 255.).round() as u32
             };
-            let (fl, fr) = if let Some(span) = hole.as_ref().and_then(|g| g.hole_span(py, xl, xr)) {
+            let (fl, fr) = if let Some(span) = hole.and_then(|g| g.hole_span(py, xl, xr)) {
                 span
             } else {
                 let l = ((outer.cx - flat).ceil() as i32).clamp(xl, xr);
