@@ -1,5 +1,6 @@
 //! Offline synthesis for the launcher's cue cache and seamless theme music.
 //! The only VM traffic is one request and one PCM WAV per cache miss.
+pub mod policy;
 mod scores;
 pub mod track;
 
@@ -46,58 +47,84 @@ fn part(samples: &mut [f32], time: f64, duration: f64) -> &mut [f32] {
     &mut samples[start..end]
 }
 
-fn glide(
-    mix: &mut [f32],
-    time: f64,
-    duration: f64,
-    [start, end]: [f64; 2],
-    [attack, decay]: [f64; 2],
+struct Glide {
+    hz: [f64; 2],
+    attack: f64,
+    decay: f64,
     gain: f32,
-) {
-    let samples = part(mix, time, duration);
-    let n = samples.len();
-    let tail = (n as f64 * 0.25).min(0.004 * FX);
-    let mut phase = 0.;
-    for (i, sample) in samples.iter_mut().enumerate() {
-        let k = i as f64;
-        let freq = start + (end - start) * (k / n as f64);
-        phase += TAU * freq / FX;
-        let env = ramp(i, attack * FX) * (-k / FX / decay).exp() * ramp(n - 1 - i, tail);
-        *sample += (phase.sin() * env * f64::from(gain)) as f32;
+}
+impl Glide {
+    fn add(self, mix: &mut [f32], time: f64, duration: f64) {
+        let Self {
+            hz: [start, end],
+            attack,
+            decay,
+            gain,
+        } = self;
+        let samples = part(mix, time, duration);
+        let n = samples.len();
+        let tail = (n as f64 * 0.25).min(0.004 * FX);
+        let mut phase = 0.;
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let k = i as f64;
+            let freq = start + (end - start) * (k / n as f64);
+            phase += TAU * freq / FX;
+            let env = ramp(i, attack * FX) * (-k / FX / decay).exp() * ramp(n - 1 - i, tail);
+            *sample += (phase.sin() * env * f64::from(gain)) as f32;
+        }
     }
 }
 
-fn sweep(mix: &mut [f32], time: f64, duration: f64, start: f64, end: f64, gain: f32) {
-    let samples = part(mix, time, duration);
-    let n = samples.len() as f64;
-    let mut phase = 0.;
-    for (i, sample) in samples.iter_mut().enumerate() {
-        let u = i as f64 / n;
-        let freq = start + (end - start) * u;
-        phase += TAU * freq / FX;
-        let bell = (PI * u).sin();
-        *sample += (phase.sin() * bell * bell * f64::from(gain)) as f32;
+struct Sweep {
+    hz: [f64; 2],
+    gain: f32,
+}
+impl Sweep {
+    fn add(self, mix: &mut [f32], time: f64, duration: f64) {
+        let Self {
+            hz: [start, end],
+            gain,
+        } = self;
+        let samples = part(mix, time, duration);
+        let n = samples.len() as f64;
+        let mut phase = 0.;
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let u = i as f64 / n;
+            let freq = start + (end - start) * u;
+            phase += TAU * freq / FX;
+            let bell = (PI * u).sin();
+            *sample += (phase.sin() * bell * bell * f64::from(gain)) as f32;
+        }
     }
 }
 
-fn chime(
-    mix: &mut [f32],
-    time: f64,
-    duration: f64,
+struct Chime {
     freq: f64,
-    [attack, decay]: [f64; 2],
-    [body, shimmer]: [f32; 2],
-) {
-    let samples = part(mix, time, duration);
-    let n = samples.len();
-    let tail = (n as f64 * 0.25).min(0.005 * FX);
-    let mut phase = 0_f64;
-    for (i, sample) in samples.iter_mut().enumerate() {
-        let t = i as f64 / FX;
-        let a = phase.sin() * (-t / decay).exp() * f64::from(body);
-        let b = (2. * phase).sin() * (-t / (decay * 0.48)).exp() * f64::from(shimmer);
-        *sample += ((a + b) * ramp(i, attack * FX) * ramp(n - 1 - i, tail)) as f32;
-        phase += TAU * freq / FX;
+    attack: f64,
+    decay: f64,
+    body: f32,
+    shimmer: f32,
+}
+impl Chime {
+    fn add(self, mix: &mut [f32], time: f64, duration: f64) {
+        let Self {
+            freq,
+            attack,
+            decay,
+            body,
+            shimmer,
+        } = self;
+        let samples = part(mix, time, duration);
+        let n = samples.len();
+        let tail = (n as f64 * 0.25).min(0.005 * FX);
+        let mut phase = 0_f64;
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let t = i as f64 / FX;
+            let a = phase.sin() * (-t / decay).exp() * f64::from(body);
+            let b = (2. * phase).sin() * (-t / (decay * 0.48)).exp() * f64::from(shimmer);
+            *sample += ((a + b) * ramp(i, attack * FX) * ramp(n - 1 - i, tail)) as f32;
+            phase += TAU * freq / FX;
+        }
     }
 }
 
@@ -125,7 +152,14 @@ pub fn cue(id: &str, ms: i32) -> Vec<u8> {
 
 struct Score {
     chords: [[u8; 4]; 4],
-    notes: &'static [(f64, u8, f32, f32)],
+    notes: &'static [NoteEvent],
+}
+
+struct NoteEvent {
+    time: f64,
+    midi: u8,
+    gain: f32,
+    pan: f32,
 }
 
 fn hz(midi: u8) -> f64 {
@@ -251,12 +285,12 @@ pub fn theme(id: &str, night: bool) -> Vec<u8> {
             .pad(&mut mix);
         }
     }
-    for &(time, midi, gain, pan) in score.notes {
+    for note in score.notes {
         Voice {
-            time,
-            freq: hz(midi) * if night { 0.5 } else { 1. },
-            gain: gain * if night { 0.88 } else { 1. },
-            pan,
+            time: note.time,
+            freq: hz(note.midi) * if night { 0.5 } else { 1. },
+            gain: note.gain * if night { 0.88 } else { 1. },
+            pan: note.pan,
             overtone: if night { 0.14 } else { 0.28 },
         }
         .bell(&mut mix, night);
@@ -285,4 +319,3 @@ mod tests {
         assert!(data[44..].iter().any(|s| *s != 0));
     }
 }
-pub mod policy;
