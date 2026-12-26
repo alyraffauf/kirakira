@@ -256,6 +256,7 @@ pub struct Layout {
     top: f32,
     raised: RowLifts,
     lift: f32,
+    pub header_caption: bool,
     pub caption_y: f32,
     pub shift: f32,
 }
@@ -276,15 +277,18 @@ impl Layout {
         }
     }
     pub fn folder_preview(panel: Panel, density: Density, has_art: bool) -> Self {
-        Self::collection(panel, density, false, has_art)
+        Self::collection(panel, density, has_art)
     }
     pub fn cover_pixels(self) -> u16 {
         // Size for the peak of the focus bounce, including taller fitted cases.
         self.panel.cover_pixels(self.focused_height())
     }
     pub fn library(panel: Panel, b: &Browser, density: Density) -> Self {
+        if b.home() {
+            return Self::home(panel, density, b.has_art);
+        }
         let len = b.items_count();
-        let mut layout = Self::collection(panel, density, b.home(), b.has_art);
+        let mut layout = Self::collection(panel, density, b.has_art);
         if len > 0 {
             layout.place_rows();
             // Moving has no caption, so no row needs to make room for one.
@@ -296,12 +300,50 @@ impl Layout {
         layout
     }
     pub fn apps(panel: Panel, density: Density) -> Self {
-        Self::collection(panel, density, false, false)
+        Self::collection(panel, density, false)
     }
-    fn collection(panel: Panel, density: Density, home: bool, has_art: bool) -> Self {
+    fn home(panel: Panel, density: Density, has_art: bool) -> Self {
+        // Home labels share the header with the controls. Every row can use
+        // the full space down to the page dots, even as focus moves.
         let profile = Self::profile(panel, has_art);
-        let [columns, rows, size, pitch, step, top, shift] =
-            grid::layout(profile, density as i32, home);
+        let (columns, rows) = match profile {
+            0 => [(3, 2), (4, 2), (6, 3)],
+            1 => [(4, 2), (5, 2), (9, 4)],
+            2 => [(6, 2), (7, 3), (10, 5)],
+            3 => [(4, 2), (5, 2), (7, 3)],
+            _ => [(5, 3), (7, 4), (9, 5)],
+        }[density as usize];
+        let shift = if profile >= 3 { 277. } else { 0. };
+        let width = panel.w - 2. * panel.inset - 2. * shift;
+        let pitch = (width - 64.) / columns as f32;
+        let top = panel.header_height();
+        let step = (panel.page_dots_y() - 24. - top) / rows as f32;
+        // Reserve space for the 8% focus bounce, border and shadow.
+        let fill = if profile == 1 && density == Density::Medium {
+            0.78
+        } else {
+            0.89
+        };
+        let size = (pitch * fill).min(step * 0.90).floor();
+        let pitch = pitch.min(step * 1.15);
+        Self {
+            panel,
+            grid: Grid { columns, rows },
+            size,
+            pitch,
+            step,
+            case_height: size,
+            top: top + step * 0.5,
+            raised: RowLifts::default(),
+            lift: 0.,
+            header_caption: true,
+            caption_y: top * 0.5,
+            shift,
+        }
+    }
+    fn collection(panel: Panel, density: Density, has_art: bool) -> Self {
+        let profile = Self::profile(panel, has_art);
+        let [columns, rows, size, pitch, step, top, shift] = grid::layout(profile, density as i32);
         let grid = Grid {
             columns: columns as i32,
             rows: rows as i32,
@@ -323,6 +365,7 @@ impl Layout {
             pitch,
             step: step + gap,
             case_height: ((step + gap) * 0.78).min(size * 1.07),
+            header_caption: false,
             caption_y,
             top: top + gap,
             raised: RowLifts::default(),
@@ -361,6 +404,9 @@ impl Layout {
     }
     pub(crate) fn caption_above(&mut self, top: f32, cell: Rect) {
         let p = self.panel;
+        if self.header_caption {
+            return;
+        }
         // Very wide artwork leaves empty space in the square touch target.
         let y = top - p.caption_gap() - p.caption_height() + p.caption_radius();
         self.caption_y = y.min(cell.t - 42.);

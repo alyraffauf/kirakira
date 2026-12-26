@@ -52,18 +52,18 @@ impl Draw<'_> {
         label: &str,
         game: Option<&Entry>,
         anchor: (f32, f32),
-        start: f32,
+        area: Rect,
         tip: bool,
     ) {
         let (anchor, cy) = anchor;
         let panel = self.panel;
         let icon = if game.is_some() { 50. } else { 0. };
         let size = panel.pick(38., 35.);
-        let max = (panel.w - start - 102. - icon).clamp(1., 810.);
+        let max = (area.w() - 102. - icon).clamp(1., 810.);
         let width = self.width(label, size).min(max);
         let radius = panel.caption_radius();
         let half = ((width + icon) * 0.5 + 31.).max(radius);
-        let x = anchor.max(start + 20. + half).min(panel.w - half - 20.);
+        let x = anchor.max(area.l + 20. + half).min(area.r - half - 20.);
         let reach = (half - radius - 19.).max(0.);
         let nib = (anchor - x).clamp(-reach, reach);
         let [top, shade] = self.pearl_colors();
@@ -99,7 +99,7 @@ impl Draw<'_> {
                     Hit::Favorite,
                     Rect::new(
                         x + heart - 43.,
-                        (cy - 42.).max(panel.header_height()),
+                        (cy - 42.).max(area.t),
                         x + heart + 43.,
                         cy + 42.,
                     ),

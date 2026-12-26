@@ -267,7 +267,7 @@ impl Draw<'_> {
                 && let Some(n) = self.tree.active()
             {
                 let center = (n.rect.x(), h + p.caption_radius() + 6.);
-                self.bubble(NAMES[i], None, center, 0., false);
+                self.bubble(NAMES[i], None, center, p.below_header(), false);
             }
         }
         self.local(end, y, scale);
