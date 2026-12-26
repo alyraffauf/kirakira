@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./cargo.sh
 cargo fmt --all --manifest-path native/Cargo.toml --check
-cargo clippy --manifest-path native/Cargo.toml --locked --workspace --all-features --all-targets -- -D warnings
+kirakira_with_lock build "$KIRAKIRA_BUILD_SLOTS" \
+  cargo clippy --manifest-path native/Cargo.toml --locked --workspace --all-features --all-targets -- -D warnings
 
 . ./android.sh
 mkdir -p build

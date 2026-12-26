@@ -148,7 +148,7 @@ On x86-64 Linux or Apple Silicon macOS, run `nix develop` from the repository ro
 
 If you supply those tools yourself, the [build scripts](android.sh) look for `ANDROID_HOME`, then `ANDROID_SDK_ROOT`. With neither set, they use `~/Android/Sdk` on Linux and `~/Library/Android/sdk` on macOS. Put `adb` on your path for the install commands below.
 
-The first build fetches the [locked Rust dependencies](native/Cargo.lock) and installs the [pinned assembler and local signer](android.sh) in `build/tools` using their published lockfiles. Without Nix, install NDK 28.2.13676358 in the SDK or set `ANDROID_NDK_HOME` to its path. Use `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android` to install the four Rust targets.
+The first build fetches the [locked Rust dependencies](native/Cargo.lock) and caches the [pinned assembler and local signer](android.sh) under `${XDG_CACHE_HOME:-~/.cache}/kirakira` (or `KIRAKIRA_CACHE_DIR`) using their published lockfiles. Without Nix, install NDK 28.2.13676358 in the SDK or set `ANDROID_NDK_HOME` to its path. Use `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android` to install the four Rust targets.
 
 For a quick build on a 64-bit ARM handheld, run `KIRAKIRA_ABIS=arm64-v8a KIRAKIRA_PROFILE=dev ./build.sh`. The default produces `build/kirakira.apk` for ARM and x86, both 32-bit and 64-bit, plus `build/kirakira-arm64-v8a.apk` for 64-bit ARM. Setting `KIRAKIRA_ABIS` produces only `build/kirakira.apk` with the requested binaries.
 
@@ -213,7 +213,9 @@ Run `./test.sh` for unit tests and fixed-seed [property suites](tests/properties
 
 Use `SEED=46133 CASES=1000 ./test.sh --properties gui` to mix controller, touch, library and display changes in the Rust renderer. The suite checks focus, hit targets, Back, drag cancellation, search results and companion paging. On failure, start with the shortest input in the saved report.
 
-Run [`./lint.sh`](lint.sh) to check formatting, run Clippy with warnings as errors and verify both sets of Android entry points. [`./deslop.sh`](deslop.sh) checks the entire Rust workspace with [deslop-please](https://github.com/deterministic-machines/deslop-please). It runs with all features on the host to include the instrumentation and property tests, then checks the default Android ARM64 configuration. It also checks the Python release scripts. The first run builds the pinned analyzer with Cargo and caches it under `build/deslop/`. CI also checks the shell scripts and workflows with ShellCheck and actionlint.
+Run [`./lint.sh`](lint.sh) to check formatting, run Clippy with warnings as errors and verify both sets of Android entry points. [`./deslop.sh`](deslop.sh) checks the entire Rust workspace with [deslop-please](https://github.com/deterministic-machines/deslop-please). It runs with all features on the host to include the instrumentation and property tests, then checks the default Android ARM64 configuration. It also checks the Python release scripts. The first run builds the pinned analyzer with Cargo and caches it under `${XDG_CACHE_HOME:-~/.cache}/kirakira/deslop/`. CI also checks the shell scripts and workflows with ShellCheck and actionlint.
+
+To avoid exhausting RAM during parallel worktree sessions, [`cargo.sh`](cargo.sh) and [`.cargo/config.toml`](.cargo/config.toml) default to `CARGO_BUILD_JOBS=4`, `RUST_TEST_THREADS=4`, and host-wide lock pools (`KIRAKIRA_BUILD_SLOTS=1`, `KIRAKIRA_EMULATOR_SLOTS=2`), while keeping `native/target/` isolated per worktree. Override any of those environment variables (or `KIRAKIRA_LOCK_DIR`) when needed.
 
 Use `./art/render.sh` with resvg 0.50 or 0.51 to refresh [system portraits](art/systems/). Add `--check` to compare the packaged images without changing them.
 

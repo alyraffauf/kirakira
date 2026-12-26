@@ -13,6 +13,11 @@ license = "MIT"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[[bin]]
+name = "kirakira"
+path = "src/main.rs"
+test = false
+
 [features]
 # Only tests/device/run.sh builds the separate instrumentation package.
 device-check = []
@@ -53,6 +58,7 @@ tempfile = "3"
 
 [profile.dev]
 debug = 0
+codegen-units = 16
 
 [profile.release]
 lto = "fat"

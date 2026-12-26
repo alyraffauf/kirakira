@@ -25,7 +25,6 @@ fi
 features=()
 if [[ ${2:-} == --reader ]]; then features=(--features device-check); fi
 targets=()
-args=()
 requested=${KIRAKIRA_ABIS:-arm64-v8a armeabi-v7a x86_64 x86}
 read -r -a abis <<<"${requested//$'\n'/ }"
 if (( ${#abis[@]} == 0 )); then
@@ -49,16 +48,18 @@ for abi in "${abis[@]}"; do
   key=$(tr '[:lower:]-' '[:upper:]_' <<<"$target")
   export "CARGO_TARGET_${key}_LINKER=$bin/${prefix}${ANDROID_MIN_SDK}-clang"
   targets+=("$target")
-  args+=(--target "$target")
 done
 case ${KIRAKIRA_PROFILE:-release} in
   release) profile=release; output=release ;;
   dev) profile=dev; output=debug ;;
   *) echo "KIRAKIRA_PROFILE must be release or dev" >&2; exit 2 ;;
 esac
-cargo build --locked -p kirakira --lib --profile "$profile" --manifest-path native/Cargo.toml "${features[@]}" "${args[@]}"
+# Build one ABI per invocation so fat LTO does not run across all four targets at once.
 for i in "${!abis[@]}"; do
   dest="$staging/lib/${abis[i]}"
   mkdir -p "$dest"
+  kirakira_with_lock build "$KIRAKIRA_BUILD_SLOTS" \
+    cargo build --locked -p kirakira --lib --profile "$profile" \
+      --manifest-path native/Cargo.toml ${features[@]+"${features[@]}"} --target "${targets[i]}"
   cp "${CARGO_TARGET_DIR:-native/target}/${targets[i]}/$output/libkirakira.so" "$dest/"
 done
