@@ -2,6 +2,7 @@
 use super::*;
 use crate::{library::catalog::Platform, services::achievements::cartridge::compute};
 use md5::{Digest, Md5};
+use proptest::test_runner::TestCaseResult;
 
 fn expected(bytes: &[u8]) -> String {
     format!("{:x}", Md5::digest(bytes))
@@ -13,7 +14,7 @@ fn verify(
     ext: &str,
     bytes: &[u8],
     want: Option<&str>,
-) -> proptest::test_runner::TestCaseResult {
+) -> TestCaseResult {
     let sys = Platform::new(id, id, id, &format!("{ext} zip"));
     let path = dir.join(format!("Game.{ext}"));
     std::fs::write(&path, bytes).unwrap();
@@ -115,7 +116,7 @@ fn check_ds(
     a9: &[u8],
     a7: &[u8],
     icon: [u8; 32],
-) -> proptest::test_runner::TestCaseResult {
+) -> TestCaseResult {
     let dir = tempfile::tempdir().unwrap();
     let len = if order.ends_with('I') {
         tail

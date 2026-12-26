@@ -145,11 +145,11 @@ impl Driver<'_, '_> {
                 .then_some(())
             },
         )?;
-        let launched_at = Instant::now();
+        let handed_off_at = Instant::now();
         if companion {
             self.companion()?;
         }
-        sleep(Duration::from_secs(6).saturating_sub(launched_at.elapsed()));
+        sleep(Duration::from_secs(6).saturating_sub(handed_off_at.elapsed()));
         ensure!(
             self.windows()?.iter().any(|w| w.display == 0
                 && (w.package.contains("clock") || w.package.contains("calculator"))),
@@ -210,7 +210,7 @@ impl Driver<'_, '_> {
     pub fn management(&mut self) -> Check<()> {
         self.open("Settings, folder, ")?;
         self.click("System")?;
-        self.scroll_to("Game management")?;
+        self.scroll_to("System", "Game management")?;
         let game = self.wait_for("game management without a grant", |n| {
             n.selected
                 && n.label.starts_with("Game management")

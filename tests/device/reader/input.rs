@@ -77,7 +77,7 @@ impl Driver<'_, '_> {
             },
         )
     }
-    pub fn scroll_to(&mut self, label: &str) -> Check<()> {
+    pub fn scroll_to(&mut self, page: &str, label: &str) -> Check<()> {
         let mut previous = None;
         let start = Instant::now();
         loop {
@@ -86,7 +86,7 @@ impl Driver<'_, '_> {
                     && previous.as_ref() != Some(&n.label)
                     && nodes
                         .iter()
-                        .any(|list| list.list() && list.window == n.window)
+                        .any(|list| list.list() && list.label == page && list.window == n.window)
             })?;
             if row.label == label
                 || row
