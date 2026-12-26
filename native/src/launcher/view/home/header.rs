@@ -4,7 +4,7 @@ const TOOL_NAMES: [&str; controls::COUNT] = ["Menu", "Grid size", "Quick control
 fn tool_name(h: &Home, i: usize) -> String {
     match i {
         0 if !h.b.home() => "Back to Home".into(),
-        controls::SORT => match h.b.order {
+        controls::SORT => match h.b.order() {
             browser::Order::Title => "Sort by title",
             browser::Order::Recent => "Recently played",
             browser::Order::Playtime => "Most played",
@@ -24,7 +24,7 @@ fn control(d: &mut Draw, h: &Home, i: usize, r: Rect) {
     let selected = tool_focused(h, i);
     let mut node = Node::new(Hit::Tool(i), r, name).selected(selected);
     if i == 0 {
-        node = node.key(&h.b.tab);
+        node = node.key(h.b.tab().as_key());
         if !h.b.home() {
             node = node.extra("Menu");
         }
@@ -147,7 +147,7 @@ pub(super) fn position_caption(h: &Home, layout: &mut Layout, row_top: Option<f3
         let Some(top) = row_top else {
             return false;
         };
-        layout.caption_above(top, layout.tile(h.b.cursor));
+        layout.caption_above(top, layout.tile(h.b.cursor()));
     }
     true
 }
@@ -172,7 +172,7 @@ fn caption(d: &mut Draw, h: &Home, layout: Layout) {
         let in_grid = !h.b.tray_focused();
         let pointed = in_grid && !layout.header_caption;
         let anchor = if pointed {
-            layout.center(h.b.cursor).0
+            layout.center(h.b.cursor()).0
         } else {
             middle.0
         };

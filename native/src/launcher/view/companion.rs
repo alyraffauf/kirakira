@@ -674,7 +674,7 @@ mod tests {
     fn companion_hides_inactive_surfaces_and_uses_native_slider_semantics() {
         let mut h = home(true);
         let mut c = Companion {
-            key: h.b.apps[0].clone(),
+            key: h.b.app_keys()[0].clone(),
             ..Default::default()
         };
         let frame = |h: &Home, c: &mut Companion| {

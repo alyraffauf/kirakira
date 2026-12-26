@@ -1,6 +1,7 @@
 //! Replay mixed input across the live Rust renderer, including display changes
 //! with a sheet open. Android intents and device settings stop at the boundary.
 use super::*;
+use crate::library::browser::Navigate;
 use crate::{
     input::Key,
     launcher::{
@@ -164,7 +165,7 @@ impl Gui {
                 focus.len(),
                 1,
                 "focus {focus:?}, tab {}, page {:?}, sheet {:?}",
-                h.b.tab,
+                h.b.tab().as_key(),
                 pages.page(),
                 sheets.current().map(|s| &s.title)
             );
@@ -387,8 +388,8 @@ proptest! {
         let mut h = home(dual);
         h.install(example(28, 1, 0), Default::default());
         h.set_density(Density::ALL[density]);
-        h.b.go(start);
-        let original = h.b.items.clone();
+        h.b.navigate(Navigate::Tile(start));
+        let original = h.b.items().to_vec();
         let (mut x, mut y) = h.layout().center(start);
         prop_assert!(h.begin_drag(start, x, y));
         let mut timer = None;
@@ -400,7 +401,7 @@ proptest! {
                 h.now = due;
                 timer = h.drag_turn(due);
             }
-            prop_assert_eq!(&h.b.items[h.b.cursor], &original[start]);
+            prop_assert_eq!(&h.b.items()[h.b.cursor()], &original[start]);
         }
         if cancel {
             h.cancel_drag();
@@ -412,9 +413,9 @@ proptest! {
         }
         let mut expected = original;
         let tile = expected.remove(start);
-        expected.insert(if cancel { start } else { h.b.cursor }, tile);
-        prop_assert_eq!(&h.b.items, &expected);
-        prop_assert_eq!(h.b.shelf.row(HOME), expected.as_slice());
+        expected.insert(if cancel { start } else { h.b.cursor() }, tile);
+        prop_assert_eq!(h.b.items(), &expected);
+        prop_assert_eq!(h.b.shelf().row(HOME), expected.as_slice());
         prop_assert!(!h.dragging() && !h.b.moving());
     }
 
@@ -488,10 +489,12 @@ proptest! {
         let mut h = home(dual);
         h.hw.motion = true;
         h.info.physical = dual;
-        for key in &h.b.apps[..pins] {
-            h.b.shelf.add(TRAY, key);
-        }
-        h.b.refresh_tray();
+        let keys = h.b.app_keys()[..pins].to_vec();
+        h.b.edit_shelf(|s| {
+            for key in &keys {
+                s.add(TRAY, key);
+            }
+        });
         h.tab(start);
         let mut g = Gui {
             h,

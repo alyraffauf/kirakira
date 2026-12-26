@@ -1,8 +1,10 @@
 use super::*;
+use crate::library::browser::Edit;
+use crate::library::browser::Navigate;
 use crate::{
     library::prefs::Prefs,
     library::{
-        browser::{Browser, FAVORITES, RECENT},
+        browser::{Browser, Tab},
         scan::Scan,
     },
     testing::example,
@@ -68,10 +70,10 @@ proptest! {
             .map(|e| e.key.clone())
             .collect::<Vec<_>>();
         for key in &keys {
-            b.shelf.add(crate::library::shelf::TRAY, key);
+            b.edit_shelf(|s| s.add(crate::library::shelf::TRAY, key));
         }
         b.install(data, &mut prefs, false);
-        b.open(FAVORITES);
+        b.navigate(Navigate::Open(Tab::Favorites));
         let mut stars = [false; 8];
         stars[2] = true;
         let mut recent = Vec::new();
@@ -81,39 +83,38 @@ proptest! {
             match step {
                 Op::Favorite => {
                     stars[i] = !stars[i];
-                    b.favorite(&mut prefs, &keys[i]);
+                    b.edit(&mut prefs, Edit::Favorite(&keys[i]));
                 }
                 Op::Play => {
                     let key = &keys[i % 6];
                     recent.retain(|k| k != key);
                     recent.insert(0, key.clone());
                     prefs.set(format!("play/{key}"), t as i64 + 1);
-                    b.index.get_mut(key).unwrap().refresh_stats(&prefs);
-                    b.metadata_changed(&[key]);
+                    b.edit(&mut prefs, Edit::RefreshStats(key));
                 }
                 Op::Install => b.install(fixture(), &mut prefs, false),
-                Op::FocusTray => b.focus_tray(Some(i)),
+                Op::FocusTray => b.navigate(Navigate::Tray(Some(i))),
                 Op::FocusGrid => {
-                    b.focus_tray(None);
-                    if !b.items.is_empty() {
-                        b.go(i % b.items.len());
+                    b.navigate(Navigate::Tray(None));
+                    if !b.items().is_empty() {
+                        b.navigate(Navigate::Tile(i % b.items().len()));
                     }
                 }
-                Op::Favorites => b.open(FAVORITES),
-                Op::Recent => b.open(RECENT),
+                Op::Favorites => b.navigate(Navigate::Open(Tab::Favorites)),
+                Op::Recent => b.navigate(Navigate::Open(Tab::Recent)),
             }
             let hearts = (0..8)
                 .rev()
                 .filter(|&k| stars[k])
                 .map(|k| keys[k].clone())
                 .collect::<Vec<_>>();
-            prop_assert_eq!(&b.items, if b.tab == RECENT { &recent } else { &hearts });
-            prop_assert_eq!(&b.tray, &keys);
-            prop_assert!(b.cursor < b.items.len().max(1));
+            prop_assert_eq!(b.items(), if b.tab() == &Tab::Recent { &recent } else { &hearts });
+            prop_assert_eq!(b.tray_keys(), &keys);
+            prop_assert!(b.cursor() < b.items().len().max(1));
             if matches!(step, Op::Favorite | Op::Play | Op::Install) {
                 prop_assert_eq!(b.tray_index(), quick);
                 if let Some(key) = old
-                    && b.items.contains(&key)
+                    && b.items().contains(&key)
                 {
                     prop_assert_eq!(b.selected().map(|e| &e.key), Some(&key));
                 }

@@ -1,5 +1,7 @@
 //! All touch, drawing, scroll and accessibility coordinates are in the
 //! panel's design units. Letterboxing adds usable space between rows.
+#[cfg(test)]
+use crate::library::browser::Navigate;
 use crate::{
     input::grid::{self, Grid},
     library::browser::Browser,
@@ -327,15 +329,15 @@ impl Layout {
     }
     pub fn library(panel: Panel, b: &Browser, density: Density) -> Self {
         if b.home() {
-            return Self::home(panel, density, b.has_art);
+            return Self::home(panel, density, b.has_art());
         }
         let len = b.items_count();
         let mut layout = if b.game_folder() {
-            let mut folder = Self::folder_preview(panel, density, b.has_art);
+            let mut folder = Self::folder_preview(panel, density, b.has_art());
             folder.sort = b.system();
             folder
         } else {
-            Self::collection(panel, density, b.has_art)
+            Self::collection(panel, density, b.has_art())
         };
         if len > 0 {
             if layout.folder.is_none() {
@@ -345,7 +347,7 @@ impl Layout {
             if b.moving() && layout.folder.is_some() {
                 layout.top -= layout.lift * 0.5;
             } else if !b.moving() {
-                let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
+                let row = (b.cursor() % layout.capacity()) / layout.grid.columns as usize;
                 layout.raised[..row].fill(1.);
             }
         }
@@ -700,13 +702,13 @@ mod tests {
             );
             let mut b = Browser::new(&mut Prefs::default());
             for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
-                b.tab = tab.to_owned();
+                b.navigate(Navigate::Open(crate::library::browser::Tab::parse(tab)));
                 for density in Density::ALL {
-                    b.items = vec![String::new()];
+                    b.layout_fixture(1, false);
                     let single = Layout::library(panel, &b, density).tile(0);
                     assert!(single.x() < panel.w * 0.5);
                     for count in [2, 7, 100] {
-                        b.items = vec![String::new(); count];
+                        b.layout_fixture(count, false);
                         let layout = Layout::library(panel, &b, density);
                         for first in (0..count).step_by(layout.capacity()) {
                             assert_eq!(layout.tile(first), single, "{tab} {density:?} {count}");
@@ -749,8 +751,8 @@ mod tests {
                             );
                         }
                         for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
-                            b.tab = tab.to_owned();
-                            b.has_art = art;
+                            b.navigate(Navigate::Open(crate::library::browser::Tab::parse(tab)));
+                            b.layout_fixture(b.items_count(), art);
                             let layout = Layout::library(panel, &b, d);
                             if b.home() {
                                 let focus = layout

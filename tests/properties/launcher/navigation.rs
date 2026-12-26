@@ -1,7 +1,8 @@
 use super::*;
+use crate::library::browser::Navigate;
 use crate::{
     input::grid::Grid,
-    library::browser::Browser,
+    library::browser::{Browser, Tab},
     library::{prefs::Prefs, shelf::HOME},
     testing::{example, screen},
     ui::{Density, Layout, Panel},
@@ -71,16 +72,17 @@ fn replay(count: usize, history: Vec<Op>) {
     let mut b = Browser::new(&mut p);
     let data = example(1, count, 0);
     let mut committed = data.games.iter().map(|e| e.key.clone()).collect::<Vec<_>>();
-    for key in &committed {
-        b.shelf.add(HOME, key);
-    }
+    b.edit_shelf(|s| {
+        for key in &committed {
+            s.add(HOME, key);
+        }
+    });
     // This fixture has only loose game shortcuts. Keep the automatic folder hidden.
-    if b.shelf.show_new() {
-        b.shelf.toggle_auto_add();
+    if b.shelf().show_new() {
+        b.edit_shelf(|s| s.toggle_auto_add());
     }
     b.install(data, &mut p, false);
-    assert!(b.shelf.remove(HOME, crate::library::shelf::SETTINGS));
-    b.rebuild();
+    assert!(b.edit_shelf(|s| s.remove(HOME, crate::library::shelf::SETTINGS)));
     let mut cursor = 0usize;
     let mut origin = None;
     let mut shape = 0;
@@ -99,9 +101,9 @@ fn replay(count: usize, history: Vec<Op>) {
             _ => (2560, 1440),
         };
         let panel = Panel::new(screen(width, height), false);
-        b.grid = Layout::library(panel, &b, density).grid;
-        let cols = b.grid.columns as usize;
-        let capacity = cols * b.grid.rows as usize;
+        b.navigate(Navigate::Resize(Layout::library(panel, &b, density).grid));
+        let cols = b.grid().columns as usize;
+        let capacity = cols * b.grid().rows as usize;
         let dir = if matches!(op, Op::Left | Op::Up | Op::Previous) {
             -1
         } else {
@@ -114,7 +116,7 @@ fn replay(count: usize, history: Vec<Op>) {
                 } else {
                     dir * cols as i32
                 };
-                let grid = b.grid;
+                let grid = b.grid();
                 let predicted = b.predict(delta, |_| grid).unwrap().key.clone();
                 cursor = if matches!(op, Op::Left | Op::Right) {
                     horizontal(cursor, count, cols, capacity, dir)
@@ -131,10 +133,10 @@ fn replay(count: usize, history: Vec<Op>) {
                     * capacity
                     + cursor % capacity)
                     .min(count - 1);
-                b.page(dir);
+                b.navigate(Navigate::Page(dir));
             }
             Op::Begin if origin.is_none() => {
-                b.begin_move();
+                b.navigate(Navigate::Reorder);
                 origin = Some(cursor);
                 key = Some(committed[cursor].clone());
             }
@@ -146,15 +148,15 @@ fn replay(count: usize, history: Vec<Op>) {
                 } else {
                     cursor = from;
                 }
-                b.finish_move(op == Op::Commit);
+                b.navigate(Navigate::Finish(op == Op::Commit));
                 key = None;
             }
             Op::Reload if origin.is_none() => {
-                p.save_shelf(&b.shelf);
+                p.save_shelf(b.shelf());
                 b = Browser::new(&mut p);
                 b.install(example(1, count, 0), &mut p, false);
-                b.focus(&committed[cursor]);
-                b.grid = Layout::library(panel, &b, density).grid;
+                b.navigate(Navigate::Key(&committed[cursor]));
+                b.navigate(Navigate::Resize(Layout::library(panel, &b, density).grid));
             }
             _ => {}
         }
@@ -163,9 +165,9 @@ fn replay(count: usize, history: Vec<Op>) {
             visible.remove(from);
             visible.insert(cursor, key.clone().unwrap());
         }
-        assert_eq!(b.items, visible);
+        assert_eq!(b.items(), visible);
         assert_eq!(b.moving(), origin.is_some());
-        assert_eq!(b.cursor, cursor);
+        assert_eq!(b.cursor(), cursor);
         assert_eq!(b.start(), cursor / capacity * capacity);
         assert_eq!(b.pages(), count.div_ceil(capacity));
         assert_eq!(
@@ -173,7 +175,7 @@ fn replay(count: usize, history: Vec<Op>) {
             cursor / cols == (count.min(b.start() + capacity) - 1) / cols
         );
         assert_eq!(
-            b.shelf
+            b.shelf()
                 .row(HOME)
                 .iter()
                 .filter(|s| **s != "sys0")
@@ -190,22 +192,22 @@ proptest! {
         let mut prefs = Prefs::default();
         let mut b = Browser::new(&mut prefs);
         b.install(example(3, 3, 1), &mut prefs, false);
-        b.open(crate::library::browser::ALL);
-        b.grid = Grid {
+        b.navigate(Navigate::Open(Tab::All));
+        b.navigate(Navigate::Resize(Grid {
             columns: 3,
             rows: 2,
-        };
+        }));
         for i in actions {
             if i.abs() > 3 {
-                b.page(i);
+                b.navigate(Navigate::Page(i));
             } else {
-                let grid = b.grid;
+                let grid = b.grid();
                 b.step(i, |_| grid);
             }
             prop_assert!(
                 b.selected().is_some()
-                    && b.cursor >= b.start()
-                    && b.cursor < b.start() + b.capacity()
+                    && b.cursor() >= b.start()
+                    && b.cursor() < b.start() + b.capacity()
             );
         }
     }
@@ -245,15 +247,14 @@ proptest! {
         let mut b = Browser::new(&mut prefs);
         b.install(scan, &mut prefs, false);
         let pin = folders[0][0].clone();
-        b.shelf.add(HOME, &pin);
-        b.shelf.reorder(HOME, &["sys0".into(), pin, "sys2".into(), "sys1".into(), "sys3".into()]);
+        b.edit_shelf(|s| s.add(HOME, &pin));
+        b.edit_shelf(|s| s.reorder(HOME, &["sys0".into(), pin, "sys2".into(), "sys1".into(), "sys3".into()]));
         for id in 1..=3 {
-            b.shelf.show(&format!("sys{id}"), hidden & (1 << (id - 1)) == 0);
+            b.edit_shelf(|s| s.show(&format!("sys{id}"), hidden & (1 << (id - 1)) == 0));
         }
-        b.rebuild();
-        b.open("sys0");
-        b.grid = Grid { columns: 3, rows: 3 };
-        b.go(row * 3 + if forward { 2 } else { 0 });
+        b.navigate(Navigate::Open(Tab::Folder("sys0".into())));
+        b.navigate(Navigate::Resize(Grid { columns: 3, rows: 3 }));
+        b.navigate(Navigate::Tile(row * 3 + if forward { 2 } else { 0 }));
 
         let order = if forward { [2, 1, 3] } else { [3, 1, 2] };
         let target = order.into_iter().find(|&id| {

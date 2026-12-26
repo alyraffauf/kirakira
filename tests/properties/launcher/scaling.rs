@@ -1,6 +1,7 @@
 use super::*;
+use crate::library::browser::Navigate;
 use crate::{
-    library::browser::{ALL, Browser},
+    library::browser::{Browser, Tab},
     library::prefs::Prefs,
     ui::{Controls, Density, Layout, Metrics, Panel},
 };
@@ -119,10 +120,9 @@ fn verify(m: Metrics, Profile { single, home, art }: Profile, count: usize) {
     }
     let mut b = Browser::new(&mut Prefs::default());
     if !home {
-        b.open(ALL);
+        b.navigate(Navigate::Open(Tab::All));
     }
-    b.items.resize(count, String::new());
-    b.has_art = art;
+    b.layout_fixture(count, art);
     let mut previous = 0;
     for density in Density::ALL {
         let layout = Layout::library(p, &b, density);

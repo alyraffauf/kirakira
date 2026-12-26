@@ -5,6 +5,7 @@ use super::{
     interaction::{Hit, status},
     layout::Layout,
 };
+use crate::library::browser::Navigate;
 use crate::{
     input::Key,
     library::{browser, search, shelf},
@@ -18,13 +19,13 @@ impl Home {
         if self.b.items_count() == 0 {
             self.panel().w * 0.5
         } else {
-            self.layout().center(self.b.cursor).0
+            self.layout().center(self.b.cursor()).0
         }
     }
     fn focus_dock(&mut self, hit: Hit) {
         self.clear_focus();
         match hit {
-            Hit::Tray(i) => self.b.focus_tray(Some(i)),
+            Hit::Tray(i) => self.b.navigate(Navigate::Tray(Some(i))),
             Hit::Dock(button) => self.focus.dock = Some(button),
             _ => unreachable!("not a dock item"),
         }
@@ -124,7 +125,7 @@ impl Home {
             }
         } else if !self.b.moving()
             && k == Key::Up
-            && self.b.cursor - self.b.start() < self.b.grid.columns as usize
+            && self.b.cursor() - self.b.start() < self.b.grid().columns as usize
         {
             self.focus.tool = Some(self.controls().nearest(self.selected_x()));
         } else if !self.b.moving() && k == Key::Down && self.b.bottom_row() {
@@ -137,10 +138,10 @@ impl Home {
             }
         } else {
             let page = self.b.page_index();
-            let cursor = self.b.cursor;
-            let tab = self.b.tab.clone();
+            let cursor = self.b.cursor();
+            let tab = self.b.tab().clone();
             self.focus.stride = if k.vertical() {
-                self.b.grid.columns * delta
+                self.b.grid().columns * delta
             } else {
                 delta
             };
@@ -148,11 +149,11 @@ impl Home {
             self.b.step(self.focus.stride, |art| {
                 Layout::folder_preview(panel, self.density, art).grid
             });
-            if self.b.tab != tab {
+            if self.b.tab() != &tab {
                 self.refresh_layout();
                 self.focus.entered_at = self.now;
                 cue = Cue::Page;
-            } else if cursor == self.b.cursor {
+            } else if cursor == self.b.cursor() {
                 cue = Cue::Bump;
             } else if page != self.b.page_index() {
                 self.turn(page, delta);
@@ -187,7 +188,7 @@ impl Home {
         let unfocused = !self.grid_focus();
         self.clear_focus();
         if self.b.pages() > 1 {
-            self.b.page(delta);
+            self.b.navigate(Navigate::Page(delta));
             self.turn(from, delta);
             self.sound(Cue::Page, delta);
         } else {
@@ -211,7 +212,7 @@ impl Home {
         self.focus.settled_at = self.now;
         if step != 0 {
             self.clear_focus();
-            self.b.page(step);
+            self.b.navigate(Navigate::Page(step));
             self.sound(Cue::Page, step);
         }
     }
@@ -232,7 +233,7 @@ impl Home {
             jumps.step(current, delta)
         };
         if let Some(j) = target {
-            self.b.go(j.index);
+            self.b.navigate(Navigate::Tile(j.index));
             self.focus.cancel_turn();
             self.focus.selected_at = self.now;
             self.focus.jump = Some((j.bucket, self.now + 820));
@@ -247,12 +248,12 @@ impl Home {
         } else if self.b.moving() {
             self.drop_item(false);
             return None;
-        } else if !self.b.loaded {
+        } else if !self.b.loaded() {
             return None;
         } else if !self.b.home() {
-            let previous = self.b.tab.clone();
+            let previous = self.b.tab().as_key().to_owned();
             self.tab(shelf::HOME);
-            self.b.focus(&previous);
+            self.b.navigate(Navigate::Key(&previous));
         } else {
             return Some(Route::Finish);
         }
@@ -273,7 +274,7 @@ impl Home {
         } else {
             browser::ALL
         });
-        self.b.focus(key);
+        self.b.navigate(Navigate::Key(key));
     }
     pub fn open_folder(&mut self, key: &str) {
         self.sound(Cue::Folder, 0);

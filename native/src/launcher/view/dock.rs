@@ -1,6 +1,8 @@
 //! The Apps button and pinned tiles are interactive. Controller cues have no hit area.
 use super::{controls::Dock, *};
 use crate::launcher::{home::Home, interaction::DockButton};
+#[cfg(test)]
+use crate::library::browser::Navigate;
 
 pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     let b = &h.b;
@@ -59,7 +61,7 @@ pub(super) fn draw_tray_pin(
     target: Rect,
     pin: TrayPin,
 ) {
-    let Some(item) = h.b.key_at(i, true).and_then(|key| h.b.entry(key)) else {
+    let Some(item) = h.b.tray_keys().get(i).and_then(|key| h.b.entry(key)) else {
         return;
     };
     let hit = Hit::Tray(i);
@@ -114,7 +116,7 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
                     ),
                     DockButton::Add => {
                         let Some(item) = (if b.game_folder() {
-                            b.entry(&b.tab)
+                            b.entry(b.tab().as_key())
                         } else {
                             b.selected()
                         }) else {
@@ -306,7 +308,7 @@ mod tests {
                 h.attach([screen(w, height); 2], dual);
                 let app = h.b.app_keys()[0].clone();
                 h.b.set_pin(&mut h.prefs, shelf::HOME, &app, true);
-                h.b.focus(&app);
+                h.b.navigate(Navigate::Key(&app));
                 let expected = cue_positions(&mut h);
                 let [Some(x), Some(y)] = expected else {
                     panic!("missing cues")

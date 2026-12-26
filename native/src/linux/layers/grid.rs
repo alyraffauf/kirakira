@@ -5,7 +5,7 @@ use std::ops::Range;
 struct PageKey {
     size: (u32, u32),
     theme: &'static str,
-    tab: String,
+    tab: crate::library::browser::Tab,
     version: u64,
     page: usize,
     density: Density,
@@ -143,7 +143,7 @@ impl StationaryGridCache {
         let panel = h.panels[0];
         let palette = h.palette();
         let motion = h.hw.motion;
-        let active_idx = h.b.cursor;
+        let active_idx = h.b.cursor();
         let cols = layout.grid.columns as usize;
         let dock_cues = h.b.highlighted().map_or((false, false), |item| {
             let show = !item.is_setup();
@@ -157,8 +157,8 @@ impl StationaryGridCache {
         let page_key = PageKey {
             size: (w, h_px),
             theme: palette.id,
-            tab: h.b.tab.clone(),
-            version: h.b.version,
+            tab: h.b.tab().clone(),
+            version: h.b.version(),
             page: h.b.page_index(),
             density: h.density,
             active_row: (active_idx - start) / cols,
@@ -203,7 +203,7 @@ impl StationaryGridCache {
     fn compute_clear_box(&self, ctx: &FrameCtx<'_>, layout: Layout, full: ClipRect) -> ClipRect {
         let h = &*ctx.h;
         let panel = h.panels[0];
-        let (_, active_slot) = home::grid_tile_slot(h, layout, h.b.cursor, true, 1.0);
+        let (_, active_slot) = home::grid_tile_slot(h, layout, h.b.cursor(), true, 1.0);
         let mut clear_box = rect_to_clip(active_slot.enlarge(1.4), panel.scale, 16);
         if let Some(old) = self.overlay_box {
             clear_box = clear_box.union(old);
@@ -260,7 +260,7 @@ impl StationaryGridCache {
         let panel = h.panels[0];
         let palette = h.palette();
         let motion = h.hw.motion;
-        let active_idx = h.b.cursor;
+        let active_idx = h.b.cursor();
 
         let new_active_rects;
         // Folder chrome includes the dimmed Home grid and the sheet behind the cases.
