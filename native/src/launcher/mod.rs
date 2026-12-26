@@ -1,6 +1,7 @@
 //! The launcher owns its interaction model, layout and platform-independent drawing.
 pub mod companion;
 pub mod controls;
+pub mod dispatch;
 mod drag;
 pub mod home;
 pub mod interaction;

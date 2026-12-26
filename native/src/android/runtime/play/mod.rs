@@ -7,6 +7,7 @@ mod manager;
 use crate::launcher::transition::Transition;
 use crate::{
     launcher::{
+        dispatch::{SessionAction, SessionOp},
         home::{Cue, Home},
         pages::{Access, Page},
         panels::{self, Body},
@@ -25,28 +26,6 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
-pub(super) enum CompanionCommand {
-    Suspend,
-    QuitCompanion,
-    CompanionFavorite,
-    PlayerInfo,
-}
-pub(super) enum SessionAction {
-    Resume,
-    Info,
-    Remove,
-    Options,
-    Close,
-}
-pub(super) enum SessionCommand {
-    LaunchAgain,
-    Activity(String),
-    Management,
-    CloseGame,
-    SessionMenu,
-    CloseAll { confirm: bool, enhanced: bool },
-    At(usize, SessionAction),
-}
 // Pause cancels a launch ticket, but a stop already sent to Android
 // can still be running. A later launch must wait for that stop.
 static LAUNCHES: jobs::Serial = jobs::Serial::new();
@@ -476,7 +455,7 @@ impl Runtime {
         self.games.sync(&mut self.h);
         self.refresh_stats(&key);
         if quit.as_ref() == Some(&key) {
-            self.session_action(env, SessionCommand::CloseGame, &key)?;
+            self.session_action(env, SessionAction::Current(key, SessionOp::Close))?;
         }
         Ok(())
     }
@@ -516,31 +495,10 @@ impl Runtime {
         }
         Ok(())
     }
-    pub(super) fn session_action(
-        &mut self,
-        env: &mut Env,
-        command: SessionCommand,
-        key: &str,
-    ) -> Result<()> {
-        use SessionCommand::*;
+    pub(super) fn session_action(&mut self, env: &mut Env, command: SessionAction) -> Result<()> {
+        use SessionAction::*;
         let enhanced = self.h.info.access == Access::Ready;
         match command {
-            LaunchAgain => {
-                self.sheets.clear();
-                self.fresh(env, key)?;
-            }
-            Activity(key) => {
-                if let Some(e) = self.h.b.entry(&key) {
-                    let sheet = if e.rom().is_some() {
-                        panels::items::details(&self.h, e)
-                    } else {
-                        panels::items::organize(&self.h, e)
-                    };
-                    self.sheets.push(&mut self.h, sheet);
-                } else {
-                    self.message(env, "This title is no longer in your library.")?;
-                }
-            }
             Management => {
                 self.sheets.clear();
                 self.pages.enter(&mut self.h, Page::Access);
@@ -569,32 +527,27 @@ impl Runtime {
                     return self.close_sessions(env, snapshot, 0);
                 }
             }
-            CloseGame | SessionMenu => {
+            Current(key, op) => {
                 self.games.snapshot = self.games.playing.snapshot();
                 if let Some(i) = self.games.snapshot.iter().position(|s| s.key == key) {
-                    let action = if matches!(command, CloseGame) {
-                        SessionAction::Close
-                    } else {
-                        SessionAction::Options
-                    };
-                    return self.session_action(env, At(i, action), key);
+                    return self.session_action(env, At(i, op));
                 }
                 self.sheets.complete();
                 self.message(env, "Session is no longer available.")?;
             }
-            At(i, action) => {
+            At(i, op) => {
                 let Some(s) = self.games.snapshot.get(i).cloned() else {
                     return Ok(());
                 };
                 if !self.games.playing.generation_matches(&s) {
                     self.sessions_changed(env, i)?;
                 } else {
-                    match action {
-                        SessionAction::Resume => self.resume_session(env, s)?,
-                        SessionAction::Close if enhanced => {
+                    match op {
+                        SessionOp::Resume => self.resume_session(env, s)?,
+                        SessionOp::Close if enhanced => {
                             return self.close_sessions(env, vec![s], i);
                         }
-                        SessionAction::Options | SessionAction::Close => {
+                        SessionOp::Options | SessionOp::Close => {
                             let sheet = panels::sessions::options(
                                 &s,
                                 i,
@@ -606,7 +559,7 @@ impl Runtime {
                             );
                             self.sheets.push(&mut self.h, sheet);
                         }
-                        SessionAction::Info => {
+                        SessionOp::Info => {
                             let settings = Intent::uri(
                                 "android.settings.APPLICATION_DETAILS_SETTINGS",
                                 format!("package:{}", s.pkg),
@@ -615,7 +568,7 @@ impl Runtime {
                                 self.message(env, "App settings are unavailable.")?;
                             }
                         }
-                        SessionAction::Remove => {
+                        SessionOp::Remove => {
                             self.games.playing.dismiss(&s, elapsed(env)?);
                             self.sessions_changed(env, i)?;
                         }

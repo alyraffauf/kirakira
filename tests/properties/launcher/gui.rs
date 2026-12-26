@@ -2,11 +2,12 @@
 //! with a sheet open. Android intents and device settings stop at the boundary.
 use super::*;
 use crate::{
-    input::Key,
+    input::{Key, Pad},
     launcher::{
+        dispatch::{HostEffect, Input, dispatch},
         home::{Home, Route},
-        pages::{Link, Output, Page, Pages},
-        panels::{Body, Command, ResultAction, Sheets, items, quick, search},
+        pages::{Page, Pages},
+        panels::{Body, Sheets, quick},
     },
     library::{
         browser::{ALL, APPS, FAVORITES},
@@ -52,16 +53,12 @@ fn event() -> impl Strategy<Value = Event> {
     ]
 }
 
-enum Input {
-    Button(Key),
-    Touch(Hit, Gesture),
-}
-
 struct Gui {
     h: Home,
     metrics: [Metrics; 2],
     sheets: Sheets,
     pages: Pages,
+    pad: Pad,
     frames: [Tree; 2],
     next: i32,
 }
@@ -171,40 +168,6 @@ impl Gui {
         }
     }
 
-    fn action(&mut self, action: ResultAction) -> Option<Route> {
-        let ResultAction::Command(command, key) = action else {
-            return None;
-        };
-        match command {
-            Command::Route(r) => {
-                if !matches!(r, Route::Details | Route::AppInfo(_)) {
-                    self.sheets.clear();
-                    self.pages.close();
-                }
-                return Some(r);
-            }
-            Command::Quick(quick::Action::Tile(quick::TileAction::Swap)) => {
-                self.sheets.pop();
-                return Some(Route::Swap);
-            }
-            Command::Quick(quick::Action::Tile(quick::TileAction::Switch)) => {
-                self.sheets.pop();
-                self.h.prefs.set("singleScreen", self.h.dual);
-                self.h.attach(self.metrics, self.h.info.physical);
-            }
-            Command::Search(a) => {
-                search::apply(&mut self.sheets, &mut self.h, a);
-                if !self.sheets.open() {
-                    self.pages.close();
-                }
-            }
-            _ if !key.is_empty() => {
-                items::edit(&mut self.sheets, &mut self.h, command, &key);
-            }
-            _ => (),
-        }
-        None
-    }
     fn step(&mut self, event: Event) {
         if let Some(event) = self.apply_system_event(event)
             && let Some(input) = self.to_input(event)
@@ -268,31 +231,23 @@ impl Gui {
                     h.swipe(f32::from(x) * 25., cancel);
                 }
             }
-            Event::Jump(down) if !self.sheets.open() => {
-                let delta = if down { 1 } else { -1 };
-                if self.pages.open() {
-                    self.pages.scroll(h, delta);
-                } else {
-                    h.jump(None, delta);
-                }
-            }
             other => return Some(other),
         }
         None
     }
 
     fn to_input(&self, event: Event) -> Option<Input> {
-        use Input::*;
+        let touch = |hit, gesture| Input::Touch(hit, gesture, false);
         let h = &self.h;
         Some(match event {
-            Event::Scroll(down) => Touch(Hit::List, Gesture::Page(if down { 1 } else { -1 })),
-            Event::Jump(down) => Button(if down { Key::Down } else { Key::Up }),
+            Event::Scroll(down) => touch(Hit::List, Gesture::Page(if down { 1 } else { -1 })),
+            Event::Jump(down) => Input::Scroll(if down { 1 } else { -1 }),
             Event::Point(x, y, top) => {
                 let slot = usize::from(h.dual && top);
                 let panel = h.panels[slot];
                 let target = self.frames[slot]
                     .hit(panel.w * f32::from(x) / 256., panel.h * f32::from(y) / 256.);
-                Touch(target, Gesture::Tap)
+                touch(target, Gesture::Tap)
             }
             Event::Tap(i) | Event::Hold(i) => {
                 let choices = self
@@ -315,9 +270,9 @@ impl Gui {
                 } else {
                     Gesture::Hold
                 };
-                Touch(hit, gesture)
+                touch(hit, gesture)
             }
-            Event::Key(k) => Button(k),
+            Event::Key(k) => Input::Key(k, false),
             Event::Attach(..)
             | Event::Uninstall(_)
             | Event::Rescan(_)
@@ -327,47 +282,25 @@ impl Gui {
     }
 
     fn dispatch_input(&mut self, input: Input) {
-        use Input::*;
         let h = &mut self.h;
-        let route = if self.sheets.open() {
-            let action = match input {
-                Touch(target, g) => self.sheets.hit(h, target, g),
-                Button(k) => self.sheets.key(h, k),
-            };
-            self.action(action)
-        } else if self.pages.open() {
-            let output = match input {
-                Touch(target, g) => self.pages.hit(h, target, g),
-                Button(k) => self.pages.key(h, k),
-            };
-            match output {
-                Some(Output::Route(r)) => Some(r),
-                Some(Output::Link(Link::Prompt(p))) => {
-                    self.sheets.prompt(h, p);
-                    None
+        let effect = dispatch(h, &mut self.sheets, &mut self.pages, &mut self.pad, input);
+        match effect {
+            HostEffect::Quick(quick::Action::Tile(quick::TileAction::Switch)) => {
+                self.sheets.pop();
+                h.prefs.set("singleScreen", h.dual);
+                h.attach(self.metrics, h.info.physical);
+            }
+            HostEffect::Displays => h.attach(self.metrics, h.info.physical),
+            HostEffect::Swap | HostEffect::Quick(quick::Action::Tile(quick::TileAction::Swap)) => {
+                if matches!(effect, HostEffect::Quick(_)) {
+                    self.sheets.pop();
                 }
-                Some(Output::Link(Link::Displays)) => {
-                    h.attach(self.metrics, h.info.physical);
-                    None
+                if h.dual {
+                    h.clear_focus();
+                    h.prefs.set("swap", !h.swapped());
+                    h.refresh_layout();
                 }
-                _ => None,
             }
-        } else {
-            match input {
-                Touch(target, g) => h.activate(target, g, false),
-                Button(k) => h.key(k, false),
-            }
-        };
-        let h = &mut self.h;
-        match route.and_then(|r| self.sheets.route(h, r)) {
-            Some(Route::Swap) if h.dual => {
-                h.clear_focus();
-                h.prefs.set("swap", !h.swapped());
-                h.refresh_layout();
-            }
-            Some(Route::Preference(s)) => self.pages.enter(h, s.into()),
-            Some(Route::SystemFolders) => self.pages.enter(h, Page::Folders),
-            Some(Route::Menu) => self.pages.enter(h, Page::Menu),
             _ => (),
         }
     }
@@ -498,6 +431,7 @@ proptest! {
             metrics: [screen(1920, 1080), screen(1280, 960)],
             sheets: Sheets::default(),
             pages: Pages::default(),
+            pad: Pad::default(),
             frames: Default::default(),
             next: 0,
         };

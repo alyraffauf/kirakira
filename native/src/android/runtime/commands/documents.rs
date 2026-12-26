@@ -7,6 +7,7 @@ use crate::android::{
 };
 use crate::{
     audio::track,
+    launcher::dispatch::DocumentAction,
     launcher::panels::{ClearTarget, Command, Document, Sheet, documents},
     library::prefs::{self, Prefs},
     library::storage,
@@ -557,13 +558,8 @@ impl Runtime {
         })?;
         self.changed(env)
     }
-    pub(super) fn document_action(
-        &mut self,
-        env: &mut Env,
-        c: super::DocumentCommand,
-        key: &str,
-    ) -> Result<()> {
-        use super::DocumentCommand::*;
+    pub(super) fn document_action(&mut self, env: &mut Env, c: DocumentAction) -> Result<()> {
+        use DocumentAction::*;
         self.sheets.complete();
         match c {
             GrantAccess => {
@@ -582,9 +578,9 @@ impl Runtime {
                 }
             }
             Pick(doc) => return self.document(env, doc),
-            ResetArt => self.clear_media(
+            ResetArt(key) => self.clear_media(
                 env,
-                Edit::Remove(Custom::Cover(key.into()), Some(Custom::Hero(key.into()))),
+                Edit::Remove(Custom::Cover(key.clone()), Some(Custom::Hero(key))),
             )?,
             ResetWallpapers => self.clear_media(
                 env,

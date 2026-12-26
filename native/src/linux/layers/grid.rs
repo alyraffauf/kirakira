@@ -4,21 +4,7 @@ use std::ops::Range;
 #[derive(Clone, PartialEq, Eq)]
 struct PageKey {
     size: (u32, u32),
-    theme: &'static str,
-    tab: String,
-    version: u64,
-    page: usize,
-    density: Density,
-    /// Selected row affects row lifts (immediately when `motion` is false).
-    active_row: usize,
-    hw: Hardware,
-    /// Excludes `Hit::Tile(active_idx)` so pressing A on the focused tile does
-    /// not rebuild chrome or unselected tile sprites.
-    pressed: Hit,
-    suspended: usize,
-    swap_ab: bool,
-    button_style: usize,
-    dock_cues: (bool, bool),
+    signature: home::GridPageSignature,
     images_gen: u64,
 }
 
@@ -144,30 +130,9 @@ impl StationaryGridCache {
         let palette = h.palette();
         let motion = h.hw.motion;
         let active_idx = h.b.cursor;
-        let cols = layout.grid.columns as usize;
-        let dock_cues = h.b.highlighted().map_or((false, false), |item| {
-            let show = !item.is_setup();
-            (show, show && !item.folder() && item.setting().is_none())
-        });
-        let non_active_pressed = if h.focus.pressed == Hit::Tile(active_idx) {
-            Hit::None
-        } else {
-            h.focus.pressed
-        };
         let page_key = PageKey {
             size: (w, h_px),
-            theme: palette.id,
-            tab: h.b.tab.clone(),
-            version: h.b.version,
-            page: h.b.page_index(),
-            density: h.density,
-            active_row: (active_idx - start) / cols,
-            hw: h.hw.clone(),
-            pressed: non_active_pressed,
-            suspended: h.running.suspended.len(),
-            swap_ab: h.prefs.flag("swapAB", false),
-            button_style: pages::style(h),
-            dock_cues,
+            signature: home::GridPageSignature::new(h, layout),
             images_gen: images.generation(),
         };
 
@@ -203,17 +168,11 @@ impl StationaryGridCache {
     fn compute_clear_box(&self, ctx: &FrameCtx<'_>, layout: Layout, full: ClipRect) -> ClipRect {
         let h = &*ctx.h;
         let panel = h.panels[0];
-        let (_, active_slot) = home::grid_tile_slot(h, layout, h.b.cursor, true, 1.0);
-        let mut clear_box = rect_to_clip(active_slot.enlarge(1.4), panel.scale, 16);
+        let bounds = home::active_overlay_bounds(h, layout, ctx.previous_focus);
+        let mut clear_box = rect_to_clip(bounds, panel.scale, 0);
         if let Some(old) = self.overlay_box {
             clear_box = clear_box.union(old);
         }
-        if let Some(prev) = ctx.previous_focus {
-            clear_box = clear_box
-                .union(rect_to_clip(prev.shown(), panel.scale, 16))
-                .union(rect_to_clip(prev.origin(), panel.scale, 16));
-        }
-
         clear_box.intersect(full)
     }
 
@@ -224,17 +183,12 @@ impl StationaryGridCache {
         tiles: Range<usize>,
         active_idx: usize,
         area: ClipRect,
-    ) -> f32 {
-        let cols = layout.grid.columns as usize;
-        let mut neighbor_top = f32::INFINITY;
+    ) {
         for (i, sprite) in tiles.zip(&self.tile_sprites) {
             if i == active_idx {
                 continue;
             }
             let Some(sprite) = sprite else { continue };
-            if i / cols == active_idx / cols && sprite.top.is_finite() {
-                neighbor_top = neighbor_top.min(sprite.top + Panel::CAPTION_TIP);
-            }
             if !sprite.bounds().intersect(area).empty() {
                 paint::composite_at(fg, &sprite.pixmap, sprite.x, sprite.y, area);
             }
@@ -244,7 +198,6 @@ impl StationaryGridCache {
         {
             paint::composite_rect(fg, chrome, area);
         }
-        neighbor_top
     }
 
     fn draw_active_and_composite(
@@ -298,7 +251,12 @@ impl StationaryGridCache {
             "active tile painted outside clear_box"
         );
 
-        let neighbor_top = self.composite_neighbors(fg, layout, tiles, active_idx, clear_box);
+        self.composite_neighbors(fg, layout, tiles, active_idx, clear_box);
+        let tops = self
+            .tile_sprites
+            .iter()
+            .map(|sprite| sprite.as_ref().map_or(f32::INFINITY, |s| s.top));
+        let neighbor_top = home::neighbor_row_top(h, layout, tops);
         let caption_rect = self.captions.draw_or_blit_caption(
             ctx,
             fg,
