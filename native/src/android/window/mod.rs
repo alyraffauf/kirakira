@@ -107,19 +107,18 @@ pub fn set_compositing_layer(
     enabled: bool,
     paint: Option<&Paint>,
 ) {
-    let res = match (enabled, paint) {
+    maybe(env, |env| match (enabled, paint) {
         (true, Some(p)) => node.set_use_compositing_layer(env, true, p),
         (true, None) => node.set_use_compositing_layer(env, true, Paint::null()),
         (false, _) => node.set_use_compositing_layer(env, false, Paint::null()),
-    };
-    let _ = res;
-    clear(env);
+    });
 }
 
 fn discard_node(env: &mut Env, node: &RenderNode) {
-    let _ = node.set_use_compositing_layer(env, false, Paint::null());
-    let _ = node.discard_display_list(env);
-    clear(env);
+    maybe(env, |env| {
+        node.set_use_compositing_layer(env, false, Paint::null())
+    });
+    maybe(env, |env| node.discard_display_list(env));
 }
 
 pub struct CachedLayer<K> {
@@ -468,8 +467,7 @@ impl Display {
     pub fn close(&mut self, env: &mut Env) {
         self.discard_layers(env);
         if let Some(other) = &self.peer {
-            let _ = call!(env, &**other, "dismiss", "()V");
-            clear(env);
+            maybe(env, |env| call!(env, &**other, "dismiss", "()V").map(drop));
         }
     }
 }

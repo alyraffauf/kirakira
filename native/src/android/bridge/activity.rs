@@ -34,20 +34,41 @@ pub(super) fn entered<'a>(env: &mut Env<'a>, this: JObject<'a>) -> Result<()> {
     )?;
     send(env, &this, Event::Entered)
 }
+fn send_before_parent<'a>(
+    env: &mut Env<'a>,
+    this: &JObject<'a>,
+    event: Event<'_>,
+    call_parent: impl FnOnce(&mut Env<'a>, &JObject<'a>) -> Result<()>,
+) -> Result<()> {
+    let send_result = send(env, this, event);
+    let thrown = take_exception(env);
+    if let Err(parent_err) = call_parent(env, this) {
+        if let Err(send_err) = send_result {
+            preserving_exception(env, |env| {
+                report(env, &format!("Activity lifecycle before super: {send_err}"));
+            });
+        }
+        return Err(parent_err);
+    }
+    if let Some(exc) = thrown {
+        return env.throw(exc);
+    }
+    send_result
+}
 pub(super) fn pause<'a>(env: &mut Env<'a>, this: JObject<'a>) -> Result<()> {
-    send(env, &this, Event::Pause)?;
-    parent!(env, &this, "android/app/Activity", "onPause", "()V")?;
-    Ok(())
+    send_before_parent(env, &this, Event::Pause, |env, this| {
+        parent!(env, this, "android/app/Activity", "onPause", "()V").map(drop)
+    })
 }
 pub(super) fn stop<'a>(env: &mut Env<'a>, this: JObject<'a>) -> Result<()> {
-    send(env, &this, Event::Stop)?;
-    parent!(env, &this, "android/app/Activity", "onStop", "()V")?;
-    Ok(())
+    send_before_parent(env, &this, Event::Stop, |env, this| {
+        parent!(env, this, "android/app/Activity", "onStop", "()V").map(drop)
+    })
 }
 pub(super) fn destroy<'a>(env: &mut Env<'a>, this: JObject<'a>) -> Result<()> {
-    send(env, &this, Event::Destroy)?;
-    parent!(env, &this, "android/app/Activity", "onDestroy", "()V")?;
-    Ok(())
+    send_before_parent(env, &this, Event::Destroy, |env, this| {
+        parent!(env, this, "android/app/Activity", "onDestroy", "()V").map(drop)
+    })
 }
 pub(super) fn focus<'a>(env: &mut Env<'a>, this: JObject<'a>, active: bool) -> Result<()> {
     parent!(

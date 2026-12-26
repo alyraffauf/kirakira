@@ -213,13 +213,6 @@ impl Runtime {
         call!(
             env,
             &edit,
-            "addTextChangedListener",
-            "(Landroid/text/TextWatcher;)V",
-            obj(&edit)
-        )?;
-        call!(
-            env,
-            &edit,
             "setOnEditorActionListener",
             "(Landroid/widget/TextView$OnEditorActionListener;)V",
             obj(&edit)
@@ -251,6 +244,15 @@ impl Runtime {
             obj(&label)
         )?;
         set_text(env, &edit, &field.value)?;
+        // Register after initial text setup so setText does not synchronously
+        // re-enter Runtime::with while HOSTS is already borrowed.
+        call!(
+            env,
+            &edit,
+            "addTextChangedListener",
+            "(Landroid/text/TextWatcher;)V",
+            obj(&edit)
+        )?;
         let params = editor_layout(env, &edit, r, scale)?;
         call!(
             env,
@@ -347,7 +349,24 @@ impl Runtime {
             if let Some(field) = s.field_mut(edit.index)
                 && !field.replace_text(value, limit)
             {
-                set_text(env, editor, &field.value)?;
+                call!(
+                    env,
+                    editor,
+                    "removeTextChangedListener",
+                    "(Landroid/text/TextWatcher;)V",
+                    obj(editor)
+                )?;
+                let restored = set_text(env, editor, &field.value);
+                finish_with(env, restored, |env| {
+                    call!(
+                        env,
+                        editor,
+                        "addTextChangedListener",
+                        "(Landroid/text/TextWatcher;)V",
+                        obj(editor)
+                    )
+                    .map(drop)
+                })?;
                 return Ok(true);
             }
             if let Body::Search(search) = &mut s.body {

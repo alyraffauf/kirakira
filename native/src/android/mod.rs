@@ -73,6 +73,39 @@ fn clear(env: &Env) {
         env.exception_clear();
     }
 }
+fn take_exception<'a>(env: &mut Env<'a>) -> Option<jni::objects::JThrowable<'a>> {
+    if !env.exception_check() {
+        return None;
+    }
+    let exc = env.exception_occurred();
+    env.exception_clear();
+    exc
+}
+fn preserving_exception<'a, R>(env: &mut Env<'a>, f: impl FnOnce(&mut Env<'a>) -> R) -> R {
+    let thrown = take_exception(env);
+    let out = f(env);
+    clear(env);
+    if let Some(exc) = thrown {
+        let _ = env.throw(exc);
+    }
+    out
+}
+fn finish_with<'a, T>(
+    env: &mut Env<'a>,
+    result: Result<T>,
+    cleanup: impl FnOnce(&mut Env<'a>) -> Result<()>,
+) -> Result<T> {
+    if result.is_err() {
+        preserving_exception(env, |env| {
+            if let Err(err) = cleanup(env) {
+                report(env, &format!("Cleanup after error: {err}"));
+            }
+        });
+        return result;
+    }
+    cleanup(env)?;
+    result
+}
 fn report(env: &mut Env, reason: &str) {
     if env.exception_check() {
         env.exception_describe();

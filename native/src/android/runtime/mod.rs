@@ -77,6 +77,7 @@ impl Runtime {
         }
         HOSTS.with(|map| {
             let Ok(mut hosts) = map.try_borrow_mut() else {
+                report(env, &format!("Window {id}: skipped re-entrant callback"));
                 return Ok(default);
             };
             let Some(run) = hosts.get_mut(&id) else {
@@ -115,7 +116,9 @@ impl Runtime {
             rt.active = false;
             rt.games.cancel_launch();
             rt.online.close(env);
-            rt.stop_companion(env, false)?;
+            if let Err(e) = rt.stop_companion(env, false) {
+                report(env, &format!("Destroy {id} stop_companion: {e}"));
+            }
             rt.unbind_companion(env);
             rt.video.close(env);
             rt.sound.close(env);
@@ -127,8 +130,12 @@ impl Runtime {
             rt.pens.trim_caches();
             rt.worker.close(env);
             rt.images_worker.close(env);
-            window::unmonitor(env, &rt.activity, &rt.listener)?;
-            rt.persist(env)?;
+            if let Err(e) = window::unmonitor(env, &rt.activity, &rt.listener) {
+                report(env, &format!("Destroy {id} unmonitor: {e}"));
+            }
+            if let Err(e) = rt.persist(env) {
+                report(env, &format!("Destroy {id} persist: {e}"));
+            }
             purge_memory(true);
         }
         Ok(())
@@ -662,7 +669,7 @@ impl Runtime {
                 // frame renders so hot returns stay off the critical path.
                 let id = self.id;
                 let epoch = self.epoch;
-                let _ = self.main.delay(env, 16, move |env| {
+                if let Err(e) = self.main.delay(env, 16, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
                         if rt.visible && rt.active && rt.epoch == epoch {
                             rt.audio_state(env);
@@ -670,7 +677,9 @@ impl Runtime {
                         }
                         Ok(())
                     })
-                });
+                }) {
+                    report(env, &format!("Audio warmup schedule: {e}"));
+                }
                 self.publish_artwork();
                 self.sync_editor(env)?;
                 self.sync_video(env);
@@ -721,7 +730,7 @@ impl Runtime {
                 purge_memory(false);
                 let id = self.id;
                 let epoch = self.epoch;
-                let _ = self.main.delay(env, 5000, move |env| {
+                if let Err(e) = self.main.delay(env, 5000, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
                         if !rt.visible && rt.epoch == epoch {
                             rt.discard_layers(env);
@@ -733,7 +742,9 @@ impl Runtime {
                         }
                         Ok(())
                     })
-                });
+                }) {
+                    report(env, &format!("Background trim schedule: {e}"));
+                }
             }
             WindowFocus(active) => {
                 if active {

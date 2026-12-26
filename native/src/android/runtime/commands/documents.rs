@@ -374,8 +374,10 @@ impl Runtime {
                     }
                 })
             });
-            worker.close(env);
-            result
+            finish_with(env, result, |env| {
+                worker.close(env);
+                Ok(())
+            })
         })();
         if let Err(e) = queued {
             TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket));

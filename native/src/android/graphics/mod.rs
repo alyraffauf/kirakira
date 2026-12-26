@@ -373,6 +373,14 @@ impl ShapePens {
         Ok(())
     }
 
+    fn finish_shader(&self, env: &mut Env, drawn: Result<()>) -> Result<()> {
+        finish_with(env, drawn, |env| {
+            let cleared = self.normal.set_shader(env, Shader::null())?;
+            env.delete_local_ref(cleared);
+            Ok(())
+        })
+    }
+
     fn stroke(&mut self, env: &mut Env, canvas: &Canvas, s: Shape<'_>, ink: Ink<'_>) -> Result<()> {
         // Fast path for centered radial glows: reuse a unit RadialGradient under a canvas transform.
         if let (Shape::Circle(cx, cy, cr), Ink::Radial(x, y, r, colors)) = (s, ink)
@@ -385,14 +393,15 @@ impl ShapePens {
             let shader = self.shaders.unit_radial(env, colors)?;
             let prior = self.normal.set_shader(env, shader)?;
             env.delete_local_ref(prior);
-            canvas.save(env)?;
-            canvas.translate(env, x, y)?;
-            canvas.scale(env, r, r)?;
-            canvas.draw_circle(env, 0., 0., 1., &self.normal)?;
-            canvas.restore(env)?;
-            let cleared = self.normal.set_shader(env, Shader::null())?;
-            env.delete_local_ref(cleared);
-            return Ok(());
+            let drawn = canvas.save(env).and_then(|_| {
+                let res = (|| -> Result<()> {
+                    canvas.translate(env, x, y)?;
+                    canvas.scale(env, r, r)?;
+                    canvas.draw_circle(env, 0., 0., 1., &self.normal)
+                })();
+                finish_with(env, res, |env| canvas.restore(env))
+            });
+            return self.finish_shader(env, drawn);
         }
         if matches!(s, Shape::Path(_)) {
             self.shape(env, s)?;
@@ -419,33 +428,36 @@ impl ShapePens {
         } else {
             &self.normal
         };
-        let drawn = match s {
-            Shape::Box(b, r) => {
-                if r > 0. {
-                    canvas.draw_round_rect(env, b.l, b.t, b.r, b.b, r, r, p)
-                } else {
-                    canvas.draw_rect(env, b.l, b.t, b.r, b.b, p)
+        let drawn = (|| -> Result<()> {
+            match s {
+                Shape::Box(b, r) => {
+                    if r > 0. {
+                        canvas.draw_round_rect(env, b.l, b.t, b.r, b.b, r, r, p)
+                    } else {
+                        canvas.draw_rect(env, b.l, b.t, b.r, b.b, p)
+                    }
+                }
+                Shape::Circle(x, y, r) => canvas.draw_circle(env, x, y, r, p),
+                Shape::Line(x, y, u, v) => canvas.draw_line(env, x, y, u, v, p),
+                Shape::Path(_) => canvas.draw_path(env, &self.path, p),
+                Shape::Dots(points) => {
+                    let data = match &mut self.points {
+                        Some((old, data)) if old == points => data,
+                        slot => {
+                            let data = env.new_float_array(points.len())?;
+                            data.set_region(env, 0, points)?;
+                            &mut slot.insert((points.to_vec(), env.new_global_ref(data)?)).1
+                        }
+                    };
+                    canvas.draw_points(env, data, p)
                 }
             }
-            Shape::Circle(x, y, r) => canvas.draw_circle(env, x, y, r, p),
-            Shape::Line(x, y, u, v) => canvas.draw_line(env, x, y, u, v, p),
-            Shape::Path(_) => canvas.draw_path(env, &self.path, p),
-            Shape::Dots(points) => {
-                let data = match &mut self.points {
-                    Some((old, data)) if old == points => data,
-                    slot => {
-                        let data = env.new_float_array(points.len())?;
-                        data.set_region(env, 0, points)?;
-                        &mut slot.insert((points.to_vec(), env.new_global_ref(data)?)).1
-                    }
-                };
-                canvas.draw_points(env, data, p)
-            }
-        };
-        if has_shader && let Ok(shader) = self.normal.set_shader(env, Shader::null()) {
-            env.delete_local_ref(shader);
+        })();
+        if has_shader {
+            self.finish_shader(env, drawn)
+        } else {
+            drawn
         }
-        drawn
     }
 
     fn clipped_image(
@@ -483,10 +495,7 @@ impl ShapePens {
                 .and_then(|()| canvas.draw_path(env, &self.path, &self.normal)),
             _ => Ok(()),
         };
-        if let Ok(cleared) = self.normal.set_shader(env, Shader::null()) {
-            env.delete_local_ref(cleared);
-        }
-        drawn
+        self.finish_shader(env, drawn)
     }
 
     fn clip_shape(&mut self, env: &mut Env, canvas: &Canvas, shape: Shape<'_>) -> Result<()> {
