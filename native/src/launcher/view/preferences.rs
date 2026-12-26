@@ -172,6 +172,21 @@ mod tests {
         });
     }
     #[test]
+    fn tapping_a_segment_selects_that_value_even_when_already_active() {
+        let mut h = home(false);
+        let mut pages = Pages::default();
+        pages.enter(&mut h, Page::Appearance);
+        for mode in [2, 2, 0, 1] {
+            let tree = render(h.panel(), h.palette(), h.now, |d| pages.draw(&mut h, d, 0));
+            let label = format!("Mode, {}", pages::MODE_NAMES[mode]);
+            let rect = tree.nodes.iter().find(|n| n.label == label).unwrap().rect;
+            let hit = tree.hit(rect.x(), rect.y());
+            pages.hit(&mut h, hit, Gesture::Tap);
+            assert_eq!(pages::mode(&h), mode);
+        }
+    }
+
+    #[test]
     fn appearance_keeps_the_confirm_target_visible_on_a_shorter_screen() {
         let mut h = home(false);
         let mut pages = Pages::default();

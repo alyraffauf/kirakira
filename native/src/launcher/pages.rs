@@ -97,12 +97,55 @@ pub enum Link {
     Brightness,
     RefreshSound,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ToggleSpec {
+    key: &'static str,
+    inverted: bool,
+    effect: Option<Link>,
+}
+impl ToggleSpec {
+    const SECOND_SCREEN: Self = Self {
+        key: "singleScreen",
+        inverted: true,
+        effect: Some(Link::Displays),
+    };
+    fn new(key: &'static str) -> Self {
+        Self {
+            key,
+            inverted: false,
+            effect: None,
+        }
+    }
+    fn sound(key: &'static str) -> Self {
+        Self {
+            effect: Some(Link::RefreshSound),
+            ..Self::new(key)
+        }
+    }
+    fn item(self, h: &Home, icon: &'static str, name: &str, initial: bool) -> Item {
+        Item::new(icon, name, Action::Toggle(self))
+            .checked(h.prefs.flag(self.key, initial) ^ self.inverted)
+    }
+}
+enum ActivationStep {
+    Relative(i32),
+    Direct(usize),
+}
+impl ActivationStep {
+    fn index(&self, at: usize, count: usize) -> usize {
+        match *self {
+            Self::Relative(delta) => wrap_step(at, delta, count),
+            Self::Direct(i) => i.min(count - 1),
+        }
+    }
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Action {
     Section(Page),
     Route(Route),
     Link(Link),
-    Toggle(&'static str),
+    Toggle(ToggleSpec),
     Mode,
     Density,
     Theme(usize),
@@ -125,6 +168,16 @@ pub struct Item {
     pub theme: Option<usize>,
 }
 impl Item {
+    pub fn disclosure(&self) -> bool {
+        matches!(
+            self.action,
+            Action::Section(_)
+                | Action::OpenFolder(_)
+                | Action::Link(
+                    Link::Android | Link::HomeApp | Link::Roots | Link::Prompt(Prompt::Screenshots)
+                )
+        )
+    }
     fn new(icon: &'static str, name: impl Into<String>, action: Action) -> Self {
         Self {
             icon,
@@ -202,182 +255,14 @@ fn active(h: &Home, dark: bool) -> usize {
 pub use super::home::{Access, Info};
 fn page_items(h: &Home, page: Page) -> Vec<Item> {
     use Page::*;
-    let p = &h.prefs;
-    let switch = |icon, name: &str, key: &'static str, initial| {
-        let value = p.flag(key, initial);
-        Item::new(icon, name, Action::Toggle(key)).checked(if key == "singleScreen" {
-            !value
-        } else {
-            value
-        })
-    };
     match page {
-        Menu => {
-            let mut items = Vec::new();
-            if !h.running.suspended.is_empty() {
-                items.push(
-                    Item::new(
-                        "monitor-play-duotone",
-                        "Now playing",
-                        Action::Route(Route::Playing),
-                    )
-                    .hint(&h.running.title),
-                );
-            }
-            items.extend([
-                Item::new(
-                    "sliders-horizontal",
-                    "Quick controls",
-                    Action::Route(Route::Quick),
-                )
-                .hint("Sound & display"),
-                Item::section("folder-open-fill", Browse).hint("Games and apps"),
-                Item::link("timer-duotone", "Activity log", Link::Activity).hint("Play history"),
-                Item::link(
-                    "folder-simple-plus",
-                    "New folder",
-                    Link::Prompt(Prompt::NewFolder),
-                )
-                .hint("Organize Home"),
-            ]);
-            if let Some(folder) = h.b.entry(SETTINGS) {
-                items.push(
-                    Item::new(
-                        "gear-six-fill",
-                        &folder.title,
-                        Action::OpenFolder(folder.key.clone()),
-                    )
-                    .hint("Settings folder"),
-                );
-                if !h.b.pinned(HOME, &folder.key)
-                    && !h.b.pinned(crate::library::shelf::TRAY, &folder.key)
-                {
-                    items.push(
-                        Item::new(
-                            "house-simple",
-                            format!("Show {} on Home", folder.title),
-                            Action::ShowSettings(folder.key.clone()),
-                        )
-                        .verb("Show"),
-                    );
-                }
-            }
-            items
-        }
-        Browse => vec![
-            Item::new(
-                "game-controller-fill",
-                "All games",
-                Action::OpenFolder(browser::ALL.into()),
-            ),
-            Item::new(
-                "squares-four-fill",
-                "Apps",
-                Action::OpenFolder(browser::APPS.into()),
-            ),
-            Item::new(
-                "heart-fill",
-                "Favorites",
-                Action::OpenFolder(browser::FAVORITES.into()),
-            ),
-            Item::new(
-                "clock-counter-clockwise-bold",
-                "Recently played",
-                Action::OpenFolder(browser::RECENT.into()),
-            ),
-            Item::new(
-                "magnifying-glass-bold",
-                "Search",
-                Action::Route(Route::Search),
-            )
-            .verb("Search"),
-        ],
-        Appearance => {
-            let light = active(h, false);
-            let dark = active(h, true);
-            let mut items = vec![
-                Item::new("circle-half-duotone", "Mode", Action::Mode).verb("Change"),
-                Item::section("sun-duotone", Light)
-                    .palette(light)
-                    .detail(THEMES[light].label),
-                Item::section("moon-stars-duotone", Dark)
-                    .palette(dark)
-                    .detail(THEMES[dark].label),
-                Item::new("arrows-out-simple-bold", "Grid size", Action::Density).verb("Change"),
-                switch(
-                    "sparkle-duotone",
-                    "Seasonal effects",
-                    "appearance.seasonalEffects",
-                    true,
-                ),
-            ];
-            if h.dual {
-                items.push(switch(
-                    "monitor-play-duotone",
-                    "Video snaps",
-                    "appearance.videoSnaps",
-                    false,
-                ));
-            }
-            items.extend([
-                switch(
-                    "speaker-high-duotone",
-                    "UI sounds",
-                    "appearance.uiSounds",
-                    true,
-                ),
-                switch(
-                    "vibrate-duotone",
-                    "Haptic feedback",
-                    "appearance.haptics",
-                    true,
-                ),
-                switch(
-                    "music-notes-duotone",
-                    "Ambient music",
-                    prefs::AMBIENT_MUSIC,
-                    true,
-                ),
-                Item::link(
-                    "music-note-bold",
-                    "Music track",
-                    Link::Prompt(Prompt::Music),
-                )
-                .detail(if p.string(prefs::CUSTOM_LABEL).is_empty() {
-                    "Theme"
-                } else {
-                    p.string(prefs::CUSTOM_LABEL)
-                }),
-            ]);
-            for i in 0..=usize::from(h.dual) {
-                let title = wallpaper_title(h.dual, i == 1);
-                let icon = if i == 1 {
-                    "monitor-play-duotone"
-                } else {
-                    "grid-four-fill"
-                };
-                items.push(
-                    Item::link(icon, title, Link::Prompt(Prompt::Wallpaper(i == 1))).detail(
-                        if h.wallpapers[i].is_some() {
-                            "Custom"
-                        } else {
-                            "Default"
-                        },
-                    ),
-                );
-            }
-            if h.wallpapers.iter().any(Option::is_some) {
-                items.push(
-                    Item::link(
-                        "arrows-clockwise",
-                        "Reset wallpapers",
-                        Link::Prompt(Prompt::ResetWallpapers),
-                    )
-                    .verb("Reset"),
-                );
-            }
-            items
-        }
+        Menu => menu_items(h),
+        Browse => browse_items(),
+        Appearance => appearance_items(h),
+        Library => library_items(h),
+        System => system_items(h),
+        Access => access_items(h),
+        Scraper => scraper_items(h),
         Light | Dark => THEMES
             .iter()
             .enumerate()
@@ -397,9 +282,11 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
             })
             .collect(),
         Companion => vec![
-            switch("monitor-play-duotone", "Show companion", "companion", true)
+            ToggleSpec::new("companion")
+                .item(h, "monitor-play-duotone", "Show companion", true)
                 .hint("Show game controls on the lower screen during play"),
-            switch("moon-stars-duotone", "Dim when idle", "dimCompanion", true)
+            ToggleSpec::new("dimCompanion")
+                .item(h, "moon-stars-duotone", "Dim when idle", true)
                 .hint("Dimming leaves the game screen brightness unchanged"),
             Item::link("link-bold", "Link brightness", Link::Brightness)
                 .checked(h.linked_brightness())
@@ -409,44 +296,6 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
                     "Allow Modify system settings to link both screens"
                 }),
         ],
-        Library => {
-            let root = p.string("romRoot");
-            let extras = storage::extras(p).len();
-            let title = if root.is_empty() {
-                "Automatic"
-            } else {
-                root.rsplit('/').next().unwrap_or(root)
-            };
-            let summary = if extras == 0 {
-                title.into()
-            } else {
-                format!("{title} +{extras}")
-            };
-            vec![
-                Item::new(
-                    "arrows-clockwise",
-                    "Rescan library",
-                    Action::Route(Route::Scan),
-                )
-                .verb("Rescan")
-                .hint("Look for new games and ES-DE artwork"),
-                Item::new("clock-counter-clockwise-bold", "Sort games", Action::Sort)
-                    .detail(h.b.order_label())
-                    .verb("Change")
-                    .hint("Use left or right to change the order within systems"),
-                Item::section("house-simple", Folders),
-                Item::link("folder-open-fill", "ROM folders", Link::Roots)
-                    .detail(summary)
-                    .hint("Choose a primary ROM folder or add extra folders"),
-                Item::link(
-                    "folder-open",
-                    "Screenshots folder",
-                    Link::Prompt(Prompt::Screenshots),
-                )
-                .hint("Choose where KiraKira looks for screenshots"),
-                Item::section("download-simple-bold", Scraper),
-            ]
-        }
         Folders => {
             let mut items = vec![
                 Item::new(
@@ -463,33 +312,6 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
             }));
             items
         }
-        Scraper => vec![
-            if h.info.scraping {
-                Item::link("x-bold", "Cancel downloads", Link::Scrape).verb("Cancel")
-            } else {
-                Item::link("download-simple-bold", "Find missing artwork", Link::Scrape)
-                    .verb("Find")
-            },
-            if h.info.steam {
-                Item::link(
-                    "check-fat-duotone",
-                    "SteamGridDB  ·  Connected",
-                    Link::SteamGrid,
-                )
-            } else {
-                Item::link("link-bold", "Connect SteamGridDB", Link::SteamGrid).verb("Connect")
-            },
-            if h.info.scraper_user.is_empty() {
-                Item::link("link-bold", "Connect ScreenScraper", Link::ScreenScraper)
-                    .verb("Connect")
-            } else {
-                Item::link(
-                    "check-fat-duotone",
-                    format!("ScreenScraper  ·  {}", h.info.scraper_user),
-                    Link::ScreenScraper,
-                )
-            },
-        ],
         Achievements if h.info.account.is_empty() => {
             vec![Item::link("trophy-fill", "RetroAchievements", Link::Retro).verb("Connect")]
         }
@@ -498,87 +320,6 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
             Item::link("pencil-simple", "Change account", Link::Retro).verb("Change"),
             Item::link("minus-circle", "Disconnect", Link::Disconnect).verb("Disconnect"),
         ],
-        System => {
-            let mut items = vec![];
-            if h.dual {
-                items.push(
-                    Item::new("swap", "Swap screens", Action::Route(Route::Swap))
-                        .verb("Swap")
-                        .hint("Exchange the grid and artwork displays"),
-                );
-            }
-            if h.info.physical || h.dual {
-                items.push(
-                    switch(
-                        "monitor-play-duotone",
-                        "Use second screen",
-                        "singleScreen",
-                        false,
-                    )
-                    .hint("Show game information on the other display"),
-                );
-            }
-            items.extend([
-                switch("swap", "Swap A / B buttons", "swapAB", false)
-                    .hint("Switch the select and back buttons"),
-                Item::new("game-controller", "Button style", Action::Buttons)
-                    .detail(STYLE_NAMES[style(h)])
-                    .verb("Change"),
-                Item::section("key-bold", Access).detail(h.info.access.label()),
-                Item::link("folder-open", "Export backup", Link::Export)
-                    .verb("Export")
-                    .hint("Save the Home layout and settings to a file"),
-                Item::link("folder-open-fill", "Import backup", Link::Import)
-                    .verb("Import")
-                    .hint("Restore the Home layout and settings from a file"),
-                Item::link("arrows-clockwise", "Check for updates", Link::Update).verb("Check"),
-                Item::link("house-simple", "Choose Home app", Link::HomeApp)
-                    .hint("Set the launcher Android opens when you press Home"),
-                Item::link("sliders-horizontal", "Android settings", Link::Android)
-                    .hint("Open this device’s Android settings"),
-            ]);
-            items
-        }
-        Access => {
-            let mut items = vec![];
-            match h.info.access {
-                crate::launcher::pages::Access::Permission => items.push(
-                    Item::link("link-bold", "Grant Shizuku access", Link::Manage).verb("Grant"),
-                ),
-                crate::launcher::pages::Access::Stopped => {
-                    items.push(Item::link("arrows-clockwise", "Open Shizuku", Link::Manage))
-                }
-                crate::launcher::pages::Access::NotInstalled => {
-                    items.push(Item::link("question", "How to connect", Link::Manage))
-                }
-                crate::launcher::pages::Access::Ready => {}
-            }
-            items.extend([
-                switch(
-                    "monitor-play-duotone",
-                    "Close companion apps on quit",
-                    "nowPlaying.closeCompanionOnQuit",
-                    true,
-                ),
-                switch(
-                    "swap",
-                    "Auto-close previous game",
-                    "nowPlaying.autoClosePrevious",
-                    false,
-                ),
-            ]);
-            if !h.running.suspended.is_empty() {
-                items.push(
-                    Item::new(
-                        "game-controller",
-                        "Now playing",
-                        Action::Route(Route::Playing),
-                    )
-                    .detail(h.running.suspended.len().to_string()),
-                );
-            }
-            items
-        }
         Controls => vec![],
     }
 }
@@ -591,6 +332,316 @@ pub(super) fn wallpaper_title(dual: bool, upper: bool) -> &'static str {
     }
 }
 
+fn menu_items(h: &Home) -> Vec<Item> {
+    use Page::*;
+    let mut items = Vec::new();
+    if !h.running.suspended.is_empty() {
+        items.push(
+            Item::new(
+                "monitor-play-duotone",
+                "Now playing",
+                Action::Route(Route::Playing),
+            )
+            .hint(&h.running.title),
+        );
+    }
+    items.extend([
+        Item::new(
+            "sliders-horizontal",
+            "Quick controls",
+            Action::Route(Route::Quick),
+        )
+        .hint("Sound & display"),
+        Item::section("folder-open-fill", Browse).hint("Games and apps"),
+        Item::link("timer-duotone", "Activity log", Link::Activity).hint("Play history"),
+        Item::link(
+            "folder-simple-plus",
+            "New folder",
+            Link::Prompt(Prompt::NewFolder),
+        )
+        .hint("Organize Home"),
+    ]);
+    if let Some(folder) = h.b.entry(SETTINGS) {
+        items.push(
+            Item::new(
+                "gear-six-fill",
+                &folder.title,
+                Action::OpenFolder(folder.key.clone()),
+            )
+            .hint("Settings folder"),
+        );
+        if !h.b.pinned(HOME, &folder.key) && !h.b.pinned(crate::library::shelf::TRAY, &folder.key) {
+            items.push(
+                Item::new(
+                    "house-simple",
+                    format!("Show {} on Home", folder.title),
+                    Action::ShowSettings(folder.key.clone()),
+                )
+                .verb("Show"),
+            );
+        }
+    }
+    items
+}
+
+fn browse_items() -> Vec<Item> {
+    vec![
+        Item::new(
+            "game-controller-fill",
+            "All games",
+            Action::OpenFolder(browser::ALL.into()),
+        ),
+        Item::new(
+            "squares-four-fill",
+            "Apps",
+            Action::OpenFolder(browser::APPS.into()),
+        ),
+        Item::new(
+            "heart-fill",
+            "Favorites",
+            Action::OpenFolder(browser::FAVORITES.into()),
+        ),
+        Item::new(
+            "clock-counter-clockwise-bold",
+            "Recently played",
+            Action::OpenFolder(browser::RECENT.into()),
+        ),
+        Item::new(
+            "magnifying-glass-bold",
+            "Search",
+            Action::Route(Route::Search),
+        )
+        .verb("Search"),
+    ]
+}
+
+fn appearance_items(h: &Home) -> Vec<Item> {
+    use Page::*;
+    let p = &h.prefs;
+    let light = active(h, false);
+    let dark = active(h, true);
+    let mut items = vec![
+        Item::new("circle-half-duotone", "Mode", Action::Mode).verb("Change"),
+        Item::section("sun-duotone", Light)
+            .palette(light)
+            .detail(THEMES[light].label),
+        Item::section("moon-stars-duotone", Dark)
+            .palette(dark)
+            .detail(THEMES[dark].label),
+        Item::new("arrows-out-simple-bold", "Grid size", Action::Density).verb("Change"),
+        ToggleSpec::new("appearance.seasonalEffects").item(
+            h,
+            "sparkle-duotone",
+            "Seasonal effects",
+            true,
+        ),
+    ];
+    if h.dual {
+        items.push(ToggleSpec::new("appearance.videoSnaps").item(
+            h,
+            "monitor-play-duotone",
+            "Video snaps",
+            false,
+        ));
+    }
+    items.extend([
+        ToggleSpec::sound("appearance.uiSounds").item(h, "speaker-high-duotone", "UI sounds", true),
+        ToggleSpec::sound("appearance.haptics").item(h, "vibrate-duotone", "Haptic feedback", true),
+        ToggleSpec::sound(prefs::AMBIENT_MUSIC).item(
+            h,
+            "music-notes-duotone",
+            "Ambient music",
+            true,
+        ),
+        Item::link(
+            "music-note-bold",
+            "Music track",
+            Link::Prompt(Prompt::Music),
+        )
+        .detail(if p.string(prefs::CUSTOM_LABEL).is_empty() {
+            "Theme"
+        } else {
+            p.string(prefs::CUSTOM_LABEL)
+        }),
+    ]);
+    add_wallpapers(h, &mut items);
+    items
+}
+fn add_wallpapers(h: &Home, items: &mut Vec<Item>) {
+    for i in 0..=usize::from(h.dual) {
+        let title = wallpaper_title(h.dual, i == 1);
+        let icon = if i == 1 {
+            "monitor-play-duotone"
+        } else {
+            "grid-four-fill"
+        };
+        items.push(
+            Item::link(icon, title, Link::Prompt(Prompt::Wallpaper(i == 1))).detail(
+                if h.wallpapers[i].is_some() {
+                    "Custom"
+                } else {
+                    "Default"
+                },
+            ),
+        );
+    }
+    if h.wallpapers.iter().any(Option::is_some) {
+        items.push(
+            Item::link(
+                "arrows-clockwise",
+                "Reset wallpapers",
+                Link::Prompt(Prompt::ResetWallpapers),
+            )
+            .verb("Reset"),
+        );
+    }
+}
+
+fn library_items(h: &Home) -> Vec<Item> {
+    use Page::*;
+    let p = &h.prefs;
+    let root = p.string("romRoot");
+    let extras = storage::extras(p).len();
+    let title = if root.is_empty() {
+        "Automatic"
+    } else {
+        root.rsplit('/').next().unwrap_or(root)
+    };
+    let summary = if extras == 0 {
+        title.into()
+    } else {
+        format!("{title} +{extras}")
+    };
+    vec![
+        Item::new(
+            "arrows-clockwise",
+            "Rescan library",
+            Action::Route(Route::Scan),
+        )
+        .verb("Rescan")
+        .hint("Look for new games and ES-DE artwork"),
+        Item::new("clock-counter-clockwise-bold", "Sort games", Action::Sort)
+            .detail(h.b.order_label())
+            .verb("Change")
+            .hint("Use left or right to change the order within systems"),
+        Item::section("house-simple", Folders),
+        Item::link("folder-open-fill", "ROM folders", Link::Roots)
+            .detail(summary)
+            .hint("Choose a primary ROM folder or add extra folders"),
+        Item::link(
+            "folder-open",
+            "Screenshots folder",
+            Link::Prompt(Prompt::Screenshots),
+        )
+        .hint("Choose where KiraKira looks for screenshots"),
+        Item::section("download-simple-bold", Scraper),
+    ]
+}
+
+fn system_items(h: &Home) -> Vec<Item> {
+    use Page::*;
+    let mut items = vec![];
+    if h.dual {
+        items.push(
+            Item::new("swap", "Swap screens", Action::Route(Route::Swap))
+                .verb("Swap")
+                .hint("Exchange the grid and artwork displays"),
+        );
+    }
+    if h.info.physical || h.dual {
+        items.push(
+            ToggleSpec::SECOND_SCREEN
+                .item(h, "monitor-play-duotone", "Use second screen", false)
+                .hint("Show game information on the other display"),
+        );
+    }
+    items.extend([
+        ToggleSpec::new("swapAB")
+            .item(h, "swap", "Swap A / B buttons", false)
+            .hint("Switch the select and back buttons"),
+        Item::new("game-controller", "Button style", Action::Buttons)
+            .detail(STYLE_NAMES[style(h)])
+            .verb("Change"),
+        Item::section("key-bold", Access).detail(h.info.access.label()),
+        Item::link("folder-open", "Export backup", Link::Export)
+            .verb("Export")
+            .hint("Save the Home layout and settings to a file"),
+        Item::link("folder-open-fill", "Import backup", Link::Import)
+            .verb("Import")
+            .hint("Restore the Home layout and settings from a file"),
+        Item::link("arrows-clockwise", "Check for updates", Link::Update).verb("Check"),
+        Item::link("house-simple", "Choose Home app", Link::HomeApp)
+            .hint("Set the launcher Android opens when you press Home"),
+        Item::link("sliders-horizontal", "Android settings", Link::Android)
+            .hint("Open this device’s Android settings"),
+    ]);
+    items
+}
+
+fn access_items(h: &Home) -> Vec<Item> {
+    let mut items = vec![];
+    match h.info.access {
+        Access::Permission => {
+            items.push(Item::link("link-bold", "Grant Shizuku access", Link::Manage).verb("Grant"))
+        }
+        Access::Stopped => items.push(Item::link("arrows-clockwise", "Open Shizuku", Link::Manage)),
+        Access::NotInstalled => items.push(Item::link("question", "How to connect", Link::Manage)),
+        Access::Ready => {}
+    }
+    items.extend([
+        ToggleSpec::new("nowPlaying.closeCompanionOnQuit").item(
+            h,
+            "monitor-play-duotone",
+            "Close companion apps on quit",
+            true,
+        ),
+        ToggleSpec::new("nowPlaying.autoClosePrevious").item(
+            h,
+            "swap",
+            "Auto-close previous game",
+            false,
+        ),
+    ]);
+    if !h.running.suspended.is_empty() {
+        items.push(
+            Item::new(
+                "game-controller",
+                "Now playing",
+                Action::Route(Route::Playing),
+            )
+            .detail(h.running.suspended.len().to_string()),
+        );
+    }
+    items
+}
+
+fn scraper_items(h: &Home) -> Vec<Item> {
+    vec![
+        if h.info.scraping {
+            Item::link("x-bold", "Cancel downloads", Link::Scrape).verb("Cancel")
+        } else {
+            Item::link("download-simple-bold", "Find missing artwork", Link::Scrape).verb("Find")
+        },
+        if h.info.steam {
+            Item::link(
+                "check-fat-duotone",
+                "SteamGridDB  ·  Connected",
+                Link::SteamGrid,
+            )
+        } else {
+            Item::link("link-bold", "Connect SteamGridDB", Link::SteamGrid).verb("Connect")
+        },
+        if h.info.scraper_user.is_empty() {
+            Item::link("link-bold", "Connect ScreenScraper", Link::ScreenScraper).verb("Connect")
+        } else {
+            Item::link(
+                "check-fat-duotone",
+                format!("ScreenScraper  ·  {}", h.info.scraper_user),
+                Link::ScreenScraper,
+            )
+        },
+    ]
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Location {
     page: Page,
@@ -761,7 +812,7 @@ impl Pages {
                 h.sound(Cue::Back, 0);
             }
             Key::Swap => return Some(Output::Route(Route::Swap)),
-            Key::Confirm => return self.activate(h, self.index(), 1, None),
+            Key::Confirm => return self.activate(h, self.index(), ActivationStep::Relative(1)),
             Key::Controls => return Some(Output::Route(Route::Quick)),
             Key::Previous | Key::Next => self.scroll(h, k.delta()),
             k if k.arrow() && !self.items.is_empty() => {
@@ -775,7 +826,7 @@ impl Pages {
                     self.item()?.action,
                     Action::Mode | Action::Density | Action::Sort | Action::Buttons
                 ) {
-                    return self.activate(h, index, delta, None);
+                    return self.activate(h, index, ActivationStep::Relative(delta));
                 } else {
                     index
                 };
@@ -825,36 +876,25 @@ impl Pages {
         }
         match hit {
             Hit::Shade => self.back(h),
-            Hit::Hint(1) => return self.activate(h, self.index(), 1, None),
+            Hit::Hint(1) => return self.activate(h, self.index(), ActivationStep::Relative(1)),
             Hit::Settings(i) if g == Gesture::Preview => {
                 self.focus(h, i);
                 h.sound(Cue::Focus, 0);
             }
-            Hit::Settings(i) => return self.activate(h, i, 1, None),
-            Hit::Cycle(i, delta) => return self.activate(h, i, delta, None),
-            Hit::Choice(i, choice) => return self.activate(h, i, 1, Some(choice)),
+            Hit::Settings(i) => return self.activate(h, i, ActivationStep::Relative(1)),
+            Hit::Cycle(i, delta) => return self.activate(h, i, ActivationStep::Relative(delta)),
+            Hit::Choice(i, choice) => return self.activate(h, i, ActivationStep::Direct(choice)),
             _ => {}
         }
         None
     }
-    fn activate(
-        &mut self,
-        h: &mut Home,
-        i: usize,
-        delta: i32,
-        choice: Option<usize>,
-    ) -> Option<Output> {
+    fn activate(&mut self, h: &mut Home, i: usize, step: ActivationStep) -> Option<Output> {
         if self.page() == Some(Page::Controls) {
             self.back(h);
             return None;
         }
         let item = self.items.get(i)?.clone();
         self.focus(h, i);
-        let cycle = |at: usize, len: usize| {
-            choice
-                .unwrap_or_else(|| wrap_step(at, delta, len))
-                .min(len - 1)
-        };
         h.sound(Cue::Toggle, 0);
         let mut out = None;
         match item.action {
@@ -884,39 +924,30 @@ impl Pages {
                 h.b.show_system(&mut h.prefs, &id, !item.checked?);
                 h.refresh_layout();
             }
-            Action::Toggle(key) => {
-                let flag = if key == "singleScreen" {
-                    item.checked?
-                } else {
-                    !item.checked?
-                };
-                h.prefs.set(key, flag);
-                h.sound(Cue::Toggle, if item.checked? { -1 } else { 1 });
-                out = match key {
-                    "singleScreen" => Some(Link::Displays),
-                    "appearance.uiSounds" | "appearance.haptics" | prefs::AMBIENT_MUSIC => {
-                        Some(Link::RefreshSound)
-                    }
-                    _ => None,
-                };
+
+            Action::Toggle(spec) => {
+                let checked = item.checked?;
+                h.prefs.set(spec.key, !checked ^ spec.inverted);
+                h.sound(Cue::Toggle, if checked { -1 } else { 1 });
+                out = spec.effect;
             }
             Action::Mode => {
                 h.prefs
-                    .set("appearance", MODES[cycle(mode(h), MODES.len())]);
+                    .set("appearance", MODES[step.index(mode(h), MODES.len())]);
                 out = Some(Link::RefreshSound);
             }
             Action::Density => {
-                h.set_density(Density::ALL[cycle(h.density as usize, Density::ALL.len())])
+                h.set_density(Density::ALL[step.index(h.density as usize, Density::ALL.len())])
             }
             Action::Sort => {
                 h.b.select_order(
                     &mut h.prefs,
-                    Order::ALL[cycle(h.b.order as usize, Order::ALL.len())],
+                    Order::ALL[step.index(h.b.order as usize, Order::ALL.len())],
                 );
             }
             Action::Buttons => h
                 .prefs
-                .set("buttonStyle", STYLES[cycle(style(h), STYLES.len())]),
+                .set("buttonStyle", STYLES[step.index(style(h), STYLES.len())]),
             Action::Theme(i) => {
                 let theme = &THEMES[i];
                 h.prefs.set(
@@ -1051,7 +1082,7 @@ mod tests {
             h.dual = dual;
             pages.refresh(&h);
             let row = pages.item().unwrap();
-            assert_eq!(row.action, Action::Toggle("singleScreen"));
+            assert_eq!(row.action, Action::Toggle(ToggleSpec::SECOND_SCREEN));
             assert_eq!(row.checked, Some(dual));
         }
         assert!(!h.prefs.flag("swapAB", false));

@@ -90,18 +90,23 @@ fn draw_game_header(d: &mut Draw, h: &Home, e: &Entry, r: Rect) -> String {
         .join(", ")
 }
 
-fn thumbnails(d: &mut Draw, e: &Entry, area: Rect, top: f32, parent: usize, offset: &mut f32) {
+fn thumbnails(
+    d: &mut Draw,
+    e: &Entry,
+    area: Rect,
+    top: f32,
+    parent: usize,
+    offset: f32,
+    tiles: usize,
+) {
     let files = &e.art.screenshots;
     let count = files.len().min(SHOTS);
     let more = files.len() - count;
-    let n = count + usize::from(more > 0);
-    let width = n as f32 * 252. - 16.;
-    *offset = offset.clamp(0., (width - area.w()).max(0.));
     if top >= area.b || top + 133. <= area.t {
         return;
     }
-    for i in 0..n {
-        let x = area.l + 252. * i as f32 - *offset;
+    for i in 0..tiles {
+        let x = area.l + 252. * i as f32 - offset;
         let tile = Rect::new(x, top, x + 236., top + 133.);
         let visible = tile.intersection(area);
         if !visible.valid() {
@@ -141,6 +146,18 @@ fn actions(d: &mut Draw, h: &Home, s: &Sheet, r: Rect, e: &Entry) {
     buttons(d, h, keys, s, e.art.screenshots.len());
 }
 
+struct Layout {
+    tiles: usize,
+    strip: f32,
+    r: Rect,
+    area: Rect,
+    header: f32,
+    content: f32,
+    max_scroll: f32,
+    copy: info::GameInfo,
+    cover: (Option<Image>, f32, f32),
+}
+
 pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
     let Some(e) = h.b.entry(&s.key) else {
         return;
@@ -149,7 +166,7 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
         return;
     };
     let facts = info::facts(e);
-    let shots = !e.art.screenshots.is_empty();
+    let tiles = e.art.screenshots.len().min(SHOTS + 1);
     let panel = d.panel;
     let width = if facts.is_some() {
         panel.pick(1526., 1194.)
@@ -165,13 +182,43 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
     );
     let (image, w, h_cover) = cover(d, e);
     let header = h_cover.max(244.);
-    let content = 28. + header + copy.height + if shots { 156. } else { 0. } + 26.;
+    let content = 28. + header + copy.height + if tiles > 0 { 156. } else { 0. } + 26.;
     let height = (content + FOOTER).min(panel.h - 88.);
     let r = Rect::centered(panel.w * 0.5, panel.h * 0.5, width, height);
-    d.sheet(r);
     let area = Rect::new(r.l + INSET, r.t + 6., r.r - INSET, r.b - FOOTER - 6.);
     let max_scroll = (content - height + FOOTER).max(0.);
     s.offset = s.offset.clamp(0., max_scroll);
+    if tiles > 0 {
+        let width = tiles as f32 * 252. - 16.;
+        *strip = strip.clamp(0., (width - area.w()).max(0.));
+    }
+    let layout = Layout {
+        tiles,
+        strip: *strip,
+        r,
+        area,
+        header,
+        content,
+        max_scroll,
+        copy,
+        cover: (image, w, h_cover),
+    };
+    draw_details(d, h, s, e, layout);
+}
+
+fn draw_details(d: &mut Draw, h: &Home, s: &Sheet, e: &Entry, layout: Layout) {
+    let Layout {
+        tiles,
+        strip,
+        r,
+        area,
+        header,
+        content,
+        max_scroll,
+        copy,
+        cover: (image, w, h_cover),
+    } = layout;
+    d.sheet(r);
     let top = r.t + 28. - s.offset;
     d.save();
     d.clip(area, 0.);
@@ -191,8 +238,16 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
     }
     let parent = d.node(node);
     copy.draw(d, area, top + header);
-    if shots {
-        thumbnails(d, e, area, top + header + copy.height + 12., parent, strip);
+    if tiles > 0 {
+        thumbnails(
+            d,
+            e,
+            area,
+            top + header + copy.height + 12.,
+            parent,
+            strip,
+            tiles,
+        );
     }
     d.restore();
     if max_scroll > 0. {
