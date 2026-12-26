@@ -21,13 +21,19 @@ struct Deadline {
 }
 impl Deadline {
     fn remaining(&self) -> net::Result<Duration> {
-        self.cancel.check()?;
-        let left = self.end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            Err(Error::Timeout)
-        } else {
-            Ok(left)
-        }
+        check_budget(
+            &self.cancel,
+            self.end.saturating_duration_since(Instant::now()),
+        )
+    }
+}
+
+fn check_budget(cancel: &Cancel, left: Duration) -> net::Result<Duration> {
+    cancel.check()?;
+    if left.is_zero() {
+        Err(Error::Timeout)
+    } else {
+        Ok(left)
     }
 }
 
@@ -160,10 +166,7 @@ impl Client for Http<'_, '_> {
                 };
                 Some(fetch(env, request, &agent, &deadline))
             });
-        self.cancel.check()?;
-        if Instant::now() >= end {
-            return Err(Error::Timeout);
-        }
+        check_budget(&self.cancel, end.saturating_duration_since(Instant::now()))?;
         result.unwrap_or(Err(Error::Offline))
     }
 }
@@ -373,13 +376,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn expired_requests_cannot_start_another_hop_and_cancellation_takes_precedence() {
-        let deadline = Deadline {
-            cancel: Cancel::default(),
-            end: Instant::now(),
-        };
-        assert_eq!(pace(Provider::Releases, &deadline), Err(Error::Timeout));
-        deadline.cancel.cancel();
-        assert_eq!(pace(Provider::Releases, &deadline), Err(Error::Cancelled));
+    fn cancellation_takes_precedence_over_an_exhausted_request_budget() {
+        let cancel = Cancel::default();
+        let last = Duration::from_nanos(1);
+        assert_eq!(check_budget(&cancel, last), Ok(last));
+        assert_eq!(check_budget(&cancel, Duration::ZERO), Err(Error::Timeout));
+        cancel.cancel();
+        assert_eq!(check_budget(&cancel, Duration::ZERO), Err(Error::Cancelled));
     }
 }
