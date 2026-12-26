@@ -66,6 +66,9 @@ impl Controls {
         let at = row.iter().position(|&it| it == current).unwrap_or_default();
         row[(at as i32 + delta.signum()).rem_euclid(row.len() as i32) as usize]
     }
+    pub fn back_button(&self) -> Rect {
+        self.rects[0]
+    }
     pub fn center(&self, i: usize) -> f32 {
         self.rects[i].x()
     }

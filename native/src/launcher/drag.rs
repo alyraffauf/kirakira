@@ -1,7 +1,8 @@
 //! Touch gestures for the game grid, artwork and companion app drawer.
 use super::{
+    controls::Controls,
     home::{Cue, Home, Route},
-    interaction::TileDrag,
+    interaction::{Hit, TileDrag},
 };
 
 const EDGE_WAIT: i64 = 450;
@@ -40,36 +41,42 @@ impl Home {
         None
     }
     pub fn begin_drag(&mut self, index: usize, x: f32, y: f32) -> bool {
-        if self.b.moving()
-            || !self.b.sortable()
-            || self.b.items_count() <= 1
-            || index >= self.b.items_count()
-        {
+        let Some(item) = self.b.key_at(index, false).and_then(|k| self.b.entry(k)) else {
+            return false;
+        };
+        if self.b.moving() || !self.b.can_drag(item) {
             return false;
         }
         let (cx, cy) = self.layout().center(index);
         self.clear_focus();
         self.focus.cancel_turn();
         self.b.go(index);
-        self.b.begin_move();
+        self.b.lift();
         self.focus.drag = Some(TileDrag {
+            source: self.b.tab.clone(),
+            folder: None,
             start: (x, y),
             offset: (cx - x, cy - y),
             finger: (x, y),
             moved: false,
-            edge: None,
+            hover: None,
         });
         self.sound(Cue::Focus, 0);
         true
     }
     fn drag_target(&self, x: f32, y: f32) -> Option<usize> {
         let layout = self.layout();
+        if y < self.panel().header_height() || y >= self.panel().dock() {
+            return None;
+        }
         let len = self.b.items_count();
         let start = self.b.start();
-        (start..(start + layout.capacity()).min(len)).find(|&i| {
+        let end = start + layout.capacity();
+        let slot = (start..end).find(|&i| {
             let (cx, cy) = layout.center(i);
             (x - cx).abs().max((y - cy).abs()) <= layout.size * 0.57
-        })
+        })?;
+        (slot < len || self.b.home()).then_some(slot)
     }
     fn drag_edge(&self, x: f32) -> i32 {
         let page = self.b.page_index();
@@ -79,7 +86,21 @@ impl Home {
             _ => 0,
         }
     }
-    /// Return a new timer deadline only on entering a page edge.
+    fn drag_hover(&self, x: f32, y: f32) -> Option<Hit> {
+        if !self.b.home()
+            && Controls::library(self.layout())
+                .back_button()
+                .contains(x, y)
+        {
+            return Some(Hit::Tool(0));
+        }
+        if !self.b.sortable() || y < self.panel().header_height() {
+            return None;
+        }
+        let dir = self.drag_edge(x);
+        (dir != 0).then_some(Hit::Page(dir))
+    }
+    /// Arm once per visit to Back or a page edge, even if the finger stops moving.
     pub fn drag_to(&mut self, x: f32, y: f32) -> Option<i64> {
         if !self.b.moving() {
             self.focus.drag = None;
@@ -87,13 +108,45 @@ impl Home {
         }
         // Entering Move closes the caption gap under a stationary finger.
         if self.focus.drag.as_ref()?.stationary(x, y) {
-            self.focus.drag.as_mut()?.edge = None;
+            let drag = self.focus.drag.as_mut()?;
+            drag.hover = None;
+            drag.folder = None;
+            drag.finger = (x, y);
             return None;
         }
-        let target = self.drag_target(x, y);
-        let direction = self.drag_edge(x);
+        let hover = self.drag_hover(x, y);
+        let mut target = if self.b.sortable() && hover != Some(Hit::Tool(0)) {
+            self.drag_target(x, y)
+        } else {
+            None
+        };
+        let folder = target.filter(|&i| {
+            self.b.home()
+                && self.b.selected().is_some_and(|e| !e.folder())
+                && self
+                    .b
+                    .key_at(i, false)
+                    .is_some_and(|key| self.b.destination_folder(key))
+        });
+        if let Some(i) = folder {
+            // Only the left and right strips insert beside a folder. Keep it
+            // still when the finger approaches its center from above or below.
+            let rect = self.layout().tile(i);
+            if (x - rect.x()).abs() <= rect.w() * 0.375 {
+                target = None;
+            } else {
+                let after = usize::from(x > rect.x());
+                target = Some(
+                    (i + after - usize::from(self.b.cursor < i)).min(self.b.items_count() - 1),
+                );
+            }
+        }
+
+        // Empty Home slots append to the end of the packed grid.
+        let target = target.map(|i| i.min(self.b.items_count() - 1));
         let drag = self.focus.drag.as_mut()?;
         drag.finger = (x, y);
+        drag.folder = folder.filter(|_| target.is_none());
         let delta = target.map_or(0, |i| i as i32 - self.b.cursor as i32);
         if let Some(i) = target
             && delta != 0
@@ -102,12 +155,12 @@ impl Home {
             self.b.go(i);
         }
         let mut arm = None;
-        if direction == 0 {
-            drag.edge = None;
-        } else if drag.edge.is_none_or(|(dir, _)| dir != direction) {
-            let due = self.now.saturating_add(EDGE_WAIT);
-            drag.edge = Some((direction, due));
-            arm = Some(due);
+        if drag.hover.map(|(hit, _)| hit) != hover {
+            drag.hover = hover.map(|hit| {
+                let due = self.now.saturating_add(EDGE_WAIT);
+                arm = Some(due);
+                (hit, due)
+            });
         }
         if delta != 0 {
             self.sound(Cue::Focus, delta);
@@ -116,22 +169,43 @@ impl Home {
     }
     pub fn drag_turn(&mut self, due: i64) -> Option<i64> {
         let drag = self.focus.drag.as_ref()?;
-        let (dir, deadline) = drag.edge?;
+        let (hit, deadline) = drag.hover?;
         let (x, y) = drag.finger;
-        if deadline != due || !self.b.moving() || dir != self.drag_edge(x) {
+        if deadline != due || !self.b.moving() || self.drag_hover(x, y) != Some(hit) {
             return None;
         }
         let drag = self.focus.drag.as_mut()?;
-        drag.edge = None;
+        drag.hover = None;
         drag.moved = true;
-        self.page(dir);
+        match hit {
+            Hit::Tool(0) => {
+                self.b.preview_home();
+                self.refresh_layout();
+                self.sound(Cue::Folder, 0);
+                return None;
+            }
+            Hit::Page(dir) => self.page(dir),
+            _ => return None,
+        }
         self.drag_to(x, y)
     }
     pub fn end_drag(&mut self, x: f32, y: f32) -> Option<Route> {
         self.drag_to(x, y);
-        let drag = self.focus.drag.take()?;
+        let drag = self.focus.drag.as_ref()?;
         let still = drag.stationary(x, y);
-        self.drop_item(!still && (drag.moved || self.drag_target(x, y).is_some()));
+        if let Some(i) = drag.folder {
+            let to = self.b.key_at(i, false)?.clone();
+            let key = self.b.selected()?.key.clone();
+            self.transfer(&key, &to);
+            self.sound(Cue::Folder, 0);
+            return None;
+        }
+        let at_edge = drag.moved
+            && self.layout().page_edge(x) != 0
+            && y >= self.panel().header_height()
+            && y < self.panel().dock();
+        let save = self.b.sortable() && !still && (at_edge || self.drag_target(x, y).is_some());
+        self.drop_item(save);
         still.then_some(Route::Organize)
     }
 }
@@ -238,6 +312,109 @@ mod tests {
             assert!(!h.dragging());
         }
     }
+    fn hover_back(h: &mut Home) {
+        let back = Controls::library(h.layout()).back_button();
+        let due = h.drag_to(back.x(), back.y()).unwrap();
+        assert!(!h.b.home());
+        h.now = due;
+        h.drag_turn(due);
+        assert!(h.b.home() && h.dragging());
+    }
+
+    #[test]
+    fn only_dwelling_on_back_leaves_the_folder() {
+        let mut h = home(true);
+        h.tab("sys0");
+        let original = h.b.items.clone();
+        let (x, y) = point(&h, 0);
+        let back = Controls::library(h.layout()).back_button();
+        assert!(h.begin_drag(0, x, y));
+        let (u, v) = point(&h, 1);
+        h.drag_to(u, v);
+        assert_eq!(h.b.items, original);
+        let due = h.drag_to(back.x(), back.y()).unwrap();
+        h.drag_to(h.panel().w / 2., back.y());
+        h.now = due;
+        h.drag_turn(due);
+        assert_eq!(h.b.tab, "sys0");
+        hover_back(&mut h);
+        h.end_drag(back.x(), back.y());
+        assert_eq!(h.b.tab, "sys0");
+        assert_eq!(h.b.items, original);
+        assert!(h.begin_drag(0, x, y));
+        hover_back(&mut h);
+        let (u, v) = point(&h, h.b.cursor);
+        h.end_drag(u, v);
+        assert_eq!(h.b.selected().unwrap().key, original[0]);
+        assert_eq!(h.b.entry("sys0").unwrap().count, original.len() - 1);
+    }
+
+    #[test]
+    fn drag_between_folders_persists_and_cancel_preserves_the_original_layout() {
+        let mut h = home(true);
+        h.install(example(1, 1, 0), Default::default());
+        let folder = h.b.shelf.create("Weekend");
+        h.b.rebuild();
+        h.tab("sys0");
+        let key = h.b.selected().unwrap().key.clone();
+        h.b.set_pin(&mut h.prefs, crate::library::shelf::TRAY, &key, true);
+        let before = h.b.shelf.clone();
+        let (x, y) = point(&h, 0);
+        assert!(h.begin_drag(0, x, y));
+        hover_back(&mut h);
+        assert!(h.b.home());
+        h.cancel_drag();
+        assert_eq!(h.b.tab, "sys0");
+        assert_eq!(h.b.shelf, before);
+
+        assert!(h.begin_drag(0, x, y));
+        hover_back(&mut h);
+        let i = h.b.items.iter().position(|id| id == &folder).unwrap();
+        let (u, v) = point(&h, i);
+        h.end_drag(u, v);
+        assert_eq!(h.b.tab, folder);
+        assert_eq!(h.b.selected().unwrap().key, key);
+        assert!(!h.b.pinned(HOME, &key));
+        h.b = crate::library::browser::Browser::new(&mut h.prefs);
+        h.install(example(1, 1, 0), Default::default());
+        assert_eq!(h.b.entry("sys0").unwrap().count, 0);
+        h.tab(&folder);
+        let (x, y) = point(&h, 0);
+        assert!(h.begin_drag(0, x, y));
+        hover_back(&mut h);
+        let (u, v) = point(&h, 0);
+        h.drag_to(u, v + h.layout().size * 0.48);
+        assert_eq!(h.b.items[0], "sys0");
+        h.end_drag(u, v);
+        assert_eq!(h.b.tab, "sys0");
+        assert_eq!(h.b.selected().unwrap().key, key);
+        assert!(h.b.shelf.row(&folder).is_empty());
+        assert_eq!(h.b.shelf.row(HOME), before.row(HOME));
+        assert!(h.b.tray_keys().is_empty());
+    }
+
+    #[test]
+    fn releasing_after_a_page_turn_places_the_game_on_home() {
+        let mut h = home(false);
+        h.install(example(46, 1, 0), Default::default());
+        h.tab("sys0");
+        let key = h.b.items[0].clone();
+        let (x, y) = point(&h, 0);
+        assert!(h.begin_drag(0, x, y));
+        hover_back(&mut h);
+        let edge = h.panel().w - 1.;
+        let (_, y) = point(&h, h.b.cursor);
+        let due = h.drag_to(edge, y).unwrap();
+        h.now = due;
+        h.drag_turn(due);
+        assert_eq!(h.b.page_index(), 1);
+        assert!(h.drag_target(edge, y).is_none());
+        h.end_drag(edge, y);
+        assert!(h.b.home());
+        assert_eq!(h.b.page_index(), 1);
+        assert_eq!(h.prefs.shelf().row(HOME)[h.b.cursor], key);
+    }
+
     #[test]
     fn dwelling_at_an_edge_turns_once_and_leaving_disarms_the_timer() {
         let mut h = home(false);
@@ -263,6 +440,14 @@ mod tests {
         assert!(h.drag_turn(scheduled + 450).is_none());
         assert_eq!(h.b.items, first);
         assert_eq!(h.b.page_index(), 0);
+
+        assert!(h.begin_drag(0, x, y));
+        let due = h.drag_to(edge, y).unwrap();
+        h.now = due;
+        h.drag_turn(due);
+        h.end_drag(edge, y);
+        assert_eq!(h.b.page_index(), 1);
+        assert_eq!(h.prefs.shelf().row(HOME)[h.b.cursor], first[0]);
     }
     #[test]
     fn swiping_artwork_wraps_in_the_current_folder_and_cancel_preserves_selection() {
@@ -309,7 +494,7 @@ mod tests {
             Some(Route::Quick)
         );
         h.tab("sys0");
-        assert!(!h.begin_drag(0, 0., 0.));
+        assert!(!h.begin_drag(h.b.items_count(), 0., 0.));
         assert_eq!(h.pull_grid(300.), None);
         assert!(h.b.home());
     }

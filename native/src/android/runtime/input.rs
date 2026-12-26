@@ -218,7 +218,7 @@ impl Runtime {
 }
 
 impl Runtime {
-    fn turn_on_edge(&self, env: &mut Env, due: i64) -> Result<()> {
+    fn schedule_drag_hover(&self, env: &mut Env, due: i64) -> Result<()> {
         let (id, start) = (self.id, self.touch.start);
         let wait = (due - now(env)?).max(1);
         self.main.delay(env, wait, move |env| {
@@ -228,7 +228,7 @@ impl Runtime {
                 }
                 rt.h.now = now(env)?;
                 if let Some(next) = rt.h.drag_turn(due) {
-                    rt.turn_on_edge(env, next)?;
+                    rt.schedule_drag_hover(env, next)?;
                 }
                 rt.changed(env)
             })
@@ -397,7 +397,7 @@ impl Runtime {
             } else if action == 2
                 && let Some(due) = self.h.drag_to(x, y)
             {
-                self.turn_on_edge(env, due)?;
+                self.schedule_drag_hover(env, due)?;
             }
             self.changed(env)?;
             return Ok(true);

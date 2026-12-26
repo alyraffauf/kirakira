@@ -174,9 +174,9 @@ impl Driver<'_, '_> {
             n.label.starts_with("Example, ") && n.label.ends_with(", favorite")
         })
     }
-    fn pin_upgrade_shortcut(&mut self) -> Check<()> {
+    fn pin_upgrade_shortcut(&mut self, label: &str) -> Check<()> {
         self.key(Y)?;
-        let target = self.find("Pin to tray")?;
+        let target = self.find(label)?;
         if target.clickable {
             return self.act(&target, CLICK);
         }
@@ -185,12 +185,12 @@ impl Driver<'_, '_> {
             .nodes
             .iter()
             .find(|n| n.list() && n.bounds.contains(target.bounds))
-            .context("Missing tray option list")?;
+            .context("Missing pin option list")?;
         let index = self
             .children(list)
             .iter()
             .position(|row| row.bounds.contains(target.bounds))
-            .context("Missing tray option row")?;
+            .context("Missing pin option row")?;
         self.repeat(DOWN, index)?;
         self.key(ENTER)
     }
@@ -199,7 +199,7 @@ impl Driver<'_, '_> {
         ensure!(grid.display != 0, "Expected a fresh, unswapped layout");
         self.act(&grid, CLICK)?;
         self.find("Grid size: Compact")?;
-        self.pin_upgrade_shortcut()?;
+        self.pin_upgrade_shortcut("Pin to tray")?;
         self.wait_for("pinned GBA folder", |n| n.label.starts_with("Tray, "))?;
         self.open("Open Game Boy Advance")?;
         // Both versions support the same controller path. The old Android
@@ -211,12 +211,9 @@ impl Driver<'_, '_> {
         self.find("Add to favorites")?;
         self.key(ENTER)?;
         self.example_favorite()?;
-        self.pin_upgrade_shortcut()?;
+        self.pin_upgrade_shortcut("Pin to tray")?;
         self.wait_for("pinned Example", |n| n.label.starts_with("Tray, Example,"))?;
-        self.key(Y)?;
-        self.find("Pin to Home")?;
-        self.key(DOWN)?;
-        self.key(ENTER)?;
+        self.pin_upgrade_shortcut("Pin to Home")?;
         self.example_favorite()?;
         self.key(BACK)?;
         self.example_favorite()?;
@@ -247,7 +244,7 @@ impl Driver<'_, '_> {
         self.click("Back to Home")?;
         let game = self.example_favorite()?;
         self.act(&game, LONG_CLICK)?;
-        self.find("Unpin from Home")?;
+        self.find("Move")?;
         self.key(BACK)?;
         self.browse("Favorites")?;
         self.example_favorite()?;

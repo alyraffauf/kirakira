@@ -143,6 +143,7 @@ impl<'e, 'j> Driver<'e, 'j> {
             "settings" | "settings-defaults" => self.settings(name == "settings"),
             "library" => self.library(),
             "status" => self.status(),
+            "move" => self.move_game(),
             "swap" => self.swap(),
             "displays" => self.displays(),
             "details" => self.details(),

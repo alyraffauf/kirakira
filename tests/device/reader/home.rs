@@ -51,9 +51,7 @@ impl Driver<'_, '_> {
     }
     fn dock(&mut self) -> Check<Node> {
         self.wait_for("quick access dock", |n| {
-            n.clickable
-                && (n.label.starts_with("Tray, ")
-                    || n.label.starts_with("Pin ") && n.label.ends_with(" to tray"))
+            n.clickable && (n.label.starts_with("Tray, ") || n.label.starts_with("Move "))
         })
     }
     pub fn gestures(&mut self) -> Check<()> {
@@ -139,7 +137,7 @@ impl Driver<'_, '_> {
         self.wait_for("native settings list", Node::list)?;
         ensure!(
             !self.nodes.iter().any(|n| n.label.starts_with("Tray, ")
-                || n.label.ends_with(" to tray")
+                || n.label.starts_with("Move ")
                 || n.label == "System"),
             "Controls behind the Appearance sheet are still exposed"
         );
@@ -243,7 +241,7 @@ impl Driver<'_, '_> {
             .collect();
         ensure!(
             buttons.len() >= 3,
-            "Pin at least two shortcuts before running this check"
+            "Move at least two shortcuts before running this check"
         );
         buttons.sort_by_key(|n| n.bounds.l);
         ensure!(buttons[0].label == "Apps" && buttons[0].clickable);
@@ -273,7 +271,7 @@ impl Driver<'_, '_> {
             self.selected(&buttons[1].label)?;
         }
         self.key(Y)?;
-        self.find("Unpin from tray")?;
+        self.find("Move")?;
         self.key(BACK)?;
         self.selected(&buttons[at.max(1)].label)?;
         self.key(UP)?;
@@ -286,7 +284,7 @@ impl Driver<'_, '_> {
     pub fn full_tray(&mut self) -> Check<()> {
         use crate::library::shelf::TRAY_SIZE;
         ensure!(
-            self.dock()?.label.starts_with("Pin "),
+            self.dock()?.label.starts_with("Move "),
             "Expected an empty tray"
         );
         self.click("Apps")?;
@@ -304,7 +302,8 @@ impl Driver<'_, '_> {
             self.named(&app, "Preview")?;
             self.selected(&label)?;
             self.key(Y)?;
-            self.click("Pin to tray")?;
+            self.click("Move")?;
+            self.click("Tray")?;
             self.find(&format!("Tray, {label}"))?;
             ensure!(!self.nodes.iter().any(|n| n.label == "Apps"));
         }
@@ -326,7 +325,7 @@ impl Driver<'_, '_> {
             n.long && n.selected && n.label.contains(", app")
         })?;
         let first = self.dock()?;
-        ensure!(first.label.starts_with("Pin "), "Expected an empty dock");
+        ensure!(first.label.starts_with("Move "), "Expected an empty dock");
         // A second press past the dock crosses displays on a swapped device.
         self.bottom(app.display)?;
         let focused = self.dock()?;
@@ -334,8 +333,9 @@ impl Driver<'_, '_> {
         self.act(&app, SELECT)?;
         self.wait_for("original app", |n| n.same(&app) && n.selected)?;
         // The add button names its current target. Moving across the grid
-        // retires the old accessibility node so it cannot pin the wrong app.
+        // retires the old accessibility node so it cannot move the wrong app.
         self.click(&first.label)?;
+        self.click("Tray")?;
         let key = format!("Tray, {}", app.label);
         let shortcut = self.find(&key)?;
         ensure!(shortcut.long && shortcut.clickable);
@@ -365,9 +365,10 @@ impl Driver<'_, '_> {
         }
         self.selected(&key)?;
         self.key(Y)?;
-        self.click("Unpin from tray")?;
+        self.click("Move")?;
+        self.click("Remove shortcut")?;
         let plus = self.dock()?;
-        ensure!(plus.label.starts_with("Pin "));
+        ensure!(plus.label.starts_with("Move "));
         self.selected(&last)?;
         Ok(())
     }
@@ -456,7 +457,7 @@ impl Driver<'_, '_> {
             self.key(RIGHT)?;
         }
         let plus = self.dock()?;
-        ensure!(plus.label.starts_with("Pin "));
+        ensure!(plus.label.starts_with("Move "));
         self.selected(&plus.label)?;
         self.key(DOWN)?;
         self.on_display(grid)?;
@@ -489,7 +490,7 @@ impl Driver<'_, '_> {
         ensure!(
             current.label == "Apps"
                 || current.label.starts_with("Tray, ")
-                || current.label.ends_with(" to tray"),
+                || current.label.starts_with("Move "),
             "Expected Down to land in the dock, got {}",
             current.label
         );

@@ -72,7 +72,52 @@ fn control(d: &mut Draw, h: &Home, i: usize, r: Rect) {
 fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
     let panel = d.panel;
     if h.b.moving() {
-        d.center("Move", panel.w * 0.5, 88., 46., d.p.ink);
+        if h.dragging() && !h.b.home() {
+            let back = rects[0];
+            if h.focus
+                .drag
+                .as_ref()
+                .is_some_and(|drag| matches!(drag.hover, Some((Hit::Tool(0), _))))
+            {
+                d.circle(back.x(), back.y(), back.h() * 0.46, d.p.selection);
+                d.ring(back.x(), back.y(), back.h() * 0.46, d.p.accent, 5.);
+            }
+            d.glyph(
+                "arrow-left-bold",
+                back.x(),
+                back.y(),
+                panel.pick(66., 61.),
+                d.p.ink,
+            );
+        }
+        let label = match &h.focus.drag {
+            Some(drag) if let Some(i) = drag.folder => {
+                let title =
+                    h.b.key_at(i, false)
+                        .and_then(|key| h.b.entry(key))
+                        .map_or("", |e| e.title.as_str());
+                format!("Drop in {title}")
+            }
+            Some(_) if !h.b.home() => "Hold over Back for Home".into(),
+            Some(_) if h.b.home() && h.b.selected().is_some_and(|e| !e.folder()) => {
+                "Drop on Home or a folder".into()
+            }
+            _ => "Move".into(),
+        };
+        let left = if h.dragging() && !h.b.home() && h.layout().side() {
+            rects[0].r
+        } else {
+            0.
+        };
+        d.fit(
+            &label,
+            (left + panel.w) * 0.5,
+            88.,
+            46.,
+            panel.w - left - 80.,
+            d.p.ink,
+            Align::Center,
+        );
         return;
     }
     control(d, h, 0, rects[0]);
@@ -129,7 +174,7 @@ fn caption(d: &mut Draw, h: &Home, layout: Layout) {
                 let Some(item) = h.b.selected() else {
                     return;
                 };
-                format!("Pin {} to tray", item.title)
+                format!("Move {}", item.title)
             }
         };
         d.bubble(&label, None, middle, area, false);
@@ -288,6 +333,14 @@ fn draw_page(
         let active = h.grid_focus() && b.cursor == i;
         let live = h.running.suspended.contains(&item.key);
         let mut tile = base;
+        if h.focus
+            .drag
+            .as_ref()
+            .is_some_and(|drag| drag.folder == Some(i))
+        {
+            d.round(base.enlarge(1.12), 40., d.p.accent_soft);
+            d.edge(base.enlarge(1.12), 40., d.p.accent, 6.);
+        }
         if active && d.show_focus {
             let t = if d.motion {
                 FocusSlide::progress(d.now, h.focus.selected_at)
@@ -312,9 +365,14 @@ fn draw_page(
             tile = tile.enlarge(0.954);
         }
         if active && let Some(drag) = h.focus.drag.as_ref() {
+            if drag.folder.is_none() {
+                d.round(base.enlarge(0.92), 34., alpha(d.p.accent, 38));
+                d.edge(base.enlarge(0.92), 34., alpha(d.p.accent, 170), 4.);
+            }
             // Keep the grab point under the finger even as rows shift.
             let (x, y) = drag.center();
-            tile = Rect::square(x, y, layout.size * 1.06);
+            let scale = if drag.folder.is_some() { 0.72 } else { 1.06 };
+            tile = Rect::square(x, y, layout.size * scale);
         }
         let slot = Rect::centered(
             tile.x(),

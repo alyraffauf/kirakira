@@ -94,7 +94,7 @@ impl Empty {
             Self::Scanning => "",
             Self::Access => "KiraKira needs file access to find your games.",
             Self::Choose => "Select the folder that contains your system folders.",
-            Self::Customize => "Show a system folder or pin a shortcut from All games or Apps.",
+            Self::Customize => "Show a system folder or move a tile here from All games or Apps.",
             Self::Rescan => "No games found. Add games to your ROM folder and scan again.",
         }
     }
@@ -410,13 +410,18 @@ impl Browser {
         self.shelf.visible(id)
     }
     pub fn show_system(&mut self, prefs: &mut Prefs, id: &str, show: bool) {
+        if show {
+            self.shelf.remove(TRAY, id);
+        }
         self.shelf.show(id, show);
+        self.refresh_tray();
         self.save_shelf(prefs);
         self.refresh();
     }
     pub fn pinned(&self, row: &str, key: &str) -> bool {
         self.shelf.contains(row, key)
     }
+    #[cfg(test)]
     pub fn set_pin(&mut self, prefs: &mut Prefs, row: &str, key: &str, pinned: bool) {
         let changed = if pinned {
             self.shelf.add(row, key)
@@ -572,6 +577,12 @@ impl Browser {
         self.shelf
             .row(HOME)
             .iter()
+            .chain(
+                self.shelf
+                    .row(TRAY)
+                    .iter()
+                    .filter(|key| !self.shelf.contains(HOME, key)),
+            )
             .filter(|key| self.index.get(*key).is_some_and(Entry::folder))
     }
     fn refresh_folder(&mut self, id: &str) {
@@ -689,17 +700,27 @@ impl Browser {
             )
         });
     }
-    // Title-ordered system folders can share the scanned list. Only an
-    // alternate sort order or pinned items require an owned projection.
+    // Title-ordered system folders can share the scanned list. Only
+    // alternate sorting, pins or moves require an owned projection.
     fn contents(&self, id: &str) -> Cow<'_, [String]> {
         let mut pins = self.resolve(id);
         let Some(games) = self.by_system.get(id) else {
             return Cow::Owned(pins);
         };
-        if self.order == Order::Title && pins.is_empty() {
+        let moved = self.shelf.moved_from(id);
+        if self.order == Order::Title && pins.is_empty() && moved.is_none() {
             return Cow::Borrowed(games);
         }
-        let mut rest = games.clone();
+        let mut rest = if let Some(moved) = moved {
+            pins.retain(|key| !moved.contains_key(key));
+            games
+                .iter()
+                .filter(|key| !moved.contains_key(*key))
+                .cloned()
+                .collect()
+        } else {
+            games.clone()
+        };
         if self.order != Order::Title {
             self.sort(&mut rest);
         }
@@ -726,10 +747,10 @@ impl Browser {
             || crate::library::embedded::supported(e, true)
     }
     // Never sort a large folder just to guess what to decode during a frame.
-    // Title-ordered systems with no pins borrow their existing list at any size.
+    // Borrowed lists are cheap at any size.
     fn cheap_preview(&self, id: &str) -> bool {
         let pins = self.shelf.row(id).len();
-        (pins == 0 && self.order == Order::Title)
+        (pins == 0 && self.order == Order::Title && self.shelf.moved_from(id).is_none())
             || pins + self.by_system.get(id).map_or(0, Vec::len) <= 256
     }
     pub fn preview(&self, id: &str) -> Option<FolderPreview<'_>> {
@@ -863,14 +884,89 @@ impl Browser {
             self.cursor = i;
         }
     }
+    pub fn replace_tray(&mut self, prefs: &mut Prefs, old: &str, key: &str) {
+        let mut order = self.shelf.row(TRAY).to_vec();
+        let Some(slot) = order.iter_mut().find(|id| id.as_str() == old) else {
+            return;
+        };
+        let Some(item) = self.index.get(key) else {
+            return;
+        };
+        *slot = key.to_owned();
+        // A removed card can leave both games and hidden system folders in the tray.
+        let system = self
+            .index
+            .get(old)
+            .map_or_else(
+                || {
+                    if !self.shelf.visible(old) {
+                        old
+                    } else if old.starts_with(super::shelf::APP_PREFIX) {
+                        ""
+                    } else {
+                        old.split_once('/').map_or("", |(id, _)| id)
+                    }
+                },
+                Entry::system_id,
+            )
+            .to_owned();
+        self.shelf.relocate(old, &system, HOME);
+        self.shelf.relocate(key, item.system_id(), TRAY);
+        self.shelf.reorder(TRAY, &order);
+        self.save_shelf(prefs);
+        self.rebuild();
+        self.focus_tray(self.tray.iter().position(|k| k == key));
+    }
+    pub fn transfer(&mut self, prefs: &mut Prefs, key: &str, to: &str) {
+        let Some(item) = self.index.get(key) else {
+            return;
+        };
+        self.shelf.relocate(key, item.system_id(), to);
+        self.finish_move(to == HOME);
+        self.save_shelf(prefs);
+        self.rebuild();
+    }
+    pub fn can_drag(&self, item: &Entry) -> bool {
+        !item.is_setup() && (!item.folder() || (self.sortable() && self.items_count() > 1))
+    }
+    pub fn destination_folder(&self, id: &str) -> bool {
+        id != SETTINGS
+            && (self.shelf.visible(id) || self.shelf.contains(TRAY, id))
+            && self.entry(id).is_some_and(Entry::folder)
+    }
+    pub fn lift(&mut self) {
+        self.origin = Some(self.cursor);
+    }
+    /// Stage a tile on the visible grid without editing the saved shelf.
+    pub fn preview_home(&mut self) {
+        let key = self.items[self.cursor].clone();
+        let source = self.tab.clone();
+        self.open(HOME);
+        self.items.retain(|k| !self.index[k].is_setup());
+        self.cursor = self
+            .items
+            .iter()
+            .position(|k| k == &key)
+            .unwrap_or_else(|| {
+                let slot = self
+                    .items
+                    .iter()
+                    .position(|k| k == &source)
+                    .map_or(self.items.len(), |i| i + 1);
+                self.items.insert(slot, key);
+                slot
+            });
+        self.refresh_illustration();
+        self.lift();
+    }
     pub fn begin_move(&mut self) {
         if self.sortable() && self.selected().is_some() && !self.moving() {
-            self.origin = Some(self.cursor);
+            self.lift();
         }
     }
     pub fn finish_move(&mut self, save: bool) {
         if let Some(origin) = self.origin {
-            if save {
+            if save && self.sortable() {
                 self.shelf.reorder(&self.tab, &self.items);
                 if self.shelf.custom(&self.tab) {
                     self.refresh_folder(&self.tab.clone());
@@ -1052,6 +1148,19 @@ mod tests {
         let mut b = Browser::new(&mut p);
         b.install(scan, &mut p, false);
         b
+    }
+    #[test]
+    fn replacing_a_missing_game_keeps_its_home_location_until_the_card_returns() {
+        let mut b = sample();
+        let mut prefs = Prefs::default();
+        let old = "gba/Ace.bin";
+        b.transfer(&mut prefs, old, TRAY);
+        b.install(Scan::default(), &mut prefs, false);
+        assert!(b.entry(old).is_none());
+        b.replace_tray(&mut prefs, old, SETTINGS);
+        assert!(b.shelf.contains(HOME, old));
+        assert_eq!(b.shelf.moved_from("gba").unwrap()[old], HOME);
+        assert!(b.shelf.contains(TRAY, SETTINGS));
     }
     #[test]
     fn replacing_apps_keeps_the_focused_shortcut_or_returns_to_the_grid() {

@@ -150,7 +150,7 @@ impl Runtime {
                 Route::Menu => self.enter(Page::Menu),
                 Route::Preference(section) => self.enter(section.into()),
                 Route::SystemFolders => self.enter(Page::Folders),
-                Route::Quick | Route::Search | Route::Details | Route::Organize => {}
+                Route::Quick | Route::Search | Route::Details | Route::Organize | Route::Move => {}
                 Route::Playing => self.now_playing(env, 0)?,
             }
         }
@@ -257,10 +257,10 @@ impl Runtime {
                     Pick(_) | Clear(_) | ResetArt | ResetWallpapers | ScreenPath
                     | CloseExtra(_) | Root(_) | GrantAccess | ResetRoot | Screenshots(_)
                     | Restore(_) => return self.document_action(env, command, &key),
-                    ToggleFavorite | ToggleHome | ToggleTray | ReplacePin(_) | MoveTray(_)
-                    | Move | Hide | Rename | NewFolder(_) | DeleteFolder(_) | AddFolder
-                    | AddTo(_) | Remove | CustomArt | FolderArt | SetArt(_) | Emulator
-                    | Player(_) | Mode | SetMode(_) | Options | Gallery(_) => {
+                    ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
+                    | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
+                    | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_)
+                    | Options | Gallery(_) => {
                         let result =
                             panels::items::edit(&mut self.sheets, &mut self.h, command, &key);
                         return self.handle(env, result);

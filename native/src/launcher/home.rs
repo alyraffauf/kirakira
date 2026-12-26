@@ -60,6 +60,7 @@ pub enum Route {
     Search,
     Details,
     Organize,
+    Move,
     Playing,
     Launch(String),
     AppInfo(String),
@@ -497,6 +498,24 @@ impl Home {
         }
     }
     pub fn drop_item(&mut self, save: bool) {
+        if self
+            .focus
+            .drag
+            .as_ref()
+            .is_some_and(|d| d.source != self.b.tab)
+            && let Some(key) = self.b.selected().map(|e| e.key.clone())
+        {
+            if save {
+                self.transfer(&key, shelf::HOME);
+                self.sound(Cue::Confirm, 0);
+                return;
+            }
+            if let Some(drag) = self.focus.drag.take() {
+                self.b.open(&drag.source);
+                self.b.focus(&key);
+                self.refresh_layout();
+            }
+        }
         self.focus.drag = None;
         self.b.finish_move(save);
         if !save {
@@ -506,6 +525,22 @@ impl Home {
             self.b.save_shelf(&mut self.prefs);
         }
         self.sound(if save { Cue::Confirm } else { Cue::Back }, 0);
+    }
+    pub fn transfer(&mut self, key: &str, to: &str) {
+        if self.focus.drag.take().is_some_and(|drag| drag.source == to) {
+            self.b.finish_move(false);
+        } else {
+            self.b.transfer(&mut self.prefs, key, to);
+        }
+        if to == shelf::TRAY {
+            self.clear_focus();
+            self.b
+                .focus_tray(self.b.tray_keys().iter().position(|k| k == key));
+        } else {
+            self.tab(to);
+            self.b.focus(key);
+        }
+        self.refresh_layout();
     }
     pub fn favorite(&mut self, key: &str) {
         let Some(e) = self.b.entry(key) else {
@@ -568,14 +603,7 @@ impl Home {
             return None;
         }
         self.clear_focus();
-        if self.b.tray_full() {
-            return Some(Route::Organize);
-        }
-        let key = self.b.selected()?.key.clone();
-        self.b.set_pin(&mut self.prefs, shelf::TRAY, &key, true);
-        self.refresh_layout();
-        self.sound(Cue::Confirm, 0);
-        None
+        Some(Route::Move)
     }
     pub fn launch(&mut self) -> Option<Route> {
         if let Some(i) = self.focus.status {
@@ -992,8 +1020,9 @@ mod tests {
             let folder = h.b.selected().unwrap().key.clone();
             assert_eq!(
                 h.activate(Hit::Dock(DockButton::Add), Gesture::Tap, false),
-                None
+                Some(Route::Move)
             );
+            h.transfer(&folder, shelf::TRAY);
             assert_eq!(h.b.tray_keys(), std::slice::from_ref(&folder));
             assert_eq!(h.prefs.shelf().row(shelf::TRAY), h.b.tray_keys());
             h.tab(browser::APPS);

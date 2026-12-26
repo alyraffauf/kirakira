@@ -399,7 +399,12 @@ impl App {
             Route::Swap | Route::Playing | Route::Access | Route::Choose | Route::AppInfo(_) => {
                 self.h.sound(Cue::Bump, 0)
             }
-            Route::Quick | Route::Search | Route::Details | Route::Organize | Route::Density => {}
+            Route::Quick
+            | Route::Search
+            | Route::Details
+            | Route::Organize
+            | Route::Move
+            | Route::Density => {}
         }
     }
     fn enter(&mut self, page: Page) {
@@ -439,10 +444,10 @@ impl App {
                     }
                     self.route(Some(route));
                 }
-                ToggleFavorite | ToggleHome | ToggleTray | ReplacePin(_) | MoveTray(_) | Move
-                | Hide | Rename | NewFolder(_) | DeleteFolder(_) | AddFolder | AddTo(_)
-                | Remove | CustomArt | FolderArt | SetArt(_) | Emulator | Player(_) | Mode
-                | SetMode(_) | Options | Gallery(_) => {
+                ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
+                | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
+                | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_) | Options
+                | Gallery(_) => {
                     let result = panels::items::edit(&mut self.sheets, &mut self.h, command, &key);
                     self.handle(result);
                 }

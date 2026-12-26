@@ -10,9 +10,9 @@ for screen in "$@"; do
         echo "Use ./tests/device/emulator.sh ./tests/device/run.sh fuzz-<seed> with a positive 1–9 digit seed" >&2
         exit 2
       fi ;;
-    home|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade) ;;
+    home|move|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade) ;;
     --build-only) [[ $# == 1 ]] || { echo "--build-only takes no other arguments" >&2; exit 2; } ;;
-    *) echo "Usage: $0 [home|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade|fuzz-<seed>]... or --build-only" >&2; exit 2 ;;
+    *) echo "Usage: $0 [home|move|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade|fuzz-<seed>]... or --build-only" >&2; exit 2 ;;
   esac
 done
 . ./android.sh
