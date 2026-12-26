@@ -1,7 +1,7 @@
 //! Preferences are choices over the current Home directory. They use
 //! the same list, focus, paging and command row as item and session menus.
 use super::*;
-use crate::launcher::pages::{self, Action, Page, Pages};
+use crate::launcher::pages::{self, Action, Item, Page, Pages};
 use crate::library::browser::Order;
 
 struct RowSlot<'a> {
@@ -65,10 +65,9 @@ impl Pages {
                 first: self.first(),
                 index: self.index(),
             },
-            sessions: false,
-            action,
-            spoken: &spoken,
-            back: &back,
+            trailing_inset: 0.,
+            show_counter: true,
+            footer_actions: &standard_actions(&back, action, &spoken),
         }
         .draw(d, h, |d, i, bounds, parent| {
             self.row(
@@ -120,134 +119,38 @@ impl Pages {
         if let Some(value) = item.checked {
             n = n.toggle(value);
         }
+        let active = page.palette()
+            && item
+                .theme
+                .is_some_and(|ix| THEMES[ix].id == Palette::saved(&h.prefs, page == Page::Dark).id);
         if page.palette() {
-            n = n.radio(item.theme.is_some_and(|ix| {
-                THEMES[ix].id == Palette::saved(&h.prefs, page == Page::Dark).id
-            }));
+            n = n.radio(active);
         }
         let id = d.node(n);
-        let mut stop = right;
-        if matches!(item.action, Action::Mode | Action::Density) {
-            let (names, value): (&[&str], usize) = if item.action == Action::Mode {
-                (&pages::MODE_NAMES, pages::mode(h))
-            } else {
-                (&Density::ALL.map(Density::label), h.density as usize)
-            };
-            let w = (r.w() * 0.52).min(576.);
-            let field = Rect::centered(right - w / 2., y, w, 88.);
-            d.round(field, 44., p.button_secondary);
-            let width = w / names.len() as f32;
-            for (j, name) in names.iter().enumerate() {
-                let rect = Rect::centered(field.l + width * (j as f32 + 0.5), y, width, 88.);
-                let checked = j == value;
-                if checked {
-                    d.round(rect, 44., p.accent_ink);
-                }
-                d.fit(
-                    name,
-                    (rect.x(), y + 11.),
-                    TextStyle::bold(
-                        32.,
-                        if checked {
-                            if p.dark { 0xff271827 } else { WHITE }
-                        } else {
-                            p.ink
-                        },
-                        Align::Center,
-                    ),
-                    rect.w() - 12.,
-                );
-                if target.valid() {
-                    d.node(
-                        Node::new(
-                            Hit::Choice(i, j),
-                            rect.intersection(area),
-                            format!("{}, {name}", item.name),
-                        )
-                        .radio(checked)
-                        .key(name.to_string())
-                        .parent(id),
-                    );
+
+        let row = Row {
+            item,
+            i,
+            r,
+            target,
+            id,
+            highlighted,
+        };
+        let stop = match item.action {
+            Action::Mode => row.segments(d, &pages::MODE_NAMES, pages::mode(h)),
+            Action::Density => {
+                row.segments(d, &Density::ALL.map(Density::label), h.density as usize)
+            }
+            Action::Sort => row.sort(d),
+            _ => {
+                if let Some(on) = item.checked {
+                    d.toggle_switch(right, y, on, highlighted);
+                    right - 169.
+                } else {
+                    row.detail(d, page, active)
                 }
             }
-            stop = field.l - 20.;
-        } else if item.action == Action::Sort {
-            // Keep the targets still when the order changes under a finger.
-            let width = Order::ALL
-                .into_iter()
-                .map(|order| d.width(order.label(), 38.))
-                .fold(0., f32::max);
-            let next = right - 16.;
-            let prev = next - width - 88.;
-            d.center(
-                &item.value,
-                (prev + next) * 0.5,
-                y + 13.,
-                38.,
-                d.foreground(highlighted, p.muted),
-            );
-            for (x, delta, icon, label) in [
-                (prev, -1, "caret-left-bold", "Previous sort order"),
-                (next, 1, "caret-right-bold", "Next sort order"),
-            ] {
-                d.glyph(icon, x, y, 32., d.foreground(highlighted, p.muted));
-                let zone = Rect::centered(x, y, 88., target.h()).intersection(target);
-                d.node(Node::new(Hit::Cycle(i, delta), zone, label).parent(id));
-            }
-            stop = prev - 50.;
-        } else if let Some(on) = item.checked {
-            d.toggle_switch(right, y, on, highlighted);
-            stop = right - 169.;
-        } else {
-            if page.palette() {
-                d.radio(
-                    right - 24.,
-                    y,
-                    item.theme.is_some_and(|ix| {
-                        THEMES[ix].id == Palette::saved(&h.prefs, page == Page::Dark).id
-                    }),
-                    highlighted,
-                );
-                stop -= 73.;
-            } else if matches!(
-                item.action,
-                Action::Section(_)
-                    | Action::OpenFolder(_)
-                    | Action::Link(
-                        pages::Link::Android
-                            | pages::Link::HomeApp
-                            | pages::Link::Roots
-                            | pages::Link::Prompt(pages::Prompt::Screenshots)
-                    )
-            ) {
-                d.glyph(
-                    "caret-right-bold",
-                    right - 16.,
-                    y,
-                    32.,
-                    d.foreground(highlighted, p.muted),
-                );
-                stop -= 56.;
-            }
-            if !item.value.is_empty() {
-                let value = item
-                    .theme
-                    .map(|j| THEMES[j].short())
-                    .unwrap_or_else(|| item.value.clone());
-                let max = d.width(&value, 38.).min(r.w() * 0.36);
-                d.fit(
-                    &value,
-                    (stop, y + 13.),
-                    TextStyle::bold(38., d.foreground(highlighted, p.muted), Align::Right),
-                    max,
-                );
-                stop -= max + 22.;
-            }
-            if let Some(ix) = item.theme {
-                d.swatch(&THEMES[ix], stop, y, 22.);
-                stop -= 185.;
-            }
-        }
+        };
         d.fit(
             &item.name,
             (left + 66., y + 14.),
@@ -308,5 +211,147 @@ impl Pages {
             back,
             format!("Back to {}", self.parent(h)),
         ));
+    }
+}
+
+struct Row<'a> {
+    item: &'a Item,
+    i: usize,
+    r: Rect,
+    target: Rect,
+    id: usize,
+    highlighted: bool,
+}
+impl Row<'_> {
+    fn segments(&self, d: &mut Draw, names: &[&str], value: usize) -> f32 {
+        let Self {
+            item,
+            i,
+            r,
+            target,
+            id,
+            ..
+        } = *self;
+        let p = d.p;
+        let (right, y) = (r.r - 32., r.y());
+        let w = (r.w() * 0.52).min(576.);
+        let field = Rect::centered(right - w / 2., y, w, 88.);
+        d.round(field, 44., p.button_secondary);
+        let width = w / names.len() as f32;
+        for (j, name) in names.iter().enumerate() {
+            let rect = Rect::centered(field.l + width * (j as f32 + 0.5), y, width, 88.);
+            let checked = j == value;
+            if checked {
+                d.round(rect, 44., p.accent_ink);
+            }
+            d.fit(
+                name,
+                (rect.x(), y + 11.),
+                TextStyle::bold(
+                    32.,
+                    if checked {
+                        if p.dark { 0xff271827 } else { WHITE }
+                    } else {
+                        p.ink
+                    },
+                    Align::Center,
+                ),
+                rect.w() - 12.,
+            );
+            if target.valid() {
+                d.node(
+                    Node::new(
+                        Hit::Choice(i, j),
+                        rect.intersection(target),
+                        format!("{}, {name}", item.name),
+                    )
+                    .radio(checked)
+                    .key(name.to_string())
+                    .parent(id),
+                );
+            }
+        }
+
+        field.l - 20.
+    }
+    fn sort(&self, d: &mut Draw) -> f32 {
+        let Self {
+            item,
+            i,
+            r,
+            target,
+            id,
+            highlighted,
+        } = *self;
+        let p = d.p;
+        let (right, y) = (r.r - 32., r.y());
+        // Keep the targets still when the order changes under a finger.
+        let width = Order::ALL
+            .into_iter()
+            .map(|order| d.width(order.label(), 38.))
+            .fold(0., f32::max);
+        let next = right - 16.;
+        let prev = next - width - 88.;
+        d.center(
+            &item.value,
+            (prev + next) * 0.5,
+            y + 13.,
+            38.,
+            d.foreground(highlighted, p.muted),
+        );
+        for (x, delta, icon, label) in [
+            (prev, -1, "caret-left-bold", "Previous sort order"),
+            (next, 1, "caret-right-bold", "Next sort order"),
+        ] {
+            d.glyph(icon, x, y, 32., d.foreground(highlighted, p.muted));
+            let zone = Rect::centered(x, y, 88., target.h()).intersection(target);
+            d.node(Node::new(Hit::Cycle(i, delta), zone, label).parent(id));
+        }
+
+        prev - 50.
+    }
+    fn detail(&self, d: &mut Draw, page: Page, active: bool) -> f32 {
+        let Self {
+            item,
+            r,
+            highlighted,
+            ..
+        } = *self;
+        let p = d.p;
+        let (right, y) = (r.r - 32., r.y());
+        let mut stop = right;
+        if page.palette() {
+            d.radio(right - 24., y, active, highlighted);
+            stop -= 73.;
+        } else if item.disclosure() {
+            d.glyph(
+                "caret-right-bold",
+                right - 16.,
+                y,
+                32.,
+                d.foreground(highlighted, p.muted),
+            );
+            stop -= 56.;
+        }
+        if !item.value.is_empty() {
+            let value = item
+                .theme
+                .map(|j| THEMES[j].short())
+                .unwrap_or_else(|| item.value.clone());
+            let max = d.width(&value, 38.).min(r.w() * 0.36);
+            d.fit(
+                &value,
+                (stop, y + 13.),
+                TextStyle::bold(38., d.foreground(highlighted, p.muted), Align::Right),
+                max,
+            );
+            stop -= max + 22.;
+        }
+        if let Some(ix) = item.theme {
+            d.swatch(&THEMES[ix], stop, y, 22.);
+            stop -= 185.;
+        }
+
+        stop
     }
 }

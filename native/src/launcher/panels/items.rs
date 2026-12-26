@@ -9,9 +9,34 @@ use crate::{
 pub fn organize(h: &Home, e: &Entry) -> Sheet {
     use Command::*;
     let b = &h.b;
-    let shelf = &b.shelf;
     let focused = b.highlighted().is_some_and(|item| item.key == e.key);
     let mut items = vec![];
+    add_launch_actions(h, e, &mut items);
+    if focused {
+        items.push(Choice::new("arrows-out-cardinal", "Move", Move));
+    }
+    if !b.tray_focused() {
+        add_item_actions(h, e, &mut items);
+    }
+    // Narrow screens have no artwork panel to tap. The same action is
+    // available by holding the tile, including when it is in the tray.
+    if e.rom().is_some() || e.app().is_some() {
+        use crate::launcher::home::Route::{AppInfo, Details};
+        let (label, target) = if e.app().is_some() {
+            // Activity can open this list without moving the grid cursor.
+            ("App info", AppInfo(e.key.clone()))
+        } else {
+            ("Game details", Details)
+        };
+        items.insert(
+            2.min(items.len()),
+            Choice::new("magnifying-glass", label, Route(target)),
+        );
+    }
+    Sheet::list(&e.title, items).key(&e.key)
+}
+fn add_launch_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
+    use Command::*;
     if !e.folder() {
         if h.running.suspended.contains(&e.key) {
             items.push(Choice::new(
@@ -34,6 +59,11 @@ pub fn organize(h: &Home, e: &Entry) -> Sheet {
             ToggleFavorite,
         ));
     }
+}
+fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
+    use Command::*;
+    let b = &h.b;
+    let shelf = &b.shelf;
     let player = || {
         Choice::new(
             "game-controller",
@@ -42,76 +72,55 @@ pub fn organize(h: &Home, e: &Entry) -> Sheet {
         )
     };
     let playable = e.system().is_some_and(|s| s.configured());
-    if focused {
-        items.push(Choice::new("arrows-out-cardinal", "Move", Move));
-    }
-    if !b.tray_focused() {
-        if e.folder() {
-            if playable {
-                items.push(player());
-            }
-            items.push(Choice::new("pencil-simple", "Rename folder", Rename));
-            if e.key != SETTINGS {
-                items.push(Choice::new(
-                    "folder-simple-plus",
-                    "New folder",
-                    NewFolder(false),
-                ));
-            }
-            if e.system().is_some() {
-                items.push(Choice::new("minus-circle", "Hide from Home", Hide));
-            } else if e.key != SETTINGS && shelf.custom(&e.key) {
-                items.push(Choice::new("trash", "Delete folder", DeleteFolder(false)));
-            }
-        } else if e.setting().is_none() {
-            if playable {
-                items.push(player());
-            }
-            if h.dual {
-                items.push(Choice::new(
-                    "monitor-play-duotone",
-                    format!("Second screen: {}", mode(&h.prefs, e).label()),
-                    Mode,
-                ));
-            }
-            if e.data().is_some() {
-                let downloaded = crate::services::scraper::has_downloads(e, &h.storage.private);
-                items.push(Choice::new(
-                    "download-simple-bold",
-                    if downloaded {
-                        "Refresh artwork"
-                    } else {
-                        "Download artwork"
-                    },
-                    RefreshArt,
-                ));
-                if b.folder() && e.art.wash().exists() {
-                    items.push(Choice::new("squares-four", "Folder artwork", FolderArt));
-                }
-            }
+    if e.folder() {
+        if playable {
+            items.push(player());
+        }
+        items.push(Choice::new("pencil-simple", "Rename folder", Rename));
+        if e.key != SETTINGS {
             items.push(Choice::new(
-                "image-square-bold",
-                "Custom artwork",
-                CustomArt,
+                "folder-simple-plus",
+                "New folder",
+                NewFolder(false),
             ));
         }
+        if e.system().is_some() {
+            items.push(Choice::new("minus-circle", "Hide from Home", Hide));
+        } else if e.key != SETTINGS && shelf.custom(&e.key) {
+            items.push(Choice::new("trash", "Delete folder", DeleteFolder(false)));
+        }
+    } else if e.setting().is_none() {
+        if playable {
+            items.push(player());
+        }
+        if h.dual {
+            items.push(Choice::new(
+                "monitor-play-duotone",
+                format!("Second screen: {}", mode(&h.prefs, e).label()),
+                Mode,
+            ));
+        }
+        if e.data().is_some() {
+            let downloaded = crate::services::scraper::has_downloads(e, &h.storage.private);
+            items.push(Choice::new(
+                "download-simple-bold",
+                if downloaded {
+                    "Refresh artwork"
+                } else {
+                    "Download artwork"
+                },
+                RefreshArt,
+            ));
+            if b.folder() && e.art.wash().exists() {
+                items.push(Choice::new("squares-four", "Folder artwork", FolderArt));
+            }
+        }
+        items.push(Choice::new(
+            "image-square-bold",
+            "Custom artwork",
+            CustomArt,
+        ));
     }
-    // Narrow screens have no artwork panel to tap. The same action is
-    // available by holding the tile, including when it is in the tray.
-    if e.rom().is_some() || e.app().is_some() {
-        use crate::launcher::home::Route::{AppInfo, Details};
-        let (label, target) = if e.app().is_some() {
-            // Activity can open this list without moving the grid cursor.
-            ("App info", AppInfo(e.key.clone()))
-        } else {
-            ("Game details", Details)
-        };
-        items.insert(
-            2.min(items.len()),
-            Choice::new("magnifying-glass", label, Route(target)),
-        );
-    }
-    Sheet::list(&e.title, items).key(&e.key)
 }
 pub fn details(h: &Home, e: &Entry) -> Sheet {
     let suspended = h.running.suspended.contains(&e.key);
@@ -342,22 +351,53 @@ fn confirm_delete(e: &Entry) -> Sheet {
     .key(&e.key)
 }
 pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultAction {
-    use Command::*;
-    let Some(e) = h.b.entry(key) else {
-        s.clear();
-        return ResultAction::Notice("Library refreshed. Choose the item again.".into());
+    let e = match validate_edit_target(h, key, &cmd) {
+        Ok(e) => e,
+        Err(message) => {
+            s.clear();
+            return ResultAction::Notice(message.into());
+        }
     };
+    if let Some(sheet) = open_subsheet(h, e, &cmd) {
+        s.push(h, sheet);
+        return ResultAction::Changed;
+    }
+    if cmd == Command::Reorder {
+        s.clear();
+        h.b.begin_move();
+        return ResultAction::Changed;
+    }
+    let result = apply_edit(h, cmd, key);
+    if !matches!(result, ResultAction::Ignored) {
+        s.complete();
+        h.sound(Cue::Confirm, 0);
+    }
+    result
+}
+fn validate_edit_target<'a>(
+    h: &'a Home,
+    key: &str,
+    cmd: &Command,
+) -> Result<&'a Entry, &'static str> {
+    use Command::*;
+    let e =
+        h.b.entry(key)
+            .ok_or("Library refreshed. Choose the item again.")?;
     if matches!(
         cmd,
         Move | MoveTo(_) | NewFolder(true) | Reorder | MoveTray(_) | ReplaceTray(_) | Remove
     ) && (h.b.highlighted().is_none_or(|item| item.key != key)
         || matches!(cmd, MoveTray(_)) && !h.b.tray_focused()
-        || cmd == Reorder && h.b.tray_focused())
+        || *cmd == Reorder && h.b.tray_focused())
     {
-        s.clear();
-        return ResultAction::Notice("Selection changed. Choose the item again.".into());
+        return Err("Selection changed. Choose the item again.");
     }
-    let sheet = match &cmd {
+    Ok(e)
+}
+fn open_subsheet(h: &Home, e: &Entry, cmd: &Command) -> Option<Sheet> {
+    use Command::*;
+    let key = e.key.as_str();
+    match cmd {
         Move => Some(move_options(h, e)),
         Mode => Some(screen_modes(h, e)),
         Rename => Some(name(Some(e), None).key(key)),
@@ -412,26 +452,27 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
             .key(key),
         ),
         _ => None,
-    };
-    if let Some(sheet) = sheet {
-        s.push(h, sheet);
-        return ResultAction::Changed;
     }
-    let mut result = ResultAction::Changed;
-    let mut save = false;
+}
+fn save_and_refresh(h: &mut Home) {
+    h.b.save_shelf(&mut h.prefs);
+    h.b.rebuild();
+    h.refresh_layout();
+}
+fn apply_edit(h: &mut Home, cmd: Command, key: &str) -> ResultAction {
+    use Command::*;
+    // Reborrow the validated entry now that we have mutable access to Home.
+    let Some(e) = h.b.entry(key) else {
+        return ResultAction::Ignored;
+    };
     match cmd {
-        Reorder => {
-            s.clear();
-            h.b.begin_move();
-            return result;
-        }
         MoveTo(id) if id == HOME || id == TRAY || (!e.folder() && h.b.destination_folder(&id)) => {
             h.transfer(key, &id);
         }
         ToggleFavorite => h.favorite(key),
         MoveTray(delta) => {
             h.b.shift_tray(delta);
-            save = true;
+            save_and_refresh(h);
         }
         ReplaceTray(old) => {
             h.b.replace_tray(&mut h.prefs, &old, key);
@@ -439,17 +480,21 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
         }
         Hide => {
             h.b.shelf.show(key, false);
-            save = true;
-            result = ResultAction::Notice(
+            save_and_refresh(h);
+            return ResultAction::Notice(
                 "Hidden from Home. Restore in Settings → Library → System folders.".into(),
             );
         }
         Remove => {
             let from = if h.b.tray_focused() { TRAY } else { &h.b.tab };
-            save = h.b.shelf.remove(from, key);
+            if h.b.shelf.remove(from, key) {
+                save_and_refresh(h);
+            }
         }
         DeleteFolder(true) => {
-            save = h.b.shelf.delete(key);
+            if h.b.shelf.delete(key) {
+                save_and_refresh(h);
+            }
         }
         SetArt(banner) => {
             let id = h.b.tab.clone();
@@ -462,9 +507,9 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
                 }
                 None => h.b.shelf.clear_art(&id),
             }
-            save = true;
             h.tab(HOME);
             h.b.focus(&id);
+            save_and_refresh(h);
         }
         SetMode(i) => {
             h.prefs.set(format!("dualMode/{key}"), i.key());
@@ -476,23 +521,41 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
             if let Some(app) = e.app() {
                 h.prefs.remove(&format!("dual/{}", app.legacy()));
             }
-            result = ResultAction::Notice(format!("Second screen: {}", i.label()));
+            return ResultAction::Notice(format!("Second screen: {}", i.label()));
         }
         Player(id) => {
             players::choose(&mut h.prefs, e, id.as_deref());
-            result = ResultAction::Notice(format!(
+            return ResultAction::Notice(format!(
                 "Emulator: {}",
                 h.installed.name(&h.b.catalog(), &h.prefs, e)
             ));
         }
         _ => return ResultAction::Ignored,
     }
-    s.complete();
-    if save {
-        h.b.save_shelf(&mut h.prefs);
-        h.b.rebuild();
-        h.refresh_layout();
+    ResultAction::Changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hiding_a_system_saves_the_shelf_and_closes_its_menu() {
+        let mut h = crate::testing::home(false);
+        let key = h.b.systems[0].clone();
+        h.b.focus(&key);
+        let mut sheets = Sheets::default();
+        sheets.route(&mut h, Route::Organize);
+        assert!(
+            sheets
+                .current()
+                .unwrap()
+                .options
+                .iter()
+                .any(|o| o.command == Command::Hide)
+        );
+        edit(&mut sheets, &mut h, Command::Hide, &key);
+        assert!(!sheets.open());
+        assert!(!h.b.items.contains(&key));
+        assert!(!h.prefs.load_or_recover_shelf().visible(&key));
     }
-    h.sound(Cue::Confirm, 0);
-    result
 }
