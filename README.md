@@ -8,7 +8,7 @@ A launcher for Android handhelds with one or two screens, including the **Retroi
 Browse your library on the lower display while the upper display shows the selected folder’s banner, game artwork, and achievement progress. Press **Select** to swap displays.
 
 <p align="center">
-  <a href="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-dark.webp" width="520" alt="KiraKira Dark with Nintendo DS selected on the lower screen and its cover gallery above."></a>
+  <a href="docs/screenshots/home-dark.webp"><img src="docs/screenshots/home-dark.webp" width="520" alt="KiraKira Dark with Nintendo DS selected on the lower screen and Chrono Trigger artwork above."></a>
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@ Browse your library on the lower display while the upper display shows the selec
   <a href="https://github.com/alyraffauf/kirakira/releases/latest/download/kirakira.apk"><img src="docs/install/download.svg" width="184" alt="Download the latest stable APK"></a>
 </p>
 
-<p align="center"><em>Home on the Retroid Pocket Duo Lite. <a href="docs/screenshots/library.webp">See a game folder on the AYN Thor.</a> Each screenshot preserves both displays’ native proportions.</em></p>
+<p align="center"><em>Home on a dual-screen Android 15 emulator. <a href="docs/screenshots/library.webp">Open the Nintendo DS folder.</a> Each capture pairs the 1280×720 upper screen with the 1280×960 lower screen.</em></p>
 
 <p align="center">
   <a href="#in-game-companion">Companion</a> ·
@@ -35,20 +35,29 @@ Browse your library on the lower display while the upper display shows the selec
 - **Yours to arrange.** Choose which system folders appear on Home, drag games out of folders onto Home, and organize games and Android apps together in personal folders. Each folder can have its own tile and banner. The shortcut tray holds up to eight items.
 - **Fast and quiet.** KiraKira renders the grid and artwork independently, decodes covers off both UI paths, and stops scheduling frames at rest.
 
+## Organize Home
+
+Game folders open over Home. Press **B** to close a folder and return to its tile. To move a game, press **Y → Move** and choose Home, the tray or another folder. With touch, drag it over the **Back** arrow until Home appears, then drop it into place.
+
+<p align="center">
+  <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="Chrono Trigger selected in the Nintendo DS folder over Home."></a>
+  <a href="docs/screenshots/move.webp"><img src="docs/screenshots/move.webp" width="48%" alt="Move menu for Mario Kart Super Circuit with Home, Tray and folder destinations."></a>
+</p>
+
 ## In-game companion
 
 While you play on the upper screen, the [companion](docs/guide.md#in-game-companion) keeps your session timer, RetroAchievements progress, and tray shortcuts within reach. Tap **Apps** or swipe up to open the app drawer without covering the game.
 
 <p align="center">
-  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Donkey Kong Country on the AYN Thor with game artwork, a session timer, and tray shortcuts below."></a>
-  <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country continues on the Thor’s upper screen with the companion’s app drawer open below."></a>
+  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Mario Kart Super Circuit on the upper display with game artwork, a session timer, and tray shortcuts below."></a>
+  <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Mario Kart Super Circuit stays on the upper screen with the companion’s app drawer open below."></a>
 </p>
 
-Press **Home** to suspend a game. Select a tile with a small green light at the bottom and press **A** to resume (**B** if swapped), or open [**Start → Now playing**](docs/guide.md#now-playing-and-quick-kill) to see your running games and apps.
+Press **Home** to suspend a game. Select a tile with a small green dot at the bottom and press **A** to resume (**B** if swapped), or open [**Start → Now playing**](docs/guide.md#now-playing-and-quick-kill) to see your running games and apps.
 
 <p align="center">
-  <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="The Thor’s SNES folder with Donkey Kong Country suspended and a prompt to press A to resume."></a>
-  <a href="docs/screenshots/now-playing.webp"><img src="docs/screenshots/now-playing.webp" width="48%" alt="Now playing on the Thor with Donkey Kong Country selected and controls to resume or close it."></a>
+  <a href="docs/screenshots/suspended.webp"><img src="docs/screenshots/suspended.webp" width="48%" alt="Home with a green dot on the suspended Mario Kart Super Circuit tray shortcut."></a>
+  <a href="docs/screenshots/now-playing.webp"><img src="docs/screenshots/now-playing.webp" width="48%" alt="Now playing with Mario Kart Super Circuit selected and buttons for Options and Resume."></a>
 </p>
 
 ## Settings
@@ -58,8 +67,8 @@ Open the **Settings** folder on Home or press **Start → Settings**. Settings k
 In **Appearance**, highlight a wallpaper to see it or toggle **Seasonal effects** to preview the current theme’s animation. To try a different palette, open **Light theme** or **Dark theme** and highlight a palette. Press **A** to apply it or **B** to go back.
 
 <p align="center">
-  <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the Thor’s lower screen with an Appearance preview above."></a>
-  <a href="docs/screenshots/appearance.webp"><img src="docs/screenshots/appearance.webp" width="48%" alt="Appearance on the Thor with Dark theme selected and a Haru Night preview above."></a>
+  <a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="48%" alt="Six Settings tiles on the lower screen with an Appearance preview above."></a>
+  <a href="docs/screenshots/appearance.webp"><img src="docs/screenshots/appearance.webp" width="48%" alt="Appearance with Dark theme selected and a KiraKira Dark preview above."></a>
 </p>
 
 ## Themes
@@ -67,16 +76,16 @@ In **Appearance**, highlight a wallpaper to see it or toggle **Seasonal effects*
 Pick **System**, **Light**, or **Dark** under **Settings → Appearance**. Choose your light and dark themes separately. The 10 themes include [KiraKira Light](docs/screenshots/home.webp), [KiraKira Dark](docs/screenshots/home-dark.webp), and day and night versions of the four seasonal [Madoromi](https://madoromi.moonwit.ch/#palettes) palettes. The header and shortcut tray share the theme’s tint. The same solid highlight follows the selected cover, menu row or button. KiraKira uses plum, and the seasonal themes use their own hue.
 
 <p align="center">
-  <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Haru Day with a pink toolbar and dock below the Game Boy gallery."></a>
-  <a href="docs/screenshots/theme-natsu-day.webp"><img src="docs/screenshots/theme-natsu-day.webp" width="48%" alt="Natsu Day with a blue glow around Mario Kart: Super Circuit in the Game Boy Advance folder."></a>
+  <a href="docs/screenshots/theme-haru-day.webp"><img src="docs/screenshots/theme-haru-day.webp" width="48%" alt="Haru Day with Game Boy selected and Kirby’s Dream Land 2 artwork above."></a>
+  <a href="docs/screenshots/theme-natsu-day.webp"><img src="docs/screenshots/theme-natsu-day.webp" width="48%" alt="Natsu Day with Mario Kart Super Circuit selected in the Game Boy Advance folder."></a>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/theme-aki-night.webp"><img src="docs/screenshots/theme-aki-night.webp" width="48%" alt="Aki Night with amber status pills and a golden glow around NiGHTS into Dreams in the Sega Saturn folder."></a>
-  <a href="docs/screenshots/theme-fuyu-night.webp"><img src="docs/screenshots/theme-fuyu-night.webp" width="48%" alt="Fuyu Night with an indigo toolbar and a lavender glow around SNES."></a>
+  <a href="docs/screenshots/theme-aki-night.webp"><img src="docs/screenshots/theme-aki-night.webp" width="48%" alt="Aki Night with Golden Sun selected in the Game Boy Advance folder."></a>
+  <a href="docs/screenshots/theme-fuyu-night.webp"><img src="docs/screenshots/theme-fuyu-night.webp" width="48%" alt="Fuyu Night with Nintendo 64 selected and Super Mario 64 artwork above."></a>
 </p>
 
-<p align="center"><em>The top row shows Haru Day and Natsu Day on the Duo Lite. The bottom row shows Aki Night and Fuyu Night on the Thor.</em></p>
+<p align="center"><em>Haru Day and Natsu Day above, Aki Night and Fuyu Night below.</em></p>
 
 ## Install
 

@@ -1,5 +1,13 @@
 # KiraKira releases
 
+## 0.16.0
+
+- Game folders now open over **Home**. Press **B** to close a folder and return to its tile.
+- Home tiles are larger at every grid size. The highlight follows fast D-pad presses and stays visible as you turn pages.
+- Press **Y → Move** to send a tile to Home, the tray, or a folder. With touch, drag a game over the **Back** arrow, wait for Home to appear, then drop it into place or onto another folder.
+- Moving a tile consolidates any duplicate shortcuts from older layouts. Your game files and saves stay where they are. You can still find every game in **All games**.
+- Linux handheld owners can [build the NextUI preview](https://github.com/alyraffauf/kirakira/tree/v0.16.0#nextui-handhelds-preview) to browse their SD card and launch games through installed emulator paks.
+
 ## 0.15.2
 
 - On dual-screen handhelds, your most recently suspended game or app now appears beside **Home** on the artwork screen with a green dot, even in folders and **Apps**. Moving from the grid to the artwork screen with a controller lands on its title, where the prompt reads **View sessions**. Press Confirm to open **Now playing**.
