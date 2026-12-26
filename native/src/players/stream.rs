@@ -1,4 +1,4 @@
-use crate::players::intent::{Extra, Intent};
+use crate::players::intent::{Extra, Intent, encode};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -18,6 +18,8 @@ pub enum ShortcutError {
     EmptyGameHub,
     #[error("Invalid steamAppId in GameHub shortcut")]
     InvalidSteamId,
+    #[error("Invalid control character in GameHub ID")]
+    InvalidGameId,
     #[error("GameHub shortcut needs steamAppId, id, or localGameId")]
     MissingGame,
 }
@@ -29,7 +31,7 @@ impl Shortcut {
         let mut fields = HashMap::new();
         let mut put = |key: &str, value: &str| {
             if !key.trim().is_empty() && !value.trim().is_empty() {
-                fields.insert(key.trim().to_ascii_lowercase(), value.trim().to_owned());
+                fields.insert(key.trim().to_ascii_lowercase(), value.to_owned());
             }
         };
         if input.starts_with('{') {
@@ -55,10 +57,20 @@ impl Shortcut {
         }
         Ok(Self(fields))
     }
-    fn field(&self, keys: &[&str]) -> &str {
+    fn raw_field(&self, keys: &[&str]) -> &str {
         keys.iter()
             .find_map(|k| self.0.get(*k))
             .map_or("", String::as_str)
+    }
+    fn field(&self, keys: &[&str]) -> &str {
+        self.raw_field(keys).trim()
+    }
+    fn gamehub_id(&self, keys: &[&str]) -> Result<&str, ShortcutError> {
+        let id = self.raw_field(keys);
+        if id.contains(char::is_control) {
+            return Err(ShortcutError::InvalidGameId);
+        }
+        Ok(id.trim())
     }
     fn flag(&self, keys: &[&str], default: bool) -> bool {
         match self.field(keys).to_ascii_lowercase().as_str() {
@@ -149,8 +161,8 @@ pub fn gamehub(intent: &mut Intent, input: &str, fallback: &str) -> Result<(), S
                 .ok_or(ShortcutError::InvalidSteamId)?,
         ),
     };
-    let id = kv.field(&["id", "gameid", "game_id"]);
-    let local = kv.field(&["localgameid", "local_game_id"]);
+    let id = kv.gamehub_id(&["id", "gameid", "game_id"])?;
+    let local = kv.gamehub_id(&["localgameid", "local_game_id"])?;
     if steam.is_none() && id.is_empty() && local.is_empty() {
         return Err(ShortcutError::MissingGame);
     }
@@ -193,7 +205,9 @@ pub fn gamehub(intent: &mut Intent, input: &str, fallback: &str) -> Result<(), S
         intent.string(
             "therouter_path",
             &format!(
-                "/launcher/ui/gamedetail/GameDetailActivity?id={id}&type={kind}&localGameId={local}"
+                "/launcher/ui/gamedetail/GameDetailActivity?id={}&type={kind}&localGameId={}",
+                encode(id),
+                encode(local)
             ),
         );
     }
@@ -263,6 +277,31 @@ mod tests {
         assert_eq!(intent.extras["Name"], Extra::String("Studio".into()));
         assert_eq!(intent.extras["AppName"], Extra::String("Portal".into()));
     }
+    #[test]
+    fn gamehub_encodes_route_values_but_keeps_the_original_extras() {
+        let mut intent = Intent::default();
+        gamehub(&mut intent, "id=1&admin=1#x\nlocalGameId=a%26 b&c", "").unwrap();
+        assert_eq!(intent.extras["therouter_path"], Extra::String(
+            "/launcher/ui/gamedetail/GameDetailActivity?id=1%26admin%3D1%23x&type=1&localGameId=a%2526%20b%26c".into()
+        ));
+        assert_eq!(intent.extras["id"], Extra::String("1&admin=1#x".into()));
+        assert_eq!(
+            intent.extras["localGameId"],
+            Extra::String("a%26 b&c".into())
+        );
+        for input in [
+            r#"{"id":"1\u0000x"}"#,
+            r#"{"localGameId":"a\nb"}"#,
+            r#"{"id":"\t1"}"#,
+            r#"{"localGameId":"a\n"}"#,
+        ] {
+            assert_eq!(
+                gamehub(&mut Intent::default(), input, ""),
+                Err(ShortcutError::InvalidGameId)
+            );
+        }
+    }
+
     #[test]
     fn lite_expects_string_ids() {
         let mut i = Intent::default();

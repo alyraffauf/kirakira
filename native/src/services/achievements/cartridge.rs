@@ -2,6 +2,7 @@
 //! order, copier headers and DS program segments. Hashes identify local
 //! games against a console catalog. No ROM contents are sent to the API.
 use crate::{
+    artwork::rom::{MAX_DS_ROM_BYTES, ds_read_limit},
     library::files,
     library::{
         catalog::{self, Platform},
@@ -29,6 +30,10 @@ pub enum HashError {
     InvalidProgramSize,
     #[error("Invalid DS layout")]
     InvalidLayout,
+    #[error("Invalid DS archive size")]
+    InvalidArchiveSize,
+    #[error("DS archive expansion limit exceeded")]
+    ExpansionLimit,
     #[error("Truncated DS program")]
     TruncatedProgram,
     #[error(transparent)]
@@ -90,12 +95,13 @@ pub fn compute(p: &Platform, path: &Path) -> Result<String, HashError> {
     if !files::extension(path).eq_ignore_ascii_case("zip") {
         let file = File::open(path)?;
         let size = file.metadata()?.len();
-        return hash(kind, file, size);
+        return hash(kind, file, size, None);
     }
     let mut zip = embedded::open_zip(path)?;
-    let mut item = embedded::cartridge(&mut zip, |name| p.playable(name))?;
+    let item = embedded::cartridge(&mut zip, |name| p.playable(name))?;
     let size = item.size();
-    hash(kind, &mut item, size)
+    let compressed_bytes = item.compressed_size();
+    hash(kind, item, size, Some(compressed_bytes))
 }
 
 fn header(system: &str, size: u64, first: &[u8]) -> usize {
@@ -107,10 +113,15 @@ fn header(system: &str, size: u64, first: &[u8]) -> usize {
         _ => 0,
     }
 }
-fn hash(system: &str, mut input: impl Read, size: u64) -> Result<String, HashError> {
+fn hash(
+    system: &str,
+    mut input: impl Read,
+    size: u64,
+    compressed_bytes: Option<u64>,
+) -> Result<String, HashError> {
     let mut digest = Md5::new();
     if system == "nds" {
-        ds(&mut input, size, &mut digest)?;
+        ds(&mut input, size, compressed_bytes, &mut digest)?;
     } else {
         if !(1..=MAX_ROM).contains(&size) {
             return Err(HashError::InvalidLength);
@@ -152,7 +163,14 @@ fn hash(system: &str, mut input: impl Read, size: u64) -> Result<String, HashErr
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<(), HashError> {
+fn ds(
+    input: impl Read,
+    length: u64,
+    compressed_bytes: Option<u64>,
+    digest: &mut Md5,
+) -> Result<(), HashError> {
+    let limit = ds_read_limit(length, compressed_bytes).ok_or(HashError::InvalidArchiveSize)?;
+    let mut input = input.take(limit);
     let mut header = [0; 512];
     input.read_exact(&mut header)?;
     let get = |h: &[u8], i: usize| u32::from_le_bytes(h[i..i + 4].try_into().unwrap()) as usize;
@@ -166,35 +184,51 @@ fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<(), HashErr
     if sizes[0].saturating_add(sizes[1]) > MAX_PROGRAMS {
         return Err(HashError::InvalidProgramSize);
     }
-    let mut blocks = sizes.map(|n| vec![0; n]);
+    let prefix = if prefixed { 512 } else { 0 };
+    let mut skips = [0; 3];
+    let mut reads = sizes;
     let mut order = [0, 1, 2];
     order.sort_by_key(|&i| (offsets[i], sizes[i]));
     let mut pos = 512;
     for i in order {
         let start = offsets[i];
         if i == 2 && start == 0 {
+            reads[i] = 0;
             continue;
         }
-        if !(pos..=512 * 1024 * 1024).contains(&start) {
+        if !(pos..=MAX_DS_ROM_BYTES as usize).contains(&start) {
             return Err(HashError::InvalidLayout);
         }
-        let end = start + sizes[i];
-        if i != 2 && (end as u64 + if prefixed { 512 } else { 0 } > length) {
+        let absolute = prefix + start as u64;
+        if i == 2 {
+            // Emulators zero-pad short or absent final banners. Never skip past EOF.
+            reads[i] = (sizes[i] as u64).min(length.saturating_sub(absolute)) as usize;
+            if reads[i] == 0 {
+                continue;
+            }
+        }
+        let end = absolute + reads[i] as u64;
+        if end > length {
             return Err(HashError::TruncatedProgram);
         }
-        let skip = (start - pos) as u64;
+        if end > limit {
+            return Err(HashError::ExpansionLimit);
+        }
+        skips[i] = (start - pos) as u64;
+        pos = start + reads[i];
+    }
+
+    let mut blocks = sizes.map(|n| vec![0; n]);
+    for i in order {
+        let skip = skips[i];
         let skipped = io::copy(&mut input.by_ref().take(skip), &mut io::sink())?;
-        // DS emulators accept a short final banner. Keep the bytes actually
-        // present and pad its missing tail with zeroes. Both program sections
-        // remain mandatory, even when an archive reports an incorrect size.
         let read = io::copy(
-            &mut input.by_ref().take(sizes[i] as u64),
+            &mut input.by_ref().take(reads[i] as u64),
             &mut blocks[i].as_mut_slice(),
         )?;
         if i != 2 && (skipped != skip || read != sizes[i] as u64) {
             return Err(HashError::TruncatedProgram);
         }
-        pos = end;
     }
     for b in blocks {
         digest.update(b);
@@ -206,7 +240,7 @@ fn ds(mut input: impl Read, length: u64, digest: &mut Md5) -> Result<(), HashErr
 mod tests {
     use super::*;
     fn read(kind: &str, bytes: &[u8]) -> String {
-        hash(kind, bytes, bytes.len() as u64).unwrap()
+        hash(kind, bytes, bytes.len() as u64, None).unwrap()
     }
     #[test]
     fn normalizes_copier_headers_but_leaves_raw_data_intact() {
@@ -237,23 +271,23 @@ mod tests {
             assert_eq!(expected, read("n64", &other));
         }
         assert!(matches!(
-            hash("n64", &[0x37u8][..], 1),
+            hash("n64", &[0x37u8][..], 1, None),
             Err(HashError::IncompleteWord)
         ));
         assert!(matches!(
-            hash("n64", &[0x15u8][..], 1),
+            hash("n64", &[0x15u8][..], 1, None),
             Err(HashError::UnknownByteOrder)
         ));
         assert!(matches!(
-            hash("gb", &[0u8; 8][..], 7),
+            hash("gb", &[0u8; 8][..], 7, None),
             Err(HashError::ExtraData)
         ));
         assert!(matches!(
-            hash("gb", &[0u8; 8][..], MAX_ROM + 1),
+            hash("gb", &[0u8; 8][..], MAX_ROM + 1, None),
             Err(HashError::InvalidLength)
         ));
         assert!(matches!(
-            hash("gb", io::empty(), 0),
+            hash("gb", io::empty(), 0, None),
             Err(HashError::InvalidLength)
         ));
     }
@@ -281,10 +315,62 @@ mod tests {
         assert_eq!(read("nds", &wrapper), read("nds", &raw));
         raw[0x20..0x24].copy_from_slice(&513u32.to_le_bytes());
         assert!(matches!(
-            hash("nds", raw.as_slice(), 524),
+            hash("nds", raw.as_slice(), 524, None),
             Err(HashError::InvalidLayout)
         ));
     }
+    #[test]
+    fn ds_rejects_invalid_ranges_before_reading_any_section() {
+        let mut header = [0; 512];
+        header[0x20..0x24].copy_from_slice(&512u32.to_le_bytes());
+        header[0x2c..0x30].copy_from_slice(&(MAX_PROGRAMS as u32).to_le_bytes());
+        header[0x30..0x34].copy_from_slice(&(512u32 + MAX_PROGRAMS as u32).to_le_bytes());
+        assert!(matches!(
+            hash("nds", &header[..], 512, Some(0)),
+            Err(HashError::InvalidArchiveSize)
+        ));
+        let largest = crate::testing::largest_allocation(|| {
+            assert!(matches!(
+                hash("nds", &header[..], 512, None),
+                Err(HashError::TruncatedProgram)
+            ));
+        });
+        assert!(largest < MAX_PROGRAMS);
+
+        header[0x2c..0x30].copy_from_slice(&1u32.to_le_bytes());
+        header[0x30..0x34].copy_from_slice(&(512u32 * 1024 * 1024 - 1).to_le_bytes());
+        header[0x3c..0x40].copy_from_slice(&1u32.to_le_bytes());
+        let mut stream = io::Cursor::new([header, [0; 512]].concat());
+        let error = hash("nds", &mut stream, 512 * 1024 * 1024, Some(1024)).unwrap_err();
+        assert!(matches!(error, HashError::ExpansionLimit));
+        assert_eq!(stream.position(), 512);
+    }
+
+    #[test]
+    fn zipped_ds_program_must_fit_the_expansion_budget() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file(
+            "game.nds",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated),
+        )
+        .unwrap();
+        let mut rom = vec![0; 2 * 1024 * 1024];
+        rom[0x20..0x24].copy_from_slice(&512u32.to_le_bytes());
+        rom[0x2c..0x30].copy_from_slice(&1u32.to_le_bytes());
+        let last = rom.len() as u32 - 1;
+        rom[0x30..0x34].copy_from_slice(&last.to_le_bytes());
+        rom[0x3c..0x40].copy_from_slice(&1u32.to_le_bytes());
+        zip.write_all(&rom).unwrap();
+        zip.finish().unwrap();
+        let platform = Platform::new("nds", "", "local", "nds zip");
+        let error = compute(&platform, &path).unwrap_err();
+        assert!(matches!(error, HashError::ExpansionLimit));
+    }
+
     #[test]
     fn zip_accepts_exactly_one_playable_member() {
         use std::io::Write;
