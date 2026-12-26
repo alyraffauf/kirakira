@@ -757,7 +757,7 @@ pub fn draw_grid_caption(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f3
 mod tests {
     use super::*;
     use crate::{
-        artwork::material::Surface,
+        artwork::material::{Key, Surface},
         launcher::interaction::status::QUICK,
         testing::{Canvas, example, home, screen, tree},
     };
@@ -953,10 +953,10 @@ mod tests {
             .find(|(image, _)| {
                 matches!(
                     image,
-                    Image::Surface {
-                        kind: Surface::Case { active: true },
+                    Image::Surface(Surface::Key {
+                        kind: Key::Case { active: true },
                         ..
-                    }
+                    })
                 )
             })
             .unwrap()

@@ -8,6 +8,13 @@ use crate::{
 use indexmap::{IndexMap, IndexSet};
 use jni::{Env, objects::Global};
 use std::collections::HashMap;
+
+pub const FOREGROUND_BYTES: usize = 16 * 1024 * 1024;
+pub const TRIM_BYTES: usize = 8 * 1024 * 1024;
+pub const BACKGROUND_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ITEMS: usize = 1024;
+const MAX_DECODERS: usize = 3;
+
 pub struct Texture {
     pub bitmap: Global<Bitmap<'static>>,
     pub shader: Option<Global<Shader<'static>>>,
@@ -127,7 +134,7 @@ impl Cache {
     }
     pub fn next(&mut self) -> Option<(u64, Image)> {
         // A short queue bounds work left behind a fast swipe.
-        if self.loading.len() >= 3 {
+        if self.loading.len() >= MAX_DECODERS {
             return None;
         }
         let visible = self
@@ -200,21 +207,53 @@ impl Cache {
         Some(redraw)
     }
     pub fn prune(&mut self, budget: usize) {
-        while self.used > budget || self.items.len() > 1024 {
-            let candidate = self
-                .items
-                .values()
-                .enumerate()
-                .filter(|(_, item)| {
-                    item.seen[0] != self.frames[0] && item.seen[1] != self.frames[1]
-                })
-                .min_by_key(|(_, item)| item.seen[0].max(item.seen[1]));
-            let Some((index, _)) = candidate else { break };
-            if let Some((_, item)) = self.items.swap_remove_index(index) {
-                self.used -= item.bytes();
-                if let Some(tex) = item.texture {
-                    self.retired.push(tex);
+        if budget != 0 && self.used <= budget && self.items.len() <= MAX_ITEMS {
+            return;
+        }
+        let pinned = |item: &Item| item.seen[0] == self.frames[0] || item.seen[1] == self.frames[1];
+        if budget == 0 {
+            self.items.retain(|_, item| {
+                if pinned(item) {
+                    return true;
                 }
+                self.used -= item.bytes();
+                self.retired.extend(item.texture.take());
+                false
+            });
+            return;
+        }
+        let candidates = self
+            .items
+            .values()
+            .enumerate()
+            .filter(|(_, item)| !pinned(item))
+            .map(|(index, item)| (item.seen[0].max(item.seen[1]), index));
+        // An insertion at capacity usually needs just one eviction.
+        let Some((_, oldest)) = candidates.clone().min_by_key(|&(age, _)| age) else {
+            return;
+        };
+        if self.items.len() <= MAX_ITEMS + 1 && self.used - self.items[oldest].bytes() <= budget {
+            let (_, item) = self.items.swap_remove_index(oldest).unwrap();
+            self.used -= item.bytes();
+            self.retired.extend(item.texture);
+            return;
+        }
+        let mut candidates: Vec<_> = candidates.collect();
+        candidates.sort_unstable();
+        let mut count = self.items.len();
+        let mut evict = vec![false; count];
+        for (_, index) in candidates {
+            if self.used <= budget && count <= MAX_ITEMS {
+                break;
+            }
+            self.used -= self.items[index].bytes();
+            count -= 1;
+            evict[index] = true;
+        }
+        for (index, remove) in evict.into_iter().enumerate().rev() {
+            if remove {
+                let (_, item) = self.items.swap_remove_index(index).unwrap();
+                self.retired.extend(item.texture);
             }
         }
     }
@@ -276,10 +315,7 @@ impl Cache {
     }
     pub fn clear(&mut self) {
         self.clear_keeping(|k| {
-            matches!(
-                k,
-                Image::Glyph(_) | Image::Portrait(_) | Image::Surface { .. }
-            )
+            matches!(k, Image::Glyph(_) | Image::Portrait(_) | Image::Surface(_))
         });
     }
     /// Release frame pins and cancel pending decodes before applying a temporary
@@ -300,7 +336,7 @@ impl Cache {
         self.clear_keeping(|k| {
             matches!(
                 k,
-                Image::Glyph(_) | Image::Backdrop { .. } | Image::Surface { .. }
+                Image::Glyph(_) | Image::Backdrop { .. } | Image::Surface(_)
             )
         });
     }
@@ -325,6 +361,35 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bulk_trim_evicts_oldest_first_and_zero_budget_keeps_only_pinned_entries() {
+        let mut cache = Cache::new(1024);
+        let image = |i| Image::File("art".into(), i);
+        cache.frames = [2000, 2001];
+        for i in (0..1028u16).rev() {
+            cache.items.insert(
+                image(i),
+                Item {
+                    texture: None,
+                    seen: [u64::from(i), 0],
+                },
+            );
+        }
+        cache.touch(0, &[image(0)]);
+        cache.touch(1, &[image(2)]);
+        cache.finish_frame();
+        assert_eq!(cache.items.len(), MAX_ITEMS);
+        for i in [1, 3, 4, 5] {
+            assert!(!cache.resolved(&image(i)));
+        }
+        assert!(cache.resolved(&image(6)));
+        cache.prune(0);
+        assert_eq!(cache.items.len(), 2);
+        assert!(cache.resolved(&image(0)) && cache.resolved(&image(2)));
+        cache.release_background(0);
+        assert!(cache.items.is_empty());
+    }
+
     #[test]
     fn an_exhausted_budget_only_dispatches_visible_work() {
         let mut cache = Cache::new(0);
@@ -513,12 +578,8 @@ mod tests {
             theme: "light",
             top: false,
         };
-        let surface = Image::Surface {
-            kind: crate::artwork::material::Surface::Case { active: false },
-            tile: 0xffffffff,
-            tint: 0xff000000,
-            dark: false,
-        };
+        let surface =
+            Image::Surface(crate::artwork::material::Surface::Folder { tint: 0xff000000 });
         let cover = Image::Cover("evict.png".into(), 192);
         let missing = Image::Cover("missing.png".into(), 192);
 

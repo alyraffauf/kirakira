@@ -78,12 +78,14 @@ struct Download {
 impl Downloads {
     // A scan replaces the index and a move owns the visible row. Apply
     // completed downloads to the final rows, once per batch of results.
+    fn ready(&self, home: &crate::launcher::home::Home) -> bool {
+        !self.pending.is_empty()
+            && !home.reading
+            && !home.b.moving()
+            && (self.flush || self.batch.is_none() || self.pending.len() >= 64)
+    }
     fn publish(&mut self, home: &mut crate::launcher::home::Home, images: &mut graphics::Cache) {
-        if self.pending.is_empty()
-            || home.reading
-            || home.b.moving()
-            || (!self.flush && self.batch.is_some() && self.pending.len() < 64)
-        {
+        if !self.ready(home) {
             return;
         }
         let mut shared = HashMap::<&str, Vec<&Download>>::new();
@@ -331,7 +333,11 @@ impl Runtime {
                         if !manual && !t.cancelled() && downloads.contains(manual, &t) {
                             rt.h.info.scrape_status = label;
                         }
-                        rt.changed(env)
+                        if downloads.ready(&rt.h) {
+                            rt.changed(env)
+                        } else {
+                            rt.redraw(env)
+                        }
                     })
                 })?;
             }
@@ -386,6 +392,31 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn scrape_progress_publishes_only_full_batches_and_the_final_remainder() {
+        let mut home = home(false);
+        let entry = home.b.games().next().unwrap().clone();
+        let ticket = Cancel::default();
+        let mut jobs = Downloads {
+            batch: Some(ticket.clone()),
+            ..Default::default()
+        };
+        let mut images = graphics::Cache::new(1024);
+        let mut published = Vec::new();
+        for i in 1..=130 {
+            jobs.record(false, &ticket, entry.clone(), revised_title());
+            if jobs.ready(&home) {
+                published.push(i);
+                jobs.publish(&mut home, &mut images);
+            }
+        }
+        assert_eq!(published, [64, 128]);
+        assert_eq!(jobs.pending.len(), 2);
+        jobs.batch = None;
+        jobs.publish(&mut home, &mut images);
+        assert!(jobs.pending.is_empty());
+    }
+
     #[test]
     fn disconnect_does_not_hide_a_write_completed_before_cancellation() {
         let mut home = home(false);

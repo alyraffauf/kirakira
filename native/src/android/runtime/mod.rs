@@ -705,7 +705,8 @@ impl Runtime {
                 self.discard_layers(env);
                 // Keep a tiny working set for fast hot returns (< 5 s), then
                 // release everything else once truly settled in the background.
-                self.images.release_background(4 * 1024 * 1024);
+                self.images
+                    .release_background(graphics::cache::BACKGROUND_BYTES);
                 self.images.recycle_retired(env);
                 for d in self.displays.iter_mut().flatten() {
                     d.surface.entering();
@@ -809,7 +810,7 @@ impl Runtime {
             Save(data) => self.save(env, data)?,
             Trim => {
                 if self.visible {
-                    self.images.prune(8 * 1024 * 1024);
+                    self.images.prune(graphics::cache::TRIM_BYTES);
                     self.images.recycle_retired(env);
                     self.pens.trim_caches();
                     purge_memory(false);
@@ -1015,7 +1016,7 @@ impl Runtime {
                     Err(e) => {
                         if matches!(
                             request,
-                            Image::Glyph(_) | Image::Surface { .. } | Image::Portrait(_)
+                            Image::Glyph(_) | Image::Surface(_) | Image::Portrait(_)
                         ) {
                             report(env, &format!("Image {request:?}: {e}"));
                         } else {

@@ -51,14 +51,17 @@ impl Runtime {
         })
     }
     pub fn pulse(&mut self, env: &mut Env, kind: Pulse) {
-        if self.role != 0 || !self.visible || !self.h.prefs.flag("appearance.haptics", true) {
+        if self.role != 0
+            || !self.visible
+            || !self.h.hw.haptic_feedback_enabled
+            || !self.h.prefs.flag("appearance.haptics", true)
+        {
             return;
         }
         let view = self.displays[self.h.grid_slot()]
             .as_ref()
             .map(|d| &*d.surface.view);
-        self.sound
-            .pulse(env, &self.activity, view, self.h.now, kind);
+        self.sound.pulse(env, view, self.h.now, kind);
     }
     pub fn sync_audio(&mut self, env: &mut Env) {
         let cue = self.h.cue.take();

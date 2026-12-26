@@ -76,6 +76,7 @@ impl Serial {
 pub struct TimedCalls {
     name: &'static str,
     running: AtomicUsize,
+    capacity: usize,
 }
 struct Permit(&'static TimedCalls);
 
@@ -87,18 +88,23 @@ impl Drop for Permit {
 
 impl TimedCalls {
     pub const fn new(name: &'static str) -> Self {
+        Self::with_capacity(name, 2)
+    }
+
+    pub const fn with_capacity(name: &'static str, capacity: usize) -> Self {
         Self {
             name,
+            capacity,
             running: AtomicUsize::new(0),
         }
     }
 
-    pub fn run(
+    pub fn run<T: Send + 'static>(
         &'static self,
         env: &mut Env,
         limit: Duration,
-        work: impl FnOnce(&mut Env) -> Option<()> + Send + 'static,
-    ) -> Option<()> {
+        work: impl FnOnce(&mut Env) -> Option<T> + Send + 'static,
+    ) -> Option<T> {
         let vm = env.get_java_vm().ok()?;
         self.wait(limit, move || {
             vm.attach_current_thread(|env| -> Result<_> {
@@ -111,14 +117,15 @@ impl TimedCalls {
         })
     }
 
-    fn wait(
+    fn wait<T: Send + 'static>(
         &'static self,
         limit: Duration,
-        work: impl FnOnce() -> Option<()> + Send + 'static,
-    ) -> Option<()> {
+        work: impl FnOnce() -> Option<T> + Send + 'static,
+    ) -> Option<T> {
+        let start = std::time::Instant::now();
         self.running
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < 2).then_some(n + 1)
+                (n < self.capacity).then_some(n + 1)
             })
             .ok()?;
         let guard = Permit(self);
@@ -131,7 +138,8 @@ impl TimedCalls {
                 let _ = tx.send(result);
             })
             .ok()?;
-        rx.recv_timeout(limit).ok()?
+        rx.recv_timeout(limit.saturating_sub(start.elapsed()))
+            .ok()?
     }
 }
 

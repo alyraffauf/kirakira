@@ -3,6 +3,7 @@
 //! rotated or skewed text falls back to vector outlines.
 use crate::ui::Weight;
 use anyhow::{Context, Result};
+use indexmap::IndexMap;
 use std::{collections::HashMap, sync::Arc};
 use tiny_skia::{FillRule, Mask, Path, PathBuilder, Transform};
 use ttf_parser::{Face, GlyphId, OutlineBuilder, Tag};
@@ -67,16 +68,18 @@ pub struct RasterGlyph {
 pub struct Glyphs {
     fonts: Arc<Fonts>,
     outlines: HashMap<(Weight, u16), Option<Path>>,
-    bitmaps: HashMap<(Weight, u32, u16), Option<RasterGlyph>>,
-    widths: HashMap<(Weight, u32, String), f32>,
+    bitmaps: IndexMap<(Weight, u32, u16), Option<RasterGlyph>>,
+    widths: HashMap<(Weight, u32), HashMap<String, f32>>,
+    width_count: usize,
 }
 impl Glyphs {
     pub fn new(fonts: Arc<Fonts>) -> Self {
         Self {
             fonts,
             outlines: HashMap::new(),
-            bitmaps: HashMap::new(),
+            bitmaps: IndexMap::new(),
             widths: HashMap::new(),
+            width_count: 0,
         }
     }
     /// Font units to pixels at this size.
@@ -94,8 +97,8 @@ impl Glyphs {
         )
     }
     pub fn measure(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
-        let key = (weight, size.to_bits(), s.to_owned());
-        if let Some(&w) = self.widths.get(&key) {
+        let key = (weight, size.to_bits());
+        if let Some(&w) = self.widths.get(&key).and_then(|widths| widths.get(s)) {
             return w;
         }
         let mut x = 0.;
@@ -104,10 +107,12 @@ impl Glyphs {
             x += adv;
         }
         let w = x.max(0.);
-        if self.widths.len() >= MAX_WIDTHS {
+        if self.width_count >= MAX_WIDTHS {
             self.widths.clear();
+            self.width_count = 0;
         }
-        self.widths.insert(key, w);
+        self.widths.entry(key).or_default().insert(s.to_owned(), w);
+        self.width_count += 1;
         w
     }
     pub fn outline(&mut self, weight: Weight, glyph: GlyphId) -> Option<&Path> {
@@ -133,8 +138,8 @@ impl Glyphs {
         }
         let size_key = (device_size * SIZE_STEPS).round().max(1.0) as u32;
         let key = (weight, size_key, glyph.0);
-        if self.bitmaps.contains_key(&key) {
-            return self.bitmaps.get(&key).and_then(Option::as_ref);
+        if let Some(index) = self.bitmaps.get_index_of(&key) {
+            return self.bitmaps[index].as_ref();
         }
         let snapped_size = size_key as f32 / SIZE_STEPS;
         let scale = self.scale(snapped_size, weight);
@@ -164,8 +169,7 @@ impl Glyphs {
         if self.bitmaps.len() >= MAX_BITMAPS {
             self.bitmaps.clear();
         }
-        self.bitmaps.insert(key, raster);
-        self.bitmaps.get(&key).and_then(Option::as_ref)
+        self.bitmaps.entry(key).or_insert(raster).as_ref()
     }
 }
 
