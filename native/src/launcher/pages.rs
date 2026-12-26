@@ -350,13 +350,7 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
                 }),
             ]);
             for i in 0..=usize::from(h.dual) {
-                let title = if i == 1 {
-                    "Upper screen wallpaper"
-                } else if h.dual {
-                    "Lower screen wallpaper"
-                } else {
-                    "Home wallpaper"
-                };
+                let title = wallpaper_title(h.dual, i == 1);
                 let icon = if i == 1 {
                     "monitor-play-duotone"
                 } else {
@@ -589,11 +583,19 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
     }
 }
 
+pub(super) fn wallpaper_title(dual: bool, upper: bool) -> &'static str {
+    match (dual, upper) {
+        (false, _) => "Home wallpaper",
+        (true, true) => "Upper screen wallpaper",
+        (true, false) => "Lower screen wallpaper",
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Location {
     page: Page,
-    index: usize,
-    first: usize,
+    #[serde(flatten)]
+    cursor: ListCursor,
 }
 #[derive(Debug, PartialEq)]
 pub enum Output {
@@ -617,10 +619,10 @@ impl Pages {
         self.page().map(|page| (page, self.revision))
     }
     pub fn index(&self) -> usize {
-        self.path.last().map_or(0, |at| at.index)
+        self.path.last().map_or(0, |at| at.cursor.index)
     }
     pub fn first(&self) -> usize {
-        self.path.last().map_or(0, |at| at.first)
+        self.path.last().map_or(0, |at| at.cursor.first)
     }
     pub fn item(&self) -> Option<&Item> {
         self.items.get(self.index())
@@ -655,8 +657,7 @@ impl Pages {
         };
         self.path.push(Location {
             page,
-            index,
-            first: 0,
+            cursor: ListCursor { index, first: 0 },
         });
         h.sound(Cue::Confirm, 0);
         self.show_page(h);
@@ -740,8 +741,7 @@ impl Pages {
     pub fn focus(&mut self, h: &Home, i: usize) {
         let rows = self.rows(h);
         if let Some(pos) = self.path.last_mut() {
-            pos.index = i;
-            Rows::reveal(&mut pos.first, &mut pos.index, self.items.len(), rows.count);
+            pos.cursor.reveal(i, self.items.len(), rows.count);
         }
     }
     pub fn key(&mut self, h: &mut Home, k: Key) -> Option<Output> {
@@ -787,13 +787,7 @@ impl Pages {
     }
     pub fn pan_rows(&mut self, count: usize, delta: isize) {
         if let Some(pos) = self.path.last_mut() {
-            Rows::pan(
-                &mut pos.first,
-                &mut pos.index,
-                self.items.len(),
-                count,
-                delta,
-            );
+            pos.cursor.pan(self.items.len(), count, delta);
         }
     }
     pub fn scroll(&mut self, h: &mut Home, delta: i32) {
@@ -806,7 +800,8 @@ impl Pages {
             let step = delta as isize * count as isize;
             let index = self.index().saturating_add_signed(step);
             if let Some(position) = self.path.last_mut() {
-                position.first = position
+                position.cursor.first = position
+                    .cursor
                     .first
                     .saturating_add_signed(step)
                     .min(self.items.len().saturating_sub(count));
@@ -847,11 +842,7 @@ impl Pages {
         }
         let item = self.items.get(i)?.clone();
         self.focus(h, i);
-        let cycle = |at: usize| {
-            choice
-                .unwrap_or_else(|| (at as i32 + delta).rem_euclid(3) as usize)
-                .min(2)
-        };
+        let cycle = |at: usize| choice.unwrap_or_else(|| wrap_step(at, delta, 3)).min(2);
         h.sound(Cue::Toggle, 0);
         let mut out = None;
         match item.action {
@@ -1021,7 +1012,7 @@ mod tests {
         pages.hit(&mut h, Hit::Settings(pin), Gesture::Tap);
         assert!(h.b.home());
         assert_eq!(h.b.selected().unwrap().key, SETTINGS);
-        assert!(h.prefs.shelf().contains(HOME, SETTINGS));
+        assert!(h.prefs.load_or_recover_shelf().contains(HOME, SETTINGS));
         h.install(example(7, 16, 31), Default::default());
         assert_eq!(
             h.b.items.iter().filter(|s| s.as_str() == SETTINGS).count(),

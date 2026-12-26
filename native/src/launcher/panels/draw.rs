@@ -25,7 +25,7 @@ impl Sheets {
         match &mut s.body {
             Body::List | Body::Activity | Body::Sessions => {
                 // The active display can change while a child sheet is open.
-                s.focus(d.panel, s.index);
+                s.focus(d.panel, s.list.index);
                 list(d, s, h);
             }
             Body::Quick(q) => {
@@ -140,7 +140,7 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
         d.node(Node::new(Hit::None, stats, &s.message).role(Role::Text));
         let section = if s
             .options
-            .get(s.index)
+            .get(s.list.index)
             .is_some_and(|o| o.icon == "timer-duotone")
         {
             "Most played"
@@ -164,8 +164,7 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
         title: &s.title,
         rows,
         len,
-        first: s.first,
-        index: s.index,
+        list: s.list,
         sessions,
         back: "Back",
         action,
@@ -173,7 +172,7 @@ fn list(d: &mut Draw, s: &Sheet, h: &Home) {
     }
     .draw(d, h, |d, i, mut row, parent| {
         let item = &s.options[i];
-        let selected = i == s.index;
+        let selected = i == s.list.index;
         if sessions {
             let close = Rect::new(row.r - 92., row.t, row.r, row.b).intersection(area);
             row.r -= 95.;
@@ -223,8 +222,7 @@ struct ChoiceList<'a> {
     title: &'a str,
     rows: Rows,
     len: usize,
-    first: usize,
-    index: usize,
+    list: ListCursor,
     sessions: bool,
     back: &'a str,
     action: &'a str,
@@ -238,12 +236,13 @@ impl ChoiceList<'_> {
         let sessions = self.sessions;
         let len = self.len;
         let p = d.p;
-        let end = (self.first + rows.count).min(len);
+        let ListCursor { first, index } = self.list;
+        let end = (first + rows.count).min(len);
         let node = Node::new(Hit::List, area, self.title)
             .role(Role::List)
             .key(self.title);
         let parent = d.node(if len > rows.count {
-            node.scroll(self.first > 0, end < len)
+            node.scroll(first > 0, end < len)
         } else {
             node
         });
@@ -253,15 +252,15 @@ impl ChoiceList<'_> {
             r: row.r - if sessions { 95. } else { 0. },
             ..row
         };
-        if (self.first..end).contains(&self.index) {
-            let target = inner(rows.row(self.index - self.first)).inset(9.);
-            let face = d.slide_focus(Hit::Option(self.index), target);
+        if (first..end).contains(&index) {
+            let target = inner(rows.row(index - first)).inset(9.);
+            let face = d.slide_focus(Hit::Option(index), target);
             d.focus_row(face);
         }
-        for i in self.first..end {
-            let row = rows.row(i - self.first);
+        for i in first..end {
+            let row = rows.row(i - first);
             let inner = inner(row);
-            if self.index != i && i > self.first && i - 1 != self.index {
+            if index != i && i > first && i - 1 != index {
                 d.line(
                     inner.l + 32.,
                     inner.t,
@@ -278,7 +277,7 @@ impl ChoiceList<'_> {
             widgets::scrollbar(
                 d,
                 Rect::new(area.r - 5., area.t + 7., area.r + 2., area.b - 7.),
-                self.first as f32 / (len - rows.count) as f32,
+                first as f32 / (len - rows.count) as f32,
                 rows.count as f32 / len as f32,
             );
         }
@@ -318,7 +317,7 @@ impl ChoiceList<'_> {
         }
         if !sessions && len > rows.count {
             d.fit(
-                &format!("{} / {len}", self.index + 1),
+                &format!("{} / {len}", index + 1),
                 r.l + 51.,
                 y + 12.,
                 35.,
@@ -400,7 +399,7 @@ fn buttons(d: &mut Draw, h: &Home, r: Rect, s: &Sheet, screenshots: usize) {
     let mut left = r.l;
     for i in (start..n).chain(0..start) {
         let o = &s.options[i];
-        let active = d.controller && i + s.fields() == s.index;
+        let active = d.controller && i + s.fields() == s.list.index;
         let key = Rect::new(left, r.t, left + base + weight * labels[i], r.b);
         left = key.r + gap;
         let shortcut = match o.command {
@@ -526,7 +525,7 @@ fn prompt(d: &mut Draw, h: &Home, s: &Sheet) {
     for i in 0..fields {
         let f = s.field(i).unwrap();
         let rect = Rect::new(r.l + 42., y + 8., r.r - 42., y + 106.);
-        field(d, rect, f, i, i == s.index);
+        field(d, rect, f, i, i == s.list.index);
         y += 123.;
     }
     if !s.error.is_empty() {
@@ -909,7 +908,7 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
         s.visible(panel)
     };
     let hrow = area.h() / rows as f32;
-    let start = s.first.min(n.saturating_sub(rows));
+    let start = s.list.first.min(n.saturating_sub(rows));
     let list = d.node(
         Node::new(Hit::List, area, "Search results")
             .role(Role::List)
@@ -947,7 +946,7 @@ fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
         };
         let y = area.t + (i - start) as f32 * hrow;
         let rect = Rect::new(area.l, y, area.r - 14., y + hrow).inset(2.);
-        let selected = d.editing.is_none() && s.section == 2 && s.result == i;
+        let selected = d.editing.is_none() && s.section == 2 && s.list.index == i;
         if selected {
             d.focus_row(rect);
         }
@@ -1520,7 +1519,7 @@ mod tests {
                 let active = tree.active().unwrap();
                 assert_eq!(active.hit, Hit::Option(i));
                 assert!((active.rect.h() - height).abs() < 0.001);
-                assert_eq!(s.current().unwrap().first, usize::from(i == count));
+                assert_eq!(s.current().unwrap().list.first, usize::from(i == count));
             }
             let tree = overlay(&h, &mut s);
             assert_eq!(tree.hit(0., 0.), Hit::Shade);
@@ -1582,13 +1581,13 @@ mod tests {
                     .map(|i| Choice::new("", i.to_string(), Command::Back))
                     .collect(),
             );
-            sheet.index = 2;
+            sheet.list.index = 2;
             sheet.pan_rows(Hit::Option(2), 5, 1);
-            assert_eq!(sheet.first, usize::from(n > 5));
-            assert_eq!(sheet.index, 2);
+            assert_eq!(sheet.list.first, usize::from(n > 5));
+            assert_eq!(sheet.list.index, 2);
             sheet.pan_rows(Hit::List, 5, 40);
             assert_eq!(
-                (sheet.first, sheet.index),
+                (sheet.list.first, sheet.list.index),
                 if n > 5 { (7, 7) } else { (0, 2) }
             );
         }
@@ -1605,7 +1604,7 @@ mod tests {
             };
             assert_eq!(s.section, 1);
             let first = usize::from(hit == Hit::Option(0));
-            assert_eq!((s.first, s.result), (first, first));
+            assert_eq!((s.list.first, s.list.index), (first, first));
         }
     }
 
@@ -1623,9 +1622,9 @@ mod tests {
                     "Save",
                 ),
             );
-            sheets.current_mut().unwrap().index = count + 1;
+            sheets.current_mut().unwrap().list.index = count + 1;
             sheets.key(&mut h, Key::Down);
-            assert_eq!(sheets.current().unwrap().index, count + 1);
+            assert_eq!(sheets.current().unwrap().list.index, count + 1);
             assert!(matches!(h.cue, Some((Cue::Bump, _))));
         }
     }

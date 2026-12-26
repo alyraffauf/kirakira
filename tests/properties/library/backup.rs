@@ -35,10 +35,10 @@ fn positional_arrays_cannot_replace_the_saved_tray() {
     let mut prefs = Prefs::default();
     prefs.set("shelf.v1", r#"{"names":{},"rows":{"tray":["game"]}}"#);
     assert!(prefs.restore(br#"{"shelf":[{},{}]}"#).is_err());
-    assert_eq!(prefs.shelf().row(":tray"), ["game"]);
+    assert_eq!(prefs.load_or_recover_shelf().row(":tray"), ["game"]);
     prefs.set("shelf.v1", "[{},{}]");
     assert!(prefs.export().is_err());
-    prefs.shelf();
+    prefs.load_or_recover_shelf();
     assert_eq!(prefs.string("shelf.v1.backup"), "[{},{}]");
 }
 

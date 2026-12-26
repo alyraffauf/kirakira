@@ -23,10 +23,10 @@ pub fn preview<'a>(
 ) -> Option<Preview<'a>> {
     for sheet in sheets.stack.iter().rev() {
         let key = match &sheet.body {
-            Body::Sessions => return sessions.get(sheet.index).map(Preview::Session),
-            Body::Search(s) if s.section == 2 => s.results.get(s.result)?,
+            Body::Sessions => return sessions.get(sheet.list.index).map(Preview::Session),
+            Body::Search(s) if s.section == 2 => s.results.get(s.list.index)?,
             Body::Activity => {
-                let Command::Activity(key) = &sheet.options.get(sheet.index)?.command else {
+                let Command::Activity(key) = &sheet.options.get(sheet.list.index)?.command else {
                     return None;
                 };
                 key
@@ -69,9 +69,7 @@ fn draw_session(d: &mut Draw, home: &Home, session: &Session) {
     if let Some(item) = entry {
         let art = item.art.wash();
         let blur = art
-            .path
-            .as_ref()
-            .or(art.fallback.as_ref())
+            .primary()
             .map(|p| Image::Blur(p.clone()))
             .or_else(|| item.app().cloned().map(Image::BlurIcon));
         if let Some(image) = blur {

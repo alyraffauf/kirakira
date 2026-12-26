@@ -143,7 +143,7 @@ impl Browser {
             games: vec![],
             systems: vec![],
             by_system: HashMap::new(),
-            shelf: prefs.shelf(),
+            shelf: prefs.load_or_recover_shelf(),
             order: Order::read(prefs),
             filter: Filter::default(),
             achievements: HashSet::new(),

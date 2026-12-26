@@ -193,10 +193,10 @@ impl BackdropCache {
         let palette = h.palette();
         let motion = h.hw.motion;
         let backdrop_img = tiles::backdrop_image(panel, palette.id, false);
-        let backdrop_ready = images.size(&backdrop_img).is_some();
+        let backdrop_ready = images.request_size(&backdrop_img).is_some();
         let wallpaper_ready = h.wallpapers[0]
             .as_ref()
-            .is_none_or(|p| images.size(&Image::File(p.clone(), 2048)).is_some());
+            .is_none_or(|p| images.request_size(&Image::File(p.clone(), 2048)).is_some());
         let bg_key = BackdropKey {
             size: (w, h_px),
             theme: palette.id,
@@ -312,7 +312,7 @@ impl Layers {
 
         let motion = ctx.h.hw.motion;
         let (h, time) = (&mut *ctx.h, ctx.time);
-        if let Some(layout) = home::grid_stationary(h, 0, time, motion)
+        if let Some(layout) = home::prepare_stationary_grid(h, 0, time, motion)
             && !layout.side()
             && h.grid_focus()
         {

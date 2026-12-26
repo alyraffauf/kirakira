@@ -173,7 +173,7 @@ impl Draw<'_> {
     pub fn backdrop(&mut self, top: bool) {
         let panel = self.panel;
         let img = backdrop_image(panel, self.p.id, top);
-        if self.info(&img).is_some() {
+        if self.request_image(&img).is_some() {
             self.image(&img, panel.screen(), WHITE);
         } else {
             self.gradient(panel.screen(), 0., &self.p.backdrop_ramp);
@@ -343,7 +343,7 @@ impl Draw<'_> {
             tint: p.accent,
             dark: p.dark,
         });
-        if self.info(&image).is_some() {
+        if self.request_image(&image).is_some() {
             self.image(&image, r.enlarge(1.25), WHITE);
         } else {
             self.round(r, r.w().min(r.h()) * kind.radius(), p.tile);
@@ -379,9 +379,7 @@ impl Draw<'_> {
         let m = &e.art;
         let covers = m
             .cover
-            .path
-            .iter()
-            .chain(&m.cover.fallback)
+            .candidates()
             .map(|p| Image::Cover(p.clone(), pixels));
         let embedded = e
             .rom()
@@ -390,9 +388,7 @@ impl Draw<'_> {
         let icon = e.app().cloned().map(Image::Icon);
         let fallback = m
             .hero
-            .path
-            .iter()
-            .chain(&m.hero.fallback)
+            .candidates()
             .filter(|_| !e.folder())
             .map(|p| Image::File(p.clone(), pixels));
         self.first_image(covers.chain(embedded).chain(icon).chain(fallback))
@@ -433,7 +429,7 @@ impl Draw<'_> {
     }
     fn folder_plate(&mut self, tint: Color) {
         let face = Image::Surface(Surface::Folder { tint });
-        if self.info(&face).is_some() {
+        if self.request_image(&face).is_some() {
             self.image(&face, Rect::square(0., 0., 320.), WHITE);
         } else {
             self.round(Rect::square(0., 0., 320.), 58., tint);

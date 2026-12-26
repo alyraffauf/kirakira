@@ -1046,7 +1046,10 @@ mod tests {
             );
             h.transfer(&folder, shelf::TRAY);
             assert_eq!(h.b.tray_keys(), std::slice::from_ref(&folder));
-            assert_eq!(h.prefs.shelf().row(shelf::TRAY), h.b.tray_keys());
+            assert_eq!(
+                h.prefs.load_or_recover_shelf().row(shelf::TRAY),
+                h.b.tray_keys()
+            );
             h.tab(browser::APPS);
             let app = h.b.selected().unwrap().key.clone();
             h.b.set_pin(&mut h.prefs, shelf::TRAY, &app, true);

@@ -23,7 +23,7 @@ fn cover(d: &mut Draw, e: &Entry) -> (Option<Image>, f32, f32) {
     }
 }
 
-fn heading(d: &mut Draw, h: &Home, e: &Entry, r: Rect) -> String {
+fn draw_game_header(d: &mut Draw, h: &Home, e: &Entry, r: Rect) -> String {
     let p = d.p;
     let suspended = h.running.suspended.contains(&e.key);
     let player = h.installed.name(&h.b.catalog(), &h.prefs, e);
@@ -171,7 +171,7 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
         d.draw_face(e, art, None);
     }
     let rect = Rect::new(art.r + INSET, top, area.r, top + header);
-    let title = heading(d, h, e, rect);
+    let title = draw_game_header(d, h, e, rect);
     let mut node = Node::new(Hit::Scroll, area, format!("{title}\n{}", copy.text)).role(Role::Text);
     if max_scroll > 0. {
         node = node.scroll(s.offset > 0., s.offset < max_scroll);

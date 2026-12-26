@@ -5,7 +5,7 @@ use crate::{
     launcher::home::{Cue, Home, Route},
     launcher::{
         interaction::{Gesture, Hit},
-        layout::{Panel, Rows},
+        layout::{ListCursor, Panel, Rows, wrap_step},
     },
     library::{media::Custom, search::Filter},
 };
@@ -45,7 +45,6 @@ pub struct Field {
     pub name: &'static str,
     pub value: String,
     pub secret: bool,
-    pub multiline: bool,
 }
 impl std::fmt::Debug for Field {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -56,8 +55,35 @@ impl std::fmt::Debug for Field {
     }
 }
 impl Field {
+    pub(crate) const FORM_LIMIT: usize = 4096;
     pub const SIZE: f32 = 36.;
     pub const PADDING: f32 = 32.;
+
+    fn apply_key(&mut self, key: Key, max_chars: usize, collapse_spaces: bool) -> bool {
+        let c = match key {
+            Key::Backspace => return self.value.pop().is_some(),
+            Key::Space => ' ',
+            Key::Character(c) if !c.is_control() => c,
+            _ => return false,
+        };
+        if collapse_spaces && c == ' ' && (self.value.is_empty() || self.value.ends_with(' ')) {
+            return false;
+        }
+        if self.value.chars().count() >= max_chars {
+            return false;
+        }
+        self.value.push(c);
+        true
+    }
+
+    // Reject an invalid paste as a unit. Truncation can silently change a password.
+    pub(crate) fn replace_text(&mut self, value: String, max_chars: usize) -> bool {
+        if value.chars().nth(max_chars).is_some() || value.chars().any(char::is_control) {
+            return false;
+        }
+        self.value = value;
+        true
+    }
 
     pub fn placeholder(&self) -> &'static str {
         match self.name {
@@ -71,7 +97,6 @@ impl Field {
             name,
             value: value.into(),
             secret: false,
-            multiline: false,
         }
     }
     pub fn password(name: &'static str) -> Self {
@@ -190,8 +215,7 @@ pub struct Viewer {
 }
 impl Viewer {
     pub fn step(&mut self, delta: i32) {
-        let n = self.files.len().max(1);
-        self.page = ((self.page % n) as i64 + i64::from(delta)).rem_euclid(n as i64) as usize;
+        self.page = wrap_step(self.page, delta, self.files.len());
         self.zoom = 1.;
         self.x = 0.;
         self.y = 0.;
@@ -217,8 +241,7 @@ pub struct Sheet {
     pub key: String,
     pub body: Body,
     pub options: Vec<Choice>,
-    pub index: usize,
-    pub first: usize,
+    pub list: ListCursor,
     pub error: String,
     pub offset: f32,
 }
@@ -231,8 +254,7 @@ impl Sheet {
             key: String::new(),
             body,
             options,
-            index,
-            first: 0,
+            list: ListCursor { index, first: 0 },
             error: String::new(),
             offset: 0.,
         }
@@ -271,7 +293,7 @@ impl Sheet {
             ],
         );
         s.message = text.into();
-        s.index = 1;
+        s.list.index = 1;
         s
     }
     pub fn info(title: impl Into<String>, text: impl Into<String>) -> Self {
@@ -336,8 +358,7 @@ impl Sheet {
     pub fn focus(&mut self, panel: Panel, index: usize) {
         let count = self.rows(panel).count;
         let len = self.options.len() + self.fields();
-        self.index = index;
-        Rows::reveal(&mut self.first, &mut self.index, len, count);
+        self.list.reveal(index, len, count);
     }
     pub fn pan_rows(&mut self, hit: Hit, count: usize, delta: isize) {
         if !matches!(
@@ -347,15 +368,9 @@ impl Sheet {
             return;
         }
         if let Body::Search(s) = &mut self.body {
-            Rows::pan(&mut s.first, &mut s.result, s.results.len(), count, delta);
+            s.list.pan(s.results.len(), count, delta);
         } else if self.list_body() {
-            Rows::pan(
-                &mut self.first,
-                &mut self.index,
-                self.options.len(),
-                count,
-                delta,
-            );
+            self.list.pan(self.options.len(), count, delta);
         }
     }
     pub fn list_body(&self) -> bool {
@@ -440,7 +455,7 @@ impl Sheets {
     }
     pub fn push(&mut self, h: &mut Home, mut s: Sheet) {
         if s.list_body() {
-            s.focus(h.panel(), s.index);
+            s.focus(h.panel(), s.list.index);
         }
         self.stack.push(s);
         self.serial += 1;
@@ -495,10 +510,10 @@ impl Sheets {
         let Some(sheet) = self.current_mut() else {
             return ResultAction::Ignored;
         };
-        if sheet.index < sheet.fields() {
-            return ResultAction::Edit(sheet.index);
+        if sheet.list.index < sheet.fields() {
+            return ResultAction::Edit(sheet.list.index);
         }
-        let Some(option) = sheet.options.get(sheet.index - sheet.fields()) else {
+        let Some(option) = sheet.options.get(sheet.list.index - sheet.fields()) else {
             return ResultAction::Ignored;
         };
         match &option.command {
@@ -518,7 +533,7 @@ impl Sheets {
             self.back(h);
             return ResultAction::Changed;
         }
-        let index = sheet.index;
+        let index = sheet.list.index;
         match &mut sheet.body {
             Body::Viewer(view) => {
                 match k {
@@ -557,16 +572,11 @@ impl Sheets {
                 if index < fields.len()
                     && matches!(k, Key::Character(_) | Key::Backspace | Key::Space) =>
             {
-                let text = &mut fields[index].value;
-                match k {
-                    Key::Character(c) => text.push(c),
-                    Key::Space => text.push(' '),
-                    Key::Backspace => {
-                        text.pop();
-                    }
-                    _ => {}
-                }
-                return ResultAction::Changed;
+                return if fields[index].apply_key(k, Field::FORM_LIMIT, false) {
+                    ResultAction::Changed
+                } else {
+                    ResultAction::Ignored
+                };
             }
             _ => {}
         }
@@ -592,18 +602,17 @@ impl Sheets {
                 if fields > 0 {
                     if delta > 0 {
                         if index < fields {
-                            sheet.index += 1;
+                            sheet.list.index += 1;
                         }
                     } else {
-                        sheet.index = index.min(fields).saturating_sub(1);
+                        sheet.list.index = index.min(fields).saturating_sub(1);
                     }
                 }
             } else if index >= fields && !sheet.options.is_empty() {
-                let next = (index - fields) as i32 + delta;
-                sheet.index = fields + next.rem_euclid(sheet.options.len() as i32) as usize;
+                sheet.list.index = fields + wrap_step(index - fields, delta, sheet.options.len());
             }
         }
-        if index != sheet.index {
+        if index != sheet.list.index {
             h.sound(Cue::Focus, delta);
         } else if k.arrow() {
             h.sound(Cue::Bump, 0);
@@ -654,7 +663,7 @@ impl Sheets {
                 }
             }
             Hit::Field(i) => {
-                sheet.index = i;
+                sheet.list.index = i;
                 return ResultAction::Edit(i);
             }
             Hit::List | Hit::Scroll => {

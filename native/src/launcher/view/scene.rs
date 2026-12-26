@@ -622,7 +622,12 @@ impl<'a> Draw<'a> {
             self.image(&Image::Glyph(name.into()), Rect::square(x, y, size), tint);
         }
     }
-    pub fn info(&mut self, img: &Image) -> Option<Size> {
+    pub(super) fn with_palette(&mut self, palette: &'static Palette, draw: impl FnOnce(&mut Self)) {
+        let original = std::mem::replace(&mut self.p, palette);
+        draw(self);
+        self.p = original;
+    }
+    pub fn request_image(&mut self, img: &Image) -> Option<Size> {
         self.painter.request(img)
     }
     // A pending decode is not a failure. Request the next source only if
@@ -632,7 +637,7 @@ impl<'a> Draw<'a> {
         sources: impl IntoIterator<Item = Image>,
     ) -> Option<(Image, Size)> {
         for image in sources {
-            if let Some(size) = self.info(&image) {
+            if let Some(size) = self.request_image(&image) {
                 return Some((image, size));
             }
             if !self.painter.failed(&image) {
@@ -642,7 +647,7 @@ impl<'a> Draw<'a> {
         None
     }
     pub fn contain(&mut self, img: &Image, rect: Rect) -> bool {
-        if let Some(size) = self.info(img) {
+        if let Some(size) = self.request_image(img) {
             self.image(img, rect.fit(size.w, size.h), WHITE);
             true
         } else {
@@ -650,7 +655,7 @@ impl<'a> Draw<'a> {
         }
     }
     pub fn cover(&mut self, img: &Image, rect: Rect, radius: f32) -> bool {
-        if let Some(s) = self.info(img) {
+        if let Some(s) = self.request_image(img) {
             let dst = rect.cover(s.w, s.h, s.focus);
             if radius > 0. {
                 self.clipped_image(img, dst, Shape::Box(rect, radius));

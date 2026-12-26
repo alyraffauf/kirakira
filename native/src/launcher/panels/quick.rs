@@ -134,7 +134,7 @@ impl Controls {
         let row = if i < 2 { i } else { (i - 2) / Self::COLS + 2 };
         let col = i.saturating_sub(2) % Self::COLS;
         let next = if k.vertical() {
-            (row as i32 + k.delta()).rem_euclid(self.rows() as i32 + 2) as usize
+            wrap_step(row, k.delta(), self.rows() + 2)
         } else {
             row
         };
@@ -146,7 +146,7 @@ impl Controls {
             let x = if k.vertical() {
                 col.min(size - 1)
             } else {
-                (col as i32 + k.delta()).rem_euclid(size as i32) as usize
+                wrap_step(col, k.delta(), size)
             };
             start + x + 2
         };

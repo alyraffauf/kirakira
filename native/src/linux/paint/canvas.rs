@@ -343,7 +343,7 @@ impl Painter for Canvas<'_> {
                 },
             ),
             Op::Image(image, r, tint) => {
-                let Some(texture) = self.textures.get(image) else {
+                let Some(texture) = self.textures.request_texture(image).cloned() else {
                     return;
                 };
                 if self.aligned(
@@ -367,7 +367,7 @@ impl Painter for Canvas<'_> {
                 }
             }
             Op::ClippedImage(image, r, shape) => {
-                let Some(texture) = self.textures.get(image) else {
+                let Some(texture) = self.textures.request_texture(image).cloned() else {
                     return;
                 };
                 if let Shape::Box(clip_box, radius) = shape
@@ -396,7 +396,7 @@ impl Painter for Canvas<'_> {
         }
     }
     fn request(&mut self, image: &Image) -> Option<Size> {
-        self.textures.size(image)
+        self.textures.request_size(image)
     }
     fn failed(&self, image: &Image) -> bool {
         self.textures.failed(image)

@@ -198,13 +198,7 @@ pub fn track(h: &Home) -> Sheet {
     )
 }
 pub fn wallpaper(h: &Home, upper: bool) -> Sheet {
-    let title = if !h.dual {
-        "Home wallpaper"
-    } else if upper {
-        "Upper screen wallpaper"
-    } else {
-        "Lower screen wallpaper"
-    };
+    let title = crate::launcher::pages::wallpaper_title(h.dual, upper);
     let doc = Document::Image(Custom::Wallpaper { upper });
     Sheet::list(
         title,

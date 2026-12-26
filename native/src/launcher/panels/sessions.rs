@@ -66,7 +66,7 @@ pub fn list(sessions: &[Session], selected: usize, wall: i64) -> Sheet {
         })
         .collect();
     let mut out = Sheet::new("Now playing", Body::Sessions, rows);
-    out.index = selected.min(sessions.len().saturating_sub(1));
+    out.list.index = selected.min(sessions.len().saturating_sub(1));
     out
 }
 pub fn options(s: &Session, i: usize, enhanced: bool, live: bool, count: usize) -> Sheet {
@@ -256,7 +256,7 @@ mod tests {
                 .any(|o| o.command == Command::Management)
         );
         sheets.key(&mut h, Key::Cancel);
-        assert_eq!(sheets.current().unwrap().index, 2);
+        assert_eq!(sheets.current().unwrap().list.index, 2);
         assert_eq!(
             sheets.hit(&mut h, Hit::CloseSession(1), Gesture::Tap),
             ResultAction::Command(Command::CloseSession(1), String::new())

@@ -12,10 +12,14 @@ impl Pages {
         let upper = slot != h.grid_slot();
         if upper {
             d.background(h, true);
-            let original = d.p;
-            let over_photo = self.preview(h, d, page);
-            d.upper_status(h, Some(page.title()), over_photo);
-            d.p = original;
+            let theme = self.item().and_then(|item| item.theme).map(|i| &THEMES[i]);
+            d.with_palette(theme.unwrap_or(d.p), |d| {
+                if theme.is_some() {
+                    d.backdrop(true);
+                }
+                let over_photo = self.preview(h, d, page);
+                d.upper_status(h, Some(page.title()), over_photo);
+            });
         } else {
             if page == Page::Library {
                 d.background(h, false);
@@ -76,11 +80,6 @@ impl Pages {
             d.tree.nodes.clear();
             photo
         } else {
-            let preview = item.and_then(|i| i.theme).map(|i| &THEMES[i]);
-            if let Some(theme) = preview {
-                d.p = theme;
-                d.backdrop(true);
-            }
             if home::seasonal_effects(h) {
                 d.particles(panel.below_header(), 18);
             }
@@ -97,8 +96,8 @@ impl Pages {
                 d.glow_tile(rect);
                 d.glass(rect, true);
                 d.emblem(icon, rect.enlarge(0.895), widgets::tone(d.p, icon));
-                if let Some(theme) = preview {
-                    d.swatch(theme, x + 93., y + s * 0.38, 27.);
+                if let Some(i) = item.and_then(|i| i.theme) {
+                    d.swatch(&THEMES[i], x + 93., y + s * 0.38, 27.);
                 }
             }
             let title = y + s * 0.86;
@@ -145,6 +144,26 @@ mod tests {
     use super::*;
     use crate::testing::{example, home, render, screen};
 
+    #[test]
+    fn preview_restores_the_active_palette_after_drawing_the_upper_screen() {
+        let mut h = home(true);
+        let mut pages = Pages::default();
+        let palette = h.palette();
+        pages.enter(
+            &mut h,
+            if palette.dark {
+                Page::Light
+            } else {
+                Page::Dark
+            },
+        );
+        assert_ne!(THEMES[pages.item().unwrap().theme.unwrap()].id, palette.id);
+        let upper = 1 - h.grid_slot();
+        render(h.panels[upper], palette, h.now, |d| {
+            pages.draw(&mut h, d, upper);
+            assert_eq!(d.p.id, palette.id);
+        });
+    }
     #[test]
     fn appearance_keeps_the_confirm_target_visible_on_a_shorter_screen() {
         let mut h = home(false);

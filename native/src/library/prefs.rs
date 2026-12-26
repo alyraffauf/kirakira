@@ -76,7 +76,7 @@ impl Prefs {
             .filter(move |(k, _)| k.starts_with(prefix))
             .filter_map(|(_, v)| v.as_str())
     }
-    pub fn shelf(&mut self) -> Shelf {
+    pub fn load_or_recover_shelf(&mut self) -> Shelf {
         let raw = self.string(SHELF);
         if raw.is_empty() {
             return Shelf::default();
