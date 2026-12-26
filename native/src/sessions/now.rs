@@ -264,7 +264,7 @@ impl Playing {
         removed
     }
 }
-pub use super::close::close;
+pub use super::close::{Closed, close};
 #[cfg(test)]
 mod tests {
     use super::*;
