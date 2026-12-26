@@ -108,7 +108,7 @@ fn render_caption(
     let panel = h.panels[0];
     let palette = h.palette();
     // Render the bubble once into a reusable horizontal band, then crop tightly.
-    let band = rect_to_clip(home::caption_band(layout), panel.scale, 0)
+    let band = rect_to_clip(layout.caption_band(), panel.scale, 0)
         .intersect(ClipRect::full(key.width, key.height));
     let (band_t, band_b) = (band.t, band.b);
     let band_h = (band_b - band_t).max(0) as u32;

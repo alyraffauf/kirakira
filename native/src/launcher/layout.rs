@@ -481,6 +481,17 @@ impl Layout {
         let y = top - p.caption_gap() - p.caption_height() + p.caption_radius();
         self.caption_y = y.min(cell.t - 42.);
     }
+    /// Vertical extent of the caption, including its pointer and shadow.
+    pub fn caption_band(self) -> Rect {
+        let radius = self.panel.caption_radius();
+        Rect::new(
+            0.,
+            self.caption_y - radius - 32.,
+            self.panel.w,
+            self.caption_y + radius + Panel::CAPTION_TIP + 36.,
+        )
+    }
+
     pub fn bounds(self) -> Rect {
         self.folder.unwrap_or(self.panel.screen())
     }
