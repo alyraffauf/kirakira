@@ -128,21 +128,17 @@ impl Pages {
         let id = d.node(n);
         let mut stop = right;
         if matches!(item.action, Action::Mode | Action::Density) {
-            let names = if item.action == Action::Mode {
-                pages::MODE_NAMES
+            let (names, value): (&[&str], usize) = if item.action == Action::Mode {
+                (&pages::MODE_NAMES, pages::mode(h))
             } else {
-                Density::ALL.map(Density::label)
-            };
-            let value = if item.action == Action::Mode {
-                pages::mode(h)
-            } else {
-                h.density as usize
+                (&Density::ALL.map(Density::label), h.density as usize)
             };
             let w = (r.w() * 0.52).min(576.);
             let field = Rect::centered(right - w / 2., y, w, 88.);
             d.round(field, 44., p.button_secondary);
+            let width = w / names.len() as f32;
             for (j, name) in names.iter().enumerate() {
-                let rect = Rect::centered(field.l + w * (j as f32 + 0.5) / 3., y, w / 3., 88.);
+                let rect = Rect::centered(field.l + width * (j as f32 + 0.5), y, width, 88.);
                 let checked = j == value;
                 if checked {
                     d.round(rect, 44., p.accent_ink);
@@ -164,7 +160,7 @@ impl Pages {
                 if target.valid() {
                     d.node(
                         Node::new(
-                            Hit::Tab(i * 3 + j),
+                            Hit::Choice(i, j),
                             rect.intersection(area),
                             format!("{}, {name}", item.name),
                         )

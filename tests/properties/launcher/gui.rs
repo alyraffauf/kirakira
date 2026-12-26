@@ -140,8 +140,9 @@ impl Gui {
                 if settled && n.enabled && !matches!(n.hit, Hit::None | Hit::List | Hit::Scroll) {
                     let target = frame.hit(n.rect.x(), n.rect.y());
                     let row = match (n.hit, target) {
-                        (Hit::Settings(_), Hit::Tab(i)) => Hit::Settings(i / 3),
-                        (Hit::Settings(_), Hit::Cycle(i, _)) => Hit::Settings(i),
+                        (Hit::Settings(_), Hit::Choice(i, _) | Hit::Cycle(i, _)) => {
+                            Hit::Settings(i)
+                        }
                         (_, hit) => hit,
                     };
                     assert_eq!(row, n.hit, "{n:?}");

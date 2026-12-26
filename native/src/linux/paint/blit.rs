@@ -339,12 +339,10 @@ impl SurfaceState<'_> {
         }
         let sw = texture.pixmap.width() as i32;
         let sh = texture.pixmap.height() as i32;
-        let clip = self.state.clip_rect.intersect(ClipRect {
-            l: x,
-            t: y,
-            r: x + sw,
-            b: y + sh,
-        });
+        let clip = self
+            .state
+            .clip_rect
+            .intersect(ClipRect::from_xywh(x, y, sw, sh));
         if clip.empty() {
             return;
         }
@@ -406,12 +404,10 @@ impl SurfaceState<'_> {
         }
         let sw = source.width() as i32;
         let sh = source.height() as i32;
-        let clip = self.state.clip_rect.intersect(ClipRect {
-            l: x,
-            t: y,
-            r: x + sw,
-            b: y + sh,
-        });
+        let clip = self
+            .state
+            .clip_rect
+            .intersect(ClipRect::from_xywh(x, y, sw, sh));
         if clip.empty() {
             return;
         }

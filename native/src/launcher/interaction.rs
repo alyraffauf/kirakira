@@ -32,6 +32,7 @@ pub enum Hit {
     Jump(u8),
     Settings(usize),
     Cycle(usize, i32),
+    Choice(usize, usize),
     Hint(usize),
     Artwork,
     SessionOptions(usize),

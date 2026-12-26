@@ -28,6 +28,14 @@ impl ClipRect {
         r: 0,
         b: 0,
     };
+    pub fn from_xywh(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self {
+            l: x,
+            t: y,
+            r: x.saturating_add(w),
+            b: y.saturating_add(h),
+        }
+    }
     pub fn full(w: u32, h: u32) -> Self {
         Self {
             l: 0,
@@ -343,12 +351,7 @@ pub fn composite_at(dst: &mut Pixmap, src: &Pixmap, sx: i32, sy: i32, area: Clip
     let sh = src.height() as i32;
     let clip = area
         .intersect(ClipRect::full(dst.width(), dst.height()))
-        .intersect(ClipRect {
-            l: sx,
-            t: sy,
-            r: sx + sw,
-            b: sy + sh,
-        });
+        .intersect(ClipRect::from_xywh(sx, sy, sw, sh));
     if clip.empty() {
         return;
     }
@@ -405,6 +408,11 @@ pub fn copy_rect(dst: &mut Pixmap, src: &Pixmap, area: ClipRect) {
 /// result, matching Skia and tiny-skia linear gradients.
 #[inline(always)]
 pub fn eval_gradient(colors: &[Color], t: f32) -> u32 {
+    match colors {
+        [] => return 0,
+        [color] => return premul_u32(*color),
+        _ => {}
+    }
     let t = t.clamp(0.0, 1.0);
     let last = colors.len() - 1;
     let scaled = t * last as f32;
@@ -427,6 +435,24 @@ pub fn eval_gradient(colors: &[Color], t: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn empty_and_single_stop_gradients_are_constant() {
+        for t in [-1., 0.5, 2.] {
+            assert_eq!(eval_gradient(&[], t), 0);
+            assert_eq!(
+                eval_gradient(&[0x80ff0040], t).to_le_bytes(),
+                [128, 0, 32, 128]
+            );
+        }
+    }
+    #[test]
+    fn sprites_past_the_device_edge_are_clipped() {
+        let mut dst = Pixmap::new(2, 2).unwrap();
+        let mut src = dst.clone();
+        src.fill(tiny_skia::Color::WHITE);
+        composite_at(&mut dst, &src, i32::MAX, i32::MAX, ClipRect::full(2, 2));
+        assert!(dst.data().iter().all(|&byte| byte == 0));
+    }
     #[test]
     fn div255_and_swar_source_over_never_overflow() {
         for a in 0u32..=255 {

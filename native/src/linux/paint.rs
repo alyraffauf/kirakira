@@ -72,12 +72,7 @@ struct BlitRect {
 }
 impl BlitRect {
     fn clip(&self) -> ClipRect {
-        ClipRect {
-            l: self.x,
-            t: self.y,
-            r: self.x + self.w,
-            b: self.y + self.h,
-        }
+        ClipRect::from_xywh(self.x, self.y, self.w, self.h)
     }
 }
 #[cfg(test)]
@@ -153,6 +148,91 @@ mod tests {
         }
         assert_eq!(pixel(&p, 20, 4), [255, 255, 255, 255]);
         assert_eq!(pixel(&p, 20, 20), [0x20, 0x40, 0x60, 255]);
+    }
+    #[test]
+    fn thin_strokes_preserve_partial_inner_coverage_on_both_axes() {
+        for (rect, alpha) in [
+            (Rect::new(3.25, 1., 5.75, 8.), 128),
+            (Rect::new(1., 3.25, 8., 5.75), 128),
+            (Rect::new(3.25, 3.25, 5.75, 5.75), 191),
+            (Rect::new(3.5, 1., 5.5, 8.), 255),
+        ] {
+            let mut p = Pixmap::new(9, 9).unwrap();
+            let mut none = NoTextures;
+            let mut c = Canvas::new(&mut p, None, &mut none);
+            c.draw(Op::Draw(Shape::Box(rect, 1.), Ink::Stroke(WHITE, 2.)));
+            assert_eq!(pixel(&p, 4, 4), [alpha; 4]);
+        }
+    }
+    #[test]
+    fn rounded_clip_rounds_out_in_device_space_inside_a_layer() {
+        let mut p = Pixmap::new(32, 32).unwrap();
+        let mut none = NoTextures;
+        let mut c = Canvas::new(&mut p, None, &mut none);
+        c.draw(Op::Layer(Rect::new(4., 4., 20., 20.), 255));
+        c.draw(Op::Translate(8., 6.));
+        c.draw(Op::Clip(Shape::Box(
+            Rect::new(0.25, 0.25, 16.75, 12.75),
+            5.,
+        )));
+        assert_eq!(
+            c.surface.state.clip_rect,
+            ClipRect {
+                l: 8,
+                t: 6,
+                r: 20,
+                b: 19
+            }
+        );
+        c.draw(Op::Draw(
+            Shape::Box(Rect::new(-8., -6., 24., 26.), 0.),
+            Ink::Solid(WHITE),
+        ));
+        c.draw(Op::Restore);
+        assert_eq!(pixel(&p, 8, 6), [0; 4]);
+        assert!((1..255).contains(&pixel(&p, 8, 12)[3]));
+        assert_eq!(pixel(&p, 19, 12), [255; 4]);
+        assert_eq!(pixel(&p, 20, 12), [0; 4]);
+    }
+    #[test]
+    fn offscreen_rounded_clip_in_a_layer_discards_later_draws() {
+        let mut p = Pixmap::new(20, 20).unwrap();
+        let mut none = NoTextures;
+        let mut c = Canvas::new(&mut p, None, &mut none);
+        c.draw(Op::Layer(Rect::new(4., 4., 16., 16.), 255));
+        c.draw(Op::Translate(-1.0e10, 0.));
+        c.draw(Op::Clip(Shape::Box(Rect::new(0., 0., 10., 10.), 2.)));
+        c.draw(Op::Translate(1.0e10, 0.));
+        c.draw(Op::Draw(
+            Shape::Box(Rect::new(0., 0., 20., 20.), 0.),
+            Ink::Solid(WHITE),
+        ));
+        c.draw(Op::Restore);
+        assert!(p.data().iter().all(|&byte| byte == 0));
+    }
+    #[test]
+    fn extreme_image_offsets_leave_the_destination_untouched() {
+        let mut dst = Pixmap::new(4, 4).unwrap();
+        let mut src = Pixmap::new(2, 2).unwrap();
+        src.fill(tiny_skia::Color::WHITE);
+        let mut none = NoTextures;
+        let mut c = Canvas::new(&mut dst, None, &mut none);
+        c.draw(Op::Translate(1.0e10, 1.0e10));
+        let image = Image::Glyph("x".into());
+        let texture = Rc::new(Texture::new(src, Size::new(2, 2), false));
+        for size in [2., 3.] {
+            assert!(c.aligned(
+                ImageSource {
+                    image: &image,
+                    texture: &texture
+                },
+                Rect::new(0., 0., size, size),
+                WHITE,
+            ));
+        }
+        c.surface
+            .blend_pixmap_raw(&texture.pixmap, i32::MAX, i32::MAX, 255);
+        assert!(dst.data().iter().all(|&byte| byte == 0));
     }
     #[test]
     fn mixed_rect_and_rounded_clips_intersect_in_either_order() {
