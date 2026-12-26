@@ -180,7 +180,7 @@ impl Runtime {
             return self.volume_key(env, level, down);
         }
         let k = Key::from_code(code, self.h.prefs.flag("swapAB", false));
-        if self.editor.is_some() {
+        if self.forms.editor.is_some() {
             let down = call!(env, event, "getAction", "()I")?.i()? == KEY_DOWN;
             if k == Key::Confirm && call!(env, event, "getRepeatCount", "()I")?.i()? > 0 {
                 return Ok(true);
@@ -196,14 +196,14 @@ impl Runtime {
         let repeat = call!(env, event, "getRepeatCount", "()I")?.i()? > 0;
         let device = call!(env, event, "getDeviceId", "()I")?.i()?;
         let time = call!(env, event, "getEventTime", "()J")?.j()?;
-        if self.pad.key(k, device, time, repeat) {
+        if self.input.pad.key(k, device, time, repeat) {
             self.dispatch_key(env, k, repeat)?;
         }
         Ok(true)
     }
     fn accepts_pointer(&self, slot: usize) -> bool {
-        if self.sheets.open() {
-            slot == self.sheets.slot(&self.h)
+        if self.forms.sheets.open() {
+            slot == self.forms.sheets.slot(&self.h)
         } else {
             !self.pages.open() || slot == self.h.grid_slot()
         }
@@ -232,14 +232,14 @@ impl Runtime {
             return Ok(false);
         }
         if action != ACTION_MOVE {
-            self.pad.reset();
+            self.input.pad.reset();
             return Ok(true);
         }
         let n = call!(env, event, "getHistorySize", "()I")?.i()?;
         let device = call!(env, event, "getDeviceId", "()I")?.i()?;
         let mut steps = vec![];
         for i in 0..=n {
-            self.pad.axes(
+            self.input.pad.axes(
                 sample(env, event, device, (i < n).then_some(i))?,
                 &mut steps,
             );
@@ -253,29 +253,29 @@ impl Runtime {
                 Step::Key(k, repeat) => self.dispatch_key(env, k, repeat)?,
                 Step::Jump(delta, _) => self.right_stick(env, delta)?,
             }
-            self.pad.dispatched(step, now(env)?);
+            self.input.pad.dispatched(step, now(env)?);
         }
-        if let Some(at) = self.pad.next()
-            && self.pad_due != Some(at)
+        if let Some(at) = self.input.pad.next()
+            && self.input.pad_due != Some(at)
         {
-            let id = self.id;
-            self.pad_due = Some(at);
+            let id = self.host.id;
+            self.input.pad_due = Some(at);
             let ms = (at - now(env)?).max(1);
-            self.main.delay(env, ms, move |env| {
+            self.host.main.delay(env, ms, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if rt.pad_due != Some(at) {
+                    if rt.input.pad_due != Some(at) {
                         return Ok(());
                     }
-                    rt.pad_due = None;
+                    rt.input.pad_due = None;
                     let time = now(env)?;
                     // A controller removed while held may never send a release.
-                    if rt.pad.next().is_some_and(|due| due <= time)
+                    if rt.input.pad.next().is_some_and(|due| due <= time)
                         && let Some(ids) = maybe(env, hardware::input_device_ids)
                     {
-                        rt.pad.retain_devices(&ids);
+                        rt.input.pad.retain_devices(&ids);
                     }
                     let mut out = vec![];
-                    rt.pad.tick(time, &mut out);
+                    rt.input.pad.tick(time, &mut out);
                     rt.steps(env, out)
                 })
             })?;
@@ -286,11 +286,11 @@ impl Runtime {
 
 impl Runtime {
     fn schedule_drag_hover(&self, env: &mut Env, due: i64) -> Result<()> {
-        let (id, start) = (self.id, self.touch.start);
+        let (id, start) = (self.host.id, self.input.touch.start);
         let wait = (due - now(env)?).max(1);
-        self.main.delay(env, wait, move |env| {
+        self.host.main.delay(env, wait, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if rt.touch.start != start || !rt.h.dragging() {
+                if rt.input.touch.start != start || !rt.h.dragging() {
                     return Ok(());
                 }
                 rt.h.now = now(env)?;
@@ -306,23 +306,23 @@ impl Runtime {
         if !self.accepts_pointer(slot) {
             return Ok(true);
         }
-        if action == ACTION_DOWN && self.touch.down {
+        if action == ACTION_DOWN && self.input.touch.down {
             self.cancel_touch();
         }
-        let Some(Some(display)) = self.displays.get(slot) else {
+        let Some(Some(display)) = self.rig.displays.get(slot) else {
             return Ok(false);
         };
         let surface = &display.surface;
         let Some((time, x, y)) = touch_position(env, event, surface.scale)? else {
             return Ok(false);
         };
-        let screen = screen_id(&self.h, &self.sheets, &self.pages);
+        let screen = screen_id(&self.h, &self.forms.sheets, &self.pages);
         if surface.tree.screen != screen {
             self.cancel_touch();
             return Ok(true);
         }
         let (hit, node) = surface.tree.target(x, y);
-        let library = self.role == 0 && !self.pages.open() && !self.sheets.open();
+        let library = self.host.role == 0 && !self.pages.open() && !self.forms.sheets.open();
         let grid = library && slot == self.h.grid_slot();
 
         let e = TouchEvent {
@@ -343,9 +343,9 @@ impl Runtime {
         }
         match action {
             ACTION_DOWN => self.pointer_down(env, e, node_id, hold),
-            _ if !self.touch.down || self.touch.slot != slot => Ok(true),
+            _ if !self.input.touch.down || self.input.touch.slot != slot => Ok(true),
             _ if self.h.dragging() => self.pointer_drag(env, e),
-            ACTION_MOVE if self.touch.drag != DragState::Held => self.pointer_move(env, e),
+            ACTION_MOVE if self.input.touch.drag != DragState::Held => self.pointer_move(env, e),
             ACTION_UP | ACTION_CANCEL | ACTION_POINTER_DOWN => self.pointer_up(env, e),
             _ => Ok(true),
         }
@@ -360,8 +360,8 @@ impl Runtime {
         let TouchEvent {
             action, x, y, time, ..
         } = e;
-        let modal = self.sheets.open();
-        if let Some(c) = &mut self.companion {
+        let modal = self.forms.sheets.open();
+        if let Some(c) = &mut self.session.companion {
             c.light.wake(time);
             if !modal
                 && !c.blank
@@ -384,7 +384,7 @@ impl Runtime {
                 } else {
                     span
                 };
-                self.touch.drag = DragState::Held;
+                self.input.touch.drag = DragState::Held;
                 self.redraw(env)?;
                 return Ok(true);
             }
@@ -400,34 +400,34 @@ impl Runtime {
             hit,
             ..
         } = e;
-        let Some(display) = &self.displays[slot] else {
+        let Some(display) = &self.rig.displays[slot] else {
             return Ok(false);
         };
         let slider = if action == ACTION_DOWN {
             hit
         } else {
-            self.touch.hit
+            self.input.touch.hit
         };
-        if matches!(slider, Hit::Slider(_)) && (action == ACTION_DOWN || self.touch.down) {
+        if matches!(slider, Hit::Slider(_)) && (action == ACTION_DOWN || self.input.touch.down) {
             if let Some(n) = display.surface.tree.nodes.iter().find(|n| n.hit == slider)
                 && let Some(level) = n.slider()
             {
                 let value = level.at((x - n.rect.l) / n.rect.w());
-                self.touch = Pointer {
+                self.input.touch = Pointer {
                     down: matches!(action, ACTION_DOWN | ACTION_MOVE),
                     slot,
                     hit: slider,
                     ..Default::default()
                 };
                 if slider == Hit::Slider(1)
-                    && let Some(c) = &mut self.companion
+                    && let Some(c) = &mut self.session.companion
                 {
-                    c.light.dragging = self.touch.down;
+                    c.light.dragging = self.input.touch.down;
                 }
                 if action != ACTION_CANCEL {
                     self.activate(env, slot, slider, Gesture::Set(value), false)?;
                 }
-                if self.role == 1 && slider == Hit::Slider(1) && !self.touch.down {
+                if self.host.role == 1 && slider == Hit::Slider(1) && !self.input.touch.down {
                     self.commit_light(env)?;
                 }
             }
@@ -453,7 +453,7 @@ impl Runtime {
             grid,
             ..
         } = e;
-        self.touch = Pointer {
+        self.input.touch = Pointer {
             slot,
             hit,
             node_id,
@@ -472,39 +472,45 @@ impl Runtime {
         self.h.focus.pressed = hit;
         self.sync_video(env);
         if hold && !(grid && self.h.b.moving()) {
-            let id = self.id;
+            let id = self.host.id;
 
-            self.main.delay(env, self.h.hw.long_press_ms, move |env| {
-                Runtime::with(env, id, (), |env, rt| {
-                    let t = &mut rt.touch;
-                    if t.down && t.slot == slot && t.start == time && t.drag == DragState::Pending {
-                        if rt.displays[slot].as_ref().is_none_or(|display| {
-                            !display.surface.tree.accepts(
-                                t.node_id,
-                                &rt.h.b,
-                                screen_id(&rt.h, &rt.sheets, &rt.pages),
-                            )
-                        }) {
-                            rt.cancel_touch();
-                            return rt.redraw(env);
-                        }
-                        t.drag = DragState::Held;
-                        rt.h.focus.pressed = Hit::None;
-                        rt.h.now = now(env)?;
-                        rt.pulse(env, crate::audio::policy::Pulse::Hold);
-                        if grid
-                            && !rt.pages.open()
-                            && !rt.sheets.open()
-                            && let Hit::Tile(index) = hit
-                            && rt.h.begin_drag(index, x, y)
+            self.host
+                .main
+                .delay(env, self.h.hw.long_press_ms, move |env| {
+                    Runtime::with(env, id, (), |env, rt| {
+                        let t = &mut rt.input.touch;
+                        if t.down
+                            && t.slot == slot
+                            && t.start == time
+                            && t.drag == DragState::Pending
                         {
-                            return rt.changed(env);
+                            if rt.rig.displays[slot].as_ref().is_none_or(|display| {
+                                !display.surface.tree.accepts(
+                                    t.node_id,
+                                    &rt.h.b,
+                                    screen_id(&rt.h, &rt.forms.sheets, &rt.pages),
+                                )
+                            }) {
+                                rt.cancel_touch();
+                                return rt.redraw(env);
+                            }
+                            t.drag = DragState::Held;
+                            rt.h.focus.pressed = Hit::None;
+                            rt.h.now = now(env)?;
+                            rt.pulse(env, crate::audio::policy::Pulse::Hold);
+                            if grid
+                                && !rt.pages.open()
+                                && !rt.forms.sheets.open()
+                                && let Hit::Tile(index) = hit
+                                && rt.h.begin_drag(index, x, y)
+                            {
+                                return rt.changed(env);
+                            }
+                            rt.activate(env, slot, hit, Gesture::Hold, false)?;
                         }
-                        rt.activate(env, slot, hit, Gesture::Hold, false)?;
-                    }
-                    Ok(())
-                })
-            })?;
+                        Ok(())
+                    })
+                })?;
         }
 
         self.redraw(env)?;
@@ -523,7 +529,7 @@ impl Runtime {
         if !grid || matches!(action, ACTION_CANCEL | ACTION_POINTER_DOWN) {
             self.cancel_touch();
         } else if action == ACTION_UP {
-            self.touch = Pointer::default();
+            self.input.touch = Pointer::default();
             let route = self.h.end_drag(x, y);
             return self.route(env, route).map(|()| true);
         } else if action == ACTION_MOVE
@@ -544,15 +550,15 @@ impl Runtime {
             library,
             ..
         } = e;
-        let Some(display) = &self.displays[slot] else {
+        let Some(display) = &self.rig.displays[slot] else {
             return Ok(false);
         };
         let surface = &display.surface;
-        let modal = self.sheets.open();
+        let modal = self.forms.sheets.open();
         let artwork = library && !grid && !self.h.b.moving();
         let panel = self.h.panels[slot];
-        let grid = grid && self.touch.hit != Hit::Shade;
-        let t = &mut self.touch;
+        let grid = grid && self.input.touch.hit != Hit::Shade;
+        let t = &mut self.input.touch;
         let (dx, dy) = (x - t.x, y - t.y);
         let drag = dx.abs().max(dy.abs()) >= 18.;
         if drag && t.drag == DragState::Pending {
@@ -572,7 +578,7 @@ impl Runtime {
         if t.drag == DragState::Horizontal && artwork && self.h.b.highlighted_row().0.len() > 1 {
             self.h.focus.artwork.drag(panel.w, x - t.last_x);
         }
-        if !modal && let Some(c) = &mut self.companion {
+        if !modal && let Some(c) = &mut self.session.companion {
             if c.overlay == Overlay::Drawer
                 && t.drag == DragState::Horizontal
                 && c.drawer_pages(&self.h) > 1
@@ -593,9 +599,9 @@ impl Runtime {
             }
         }
         let mut preview_changed = false;
-        if let Some(s) = self.sheets.current_mut() {
+        if let Some(s) = self.forms.sheets.current_mut() {
             use crate::launcher::panels::Body;
-            t.drag_sheet(s, panel, &surface.tree, self.editor.is_some(), x, y);
+            t.drag_sheet(s, panel, &surface.tree, self.forms.editor.is_some(), x, y);
             preview_changed = t.drag == DragState::Vertical
                 && matches!(s.body, Body::Sessions | Body::Activity | Body::Search(_));
         } else if t.drag == DragState::Vertical
@@ -639,19 +645,19 @@ impl Runtime {
             grid,
             library,
         } = e;
-        let screen = screen_id(&self.h, &self.sheets, &self.pages);
-        let Some(display) = &self.displays[slot] else {
+        let screen = screen_id(&self.h, &self.forms.sheets, &self.pages);
+        let Some(display) = &self.rig.displays[slot] else {
             return Ok(false);
         };
         let surface = &display.surface;
-        let modal = self.sheets.open();
+        let modal = self.forms.sheets.open();
         let artwork = library && !grid && !self.h.b.moving();
         let panel = self.h.panels[slot];
-        let grid = grid && self.touch.hit != Hit::Shade;
-        let t = &mut self.touch;
+        let grid = grid && self.input.touch.hit != Hit::Shade;
+        let t = &mut self.input.touch;
         let (dx, dy) = (x - t.x, y - t.y);
         let cancel = action != ACTION_UP;
-        let t = std::mem::take(&mut self.touch);
+        let t = std::mem::take(&mut self.input.touch);
         let dragged = matches!(t.drag, DragState::Horizontal | DragState::Vertical);
         self.h.focus.pressed = Hit::None;
         self.h.now = time;
@@ -661,7 +667,7 @@ impl Runtime {
         } else if t.drag == DragState::Horizontal && artwork {
             self.h.finish_artwork(panel.w, velocity);
         } else if !modal
-            && let Some(c) = &mut self.companion
+            && let Some(c) = &mut self.session.companion
             && ((t.drag == DragState::Horizontal && c.overlay == Overlay::Drawer)
                 || c.drawer.pull != 0.)
         {
@@ -687,7 +693,7 @@ impl Runtime {
                 if let Some(crate::launcher::panels::Sheet {
                     body: crate::launcher::panels::Body::Viewer(v),
                     ..
-                }) = self.sheets.current_mut()
+                }) = self.forms.sheets.current_mut()
                     && v.zoom <= 1.
                     && t.drag == DragState::Horizontal
                     && dx.abs() > 70.
@@ -695,7 +701,7 @@ impl Runtime {
                     v.step(if dx < 0. { 1 } else { -1 });
                 }
             } else if !modal
-                && let Some(c) = &mut self.companion
+                && let Some(c) = &mut self.session.companion
                 && c.overlay == Overlay::Manual
                 && t.hit == Hit::Manual
             {

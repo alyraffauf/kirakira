@@ -190,7 +190,7 @@ impl SyncCompletion {
                 if stale {
                     hashes.discard_removals();
                 }
-                system::write(env, &rt.context, "hashes", hashes)?;
+                system::write(env, &rt.host.context, "hashes", hashes)?;
             }
             if stale {
                 let again = rt.online.sync_again.take().unwrap_or(false);
@@ -200,8 +200,8 @@ impl SyncCompletion {
                 return rt.changed(env);
             }
             if let Some((mut book, _)) = next {
-                system::write(env, &rt.context, "sets", &mut book.sets)?;
-                system::write(env, &rt.context, "earned", &mut book.earned)?;
+                system::write(env, &rt.host.context, "sets", &mut book.sets)?;
+                system::write(env, &rt.host.context, "earned", &mut book.earned)?;
                 rt.h.book = book;
                 rt.update_matches();
             }
@@ -210,7 +210,7 @@ impl SyncCompletion {
                 Ok(None) => format!("RetroAchievements  ·  {}", rt.h.info.account),
                 Ok(Some(message)) => message,
             };
-            if manual && rt.visible {
+            if manual && rt.life.visible {
                 rt.message(env, &status)?;
             }
             rt.h.info.achievement_status = status;
@@ -220,7 +220,7 @@ impl SyncCompletion {
 }
 impl Runtime {
     pub fn update_score(&mut self) {
-        if self.role != 0 {
+        if self.host.role != 0 {
             return;
         }
         self.h.progress = if self.h.info.account.is_empty() {
@@ -285,18 +285,18 @@ impl Runtime {
         else {
             return self.message(env, "No matched achievements for this title.");
         };
-        self.sheets.push(
+        self.forms.sheets.push(
             &mut self.h,
             Sheet::info("Achievements", "Loading achievements…"),
         );
-        if let Err(error) = self.fetch_badges(env, key, game, Some(self.sheets.serial)) {
-            self.sheets.pop();
+        if let Err(error) = self.fetch_badges(env, key, game, Some(self.forms.sheets.serial)) {
+            self.forms.sheets.pop();
             return Err(error);
         }
         self.changed(env)
     }
     pub fn refresh_companion_score(&mut self, env: &mut Env, clock: i64) -> Result<()> {
-        let Some(c) = self.companion.as_mut() else {
+        let Some(c) = self.session.companion.as_mut() else {
             return Ok(());
         };
         if self.online.badges.is_some()
@@ -318,7 +318,7 @@ impl Runtime {
         game: i32,
         score: achievements::progress::Score,
     ) -> Result<()> {
-        let Some(c) = &mut self.companion else {
+        let Some(c) = &mut self.session.companion else {
             return self.save_score(env, game, &score);
         };
         let b = &mut self.h.book;
@@ -348,8 +348,8 @@ impl Runtime {
     ) -> Result<()> {
         let b = &mut self.h.book;
         score.update(game, &mut b.sets, &mut b.earned);
-        system::write(env, &self.context, "earned", &mut b.earned)?;
-        system::write(env, &self.context, "sets", &mut b.sets)
+        system::write(env, &self.host.context, "earned", &mut b.earned)?;
+        system::write(env, &self.host.context, "sets", &mut b.sets)
     }
     fn fetch_badges(
         &mut self,
@@ -360,7 +360,11 @@ impl Runtime {
     ) -> Result<()> {
         let key = key.to_owned();
         let user = self.h.info.account.clone();
-        let (main, id, ctx) = (self.main.clone(), self.id, self.context.clone());
+        let (main, id, ctx) = (
+            self.host.main.clone(),
+            self.host.id,
+            self.host.context.clone(),
+        );
         let (version, root) = (self.h.version.clone(), self.h.storage.private.clone());
         let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let result = account(env, &ctx).and_then(|profile| {
@@ -397,13 +401,13 @@ impl Runtime {
                         }
                         Err(e) => achievements::failure(e).into(),
                     };
-                    if serial == Some(rt.sheets.serial) {
+                    if serial == Some(rt.forms.sheets.serial) {
                         let title =
                             rt.h.b
                                 .entry(&key)
                                 .map_or("Game", |e| e.title.as_str())
                                 .to_owned();
-                        rt.sheets.replace(
+                        rt.forms.sheets.replace(
                             &mut rt.h,
                             Sheet::article(
                                 format!("{title}  ·  Achievements"),

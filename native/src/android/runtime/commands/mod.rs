@@ -17,7 +17,7 @@ pub(super) use documents::SavedMedia;
 pub(super) use editor::Editor;
 impl Runtime {
     pub fn dispatch_key(&mut self, env: &mut Env, k: Key, repeat: bool) -> Result<()> {
-        if self.editor.is_some() {
+        if self.forms.editor.is_some() {
             self.editing_key(env, k, true)?;
             return Ok(());
         }
@@ -27,7 +27,7 @@ impl Runtime {
             self.cancel_touch();
             return self.changed(env);
         }
-        if !self.sheets.open() && self.companion.is_some() {
+        if !self.forms.sheets.open() && self.session.companion.is_some() {
             return self.companion_key(env, k);
         }
         self.dispatch(env, Input::Key(k, repeat))
@@ -41,16 +41,16 @@ impl Runtime {
         accessibility: bool,
     ) -> Result<()> {
         self.h.now = now(env)?;
-        if let Some(c) = self.companion.as_mut() {
+        if let Some(c) = self.session.companion.as_mut() {
             c.light.wake(self.h.now);
-            if c.blank || !self.sheets.open() {
+            if c.blank || !self.forms.sheets.open() {
                 return self.companion_hit(env, hit, gesture);
             }
         }
-        if self.sheets.open() && self.editor.is_some() {
+        if self.forms.sheets.open() && self.forms.editor.is_some() {
             self.stop_edit(env)?;
         }
-        if !self.sheets.open()
+        if !self.forms.sheets.open()
             && !self.pages.open()
             && slot != self.h.grid_slot()
             && let Hit::Page(dir) = hit
@@ -67,7 +67,7 @@ impl Runtime {
             self.cancel_touch();
             return self.changed(env);
         }
-        if self.sheets.open() && self.editor.is_some() {
+        if self.forms.sheets.open() && self.forms.editor.is_some() {
             return self.dispatch_key(env, if delta > 0 { Key::Down } else { Key::Up }, false);
         }
         self.dispatch(env, Input::Scroll(delta))
@@ -81,16 +81,16 @@ impl Runtime {
     fn dispatch(&mut self, env: &mut Env, input: Input) -> Result<()> {
         match dispatch(
             &mut self.h,
-            &mut self.sheets,
+            &mut self.forms.sheets,
             &mut self.pages,
-            &mut self.pad,
+            &mut self.input.pad,
             input,
         ) {
             E::Changed => {}
-            E::QuickOpened => self.volume_until = 0,
+            E::QuickOpened => self.input.volume_until = 0,
             E::Finish => {
-                if !self.h.hw.home || !call!(env, &*self.activity, "isTaskRoot", "()Z")?.z()? {
-                    window::finish(env, &self.activity)?;
+                if !self.h.hw.home || !call!(env, &*self.host.activity, "isTaskRoot", "()Z")?.z()? {
+                    window::finish(env, &self.host.activity)?;
                 } else {
                     self.h.sound(Cue::Bump, 0);
                 }
@@ -107,7 +107,7 @@ impl Runtime {
             }
             E::Density => {
                 let message = env.new_string(format!("Grid size: {}", self.h.density.label()))?;
-                if let Some(d) = self.displays[self.h.grid_slot()].as_ref() {
+                if let Some(d) = self.rig.displays[self.h.grid_slot()].as_ref() {
                     call!(
                         env,
                         &*d.surface.view,
@@ -149,6 +149,7 @@ impl Runtime {
             }
             E::Profile(account) => return self.profile_link(env, account),
             E::ConfirmDisconnect(account) => self
+                .forms
                 .sheets
                 .push(&mut self.h, panels::accounts::disconnect(account)),
             E::Sync => self.sync_trophies(env, true)?,
@@ -166,7 +167,7 @@ impl Runtime {
             E::Session(action) => return self.session_action(env, action),
             E::Document(action) => return self.document_action(env, action),
             E::LaunchAgain(key) => {
-                self.sheets.clear();
+                self.forms.sheets.clear();
                 self.fresh(env, &key)?;
             }
             E::MissingTitle => self.message(env, "This title is no longer in your library.")?,

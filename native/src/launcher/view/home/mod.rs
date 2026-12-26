@@ -581,6 +581,15 @@ mod tests {
             let row_top = neighbor.min(tops[active - start]);
             draw_grid_dock(&mut d, &h, layout);
             draw_grid_caption(&mut d, &h, layout, row_top);
+            let bounds = caption_bounds(&mut d, &h, layout, row_top);
+            let heart = d
+                .tree
+                .nodes
+                .iter()
+                .find(|node| node.hit == Hit::Favorite)
+                .unwrap()
+                .rect;
+            assert_eq!(heart.intersection(bounds), heart);
 
             assert_eq!(d.tree.pages, expected.pages);
             assert_eq!(d.tree.nodes.len(), expected.nodes.len());

@@ -155,12 +155,7 @@ pub(super) fn draw_overlay<'a>(
 pub(super) fn hover<'a>(env: &mut Env<'a>, this: JObject<'a>, event: JObject) -> Result<bool> {
     let id = host(env, &this)?;
     let slot = slot(env, &this)?;
-    let handled = Runtime::with(env, id, false, |env, rt| {
-        if let Some(d) = rt.display_mut(slot) {
-            return d.surface.hover(env, &event);
-        }
-        Ok(false)
-    })?;
+    let handled = Runtime::with(env, id, false, |env, rt| rt.hover(env, slot, &event))?;
     Ok(handled
         || parent!(
             env,
@@ -185,9 +180,7 @@ pub(super) fn node<'a>(env: &mut Env<'a>, this: JObject, node: i32) -> Result<JO
     let id = host(env, &this)?;
     let slot = slot(env, &this)?;
     Runtime::with(env, id, JObject::null(), |env, rt| {
-        if rt.visible
-            && let Some(d) = rt.display_mut(slot)
-        {
+        if let Some(d) = rt.visible_display(slot) {
             return d.surface.info(env, node);
         }
         Ok(JObject::null())
@@ -197,9 +190,7 @@ pub(super) fn focus<'a>(env: &mut Env<'a>, this: JObject, which: i32) -> Result<
     let id = host(env, &this)?;
     let slot = slot(env, &this)?;
     Runtime::with(env, id, JObject::null(), |env, rt| {
-        if rt.visible
-            && let Some(d) = rt.display_mut(slot)
-        {
+        if let Some(d) = rt.visible_display(slot) {
             let node = d.surface.focus(which);
             if node >= 0 {
                 return d.surface.info(env, node);
@@ -218,26 +209,7 @@ pub(super) fn action<'a>(
     let id = host(env, &this)?;
     let slot = slot(env, &this)?;
     Runtime::with(env, id, false, |env, rt| {
-        let Some(display) = rt.displays.get_mut(slot).and_then(Option::as_mut) else {
-            return Ok(false);
-        };
-        if !rt.visible
-            || !display.surface.tree.accepts(
-                node,
-                &rt.h.b,
-                crate::ui::screen_id(&rt.h, &rt.sheets, &rt.pages),
-            )
-        {
-            return Ok(false);
-        }
-        let Some((hit, gesture)) = display.surface.perform(env, node, code, &args)? else {
-            return Ok(false);
-        };
-        if hit != crate::ui::Hit::None {
-            rt.activate(env, slot, hit, gesture, true)?;
-            rt.publish_controls(env)?;
-        }
-        Ok(true)
+        rt.accessibility_action(env, slot, node, code, &args)
     })
 }
 

@@ -529,7 +529,49 @@ pub struct Frame<'a, 'local> {
     pub used_images: Option<&'a mut Vec<Image>>,
     pub missed_image: bool,
 }
-impl Frame<'_, '_> {
+impl<'a, 'local> Frame<'a, 'local> {
+    fn shapes(
+        env: &'a mut Env<'local>,
+        canvas: Option<&'a Canvas<'local>>,
+        pens: &'a mut ShapePens,
+        images: &'a mut Cache,
+    ) -> Self {
+        Self {
+            env,
+            canvas,
+            pens,
+            text: None,
+            images,
+            failed: false,
+            used_images: None,
+            missed_image: false,
+        }
+    }
+
+    pub fn measure_only(
+        env: &'a mut Env<'local>,
+        pens: &'a mut Pens,
+        images: &'a mut Cache,
+    ) -> Self {
+        Self {
+            text: Some(&mut pens.text),
+            ..Self::shapes(env, None, &mut pens.shapes, images)
+        }
+    }
+    pub fn new(
+        env: &'a mut Env<'local>,
+        canvas: &'a Canvas<'local>,
+        pens: &'a mut Pens,
+        images: &'a mut Cache,
+        used_images: Option<&'a mut Vec<Image>>,
+    ) -> Self {
+        Self {
+            canvas: Some(canvas),
+            used_images,
+            ..Self::measure_only(env, pens, images)
+        }
+    }
+
     fn record_image(&mut self, image: &Image) {
         if let Some(used) = &mut self.used_images
             && !used.contains(image)
