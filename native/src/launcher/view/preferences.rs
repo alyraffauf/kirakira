@@ -81,7 +81,7 @@ impl Pages {
             photo
         } else {
             if home::seasonal_effects(h) {
-                d.particles(panel.below_header(), 18);
+                d.particles(panel.below_header(), home::SEASONAL_PARTICLE_COUNT);
             }
             if let Some(Action::Link(pages::Link::Prompt(pages::Prompt::Wallpaper(upper)))) =
                 item.map(|i| &i.action)

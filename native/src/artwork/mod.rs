@@ -3,6 +3,7 @@ pub mod blur;
 pub mod image;
 pub mod material;
 pub mod rom;
+pub mod spec;
 
 /// DS banners store sixteen 8x8 tiles in row-major order. Palette index zero
 /// is transparent even when its RGB value is nonzero.

@@ -4,7 +4,7 @@ use crate::{
     input::Key,
     linux::{images::Sources, text::Fonts},
     testing,
-    ui::Metrics,
+    ui::{Hit, Metrics},
 };
 
 fn setup() -> (tempfile::TempDir, Home, Glyphs, Images) {

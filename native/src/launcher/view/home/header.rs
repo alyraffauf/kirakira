@@ -240,3 +240,25 @@ pub fn draw_grid_caption(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f3
         caption(d, h, layout);
     }
 }
+
+pub fn caption_bounds(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f32) -> Rect {
+    layout.caption_above(row_top, layout.tile(h.b.cursor));
+    let area = Controls::caption_area(layout);
+    let mut bounds = layout.caption_band();
+    if let Some(item) = h.b.selected() {
+        let anchor = if layout.header_caption {
+            area.x()
+        } else {
+            layout.center(h.b.cursor).0
+        };
+        let bubble = d.bubble_layout(
+            &item.title,
+            !item.folder() && !item.is_setup(),
+            anchor,
+            area,
+        );
+        bounds.l = bubble.x - bubble.half - 32.;
+        bounds.r = bubble.x + bubble.half + 32.;
+    }
+    bounds
+}

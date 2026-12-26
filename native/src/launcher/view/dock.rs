@@ -150,11 +150,29 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
         }
     }
 }
-fn dock_cues(d: &mut Draw, h: &Home, layout: Layout, y: f32) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum DockCues {
+    Hidden,
+    Y,
+    XY,
+}
+
+pub(super) fn cues(h: &Home) -> DockCues {
     let Some(item) = h.b.highlighted().filter(|item| !item.is_setup()) else {
-        return;
+        return DockCues::Hidden;
     };
     if h.focus.status.is_some() || h.focus.dock.is_some() || h.focus.tool.is_some() {
+        DockCues::Hidden
+    } else if item.folder() || item.setting().is_some() {
+        DockCues::Y
+    } else {
+        DockCues::XY
+    }
+}
+
+fn dock_cues(d: &mut Draw, h: &Home, layout: Layout, y: f32) {
+    let cues = cues(h);
+    if cues == DockCues::Hidden {
         return;
     }
     let opacity = if let Some(start) = h.focus.touch_at {
@@ -170,7 +188,7 @@ fn dock_cues(d: &mut Draw, h: &Home, layout: Layout, y: f32) {
     // Anchor to the library edges, independent of the tray's width and page count.
     let inset = d.panel.pick(53., 55.);
     let buttons = ButtonStyle::read(h);
-    if !item.folder() && item.setting().is_none() {
+    if cues == DockCues::XY {
         buttons.dock_hint(d, Button::X, layout.shift * 2. + inset, y, opacity);
     }
     buttons.dock_hint(d, Button::Y, d.panel.w - inset, y, opacity);

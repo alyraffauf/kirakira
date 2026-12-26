@@ -11,9 +11,8 @@ use super::{
     text::Glyphs,
 };
 use crate::{
-    device::Hardware,
-    launcher::{home::Home, pages},
-    ui::{Density, Draw, FocusSlide, Hit, Image, Layout, Panel, ScreenId, backdrop, home},
+    launcher::home::Home,
+    ui::{Draw, FocusSlide, Image, Layout, ScreenId, backdrop, home},
 };
 use std::path::PathBuf;
 use tiny_skia::Pixmap;
@@ -245,7 +244,7 @@ impl ParticleLayer {
                 canvas.track_dirty();
                 let mut d = Draw::new(&mut canvas, panel, palette, time, motion);
                 d.local(0., 0., panel.scale);
-                d.particles(area, 18);
+                d.particles(area, home::SEASONAL_PARTICLE_COUNT);
                 d.restore();
                 particle_next = d.next_frame;
                 drop(d);

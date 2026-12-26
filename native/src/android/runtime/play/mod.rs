@@ -490,22 +490,6 @@ impl Runtime {
         use Command::*;
         let enhanced = self.h.info.access == Access::Ready;
         match command {
-            LaunchAgain => {
-                self.sheets.clear();
-                self.fresh(env, key)?;
-            }
-            Activity(key) => {
-                if let Some(e) = self.h.b.entry(&key) {
-                    let sheet = if e.rom().is_some() {
-                        panels::items::details(&self.h, e)
-                    } else {
-                        panels::items::organize(&self.h, e)
-                    };
-                    self.sheets.push(&mut self.h, sheet);
-                } else {
-                    self.message(env, "This title is no longer in your library.")?;
-                }
-            }
             Management => {
                 self.sheets.clear();
                 self.pages.enter(&mut self.h, Page::Access);

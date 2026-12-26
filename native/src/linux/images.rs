@@ -1,10 +1,11 @@
 //! Decode artwork on worker threads and keep recently drawn textures within
 //! a memory budget. A finished decode wakes the event loop through a pipe.
 use super::paint::{Canvas, NoTextures, Texture, Textures};
+use crate::artwork::spec::{self, BLUR_SIZE, SURFACE_PX};
 use crate::{
     artwork::{self, blur, material},
     library::embedded,
-    ui::{Draw, Image, Metrics, Panel, Size, THEMES},
+    ui::{Draw, Image, Size},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -19,6 +20,9 @@ use std::{
 };
 use tiny_skia::{IntSize, Pixmap};
 
+// Count queued jobs, running decodes and uncollected replies together.
+// Each completion wakes the renderer, which retries visible misses.
+const MAX_PENDING: usize = 64;
 const BUDGET: usize = 96 << 20;
 const SCALED_BUDGET: usize = 32 << 20;
 /// Cap any single cached scaled texture at half the scaled cache budget;
@@ -216,7 +220,10 @@ impl Textures for Images {
             *used = self.frame;
             return Some(t);
         }
-        if !self.failed.contains(image) && self.pending.insert(image.clone()) {
+        if self.pending.len() < MAX_PENDING
+            && !self.failed.contains(image)
+            && self.pending.insert(image.clone())
+        {
             let current = self.epoch.load(Ordering::Acquire);
             let _ = self.jobs.send((current, image.clone()));
         }
@@ -311,15 +318,19 @@ fn bounded(path: &Path, max: u32, focus: bool) -> Option<Texture> {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     let mut size = Size::new(w as i32, h as i32);
-    if focus && w as f32 > h as f32 * 0.96 && w > 128 {
-        let sample = image::imageops::thumbnail(&rgba, 96, (h * 96 / w).max(1));
-        let (sw, sh) = sample.dimensions();
-        size.focus = artwork::focus_x(&to_argb(&sample), sw as usize, sh as usize, 0.64);
+    if focus && let Some((sw, sh)) = spec::focus_sample_size(w as i32, h as i32) {
+        let sample = image::imageops::thumbnail(&rgba, sw as u32, sh as u32);
+        size.focus = artwork::focus_x(
+            &to_argb(&sample),
+            sw as usize,
+            sh as usize,
+            spec::FOCUS_BIAS,
+        );
     }
     Some(Texture::new(pixmap(rgba.into_raw(), w, h)?, size, false))
 }
 fn bundled(sources: &Sources, path: &str) -> Option<image::RgbaImage> {
-    Some(decode(&sources.assets.join(format!("{path}.webp")))?.to_rgba8())
+    Some(decode(&sources.assets.join(path))?.to_rgba8())
 }
 fn load(sources: &Sources, request: &Image) -> Option<Texture> {
     let plain = |pixmap: Pixmap| {
@@ -333,15 +344,7 @@ fn load(sources: &Sources, request: &Image) -> Option<Texture> {
             theme,
             top,
         } => {
-            let panel = Panel::new(
-                Metrics {
-                    width: *width,
-                    height: *height,
-                    ..Default::default()
-                },
-                false,
-            );
-            let palette = THEMES.iter().find(|p| p.id == *theme).unwrap_or(&THEMES[0]);
+            let (panel, palette) = spec::backdrop(*width, *height, theme);
             let mut target = Pixmap::new((*width).try_into().ok()?, (*height).try_into().ok()?)?;
             let mut none = NoTextures;
             let mut canvas = Canvas::new(&mut target, None, &mut none);
@@ -352,36 +355,42 @@ fn load(sources: &Sources, request: &Image) -> Option<Texture> {
             plain(target)
         }
         Image::Glyph(name) => {
-            let img = bundled(sources, &format!("glyphs/{name}"))?;
+            let img = bundled(sources, &spec::glyph(name))?;
             let (w, h) = img.dimensions();
             let white = img.pixels().flat_map(|p| [255, 255, 255, p[3]]).collect();
             let size = Size::new(w as i32, h as i32);
             Some(Texture::new(pixmap(white, w, h)?, size, true))
         }
         Image::Portrait(name) => {
-            let img = bundled(sources, &format!("systems/{name}"))?;
+            let img = bundled(sources, &spec::portrait(name))?;
             let (w, h) = img.dimensions();
             plain(pixmap(img.into_raw(), w, h)?)
         }
         Image::Surface(surface) => {
-            const SURFACE_PX: usize = 256;
             let px = material::surface(SURFACE_PX, *surface);
             plain(from_argb(&px, SURFACE_PX as u32, SURFACE_PX as u32)?)
         }
         Image::Cover(path, max) => bounded(path, u32::from(*max), false),
-        Image::File(path, max) => bounded(path, u32::from(*max), *max >= 1024),
+        Image::File(path, max) => bounded(path, u32::from(*max), *max >= spec::FILE_FOCUS_MIN_PX),
         Image::EmbeddedCover(path, max) => bounded(
             &embedded::cached(path, &sources.cache, false)?,
             u32::from(*max),
             false,
         ),
-        Image::EmbeddedHero(path) => {
-            bounded(&embedded::cached(path, &sources.cache, true)?, 1536, true)
-        }
+        Image::EmbeddedHero(path) => bounded(
+            &embedded::cached(path, &sources.cache, true)?,
+            spec::HERO_MAX_PX as u32,
+            true,
+        ),
         Image::Blur(path) => {
             let img = decode(path)?;
-            let [w, h, l, t, r, b] =
-                artwork::image::cover(img.width() as i32, img.height() as i32, 224, 126, 0.5);
+            let [w, h, l, t, r, b] = artwork::image::cover(
+                img.width() as i32,
+                img.height() as i32,
+                BLUR_SIZE.0,
+                BLUR_SIZE.1,
+                0.5,
+            );
             let img = img
                 .resize_exact(w as u32, h as u32, image::imageops::FilterType::Triangle)
                 .crop_imm(l as u32, t as u32, (r - l) as u32, (b - t) as u32)
@@ -414,7 +423,7 @@ mod tests {
         let backdrop = Image::Backdrop {
             width: 64,
             height: 48,
-            theme: THEMES[0].id,
+            theme: crate::ui::THEMES[0].id,
             top: false,
         };
         let b = load(&s, &backdrop).unwrap();

@@ -67,7 +67,7 @@ impl Runtime {
             return Ok(false);
         }
         let active_idx = self.h.b.cursor;
-        let page_key = self.grid_page_key(w, h, layout, start, end, Some(active_idx));
+        let page_key = self.grid_page_key(w, h, layout);
         let page_matches = {
             let Some(layers) = self.displays[slot].as_ref().and_then(|d| d.layers.as_ref()) else {
                 return Ok(false);
@@ -96,17 +96,7 @@ impl Runtime {
                 .as_ref()
                 .unwrap()
                 .grid_tile_tops;
-            let mut top_min = f32::INFINITY;
-            for i in start..end {
-                if i != active_idx
-                    && i / cols == active_idx / cols
-                    && let Some(&top) = tops.get(i - start)
-                    && top.is_finite()
-                {
-                    top_min = top_min.min(top + Panel::CAPTION_TIP);
-                }
-            }
-            top_min
+            home::neighbor_row_top(&self.h, layout, tops.iter().copied())
         };
         let previous_focus = self.displays[slot]
             .as_ref()
@@ -222,23 +212,7 @@ impl Runtime {
         Ok(true)
     }
 
-    fn grid_page_key(
-        &self,
-        w: i32,
-        h: i32,
-        layout: Layout,
-        start: usize,
-        end: usize,
-        active_idx: Option<usize>,
-    ) -> window::GridPageKey {
-        let cols = layout.grid.columns as usize;
-        let highlighted = self.h.b.highlighted();
-        let has_y_cue = highlighted.is_some_and(|item| !item.is_setup())
-            && self.h.focus.status.is_none()
-            && self.h.focus.dock.is_none()
-            && self.h.focus.tool.is_none();
-        let has_x_cue =
-            has_y_cue && highlighted.is_some_and(|item| !item.folder() && item.setting().is_none());
+    fn grid_page_key(&self, w: i32, h: i32, layout: Layout) -> window::GridPageKey {
         let add_target_key = self
             .h
             .b
@@ -246,48 +220,12 @@ impl Runtime {
             .is_empty()
             .then(|| self.h.b.selected().map(|e| e.key.clone()))
             .flatten();
-        let non_active_pressed = match self.h.focus.pressed {
-            Hit::Tile(i) if Some(i) == active_idx => Hit::None,
-            other => other,
-        };
-        let mut row_tops_bits = [0u32; 4];
-        for (r, slot_bits) in row_tops_bits
-            .iter_mut()
-            .enumerate()
-            .take(layout.grid.rows.min(4) as usize)
-        {
-            let idx = start + r * cols;
-            if idx < end {
-                *slot_bits = layout.center(idx).1.to_bits();
-            }
-        }
         window::GridPageKey {
             width: w,
             height: h,
-            theme: self.h.palette().id,
+            signature: home::GridPageSignature::new(&self.h, layout),
             wallpaper: self.h.wallpapers[0].clone(),
-            b_version: self.h.b.version,
-            page_index: self.h.b.page_index(),
-            b_tab: self.h.b.tab.clone(),
-            b_tray: self.h.b.tray_index(),
-            density: self.h.density,
-            dual: self.h.dual,
-            swapped: self.h.swapped(),
-            button_style: (
-                crate::launcher::pages::style(&self.h),
-                self.h.prefs.flag("swapAB", false),
-            ),
-            focus_tool: self.h.focus.tool,
-            focus_dock: self.h.focus.dock,
-            focus_status: self.h.focus.status,
-            focus_pressed: non_active_pressed,
-            has_x_cue,
-            has_y_cue,
-            grid_focus: self.h.grid_focus(),
             add_target_key,
-            hw: self.h.hw.clone(),
-            suspended: self.h.running.suspended.clone(),
-            row_tops_bits,
         }
     }
 
@@ -307,89 +245,36 @@ impl Runtime {
     ) -> ([i32; 4], f32) {
         let scale = panel.scale;
         let palette = self.h.palette();
-        let (base, peak_slot) = home::grid_tile_slot(&self.h, layout, i, true, 1.);
-        let pad = (peak_slot.w().max(peak_slot.h()) * 0.24).max(36.);
-        let mut active_rect = Rect::new(
-            peak_slot.l - pad,
-            peak_slot.t - pad,
-            peak_slot.r + pad,
-            peak_slot.b + pad,
+        let slide_animating = motion
+            && (FocusSlide::progress(time, self.h.focus.selected_at) < 1.
+                || previous_focus.is_some_and(|prev| !prev.settled_on(Hit::Tile(i), time)));
+        let active = home::active_overlay_bounds(
+            &self.h,
+            layout,
+            previous_focus.filter(|_| slide_animating),
         );
-        // Compute the settled (motion=false, t=1.0) fitted active frame top so
-        // overlay bounds and Hit::Favorite match the final caption position.
-        let fitted_top = {
-            let mut frame = Frame {
-                env,
-                canvas: None,
-                pens: &mut self.pens.shapes,
-                text: Some(&mut self.pens.text),
-                images: &mut self.images,
-                failed: false,
-                used_images: None,
-                missed_image: false,
-            };
-            let mut draw = Draw::new(&mut frame, panel, palette, time, false);
-            draw.local(0., 0., scale);
-            let top = home::draw_grid_tile(&mut draw, &self.h, layout, i, true);
-            draw.restore();
-            top
+        // Measure the fitted case at rest so the overlay and favorite hit target agree.
+        let mut frame = Frame {
+            env,
+            canvas: None,
+            pens: &mut self.pens.shapes,
+            text: Some(&mut self.pens.text),
+            images: &mut self.images,
+            failed: false,
+            used_images: None,
+            missed_image: false,
         };
-        let active_top = if fitted_top.is_finite() {
-            fitted_top
-        } else {
-            peak_slot.t
-        };
-        let row_top_est = active_top.min(neighbor_top);
-        let mut cap_layout = layout;
-        cap_layout.caption_above(row_top_est, base);
-        let cap_y = cap_layout.caption_y;
-        let cap_r = panel.caption_radius();
-        let cap_top = cap_y - cap_r - 32.;
-        let cap_bottom = cap_y + cap_r + Panel::CAPTION_TIP + 36.;
-        let area = crate::ui::Controls::caption_area(layout);
-        let cap_half = if let Some(item) = self.h.b.selected() {
-            let icon = if !item.folder() && !item.is_setup() {
-                50.
-            } else {
-                0.
-            };
-            let size = panel.pick(38., 35.);
-            let max = (area.w() - 102. - icon).clamp(1., 810.);
-            let mut frame = Frame {
-                env,
-                canvas: None,
-                pens: &mut self.pens.shapes,
-                text: Some(&mut self.pens.text),
-                images: &mut self.images,
-                failed: false,
-                used_images: None,
-                missed_image: false,
-            };
-            let width = frame.measure(&item.title, size, Weight::Bold).min(max);
-            ((width + icon) * 0.5 + 31.).max(cap_r)
-        } else {
-            cap_r
-        };
-        let anchor = if layout.header_caption {
-            area.x()
-        } else {
-            layout.center(i).0
-        };
-        let cap_x = anchor
-            .max(area.l + 20. + cap_half)
-            .min(area.r - cap_half - 20.);
-        let cap_rect = Rect::new(
-            cap_x - cap_half - 32.,
-            cap_top,
-            cap_x + cap_half + 32.,
-            cap_bottom,
-        );
-        active_rect = Rect::new(
-            active_rect.l.min(cap_rect.l),
-            active_rect.t.min(cap_rect.t),
-            active_rect.r.max(cap_rect.r),
-            active_rect.b.max(cap_rect.b),
-        );
+        let mut draw = Draw::new(&mut frame, panel, palette, time, false);
+        draw.local(0., 0., scale);
+        let top = home::draw_grid_tile(&mut draw, &self.h, layout, i, true);
+        draw.restore();
+        let row_top_est = top.min(neighbor_top);
+        let bounds = active.union(home::caption_bounds(
+            &mut draw,
+            &self.h,
+            layout,
+            row_top_est,
+        ));
         let to_px = |r: Rect| {
             [
                 (r.l * scale).floor().max(0.) as i32,
@@ -398,23 +283,7 @@ impl Runtime {
                 (r.b * scale).ceil().min(h as f32) as i32,
             ]
         };
-        let slide_animating = motion
-            && (FocusSlide::progress(time, self.h.focus.selected_at) < 1.
-                || previous_focus.is_some_and(|prev| !prev.settled_on(Hit::Tile(i), time)));
-        let bounds = if slide_animating && let Some(prev) = previous_focus {
-            let p = prev.shown();
-            let o = prev.origin();
-            let union = Rect::new(
-                active_rect.l.min(p.l.min(o.l) - pad),
-                active_rect.t.min(p.t.min(o.t) - pad),
-                active_rect.r.max(p.r.max(o.r) + pad),
-                active_rect.b.max(p.b.max(o.b) + pad),
-            );
-            to_px(union)
-        } else {
-            to_px(active_rect)
-        };
-        (bounds, row_top_est)
+        (to_px(bounds), row_top_est)
     }
 
     fn content_key(&self, slot: usize, w: i32, h: i32, screen: ScreenId) -> window::ContentKey {
@@ -524,7 +393,7 @@ impl Runtime {
             draw.local(0., 0., panel.scale);
             draw.background(&self.h, upper);
             if home::seasonal_effects(&self.h) && motion {
-                draw.particles(area, 18);
+                draw.particles(area, home::SEASONAL_PARTICLE_COUNT);
             }
             draw.restore();
             let mut particle_next = draw.next_frame;
@@ -780,7 +649,7 @@ impl Runtime {
         // 1. Single compositing layer for the static page (all unfocused tiles +
         // header + dock, keyed without b_cursor). Drawn over backdrop + particles
         // so seasonal effects always stay behind tiles and chrome.
-        let page_key = self.grid_page_key(w, h, layout, start, end, active_idx);
+        let page_key = self.grid_page_key(w, h, layout);
         let page_valid = layers.grid_page.key.as_ref() == Some(&page_key)
             && (!layers.grid_page.missed_image || layers.grid_page.record_epoch == image_epoch)
             && layers
@@ -905,16 +774,8 @@ impl Runtime {
             layers.side_hero.discard(env);
         }
 
-        let mut neighbor_top = f32::INFINITY;
-        for i in start..end {
-            if Some(i) != active_idx
-                && i / cols == self.h.b.cursor / cols
-                && let Some(&top) = layers.grid_tile_tops.get(i - start)
-                && top.is_finite()
-            {
-                neighbor_top = neighbor_top.min(top + Panel::CAPTION_TIP);
-            }
-        }
+        let neighbor_top =
+            home::neighbor_row_top(&self.h, layout, layers.grid_tile_tops.iter().copied());
 
         // 3. Active tile + caption: delegate to the tight Overlay View when a grid
         // tile is focused and the overlay attached; otherwise paint inline.
