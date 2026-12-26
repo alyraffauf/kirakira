@@ -6,7 +6,6 @@ if (( $# > 1 )) || [[ $# == 1 && ${1:-} != --unsigned && ${1:-} != --strict ]]; 
   exit 2
 fi
 . ./android.sh
-tools="$sdk/build-tools/35.0.0"
 out=${KIRAKIRA_APK_DIR:-"$PWD/build"}
 mkdir -p build "$out"
 work=$(mktemp -d build/work.XXXXXX)

@@ -88,7 +88,36 @@ fn entries(s: &Platform) -> Vec<Entry> {
     games.push(Entry::system_folder(sys));
     games
 }
-fn replay(initial: u8, history: Vec<(u8, usize, usize)>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    SetDefault,
+    ClearDefault,
+    SetGame,
+    ClearGame,
+    Prefer,
+    ClearPreferred,
+    ToggleInstalled,
+    Removed,
+    Invalid,
+    RoundTrip,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        Just(Op::SetDefault),
+        Just(Op::ClearDefault),
+        Just(Op::SetGame),
+        Just(Op::ClearGame),
+        Just(Op::Prefer),
+        Just(Op::ClearPreferred),
+        Just(Op::ToggleInstalled),
+        Just(Op::Removed),
+        Just(Op::Invalid),
+        Just(Op::RoundTrip),
+    ]
+}
+
+fn replay(initial: u8, history: Vec<(Op, usize, usize)>) {
     let mut cat = Catalog {
         systems: Default::default(),
         packages: Default::default(),
@@ -118,30 +147,34 @@ fn replay(initial: u8, history: Vec<(u8, usize, usize)>) {
     let mut game = entries(&s);
     for (op, i, j) in history {
         match op {
-            0..=3 => {
-                let n = if op < 2 { 6 } else { i };
-                model.local[n] = (op % 2 == 0).then_some(j);
+            Op::SetDefault | Op::ClearDefault | Op::SetGame | Op::ClearGame => {
+                let n = if matches!(op, Op::SetDefault | Op::ClearDefault) {
+                    6
+                } else {
+                    i
+                };
+                model.local[n] = (matches!(op, Op::SetDefault | Op::SetGame)).then_some(j);
                 players::choose(&mut prefs, &game[n], model.local[n].map(|k| PLAYERS[k]));
             }
-            4 | 5 => {
-                model.preferred = (op == 4).then_some(if j == 4 { 5 } else { j });
+            Op::Prefer | Op::ClearPreferred => {
+                model.preferred = (op == Op::Prefer).then_some(if j == 4 { 5 } else { j });
                 s.preferred = model
                     .preferred
                     .map(|k| PLAYERS.get(k).unwrap_or(&"Deleted").to_string());
                 game = entries(&s);
             }
-            6 => model.installed ^= 1 << j,
-            7 | 8 => {
+            Op::ToggleInstalled => model.installed ^= 1 << j,
+            Op::Removed | Op::Invalid => {
                 let n = if j % 2 == 0 { 6 } else { i };
                 model.local[n] = None;
                 let key = players::preference(&game[n]);
-                if op == 7 {
+                if op == Op::Removed {
                     prefs.set(key, "Removed");
                 } else {
                     prefs.set(key, 137);
                 }
             }
-            _ => {
+            Op::RoundTrip => {
                 // A damaged preference must not silently be converted into an emulator.
                 if let Ok(bytes) = prefs.export() {
                     let mut fresh = Prefs::default();
@@ -195,7 +228,7 @@ proptest! {
     #[test]
     fn player_selection_and_picker_order(
         mask in 0u8..32,
-        steps in prop::collection::vec((0u8..10, 0usize..6, 0usize..5), 1..30)
+        steps in prop::collection::vec((operation(), 0usize..6, 0usize..5), 1..30)
     ) {
         replay(mask, steps);
     }

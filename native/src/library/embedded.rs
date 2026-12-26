@@ -166,7 +166,7 @@ pub fn cached(path: &Path, dir: &Path, hero: bool) -> Option<PathBuf> {
             file.seek_relative(n as i64)
         })?,
         "zip" if !hero => zipped(path)?,
-        "iso" | "pbp" => rom::playstation(path.to_str()?, ext == "iso", hero)?,
+        "iso" | "pbp" => rom::playstation(path, hero)?,
         _ => return None,
     };
     store(&dir, &out, &bytes).ok()?;

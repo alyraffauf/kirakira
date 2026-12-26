@@ -75,7 +75,7 @@ impl Driver<'_, '_> {
                 })?;
             }
             5 => {
-                self.key(107)?; // R3, open search
+                self.key(R3)?;
                 self.wait_for("keyboard", |n| n.label.starts_with("Search query"))?;
             }
             6 => {
@@ -99,8 +99,7 @@ impl Driver<'_, '_> {
                 }
             }
             _ => {
-                self.open("Settings, folder, ")?;
-                self.click("Appearance")?;
+                self.in_settings("Appearance")?;
                 self.find("Back to Settings")?;
             }
         }
@@ -113,7 +112,7 @@ impl Driver<'_, '_> {
                 let dx = if code & 16 == 0 { -1. } else { 1. };
                 self.stick(grid.display, dx, 0., if code & 32 == 0 { 0 } else { 360 })?;
             } else {
-                self.key([LEFT, RIGHT, UP, DOWN, 102, 103][code as usize % 6])?;
+                self.key([LEFT, RIGHT, UP, DOWN, L1, R1][code as usize % 6])?;
             }
         }
         self.one_focus()?;

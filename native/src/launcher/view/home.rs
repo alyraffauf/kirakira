@@ -462,7 +462,7 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
                 clip = Rect::new(r.l + 3., rects[0].b, r.r - 3., r.b - 75.);
             }
             d.clip(clip, 0.);
-            if turn.duration > 0 {
+            if turn.duration_ms > 0 {
                 d.animate();
             }
         }

@@ -40,7 +40,7 @@ pub struct Pager {
     pub crossed: i32,
     pub offset: f32,
     pub release_offset: f32,
-    pub duration: i32,
+    pub duration_ms: i64,
 }
 
 impl Pager {
@@ -50,7 +50,7 @@ impl Pager {
     }
 
     pub fn grab(&mut self, width: f32) -> bool {
-        self.duration = 0;
+        self.duration_ms = 0;
         if self.offset.abs() > width * 0.5 {
             self.anchor(width, if self.offset < 0. { 1 } else { -1 });
         }
@@ -108,25 +108,25 @@ impl Pager {
         let steps = (i64::from(step) - i64::from(self.crossed)) % i64::from(pages);
         let distance = (self.offset + steps as f32 * width) % (pages as f32 * width);
         self.release_offset = distance;
-        self.duration = if distance == 0. {
+        self.duration_ms = if distance == 0. {
             0
         } else {
-            110_i32.saturating_add((distance.abs() * 150. / width).round() as i32)
+            110_i64.saturating_add((distance.abs() * 150. / width).round() as i64)
         };
         self.draw_from_selection(width, distance);
     }
 
-    pub fn animate(&mut self, width: f32, elapsed: i32) -> bool {
-        if self.duration <= 0 {
+    pub fn animate(&mut self, width: f32, elapsed_ms: i64) -> bool {
+        if self.duration_ms <= 0 {
             return false;
         }
-        let t = (elapsed as f32 / self.duration as f32).clamp(0., 1.);
+        let t = (elapsed_ms as f32 / self.duration_ms as f32).clamp(0., 1.);
         let u = 1. - t;
         self.draw_from_selection(width, self.release_offset * u * u * u);
         if t == 1. {
-            self.duration = 0;
+            self.duration_ms = 0;
         }
-        self.duration != 0
+        self.duration_ms != 0
     }
 }
 
@@ -156,9 +156,9 @@ mod tests {
         p.drag(1280., -2600.);
         p.settle(5, 1280., 0);
         assert_eq!(p.selected, 0);
-        assert!(p.animate(1280., p.duration - 1));
+        assert!(p.animate(1280., p.duration_ms - 1));
         assert!(p.offset.abs() <= 1280.);
-        assert!(!p.animate(1280., i32::MAX));
+        assert!(!p.animate(1280., i64::MAX));
         assert_eq!(p.offset, 0.);
     }
 
@@ -168,7 +168,7 @@ mod tests {
         for _ in 0..100 {
             p.settle(2, 1920., 1);
             p.animate(1920., 16);
-            assert!(p.offset.abs() <= 1920. && p.duration <= 410);
+            assert!(p.offset.abs() <= 1920. && p.duration_ms <= 410);
         }
         assert_eq!(p.selected, 0);
     }

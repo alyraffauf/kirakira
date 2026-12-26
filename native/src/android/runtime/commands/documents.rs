@@ -241,7 +241,7 @@ fn transfer(
                 obj(uri)
             )?
             .l()?;
-            let bytes = io::read(env, &stream, track::LIMIT)?;
+            let bytes = io::read(env, &stream, track::LIMIT_BYTES)?;
             Ok(Picked::Media(Edit::Music(Some(Recording {
                 name,
                 path,

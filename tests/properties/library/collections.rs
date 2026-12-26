@@ -21,6 +21,29 @@ fn fixture() -> Scan {
     s
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Favorite,
+    Play,
+    Install,
+    FocusTray,
+    FocusGrid,
+    Favorites,
+    Recent,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        2 => Just(Op::Favorite),
+        2 => Just(Op::Play),
+        1 => Just(Op::Install),
+        1 => Just(Op::FocusTray),
+        1 => Just(Op::FocusGrid),
+        1 => Just(Op::Favorites),
+        1 => Just(Op::Recent),
+    ]
+}
+
 proptest! {
     #![proptest_config(super::cases())]
 
@@ -33,7 +56,7 @@ proptest! {
 
     #[test]
     fn collection_filters_and_selection_survive_rescans(
-        steps in prop::collection::vec((0u8..9, 0usize..8), 1..=55)
+        steps in prop::collection::vec((operation(), 0usize..8), 1..=55)
     ) {
         let mut prefs = Prefs::default();
         let mut b = Browser::new(&mut prefs);
@@ -56,11 +79,11 @@ proptest! {
             let old = b.selected().map(|e| e.key.clone());
             let quick = b.tray_index();
             match step {
-                0 | 1 => {
+                Op::Favorite => {
                     stars[i] = !stars[i];
                     b.favorite(&mut prefs, &keys[i]);
                 }
-                2 | 3 => {
+                Op::Play => {
                     let key = &keys[i % 6];
                     recent.retain(|k| k != key);
                     recent.insert(0, key.clone());
@@ -68,16 +91,16 @@ proptest! {
                     b.index.get_mut(key).unwrap().refresh_stats(&prefs);
                     b.metadata_changed(&[key]);
                 }
-                4 => b.install(fixture(), &mut prefs, false),
-                5 => b.focus_tray(Some(i)),
-                6 => {
+                Op::Install => b.install(fixture(), &mut prefs, false),
+                Op::FocusTray => b.focus_tray(Some(i)),
+                Op::FocusGrid => {
                     b.focus_tray(None);
                     if !b.items.is_empty() {
                         b.go(i % b.items.len());
                     }
                 }
-                7 => b.open(FAVORITES),
-                _ => b.open(RECENT),
+                Op::Favorites => b.open(FAVORITES),
+                Op::Recent => b.open(RECENT),
             }
             let hearts = (0..8)
                 .rev()
@@ -87,7 +110,7 @@ proptest! {
             prop_assert_eq!(&b.items, if b.tab == RECENT { &recent } else { &hearts });
             prop_assert_eq!(&b.tray, &keys);
             prop_assert!(b.cursor < b.items.len().max(1));
-            if step <= 4 {
+            if matches!(step, Op::Favorite | Op::Play | Op::Install) {
                 prop_assert_eq!(b.tray_index(), quick);
                 if let Some(key) = old
                     && b.items.contains(&key)

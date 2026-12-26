@@ -5,6 +5,27 @@ use crate::{
     ui::{Controls, Density, Layout, Metrics, Panel},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Normal,
+    Dense,
+    Damage,
+    Remove,
+    Next,
+    Previous,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        1 => Just(Op::Normal),
+        1 => Just(Op::Dense),
+        1 => Just(Op::Damage),
+        1 => Just(Op::Remove),
+        2 => Just(Op::Next),
+        2 => Just(Op::Previous),
+    ]
+}
+
 proptest! {
     #![proptest_config(super::cases())]
 
@@ -31,31 +52,31 @@ proptest! {
             television,
             external,
         };
-        verify(metrics, single, home, art, count);
+        verify(metrics, Profile {single, home, art}, count);
     }
 
     #[test]
-    fn migration_and_density_wrap(history in prop::collection::vec(0u8..8, 1..50)) {
+    fn migration_and_density_wrap(history in prop::collection::vec(operation(), 1..50)) {
         let mut p = Prefs::default();
         let mut key = None;
         let mut legacy = false;
         for op in history {
             let current = Density::read(&p);
             match op {
-                0 | 1 => {
-                    legacy = op == 1;
+                Op::Normal | Op::Dense => {
+                    legacy = op == Op::Dense;
                     p.set("dense", legacy);
                 }
-                2 => {
+                Op::Damage => {
                     key = None;
                     p.set("gridDensity", "Damaged");
                 }
-                3 => {
+                Op::Remove => {
                     key = None;
                     p.remove("gridDensity");
                 }
-                _ => {
-                    let next = current.next(if op % 2 == 0 { 1 } else { -1 });
+                Op::Next | Op::Previous => {
+                    let next = current.next(if op == Op::Next { 1 } else { -1 });
                     prop_assert_ne!(next, current);
                     prop_assert_eq!(next.next(1).next(1).next(1), next);
                     prop_assert_eq!(next.next(-1).next(1), next);
@@ -75,7 +96,13 @@ proptest! {
         }
     }
 }
-fn verify(m: Metrics, single: bool, home: bool, art: bool, count: usize) {
+struct Profile {
+    single: bool,
+    home: bool,
+    art: bool,
+}
+
+fn verify(m: Metrics, Profile { single, home, art }: Profile, count: usize) {
     let p = Panel::new(m, single);
     if !p.wide || m.width < 1920 || m.height < 1080 {
         assert!(!p.docked);

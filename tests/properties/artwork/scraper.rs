@@ -78,10 +78,12 @@ fn frontends_win_over_private_downloads_even_when_their_file_is_flat() {
             let changes = scraper::run(
                 &mut service,
                 &mut accounts(),
-                &private,
-                &e,
-                true,
-                &Cancel::default(),
+                scraper::Scrape {
+                    dir: &private,
+                    entry: &e,
+                    manual: true,
+                    cancel: &Cancel::default(),
+                },
             );
             changes.apply(&mut e, &private);
             let new = old.with_extension("jpg");
@@ -205,10 +207,12 @@ fn mixed_windows_folders_use_steam_ids_only_for_steam_shortcuts() {
         let changes = scraper::run(
             &mut Fixture::new(Success, Miss),
             &mut accounts(),
-            temp.path(),
-            &entry,
-            true,
-            &Cancel::default(),
+            scraper::Scrape {
+                dir: temp.path(),
+                entry: &entry,
+                manual: true,
+                cancel: &Cancel::default(),
+            },
         );
         changes.apply(&mut entry, temp.path());
         assert_eq!(entry.art.cover.exists(), matched, "{file}");
@@ -231,7 +235,16 @@ fn every_pair_of_provider_results_preserves_partial_success() {
                     e.art.cover.path = Some("local.png".into());
                 }
                 let cancel = api.cancel.clone();
-                let changes = scraper::run(&mut api, &mut accounts, private, &e, true, &cancel);
+                let changes = scraper::run(
+                    &mut api,
+                    &mut accounts,
+                    scraper::Scrape {
+                        dir: private,
+                        entry: &e,
+                        manual: true,
+                        cancel: &cancel,
+                    },
+                );
                 let queried = steam != Cancelled;
                 let saved = queried && matches!(screen, Success | MediaLimited);
                 let fatal = |result| matches!(result, Limited | Denied | MediaLimited);

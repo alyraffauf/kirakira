@@ -9,6 +9,31 @@ use crate::{
 };
 use std::collections::HashSet;
 const TITLE: &str = "★ Weekend / 遊び 🎲";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Add,
+    Remove,
+    Swap,
+    TogglePresence,
+    Reload,
+    Restore,
+    Delete,
+    Clear,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        3 => Just(Op::Add),
+        1 => Just(Op::Remove),
+        1 => Just(Op::Swap),
+        2 => Just(Op::TogglePresence),
+        1 => Just(Op::Reload),
+        1 => Just(Op::Restore),
+        1 => Just(Op::Delete),
+        1 => Just(Op::Clear),
+    ]
+}
+
 proptest! {
     #![proptest_config(super::cases())]
 
@@ -30,7 +55,7 @@ proptest! {
     #[test]
     fn missing_pins_keep_their_slots(
         count in 0..=TRAY_SIZE,
-        steps in prop::collection::vec((0u8..11, 0usize..11), 1..=64)
+        steps in prop::collection::vec((operation(), 0usize..11), 1..=64)
     ) {
         let mut prefs = Prefs::default();
         let mut b = Browser::new(&mut prefs);
@@ -48,22 +73,22 @@ proptest! {
         let mut pins: Vec<String> = Vec::new();
         let mut absent = HashSet::new();
         let mut deleted = false;
-        for (op, index) in (0..count).map(|i| (0, i)).chain(steps) {
+        for (op, index) in (0..count).map(|i| (Op::Add, i)).chain(steps) {
             let item = &items[index];
             let key = &item.key;
             match op {
-                0..=2 if !absent.contains(key) => {
+                Op::Add if !absent.contains(key) => {
                     let allowed = pins.len() < TRAY_SIZE && !pins.contains(key);
                     prop_assert_eq!(b.shelf.add(TRAY, key), allowed);
                     if allowed {
                         pins.push(key.clone());
                     }
                 }
-                3 => {
+                Op::Remove => {
                     prop_assert_eq!(b.shelf.remove(TRAY, key), pins.contains(key));
                     pins.retain(|p| p != key);
                 }
-                4 if b.tray.len() > 1 => {
+                Op::Swap if b.tray.len() > 1 => {
                     let visible: Vec<usize> = pins
                         .iter()
                         .enumerate()
@@ -75,7 +100,7 @@ proptest! {
                     b.tray.swap(from, to);
                     b.shelf.reorder(TRAY, &b.tray);
                 }
-                5 | 6 if key != &id => {
+                Op::TogglePresence if key != &id => {
                     if absent.remove(key) {
                         b.index.insert(key.clone(), item.clone());
                     } else {
@@ -83,9 +108,9 @@ proptest! {
                         b.index.remove(key);
                     }
                 }
-                7 | 8 => {
+                Op::Reload | Op::Restore => {
                     prefs.save_shelf(&b.shelf);
-                    if op == 8 {
+                    if op == Op::Restore {
                         let bytes = prefs.export().unwrap();
                         prefs = Prefs::default();
                         prefs.restore(&bytes).unwrap();
@@ -94,14 +119,14 @@ proptest! {
                     b.shelf
                         .reconcile(&[], &[], &["app:com.android.chrome/.Main".into()]);
                 }
-                9 => {
+                Op::Delete => {
                     b.shelf.delete(&id);
                     b.index.remove(&id);
                     pins.retain(|p| p != &id);
                     absent.insert(id.clone());
                     deleted = true;
                 }
-                10 => {
+                Op::Clear => {
                     for p in pins.drain(..) {
                         b.shelf.remove(TRAY, &p);
                     }

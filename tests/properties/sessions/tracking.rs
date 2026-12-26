@@ -36,7 +36,7 @@ fn only_confirmed_absence_removes_an_external_task_with_a_live_process() {
                 title: "Game".into(),
                 pkg: "player.game".into(),
                 task_id: 8,
-                task_last_active: 1000,
+                task_last_active_ms: 1000,
                 ..Default::default()
             }));
             let before = playing.snapshot();

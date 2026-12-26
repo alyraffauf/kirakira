@@ -251,20 +251,37 @@ fn metadata(private: &Path, system: &str, limit: usize) -> HashMap<String, Field
     );
     walk(
         &record_dir(private, system),
-        0,
-        limit,
+        WalkLimits {
+            max_depth: 0,
+            max_files: limit,
+        },
         |p| files::extension(p) == "json",
         |_, p| load(&p, MAX_RECORD),
     );
     out
 }
 pub(super) fn images(root: &Path, depth: usize, limit: usize, visit: impl FnMut(&str, PathBuf)) {
-    walk(root, depth, limit, files::image, visit);
+    walk(
+        root,
+        WalkLimits {
+            max_depth: depth,
+            max_files: limit,
+        },
+        files::image,
+        visit,
+    );
 }
-fn walk(
-    root: &Path,
+struct WalkLimits {
     max_depth: usize,
     max_files: usize,
+}
+
+fn walk(
+    root: &Path,
+    WalkLimits {
+        max_depth,
+        max_files,
+    }: WalkLimits,
     accept: fn(&Path) -> bool,
     mut visit: impl FnMut(&str, PathBuf),
 ) {
@@ -375,8 +392,10 @@ impl SystemMedia {
                 result.heroes[i].images(&base.join(if i == 0 { "fanart" } else { "hero" }), 4);
                 walk(
                     &base.join("manuals"),
-                    4,
-                    MAX_SYSTEM_MEDIA_FILES,
+                    WalkLimits {
+                        max_depth: 4,
+                        max_files: MAX_SYSTEM_MEDIA_FILES,
+                    },
                     |p| files::extension(p).eq_ignore_ascii_case("pdf") || files::image(p),
                     |k, p| {
                         if files::extension(&p).eq_ignore_ascii_case("pdf") {
@@ -388,8 +407,10 @@ impl SystemMedia {
                 );
                 walk(
                     &base.join("videos"),
-                    4,
-                    MAX_SYSTEM_MEDIA_FILES,
+                    WalkLimits {
+                        max_depth: 4,
+                        max_files: MAX_SYSTEM_MEDIA_FILES,
+                    },
                     |p| {
                         matches!(
                             files::extension(p).to_ascii_lowercase().as_str(),

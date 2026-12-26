@@ -346,13 +346,15 @@ impl Sheet {
         Rows::choices(
             panel,
             self.options.len(),
-            panel.pick(970., 906.),
-            if matches!(self.body, Body::Activity) {
-                86.
-            } else {
-                0.
+            crate::launcher::layout::ChoiceLayout {
+                width: panel.pick(970., 906.),
+                extra: if matches!(self.body, Body::Activity) {
+                    86.
+                } else {
+                    0.
+                },
+                fields: false,
             },
-            false,
         )
     }
     pub fn focus(&mut self, panel: Panel, index: usize) {

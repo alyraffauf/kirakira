@@ -30,13 +30,22 @@ pub struct Network {
     pub band: &'static str,
     pub signal: Option<SignalLevel>,
 }
+pub struct NetworkReading {
+    pub verified: bool,
+    pub captive: bool,
+    pub frequency_mhz: i32,
+    pub rssi_dbm: i32,
+}
+
 impl Network {
     pub fn connected(
         transport: Transport,
-        verified: bool,
-        captive: bool,
-        frequency: i32,
-        rssi: i32,
+        NetworkReading {
+            verified,
+            captive,
+            frequency_mhz,
+            rssi_dbm,
+        }: NetworkReading,
     ) -> Self {
         let access = if captive {
             Access::SignIn
@@ -51,13 +60,13 @@ impl Network {
             ..Default::default()
         };
         if transport == Transport::Wifi {
-            n.band = match frequency {
+            n.band = match frequency_mhz {
                 2400..=2500 => "2.4 GHz",
                 4900..=5924 => "5 GHz",
                 5925..=7125 => "6 GHz",
                 _ => "",
             };
-            n.signal = match rssi {
+            n.signal = match rssi_dbm {
                 -60..=-1 => Some(SignalLevel::Strong),
                 -70..=-61 => Some(SignalLevel::Fair),
                 -80..=-71 => Some(SignalLevel::Weak),
@@ -163,14 +172,24 @@ impl Default for Hardware {
         }
     }
 }
+pub struct BatteryReading {
+    pub level: i32,
+    pub scale: i32,
+    pub status: i32,
+    pub plugged: i32,
+    pub fallback: i32,
+}
+
 impl Hardware {
     pub const MIN_BRIGHTNESS: i32 = 2;
     pub fn battery(
-        level: i32,
-        scale: i32,
-        status: i32,
-        plugged: i32,
-        fallback: i32,
+        BatteryReading {
+            level,
+            scale,
+            status,
+            plugged,
+            fallback,
+        }: BatteryReading,
     ) -> (i32, bool) {
         let pct = if scale > 0 && level >= 0 {
             ((level as f32 * 100. / scale as f32).round() as i32).clamp(0, 100)
@@ -243,22 +262,65 @@ mod tests {
             (-70, "fair"),
             (-60, "strong"),
         ] {
-            let n = Network::connected(Transport::Wifi, true, false, 0, rssi);
+            let n = Network::connected(
+                Transport::Wifi,
+                NetworkReading {
+                    verified: true,
+                    captive: false,
+                    frequency_mhz: 0,
+                    rssi_dbm: rssi,
+                },
+            );
             assert_eq!(n.description(), format!("Wi-Fi, {label} signal, online"));
         }
     }
     #[test]
     fn hardware_readings() {
-        assert_eq!(Hardware::battery(1, 3, 5, 1, -1), (33, true));
-        assert_eq!(Hardware::battery(23, 0, 4, 1, 65), (65, false));
-        let n = Network::connected(Transport::Wifi, true, true, 5190, -68);
+        assert_eq!(
+            Hardware::battery(BatteryReading {
+                level: 1,
+                scale: 3,
+                status: 5,
+                plugged: 1,
+                fallback: -1
+            }),
+            (33, true)
+        );
+        assert_eq!(
+            Hardware::battery(BatteryReading {
+                level: 23,
+                scale: 0,
+                status: 4,
+                plugged: 1,
+                fallback: 65
+            }),
+            (65, false)
+        );
+        let n = Network::connected(
+            Transport::Wifi,
+            NetworkReading {
+                verified: true,
+                captive: true,
+                frequency_mhz: 5190,
+                rssi_dbm: -68,
+            },
+        );
         assert_eq!(n.label(), "Sign in");
         assert_eq!(
             n.description(),
             "Wi-Fi, 5 GHz, fair signal, sign-in required"
         );
         assert_eq!(
-            Network::connected(Transport::Wifi, true, false, 5925, -200).label(),
+            Network::connected(
+                Transport::Wifi,
+                NetworkReading {
+                    verified: true,
+                    captive: false,
+                    frequency_mhz: 5925,
+                    rssi_dbm: -200
+                }
+            )
+            .label(),
             "6 GHz"
         );
         let hw = Hardware::default();

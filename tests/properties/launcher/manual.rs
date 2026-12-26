@@ -7,6 +7,23 @@ use crate::{
     ui::Rect,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Toggle,
+    Step,
+    Display,
+    Remember,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        1 => Just(Op::Toggle),
+        2 => Just(Op::Step),
+        1 => Just(Op::Display),
+        1 => Just(Op::Remember),
+    ]
+}
+
 proptest! {
     #![proptest_config(super::cases())]
 
@@ -14,7 +31,7 @@ proptest! {
     fn only_successful_frames_persist(
         count in 0usize..=1500,
         start in -100i32..=1800,
-        steps in prop::collection::vec((-2i32..=2, 0u8..=4), 1..60)
+        steps in prop::collection::vec((-2i32..=2, operation()), 1..60)
     ) {
         let mut p = Prefs::default();
         p.set("manualPage/rom", start);
@@ -26,11 +43,11 @@ proptest! {
         let mut zoom = false;
         for (step, op) in steps {
             match op {
-                0 => {
+                Op::Toggle => {
                     reader.toggle();
                     zoom = !zoom;
                 }
-                1 | 2 => {
+                Op::Step => {
                     reader.step(step);
                     let moved = (expected + step).clamp(0, max);
                     if moved != expected {
@@ -38,12 +55,12 @@ proptest! {
                     }
                     expected = moved;
                 }
-                3 if count > 0 => {
+                Op::Display if count > 0 => {
                     reader.displayed = Some(reader.page);
                     saved = expected;
                     reader.remember(&mut p, "rom");
                 }
-                _ => {
+                Op::Display | Op::Remember => {
                     prop_assert!(reader.remember(&mut p, "rom").is_none());
                 }
             }

@@ -603,6 +603,12 @@ impl ListCursor {
     }
 }
 
+pub struct ChoiceLayout {
+    pub width: f32,
+    pub extra: f32,
+    pub fields: bool,
+}
+
 pub struct Rows {
     pub rect: Rect,
     pub area: Rect,
@@ -610,7 +616,15 @@ pub struct Rows {
     pub count: usize,
 }
 impl Rows {
-    pub fn choices(panel: Panel, len: usize, width: f32, extra: f32, fields: bool) -> Self {
+    pub fn choices(
+        panel: Panel,
+        len: usize,
+        ChoiceLayout {
+            width,
+            extra,
+            fields,
+        }: ChoiceLayout,
+    ) -> Self {
         let height = if fields {
             panel.pick(124., 114.)
         } else {

@@ -85,6 +85,10 @@ pub(super) fn start(env: &mut Env, reader: JObject) -> Result<()> {
     Ok(())
 }
 
+const FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES: i32 = 1;
+const FLAG_RETRIEVE_INTERACTIVE_WINDOWS: i32 = 64;
+const FLAG_INCLUDE_NOT_IMPORTANT_VIEWS: i32 = 2;
+
 type Handle = Global<JObject<'static>>;
 struct Driver<'e, 'j> {
     env: &'e mut Env<'j>,
@@ -100,7 +104,7 @@ impl<'e, 'j> Driver<'e, 'j> {
             inst,
             "getUiAutomation",
             "(I)Landroid/app/UiAutomation;",
-            Int(1)
+            Int(FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         )?
         .l()?;
         let info = call!(
@@ -113,7 +117,13 @@ impl<'e, 'j> Driver<'e, 'j> {
         // Retrieve interactive windows on all displays. Ignore nodes excluded
         // from accessibility, as a screen reader would.
         let flags = field!(env, &info, "flags", "I")?.i()?;
-        set_field!(env, &info, "flags", "I", Int((flags | 64) & !2))?;
+        set_field!(
+            env,
+            &info,
+            "flags",
+            "I",
+            Int((flags | FLAG_RETRIEVE_INTERACTIVE_WINDOWS) & !FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
+        )?;
         call!(
             env,
             &ui,

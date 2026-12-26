@@ -2,22 +2,14 @@ use super::*;
 use crate::{
     input::Key,
     launcher::{
-        home::{Home, Route},
+        home::Route,
         pages::{Action, Output, Page, Pages},
         panels::{Command, ResultAction, Sheets, sessions},
     },
     sessions::now::Session,
-    testing::{home, render, screen},
+    testing::{empty_home, home, render, screen, set_playing},
     ui::{Gesture, Hit},
 };
-
-fn playing(h: &mut Home, active: bool) {
-    h.running = Default::default();
-    if active {
-        h.running.suspended.insert(h.b.app_keys()[0].clone());
-        h.running.title = "App 0".into();
-    }
-}
 
 #[test]
 fn start_and_back_follow_actions_when_now_playing_appears_or_disappears() {
@@ -25,7 +17,7 @@ fn start_and_back_follow_actions_when_now_playing_appears_or_disappears() {
     for start in [false, true] {
         for end in [false, true] {
             for restore in [false, true] {
-                playing(&mut h, start);
+                set_playing(&mut h, start.then_some("App 0"));
                 let mut pages = Pages::default();
                 pages.enter(&mut h, Page::Menu);
                 let expected = if start { Route::Playing } else { Route::Quick };
@@ -38,7 +30,7 @@ fn start_and_back_follow_actions_when_now_playing_appears_or_disappears() {
                 }
                 pages.key(&mut h, Key::Confirm);
                 assert_eq!(pages.page(), Some(Page::Browse));
-                playing(&mut h, end);
+                set_playing(&mut h, end.then_some("App 0"));
                 if restore {
                     let saved = pages.save();
                     pages = Pages::default();
@@ -92,7 +84,7 @@ proptest! {
         start in 0usize..12,
         history in prop::collection::vec(event(), 3..=8),
     ) {
-        let mut h = Home::new("town.aly.kirakira".into(), Default::default(), Default::default(), Default::default());
+        let mut h = empty_home();
         let displays = [screen(1920, 1080), screen(1280, 800)];
         h.attach(displays, true);
         let list: Vec<_> = (0..count).map(|i| Session {
@@ -113,7 +105,7 @@ proptest! {
                     if matches!(event, Options(_)) {
                         prop_assert_eq!(sheets.key(&mut h, Key::Options),
                             ResultAction::Command(Command::SessionOption(selected), String::new()));
-                        sheets.push(&mut h, sessions::options(&list[selected], selected, false, true, count));
+                        sheets.push(&mut h, sessions::options(&list[selected], selected, sessions::SessionOptions { enhanced: false, live: true, count }));
                     }
                     h.attach(displays, dual);
                     capacity = if dual { 7 } else { 6 };

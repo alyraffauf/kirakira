@@ -16,8 +16,8 @@ use std::{
 };
 
 pub use crate::library::prefs::{HistoryRow as Row, MAX_HISTORY as MAX_ROWS};
-pub const MIN: i64 = 5000;
-pub const DAY: i64 = 86_400_000;
+pub const MIN_MS: i64 = 5000;
+pub const DAY_MS: i64 = 86_400_000;
 const CHECKPOINT: &str = "activity.flushed.v1";
 const ACTIVE: &str = "activity.active.v1";
 
@@ -66,7 +66,7 @@ fn increment(p: &mut Prefs, prefix: &str, key: &str, amount: i64) {
     p.set(name, value);
 }
 pub fn complete(p: &mut Prefs, row: &Row, remaining: i64) -> bool {
-    if row.key.trim().is_empty() || row.duration_ms < MIN {
+    if row.key.trim().is_empty() || row.duration_ms < MIN_MS {
         return false;
     }
     let mut history = read(p);
@@ -91,9 +91,12 @@ pub fn complete(p: &mut Prefs, row: &Row, remaining: i64) -> bool {
 #[derive(Deserialize)]
 struct Checkpoint {
     key: String,
-    uptime: i64,
-    wall: i64,
-    flushed: i64,
+    #[serde(rename = "uptime")]
+    uptime_ms: i64,
+    #[serde(rename = "wall")]
+    wall_ms: i64,
+    #[serde(rename = "flushed")]
+    flushed_ms: i64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Active {
@@ -101,16 +104,21 @@ pub struct Active {
     pub title: String,
     pub system: String,
     pub key: String,
-    pub uptime: i64,
-    pub wall: i64,
+    #[serde(rename = "uptime")]
+    pub uptime_ms: i64,
+    #[serde(rename = "wall")]
+    pub wall_ms: i64,
     pub paused: bool,
-    pub flushed: i64,
-    pub boot: i32,
+    #[serde(rename = "flushed")]
+    pub flushed_ms: i64,
+    #[serde(rename = "boot")]
+    pub boot_count: i32,
 }
 impl Active {
-    pub fn elapsed(&self, now: i64, wall: i64) -> i64 {
-        let awake = now.saturating_sub(self.uptime);
-        if !(0..=DAY).contains(&awake) || self.wall > 0 && wall.saturating_sub(self.wall) > 7 * DAY
+    fn elapsed(&self, clock: Clock) -> i64 {
+        let awake = clock.uptime_ms.saturating_sub(self.uptime_ms);
+        if !(0..=DAY_MS).contains(&awake)
+            || self.wall_ms > 0 && clock.wall_ms.saturating_sub(self.wall_ms) > 7 * DAY_MS
         {
             0
         } else {
@@ -118,6 +126,13 @@ impl Active {
         }
     }
 }
+#[derive(Clone, Copy)]
+pub struct Clock {
+    pub uptime_ms: i64,
+    pub wall_ms: i64,
+    pub boot_count: i32,
+}
+
 #[derive(Default)]
 pub struct Tracker {
     active: Option<Active>,
@@ -127,19 +142,19 @@ impl Tracker {
     pub fn restore(p: &mut Prefs, boot: i32) -> Self {
         let mut tracker = Self::default();
         if let Some(mut a) = p.load::<Active>(ACTIVE)
-            && a.boot == boot
-            && a.uptime > 0
+            && a.boot_count == boot
+            && a.uptime_ms > 0
             && a.paused
             && !a.key.trim().is_empty()
         {
             if let Some(c) = p.load::<Checkpoint>(CHECKPOINT)
                 && c.key == a.key
-                && c.uptime == a.uptime
-                && c.wall == a.wall
+                && c.uptime_ms == a.uptime_ms
+                && c.wall_ms == a.wall_ms
             {
-                a.flushed = a.flushed.max(c.flushed);
+                a.flushed_ms = a.flushed_ms.max(c.flushed_ms);
             }
-            a.flushed = a.flushed.clamp(0, DAY);
+            a.flushed_ms = a.flushed_ms.clamp(0, DAY_MS);
             p.remove(CHECKPOINT);
             p.store(ACTIVE, &a);
             tracker.next = a.id;
@@ -150,7 +165,7 @@ impl Tracker {
         }
         tracker
     }
-    pub fn begin(&mut self, p: &mut Prefs, e: &Entry, now: i64, wall: i64, boot: i32) -> u64 {
+    pub fn begin(&mut self, p: &mut Prefs, e: &Entry, clock: Clock) -> u64 {
         // Do not revive a previous paused game if the app is recreated
         // between this launch and its first onPause.
         self.cancel(p);
@@ -160,11 +175,11 @@ impl Tracker {
             title: e.title.clone(),
             system: system(e),
             key: e.key.clone(),
-            uptime: now,
-            wall,
+            uptime_ms: clock.uptime_ms,
+            wall_ms: clock.wall_ms,
             paused: false,
-            flushed: 0,
-            boot,
+            flushed_ms: 0,
+            boot_count: clock.boot_count,
         });
         self.next
     }
@@ -172,11 +187,11 @@ impl Tracker {
         self.active
             .as_ref()
             .filter(|a| a.id == id)
-            .map(|a| (&a.key, a.uptime))
+            .map(|a| (&a.key, a.uptime_ms))
     }
-    pub fn return_home(&mut self, p: &mut Prefs, now: i64, wall: i64) -> Option<String> {
+    pub fn return_home(&mut self, p: &mut Prefs, clock: Clock) -> Option<String> {
         let key = self.active.as_ref().filter(|s| s.paused)?.key.clone();
-        self.finish(p, None, now, wall, true);
+        self.finish(p, None, clock, true);
         Some(key)
     }
     pub fn active_id(&self) -> Option<u64> {
@@ -193,17 +208,17 @@ impl Tracker {
         p.remove(ACTIVE);
         p.remove(CHECKPOINT);
     }
-    pub fn flush(&mut self, p: &mut Prefs, id: u64, now: i64, wall: i64) -> i64 {
+    pub fn flush(&mut self, p: &mut Prefs, id: u64, clock: Clock) -> i64 {
         let Some(a) = self.active.as_mut().filter(|a| a.id == id) else {
             return 0;
         };
-        let elapsed = a.elapsed(now, wall);
-        if elapsed < MIN || elapsed <= a.flushed {
+        let elapsed = a.elapsed(clock);
+        if elapsed < MIN_MS || elapsed <= a.flushed_ms {
             return 0;
         }
-        let delta = elapsed - a.flushed;
+        let delta = elapsed - a.flushed_ms;
         increment(p, "playtime", &a.key, delta);
-        a.flushed = elapsed;
+        a.flushed_ms = elapsed;
         p.store(ACTIVE, a);
         delta
     }
@@ -211,8 +226,7 @@ impl Tracker {
         &mut self,
         p: &mut Prefs,
         id: Option<u64>,
-        now: i64,
-        wall: i64,
+        clock: Clock,
         paused: bool,
     ) -> Option<Row> {
         let a = self.active.as_ref()?;
@@ -221,18 +235,18 @@ impl Tracker {
         }
         let a = self.active.take()?;
         p.remove(ACTIVE);
-        let total = a.elapsed(now, wall).max(a.flushed);
-        if total < MIN {
+        let total = a.elapsed(clock).max(a.flushed_ms);
+        if total < MIN_MS {
             return None;
         }
         let row = Row {
             key: a.key,
             title: a.title,
             system: a.system,
-            started_at: a.wall.max(0),
+            started_at: a.wall_ms.max(0),
             duration_ms: total,
         };
-        complete(p, &row, total - a.flushed).then_some(row)
+        complete(p, &row, total - a.flushed_ms).then_some(row)
     }
 }
 #[derive(Debug, Default)]
@@ -356,22 +370,34 @@ pub fn when(ms: i64, now: i64, offset_minutes: i32) -> String {
 mod tests {
     use super::*;
     use crate::testing::home;
+    fn clock(uptime_ms: i64, wall_ms: i64) -> Clock {
+        Clock {
+            uptime_ms,
+            wall_ms,
+            boot_count: 12,
+        }
+    }
+
     #[test]
     fn legacy_checkpoint_is_folded_into_the_active_record_once() {
-        let h = home(true);
-        let e = h.b.games().next().unwrap();
         let mut p = Prefs::default();
-        let mut tracker = Tracker::default();
-        let id = tracker.begin(&mut p, e, 100, 200, 12);
-        tracker.pause(&mut p);
+        p.store(
+            ACTIVE,
+            &serde_json::json!({
+                "id": 1, "key": "game", "title": "Game", "system": "Example",
+                "uptime": 100, "wall": 200, "paused": true, "flushed": 0, "boot": 12
+            }),
+        );
         p.store(
             CHECKPOINT,
-            &serde_json::json!({"key": e.key, "uptime": 100, "wall": 200, "flushed": 6000}),
+            &serde_json::json!({
+                "key": "game", "uptime": 100, "wall": 200, "flushed": 6000
+            }),
         );
         Tracker::restore(&mut p, 12);
         assert!(!p.has(CHECKPOINT));
         let mut restored = Tracker::restore(&mut p, 12);
-        assert_eq!(restored.flush(&mut p, id, 8100, 8200), 2000);
+        assert_eq!(restored.flush(&mut p, 1, clock(8100, 8200)), 2000);
     }
     #[test]
     fn flush_crash_restore_and_duplicate_finish_are_idempotent() {
@@ -379,15 +405,21 @@ mod tests {
         let e = &h.b.index[&h.b.games[0]];
         let mut tracker = Tracker::default();
         let mut p = Prefs::default();
-        let id = tracker.begin(&mut p, e, 200, 300, 12);
-        assert!(tracker.finish(&mut p, None, 9000, 10000, true).is_none());
+        let id = tracker.begin(&mut p, e, clock(200, 300));
+        assert!(
+            tracker
+                .finish(&mut p, None, clock(9000, 10000), true)
+                .is_none()
+        );
         tracker.pause(&mut p);
-        assert_eq!(tracker.flush(&mut p, id + 1, 8300, 8400), 0);
-        assert_eq!(tracker.flush(&mut p, id, 8300, 8400), 8100);
+        assert_eq!(tracker.flush(&mut p, id + 1, clock(8300, 8400)), 0);
+        assert_eq!(tracker.flush(&mut p, id, clock(8300, 8400)), 8100);
         assert!(!p.has(CHECKPOINT));
         let mut t = Tracker::restore(&mut p, 12);
-        assert_eq!(t.flush(&mut p, id, 8300, 8500), 0);
-        let item = t.finish(&mut p, Some(id), 12200, 12300, true).unwrap();
+        assert_eq!(t.flush(&mut p, id, clock(8300, 8500)), 0);
+        let item = t
+            .finish(&mut p, Some(id), clock(12200, 12300), true)
+            .unwrap();
         assert_eq!(item.duration_ms, 12000);
         assert!(!complete(&mut p, &item, 12000));
         assert!(Tracker::restore(&mut p, 12).active.is_none());
@@ -402,12 +434,22 @@ mod tests {
         let e = h.b.selected().unwrap();
         let mut p = Prefs::default();
         let mut t = Tracker::default();
-        t.begin(&mut p, e, 100, 100, 7);
+        let start = clock(100, 100);
+        t.begin(&mut p, e, start);
         t.pause(&mut p);
-        assert!(Tracker::restore(&mut p, 8).active.is_none());
-        for (up, wall) in [(10, 2000), (5000, 6000), (DAY + 101, 2000), (6000, 9 * DAY)] {
-            t.begin(&mut p, e, 100, 100, 7);
-            assert!(t.finish(&mut p, None, up, wall, false).is_none());
+        assert!(
+            Tracker::restore(&mut p, start.boot_count + 1)
+                .active
+                .is_none()
+        );
+        for (up, wall) in [
+            (10, 2000),
+            (5000, 6000),
+            (DAY_MS + 101, 2000),
+            (6000, 9 * DAY_MS),
+        ] {
+            t.begin(&mut p, e, start);
+            assert!(t.finish(&mut p, None, clock(up, wall), false).is_none());
         }
         assert!(read(&p).is_empty());
     }
@@ -415,6 +457,6 @@ mod tests {
     fn dates_use_device_calendar_and_roll_at_midnight() {
         assert_eq!(when(1, 60_000, -300), "Today, 7:00 PM");
         assert_eq!(when(1, 7_200_000, -60), "Yesterday, 11:00 PM");
-        assert_eq!(when(1, 370 * DAY, 0), "Jan 1, 1970");
+        assert_eq!(when(1, 370 * DAY_MS, 0), "Jan 1, 1970");
     }
 }

@@ -208,8 +208,7 @@ impl Driver<'_, '_> {
         Ok(())
     }
     pub fn management(&mut self) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("System")?;
+        self.in_settings("System")?;
         self.scroll_to("System", "Game management")?;
         let game = self.wait_for("game management without a grant", |n| {
             n.selected

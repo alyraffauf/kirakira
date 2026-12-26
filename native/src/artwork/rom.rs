@@ -3,9 +3,9 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
-const SECTOR: usize = 2048;
-const MAX_DIRECTORY: u32 = 1024 * 1024;
-const MAX_PNG: u32 = 4 * 1024 * 1024;
+const SECTOR_BYTES: usize = 2048;
+const MAX_DIRECTORY_BYTES: u32 = 1024 * 1024;
+const MAX_PNG_BYTES: u32 = 4 * 1024 * 1024;
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
@@ -33,7 +33,7 @@ struct Entry {
 impl Entry {
     fn parse(record: &[u8]) -> Option<Self> {
         Some(Self {
-            offset: u64::from(u32_at(record, 2)?) * SECTOR as u64,
+            offset: u64::from(u32_at(record, 2)?) * SECTOR_BYTES as u64,
             size: u32_at(record, 10)?,
         })
     }
@@ -67,9 +67,9 @@ impl Disc {
     }
 
     fn root(&mut self) -> Option<Entry> {
-        let mut sector = [0; SECTOR];
+        let mut sector = [0; SECTOR_BYTES];
         for n in 16..32 {
-            self.read(n * SECTOR as u64, &mut sector)?;
+            self.read(n * SECTOR_BYTES as u64, &mut sector)?;
             if &sector[1..7] != b"CD001\x01" {
                 return None;
             }
@@ -77,7 +77,9 @@ impl Disc {
                 255 => return None,
                 1 => {
                     let root = &sector[156..];
-                    if u16_at(&sector, 128)? as usize != SECTOR || root[0] < 34 || root[25] & 2 == 0
+                    if u16_at(&sector, 128)? as usize != SECTOR_BYTES
+                        || root[0] < 34
+                        || root[25] & 2 == 0
                     {
                         return None;
                     }
@@ -90,14 +92,14 @@ impl Disc {
     }
 
     fn find(&mut self, dir: Entry, name: &[u8], directory: bool) -> Option<Entry> {
-        if !(1..=MAX_DIRECTORY).contains(&dir.size)
+        if !(1..=MAX_DIRECTORY_BYTES).contains(&dir.size)
             || u64::from(dir.size) > self.len.checked_sub(dir.offset)?
         {
             return None;
         }
-        let mut sector = [0; SECTOR];
-        for at in (0..dir.size as usize).step_by(SECTOR) {
-            let chunk = &mut sector[..SECTOR.min(dir.size as usize - at)];
+        let mut sector = [0; SECTOR_BYTES];
+        for at in (0..dir.size as usize).step_by(SECTOR_BYTES) {
+            let chunk = &mut sector[..SECTOR_BYTES.min(dir.size as usize - at)];
             self.read(dir.offset + at as u64, chunk)?;
             let mut records: &[u8] = chunk;
             while let Some(&length) = records.first() {
@@ -125,11 +127,11 @@ impl Disc {
     }
 }
 
-pub fn playstation(path: &str, iso: bool, hero: bool) -> Option<Vec<u8>> {
+pub fn playstation(path: &std::path::Path, hero: bool) -> Option<Vec<u8>> {
     let file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut disc = Disc { file, len };
-    let art = if iso {
+    let art = if path.extension()?.eq_ignore_ascii_case("iso") {
         let root = disc.root()?;
         let game = disc.find(root, b"PSP_GAME", true)?;
         let name: &[u8] = if hero { b"PIC1.PNG" } else { b"ICON0.PNG" };
@@ -137,7 +139,9 @@ pub fn playstation(path: &str, iso: bool, hero: bool) -> Option<Vec<u8>> {
     } else {
         disc.package(hero)?
     };
-    if !(57..=MAX_PNG).contains(&art.size) || u64::from(art.size) > len.checked_sub(art.offset)? {
+    if !(57..=MAX_PNG_BYTES).contains(&art.size)
+        || u64::from(art.size) > len.checked_sub(art.offset)?
+    {
         return None;
     }
     let mut bytes = vec![0; art.size as usize];
@@ -179,14 +183,14 @@ pub fn zip_directory(tail: &[u8], length: u64) -> Option<()> {
 /// Both regular and archived cartridges may have a 512-byte copier header.
 /// Never ask the decompressor to skip beyond a reasonable expansion budget.
 pub fn banner_start(header: &[u8], size: i64, compressed: Option<i64>) -> Option<i32> {
-    const MAX_ROM: i64 = 512 * 1024 * 1024;
+    const MAX_ROM_BYTES: i64 = 512 * 1024 * 1024;
     let base = if u32_at(header, 0)? == 0xea00002e && u32_at(header, 0xb0)? == 0x00964644 {
         512
     } else {
         0
     };
     let offset = i64::from(u32_at(header, base + 0x68)?);
-    if !(0x6c..=MAX_ROM).contains(&offset) {
+    if !(0x6c..=MAX_ROM_BYTES).contains(&offset) {
         return None;
     }
     let start = base as i64 + offset;
@@ -195,7 +199,7 @@ pub fn banner_start(header: &[u8], size: i64, compressed: Option<i64>) -> Option
         return None;
     }
     if let Some(bytes) = compressed {
-        if size > MAX_ROM || end > 128 * 1024 * 1024 {
+        if size > MAX_ROM_BYTES || end > 128 * 1024 * 1024 {
             return None;
         }
         if bytes > 0 && end > bytes.saturating_mul(100).max(1024 * 1024) {

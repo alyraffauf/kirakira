@@ -1,5 +1,6 @@
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -48,6 +49,7 @@ class ReleaseTest(unittest.TestCase):
                         if path == full:
                             abis.extend(["armeabi-v7a", "x86", "x86_64"])
                         entries = {f"lib/{abi}/libkirakira.so": b"code" for abi in abis}
+                        entries["classes.dex"] = b"dex"
                         entries["resources.arsc"] = b"res"
                         with ZipFile(path, "w") as apk:
                             for name, data in entries.items():
@@ -56,6 +58,50 @@ class ReleaseTest(unittest.TestCase):
                                              ZIP_DEFLATED if bad and payload else ZIP_STORED)
                     with self.assertRaisesRegex(SystemExit, "uncompressed"):
                         check_apks(full, slim)
+
+    def test_dex_required_and_duplicates_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            full, slim = (Path(directory) / name for name in ("all.apk", "arm.apk"))
+            for path in (full, slim):
+                with ZipFile(path, "w") as apk:
+                    apk.writestr("resources.arsc", b"resources")
+            with self.assertRaisesRegex(SystemExit, "Missing classes.dex"):
+                check_apks(full, slim)
+            with ZipFile(full, "a") as apk:
+                apk.writestr("classes.dex", b"")
+            with self.assertRaisesRegex(SystemExit, "Empty classes.dex"):
+                check_apks(full, slim)
+            with ZipFile(full, "a") as apk, self.assertWarns(UserWarning):
+                apk.writestr("classes.dex", b"dex")
+            with self.assertRaisesRegex(SystemExit, "Duplicate"):
+                check_apks(full, slim)
+
+    def test_cli(self):
+        script = Path(__file__).resolve().with_name("release.py")
+        manifest = script.parent.parent / "AndroidManifest.xml"
+        command = [sys.executable, "-B", script]
+        for args in ([], ["one"], ["one", "two", "three"]):
+            result = subprocess.run([*command, "--check-apks", *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+        args = [*command, manifest, manifest]
+        output = subprocess.check_output(args, cwd="/tmp", text=True)
+        self.assertTrue(output.strip())
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "log.md"
+            log.write_text(f"## {version(manifest)[0]}\nCustom")
+            self.assertEqual(subprocess.check_output([*args, "--changelog", log], text=True), "Custom\n")
+
+    def test_invalid_xml_and_nonpositive_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for code in ("0", "-1"):
+                path = self._write_manifest(
+                    tmp, f'package="town.aly.kirakira" android:versionCode="{code}" android:versionName="1.0.0"'
+                )
+                with self.assertRaisesRegex(SystemExit, "positive versionCode"):
+                    version(path)
+            path.write_text("<manifest")
+            with self.assertRaisesRegex(SystemExit, "Invalid version"):
+                version(path)
 
     def _write_manifest(self, directory: str, attrs: str) -> Path:
         manifest = Path(directory) / "AndroidManifest.xml"
@@ -83,6 +129,7 @@ class ReleaseTest(unittest.TestCase):
     def test_notes_only_include_the_requested_release(self):
         log = "# Updates\n\n## 0.7.0\n\nBloom\n\n## 0.6.0\n\nFirst release\n"
         self.assertEqual(notes("0.7.0", log), "Bloom")
+        self.assertEqual(notes("0.7.0", "## 0.7.0\nBloom\n# Archive\nOld"), "Bloom")
         for invalid in ("", "## 0.7.0\n\n", log + log):
             with self.assertRaisesRegex(SystemExit, "CHANGELOG"):
                 notes("0.7.0", invalid)
@@ -124,7 +171,7 @@ class ReleaseTest(unittest.TestCase):
                 'android:versionCode="16" android:versionName="0.7.3"',
             ):
                 missing = self._write_manifest(tmp, missing_attrs)
-                with self.assertRaises(KeyError):
+                with self.assertRaisesRegex(SystemExit, "Invalid version"):
                     version(missing)
 
             for bad_code in ("abc", "1.5", ""):
@@ -132,17 +179,18 @@ class ReleaseTest(unittest.TestCase):
                     tmp,
                     f'package="town.aly.kirakira" android:versionCode="{bad_code}" android:versionName="0.7.3"',
                 )
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(SystemExit, "Invalid version"):
                     version(non_int)
 
     def test_version_parses_valid_apk_badging(self):
         badging = (
+            "warning: ignoring unknown resource\n"
             "package: name='town.aly.kirakira' versionCode='16' versionName='0.7.3' "
             "platformBuildVersionName='15' platformBuildVersionCode='35'\n"
             "sdkVersion:'33'\n"
             "targetSdkVersion:'35'\n"
         )
-        apk = Path("kirakira.apk")
+        apk = Path("kirakira.APK")
         with patch("release.subprocess.check_output", return_value=badging) as mock_run:
             self.assertEqual(version(apk), ("0.7.3", 16))
         mock_run.assert_called_once_with(["aapt2", "dump", "badging", apk], text=True)
@@ -161,17 +209,18 @@ class ReleaseTest(unittest.TestCase):
                 version(apk)
 
         for missing_field in (
+            "warning only",
             "package: name='town.aly.kirakira' versionCode='16'\n",
             "package: name='town.aly.kirakira' versionName='0.7.3'\n",
             "package: versionCode='16' versionName='0.7.3'\n",
         ):
             with patch("release.subprocess.check_output", return_value=missing_field):
-                with self.assertRaises(KeyError):
+                with self.assertRaisesRegex(SystemExit, "Invalid version"):
                     version(apk)
 
         non_int_code = "package: name='town.aly.kirakira' versionCode='not-an-int' versionName='0.7.3'\n"
         with patch("release.subprocess.check_output", return_value=non_int_code):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(SystemExit, "Invalid version"):
                 version(apk)
 
         err = subprocess.CalledProcessError(1, ["aapt2", "dump", "badging", apk])

@@ -75,14 +75,39 @@ pub fn run(env: &mut Env, reader: &JObject) -> Check<()> {
 fn rom_provider(env: &mut Env, ctx: &JObject) -> Check<()> {
     let files = system::storage(env, ctx)?.private;
     let games = files.join("sample");
-    std::fs::create_dir_all(&games)?;
     let name = "Étoile 100% #1.gba";
     let game = games.join(name);
     let contents = b"Example";
-    std::fs::write(&game, contents)?;
     let mut prefs = system::prefs(env, ctx, "kirakira")?;
-    prefs.set("romRoot", games.to_string_lossy().as_ref());
-    system::write(env, ctx, "kirakira", &mut prefs)?;
+    let previous = prefs
+        .has("romRoot")
+        .then(|| prefs.string("romRoot").to_owned());
+    std::fs::create_dir_all(&games)?;
+    let result = (|| -> Check<()> {
+        std::fs::write(&game, contents)?;
+        prefs.set("romRoot", games.to_string_lossy().as_ref());
+        system::write(env, ctx, "kirakira", &mut prefs)?;
+        check_rom(env, ctx, &game, name, contents)
+    })();
+    if result.is_err() {
+        clear(env);
+    }
+    prefs.set("romRoot", previous);
+    let restore = system::write(env, ctx, "kirakira", &mut prefs);
+    let remove = std::fs::remove_file(&game);
+    result?;
+    restore?;
+    remove?;
+    Ok(())
+}
+
+fn check_rom(
+    env: &mut Env,
+    ctx: &JObject,
+    game: &std::path::Path,
+    name: &str,
+    contents: &[u8],
+) -> Check<()> {
     let resolver = call!(
         env,
         ctx,
@@ -107,12 +132,14 @@ fn rom_provider(env: &mut Env, ctx: &JObject) -> Check<()> {
         "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
         obj(&uri), obj(&columns), obj(&nil), obj(&nil), obj(&nil)
     )?.l()?;
-    ensure!(!row.is_null() && call!(env, &row, "moveToFirst", "()Z")?.z()?);
-    ensure!(call!(env, &row, "getColumnCount", "()I")?.i()? == 2);
-    let size = call!(env, &row, "getLong", "(I)J", Int(0))?.j()?;
-    let label = call!(env, &row, "getString", "(I)Ljava/lang/String;", Int(1))?.l()?;
-    call!(env, &row, "close", "()V")?;
-    ensure!(size == contents.len() as i64 && string(env, label)? == name);
+    io::use_stream(env, &row, |env| {
+        ensure!(call!(env, &row, "moveToFirst", "()Z")?.z()?);
+        ensure!(call!(env, &row, "getColumnCount", "()I")?.i()? == 2);
+        let size = call!(env, &row, "getLong", "(I)J", Int(0))?.j()?;
+        let label = call!(env, &row, "getString", "(I)Ljava/lang/String;", Int(1))?.l()?;
+        ensure!(size == contents.len() as i64 && string(env, label)? == name);
+        Ok(())
+    })?;
     let stream = call!(
         env,
         &resolver,
@@ -121,11 +148,13 @@ fn rom_provider(env: &mut Env, ctx: &JObject) -> Check<()> {
         obj(&uri)
     )?
     .l()?;
-    for &byte in contents {
-        ensure!(call!(env, &stream, "read", "()I")?.i()? == i32::from(byte));
-    }
-    ensure!(call!(env, &stream, "read", "()I")?.i()? == -1);
-    call!(env, &stream, "close", "()V")?;
+    io::use_stream(env, &stream, |env| {
+        for &byte in contents {
+            ensure!(call!(env, &stream, "read", "()I")?.i()? == i32::from(byte));
+        }
+        ensure!(call!(env, &stream, "read", "()I")?.i()? == -1);
+        Ok(())
+    })?;
     let mode = env.new_string("w")?;
     let rejected = call!(
         env,
@@ -135,18 +164,15 @@ fn rom_provider(env: &mut Env, ctx: &JObject) -> Check<()> {
         obj(&uri),
         obj(&mode)
     );
-    ensure!(
-        rejected.is_err(),
-        "Read-only provider opened a writable file"
-    );
+    if let Ok(descriptor) = rejected {
+        io::close(env, &descriptor.l()?)?;
+        bail!("Read-only provider opened a writable file");
+    }
     let thrown = env.exception_occurred();
     env.exception_clear();
     let thrown = thrown.context("No exception for a write request")?;
     ensure!(env.is_instance_of(&thrown, jni::jni_str!("java/io/FileNotFoundException"))?);
-    ensure!(std::fs::read(&game)? == contents);
-    prefs.remove("romRoot");
-    system::write(env, ctx, "kirakira", &mut prefs)?;
-    std::fs::remove_file(game)?;
+    ensure!(std::fs::read(game)? == contents);
     Ok(())
 }
 

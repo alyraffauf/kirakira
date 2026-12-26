@@ -84,6 +84,12 @@ impl Driver<'_, '_> {
             .check_slider()?;
         self.key(BACK)?;
         self.find("Menu")?;
+        self.home_density(grid, art)?;
+        self.menu()?;
+        self.settings_folder(grid, art)
+    }
+
+    fn home_density(&mut self, grid: i32, art: i32) -> Check<()> {
         let resize = self.wait_for("grid size", |n| n.label.starts_with("Grid size: "))?;
         let original = resize.label;
         let apps = self.find("Apps")?;
@@ -113,7 +119,10 @@ impl Driver<'_, '_> {
             }
         }
         ensure!(density == original);
-        self.menu()?;
+        Ok(())
+    }
+
+    fn settings_folder(&mut self, grid: i32, art: i32) -> Check<()> {
         self.open("Settings, folder, ")?;
         let appearance = self.find("Appearance")?;
         ensure!(appearance.display == grid);
@@ -409,6 +418,11 @@ impl Driver<'_, '_> {
         self.on_display(art)?;
         self.key(BACK)?;
         self.selected(&tile)?;
+        self.status_density(grid, &tool, &tile)?;
+        self.status_shortcuts(grid, art)
+    }
+
+    fn status_density(&mut self, grid: i32, tool: &str, tile: &str) -> Check<()> {
         // Cycling the density must leave the next confirm on the tool.
         self.key(UP)?;
         if !tool.starts_with("Grid size: ") {
@@ -427,7 +441,11 @@ impl Driver<'_, '_> {
         }
         ensure!(size == original);
         self.key(DOWN)?;
-        self.selected(&tile)?;
+        self.selected(tile)?;
+        Ok(())
+    }
+
+    fn status_shortcuts(&mut self, grid: i32, art: i32) -> Check<()> {
         self.click("Open settings")?;
         self.find("Appearance")?;
         self.key(BACK)?;
