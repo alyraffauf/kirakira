@@ -118,7 +118,7 @@ impl Scan {
                     jobs.iter()
                         .skip(lane)
                         .step_by(parallel)
-                        .map(|jobs| scan_system(jobs, volumes, private))
+                        .filter_map(|jobs| scan_system(jobs, volumes, private))
                         .collect::<Vec<_>>()
                 }));
             }
@@ -431,8 +431,8 @@ pub(crate) fn unreferenced(
     candidates
 }
 
-fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Scanned {
-    let mut system = jobs[0].system.clone();
+fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Option<Scanned> {
+    let mut system = jobs.first()?.system.clone();
     let mut games = Vec::new();
     let mut seen = HashSet::new();
     let mut warnings = Vec::new();
@@ -463,15 +463,17 @@ fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Scanned {
             games.push(game);
         }
     }
-    if !games.is_empty() {
-        let preference = games[0]
+    if let Some(first) = games.first() {
+        let preference = first
             .data()
             .and_then(|g| g.player.clone())
             .filter(|s| !s.trim().is_empty());
         if preference.is_some() {
             Arc::make_mut(&mut system).preferred = preference;
             for game in &mut games {
-                game.game_mut().unwrap().system = system.clone();
+                if let Some(data) = game.game_mut() {
+                    data.system = system.clone();
+                }
             }
         }
         games.sort_by_cached_key(|e| (e.sort_name().to_lowercase(), e.title.to_lowercase()));
@@ -481,11 +483,11 @@ fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Scanned {
             media.apply(game);
         }
     }
-    Scanned {
+    Some(Scanned {
         system,
         games,
         warnings,
-    }
+    })
 }
 
 #[cfg(test)]

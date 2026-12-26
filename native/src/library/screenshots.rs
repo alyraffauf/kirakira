@@ -223,6 +223,9 @@ impl Index {
 }
 
 pub fn local(system: &str, volumes: &[PathBuf], games: &mut [Entry]) {
+    local_with_limit(system, volumes, games, media::MAX_SYSTEM_MEDIA_FILES);
+}
+fn local_with_limit(system: &str, volumes: &[PathBuf], games: &mut [Entry], limit: usize) {
     let mut index = Index::default();
     for (order, (app, folder)) in [
         ("ES-DE", "screenshots"),
@@ -239,7 +242,7 @@ pub fn local(system: &str, volumes: &[PathBuf], games: &mut [Entry]) {
                 .join("downloaded_media")
                 .join(system)
                 .join(folder);
-            media::images(&dir, 4, usize::MAX, |rel, p| {
+            media::images(&dir, 4, limit, |rel, p| {
                 index.add(&key(rel), p, order * volumes.len() + i, None);
             });
         }
@@ -301,6 +304,17 @@ mod tests {
             rel,
             Fields::new(),
         )
+    }
+    #[test]
+    fn local_screenshots_stop_at_the_file_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("ES-DE/downloaded_media/gba/screenshots");
+        for name in ["Act.png", "Act-1.png", "Act-2.png"] {
+            files::replace(&dir.join(name), b"shot").unwrap();
+        }
+        let mut games = [rom("gba", "Act.gba")];
+        local_with_limit("gba", &[root.path().into()], &mut games, 2);
+        assert_eq!(games[0].art.screenshots.len(), 2);
     }
     #[test]
     fn sibling_names_win_against_variants() {

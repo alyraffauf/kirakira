@@ -150,7 +150,7 @@ impl ButtonStyle {
         d.edge(key, 25., d.edge_color(), 2.);
         d.edge(key.inset(2.5), 22.5, alpha(WHITE, p.pick(220, 44)), 1.5);
         // Keep the lower corner of a square or triangle clear of the action badge.
-        let (cx, cy, radius) = if self.kind == 2 {
+        let (cx, cy, radius) = if self.kind == super::widgets::PromptStyle::PlayStation {
             (key.x() - inward * 4., key.y() - 3., 18.)
         } else {
             (key.x() - inward, key.y() - 2., 25.)
