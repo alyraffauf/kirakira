@@ -235,9 +235,15 @@ impl Draw<'_> {
     }
 }
 
+impl Node {
+    fn header_face(&self) -> Rect {
+        self.rect.inset(10.)
+    }
+}
+
 impl Draw<'_> {
     pub(super) fn header_action(&mut self, node: Node, pressed: Hit) -> Color {
-        let face = node.rect.inset(10.);
+        let face = node.header_face();
         let selected = node.selected;
         if node.hit == pressed {
             self.round(face, 35., self.p.selection);

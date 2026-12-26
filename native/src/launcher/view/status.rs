@@ -267,7 +267,7 @@ impl Draw<'_> {
                 && let Some(name) = focus.and_then(|i| NAMES.get(i))
                 && let Some(n) = self.tree.active()
             {
-                let center = (n.rect.x(), h + p.caption_radius() + 6.);
+                let center = (n.center_x(), h + p.caption_radius() + 6.);
                 self.bubble(name, None, center, p.below_header(), false);
             }
         }

@@ -165,6 +165,43 @@ impl Node {
             .map(|v| (v.percent > v.minimum, v.percent < 100))
             .or(self.scroll)
     }
+    pub(in crate::launcher::view) fn center_x(&self) -> f32 {
+        self.rect.x()
+    }
+
+    fn clipped(mut self, screen: Rect) -> Option<Self> {
+        self.rect = self.rect.intersection(screen);
+        self.rect.valid().then_some(self)
+    }
+
+    fn matches_browser(&self, browser: &crate::library::browser::Browser) -> bool {
+        match self.hit {
+            Hit::Tool(0) => browser.tab == self.key,
+            Hit::Empty => browser.tab == self.key && browser.items_count() == 0,
+            Hit::Dock(DockButton::Add) => {
+                browser.tray_keys().is_empty()
+                    && browser.selected().is_some_and(|e| e.key == self.key)
+            }
+            Hit::Tile(i) => browser.key_at(i, false) == Some(&self.key),
+            Hit::Tray(i) => browser.key_at(i, true) == Some(&self.key),
+            Hit::App(i) => browser.app_keys().get(i) == Some(&self.key),
+            Hit::Artwork | Hit::Favorite => {
+                browser.highlighted().is_some_and(|e| e.key == self.key)
+            }
+            _ => true,
+        }
+    }
+
+    fn ensure_key(&mut self, index: usize) {
+        if self.key.is_empty() {
+            match self.hit {
+                Hit::Hint(_) => self.key.clone_from(&self.label),
+                Hit::None => self.key = format!("text/{index}"),
+                _ => {}
+            }
+        }
+    }
+
     pub fn clickable(&self) -> bool {
         self.enabled
             && self.hit != Hit::None
@@ -205,6 +242,14 @@ pub struct Tree {
     pub collection: Option<(usize, usize)>,
 }
 impl Tree {
+    pub(super) fn insert(&mut self, node: Node, screen: Rect) -> usize {
+        let index = self.nodes.len();
+        if let Some(node) = node.clipped(screen) {
+            self.nodes.push(node);
+        }
+        index
+    }
+
     #[cfg(test)]
     pub fn hit(&self, x: f32, y: f32) -> Hit {
         self.target(x, y).0
@@ -237,21 +282,7 @@ impl Tree {
         let Some(node) = self.find(id) else {
             return id <= 0;
         };
-        match node.hit {
-            Hit::Tool(0) => browser.tab == node.key,
-            Hit::Empty => browser.tab == node.key && browser.items_count() == 0,
-            Hit::Dock(DockButton::Add) => {
-                browser.tray_keys().is_empty()
-                    && browser.selected().is_some_and(|e| e.key == node.key)
-            }
-            Hit::Tile(i) => browser.key_at(i, false) == Some(&node.key),
-            Hit::Tray(i) => browser.key_at(i, true) == Some(&node.key),
-            Hit::App(i) => browser.app_keys().get(i) == Some(&node.key),
-            Hit::Artwork | Hit::Favorite => {
-                browser.highlighted().is_some_and(|e| e.key == node.key)
-            }
-            _ => true,
-        }
+        node.matches_browser(browser)
     }
     pub fn active(&self) -> Option<&Node> {
         self.nodes.iter().find(|n| n.selected)
@@ -270,12 +301,7 @@ impl Tree {
             map
         });
         for (i, item) in self.nodes.iter_mut().enumerate() {
-            if matches!(item.hit, Hit::Hint(_)) && item.key.is_empty() {
-                item.key = item.label.clone();
-            }
-            if item.hit == Hit::None && item.key.is_empty() {
-                item.key = format!("text/{i}");
-            }
+            item.ensure_key(i);
             let reused = if let Some(map) = &lookup {
                 map.get(&(item.hit, item.key.as_str())).copied()
             } else {

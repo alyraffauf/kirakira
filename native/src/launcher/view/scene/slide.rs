@@ -13,6 +13,25 @@ enum SlideMotion {
     },
 }
 
+impl SlideMotion {
+    fn position(self, target: Rect, now: i64) -> Option<Rect> {
+        let Self::Moving { from, since_ms, .. } = self else {
+            return None;
+        };
+        let ease = FocusSlide::progress(now, since_ms);
+        if ease >= 1. {
+            return None;
+        }
+        let mix = |a: f32, b: f32| a + (b - a) * ease;
+        Some(Rect::new(
+            mix(from.l, target.l),
+            mix(from.t, target.t),
+            mix(from.r, target.r),
+            mix(from.b, target.b),
+        ))
+    }
+}
+
 /// Paint positions stay local to one display. Hit testing always uses the destination.
 #[derive(Clone, Copy)]
 pub(crate) struct FocusSlide {
@@ -54,6 +73,34 @@ impl FocusSlide {
             }
     }
 
+    fn nearby(self, hit: Hit, target: Rect) -> bool {
+        // A second key press can arrive before the outline reaches the first tile.
+        // Compare tile destinations, but resume the animation from the visible outline.
+        match (self.hit, hit) {
+            (Hit::Tile(_), Hit::Tile(_)) => {
+                (target.x() - self.destination.0).abs() <= Layout::SLIDE_X
+                    && (target.y() - self.destination.1).abs() <= Layout::SLIDE_Y
+            }
+            (Hit::Option(_), Hit::Option(_)) => {
+                (target.x() - self.shown.x()).abs() < 1.
+                    && (target.y() - self.shown.y()).abs() <= target.h() * 2.5
+            }
+            _ => false,
+        }
+    }
+
+    fn motion_to(self, hit: Hit, now: i64) -> SlideMotion {
+        if hit == self.hit {
+            self.motion
+        } else {
+            SlideMotion::Moving {
+                source: self.hit,
+                from: self.shown,
+                since_ms: now,
+            }
+        }
+    }
+
     pub(super) fn next(previous: Option<Self>, hit: Hit, target: Rect, now: i64) -> Self {
         let mut slide = Self {
             hit,
@@ -62,45 +109,13 @@ impl FocusSlide {
             destination: (target.x(), target.y()),
         };
         let Some(last) = previous else { return slide };
-        // A second key press can arrive before the outline reaches the first tile.
-        // Compare tile destinations, but resume the animation from the visible outline.
-        let nearby = match (last.hit, hit) {
-            (Hit::Tile(_), Hit::Tile(_)) => {
-                (target.x() - last.destination.0).abs() <= Layout::SLIDE_X
-                    && (target.y() - last.destination.1).abs() <= Layout::SLIDE_Y
-            }
-            (Hit::Option(_), Hit::Option(_)) => {
-                (target.x() - last.shown.x()).abs() < 1.
-                    && (target.y() - last.shown.y()).abs() <= target.h() * 2.5
-            }
-            _ => false,
-        };
-        if !nearby {
+        if !last.nearby(hit, target) {
             return slide;
         }
-        let motion = if hit == last.hit {
-            last.motion
-        } else {
-            SlideMotion::Moving {
-                source: last.hit,
-                from: last.shown,
-                since_ms: now,
-            }
-        };
-        if let SlideMotion::Moving {
-            from: f, since_ms, ..
-        } = motion
-            && let ease = Self::progress(now, since_ms)
-            && ease < 1.
-        {
+        let motion = last.motion_to(hit, now);
+        if let Some(shown) = motion.position(target, now) {
             slide.motion = motion;
-            let mix = |a: f32, b: f32| a + (b - a) * ease;
-            slide.shown = Rect::new(
-                mix(f.l, target.l),
-                mix(f.t, target.t),
-                mix(f.r, target.r),
-                mix(f.b, target.b),
-            );
+            slide.shown = shown;
         }
         slide
     }

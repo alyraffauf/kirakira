@@ -89,13 +89,8 @@ impl<'a> Draw<'a> {
     pub fn after(&mut self, ms: u32) {
         self.next_frame = Some(self.next_frame.map_or(ms, |t| t.min(ms)));
     }
-    pub fn node(&mut self, mut node: Node) -> usize {
-        node.rect = node.rect.intersection(self.panel.screen());
-        let index = self.tree.nodes.len();
-        if node.rect.valid() {
-            self.tree.nodes.push(node);
-        }
-        index
+    pub fn node(&mut self, node: Node) -> usize {
+        self.tree.insert(node, self.panel.screen())
     }
     pub fn paint(&mut self, s: Shape, ink: Ink) {
         self.painter.draw(Op::Draw(s, ink));
@@ -258,20 +253,5 @@ impl<'a> Draw<'a> {
     }
     pub fn center(&mut self, s: &str, x: f32, y: f32, size: f32, color: Color) {
         self.label(s, (x, y), TextStyle::bold(size, color, Align::Center));
-    }
-    pub fn fit(&mut self, s: &str, at: (f32, f32), mut style: TextStyle, max: f32) {
-        let minimum = style.size * 0.72;
-        while style.size > minimum {
-            let width = self.measure(s, style.size, style.weight);
-            if width <= max {
-                return self.label(s, at, style);
-            }
-            // Recheck after scaling. Rounded glyph widths can still overshoot the edge.
-            style.size = (style.size * max.floor() / width)
-                .min(style.size - 1.)
-                .max(minimum);
-        }
-        let s = self.ellipsis(s, max, minimum, style.weight);
-        self.label(&s, at, style);
     }
 }

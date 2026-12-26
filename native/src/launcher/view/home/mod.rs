@@ -169,7 +169,7 @@ pub fn library_foreground(d: &mut Draw, h: &mut Home, slot: usize) {
         h.focus.targets.clear();
         for n in &d.tree.nodes {
             if let Hit::Status(i) = n.hit {
-                h.focus.targets.push((i, n.rect.x() / d.panel.w));
+                h.focus.targets.push((i, n.center_x() / d.panel.w));
             }
         }
         if h.focus

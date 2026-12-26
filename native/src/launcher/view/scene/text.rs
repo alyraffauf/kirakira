@@ -1,4 +1,4 @@
-use super::{Draw, Weight};
+use super::{Draw, TextStyle, Weight};
 use std::borrow::Cow;
 
 impl Draw<'_> {
@@ -7,6 +7,22 @@ impl Draw<'_> {
     }
     pub fn width(&mut self, s: &str, size: f32) -> f32 {
         self.measure(s, size, Weight::Bold)
+    }
+
+    pub fn fit(&mut self, s: &str, at: (f32, f32), mut style: TextStyle, max: f32) {
+        let minimum = style.size * 0.72;
+        while style.size > minimum {
+            let width = self.measure(s, style.size, style.weight);
+            if width <= max {
+                return self.label(s, at, style);
+            }
+            // Recheck after scaling. Rounded glyph widths can still overshoot the edge.
+            style.size = (style.size * max.floor() / width)
+                .min(style.size - 1.)
+                .max(minimum);
+        }
+        let s = self.ellipsis(s, max, minimum, style.weight);
+        self.label(&s, at, style);
     }
 
     fn fit_prefix_len(&mut self, s: &str, width: f32, size: f32, weight: Weight) -> usize {
@@ -66,6 +82,15 @@ impl Draw<'_> {
         consumed
     }
 
+    fn mark_truncated(&mut self, line: &mut String, width: f32, size: f32, weight: Weight) {
+        let suffix = self.measure("…", size, weight);
+        let cut = self.fit_prefix_len(line, width - suffix, size, weight);
+        line.truncate(line[..cut].trim_end().len());
+        if suffix <= width {
+            line.push('…');
+        }
+    }
+
     pub fn wrap(
         &mut self,
         s: &str,
@@ -101,12 +126,7 @@ impl Draw<'_> {
         } else if !rest.is_empty()
             && let Some(last) = out.last_mut()
         {
-            let suffix = self.measure("…", size, weight);
-            let cut = self.fit_prefix_len(last, width - suffix, size, weight);
-            last.truncate(last[..cut].trim_end().len());
-            if suffix <= width {
-                last.push('…');
-            }
+            self.mark_truncated(last, width, size, weight);
         }
         out
     }
