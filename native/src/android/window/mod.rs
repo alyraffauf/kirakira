@@ -4,7 +4,7 @@ use crate::android::graphics::{Paint, RenderNode};
 use crate::device::Hardware;
 use crate::launcher::interaction::DockButton;
 use crate::ui::{Density, Hit, Image, Layout, Metrics, Node, ScreenId};
-use access::Surface;
+pub(super) use access::Surface;
 use jni::{
     JValue::{Bool, Int},
     objects::{Global, JObjectArray, Reference},

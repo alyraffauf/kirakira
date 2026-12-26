@@ -297,18 +297,18 @@ impl Runtime {
         let action = call!(env, data, "getAction", "()Ljava/lang/String;")?.l()?;
         let action = string(env, action)?;
         if action.starts_with("android.intent.action.MEDIA_") {
-            self.observers.rescan();
+            self.host.observers.rescan();
             return self.refresh_packages(env);
         }
-        if !self.visible {
+        if !self.life.visible {
             return Ok(());
         }
         if matches!(
             action.as_str(),
             "android.media.VOLUME_CHANGED_ACTION" | "android.media.STREAM_MUTE_CHANGED_ACTION"
         ) {
-            hardware::audio(env, &self.activity, &mut self.h.hw)?;
-            self.audio_generation = self.audio_generation.wrapping_add(1);
+            hardware::audio(env, &self.host.activity, &mut self.h.hw)?;
+            self.life.audio_generation = self.life.audio_generation.wrapping_add(1);
             self.redraw(env)
         } else {
             self.audio_state(env);
@@ -322,30 +322,34 @@ impl Runtime {
         names: impl IntoIterator<Item = String>,
     ) -> Result<()> {
         for name in names {
-            self.observers.package(name);
+            self.host.observers.package(name);
         }
         self.refresh_packages(env)
     }
     pub fn refresh_packages(&mut self, env: &mut Env) -> Result<()> {
-        if !self.visible || self.h.reading || self.h.b.moving() || !self.observers.schedule() {
+        if !self.life.visible
+            || self.h.reading
+            || self.h.b.moving()
+            || !self.host.observers.schedule()
+        {
             return Ok(());
         }
-        let id = self.id;
-        let posted = self.main.delay(env, 285, move |env| {
+        let id = self.host.id;
+        let posted = self.host.main.delay(env, 285, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                let ready = rt.visible && !rt.h.reading && !rt.h.b.moving();
-                let changed = match rt.observers.begin(ready) {
+                let ready = rt.life.visible && !rt.h.reading && !rt.h.b.moving();
+                let changed = match rt.host.observers.begin(ready) {
                     None => return Ok(()),
                     Some(Refresh::Library) => return rt.scan(env),
                     Some(Refresh::Packages(names)) => names,
                 };
-                let version = rt.scan_generation;
-                let ctx = rt.context.clone();
-                let main = rt.main.clone();
+                let version = rt.library.scan_generation;
+                let ctx = rt.host.context.clone();
+                let main = rt.host.main.clone();
                 let catalog = rt.h.b.catalog();
                 let prefs = rt.h.prefs.clone();
                 let private = rt.h.storage.private.clone();
-                rt.worker.post(env, move |env| {
+                rt.host.worker.post(env, move |env| {
                     let results = maybe(env, |env| {
                         let mut replacements = Vec::new();
                         for package in changed.iter() {
@@ -360,8 +364,8 @@ impl Runtime {
                     });
                     main.post(env, move |env| {
                         Runtime::with(env, id, (), |env, rt| {
-                            let current = version == rt.scan_generation && !rt.h.b.moving();
-                            if !rt.observers.complete(current) {
+                            let current = version == rt.library.scan_generation && !rt.h.b.moving();
+                            if !rt.host.observers.complete(current) {
                                 return rt.changed(env);
                             }
                             if let Some((mut entries, installed)) = results {
@@ -372,12 +376,12 @@ impl Runtime {
                                 }
                                 rt.h.installed = installed;
                                 if rt.h.b.replace_apps(&changed, entries, &mut rt.h.prefs) {
-                                    rt.clear_images(env);
-                                    rt.sheets.close_missing_items(&rt.h);
+                                    rt.rig.clear_images(env);
+                                    rt.forms.sheets.close_missing_items(&rt.h);
                                     rt.h.refresh_layout();
                                 }
                             } else {
-                                rt.observers.rescan();
+                                rt.host.observers.rescan();
                             }
                             rt.changed(env)
                         })
@@ -386,7 +390,7 @@ impl Runtime {
             })
         });
         if let Err(error) = posted {
-            self.observers.begin(false);
+            self.host.observers.begin(false);
             report(env, &format!("Package refresh unavailable: {error}"));
         }
         Ok(())
