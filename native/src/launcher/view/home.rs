@@ -266,6 +266,11 @@ fn draw_page(
     // Paint the sliding backing before its neighbours. Only a dragged item
     // needs to cover other tiles.
     let current = (start..end).contains(&b.cursor).then_some(b.cursor);
+    if let Some(i) = current {
+        d.previous_focus = d
+            .previous_focus
+            .filter(|slide| slide.on_page(i, layout.capacity()));
+    }
     let dragging = h.focus.drag.is_some();
     for i in current
         .filter(|_| !dragging)
@@ -616,6 +621,11 @@ pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: 
         d.animate();
     }
     let (base, slot) = grid_tile_slot(h, layout, i, active && d.show_focus, t);
+    if active {
+        d.previous_focus = d
+            .previous_focus
+            .filter(|slide| slide.on_page(i, layout.capacity()));
+    }
     let focus = active.then_some(Hit::Tile(i));
     let frame = d.tile_at(item, slot, focus, live, layout.cover_pixels());
     let start = b.page_index() * layout.capacity();
