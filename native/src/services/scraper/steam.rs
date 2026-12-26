@@ -66,11 +66,11 @@ pub(super) fn app_id(e: &Entry) -> Option<String> {
     (shortcut && valid(id)).then(|| id.into())
 }
 fn fold(raw: &str) -> String {
-    raw.split(|c: char| !c.is_ascii_alphanumeric())
+    crate::library::search::fold(raw)
+        .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
-        .to_ascii_lowercase()
 }
 fn int(v: &Value) -> i64 {
     v.as_i64()
@@ -209,6 +209,14 @@ mod tests {
         );
         assert_eq!(parse("99999999999"), None);
         assert_eq!(parse("0"), None);
+    }
+    #[test]
+    fn unaccented_exact_match_beats_a_verified_sequel() {
+        let data = json!({"success":true,"data":[
+            {"id":1,"name":"Pokémon 2","verified":true},
+            {"id":2,"name":"Pokemon"}
+        ]});
+        assert_eq!(search(&data, "Pokémon"), Some(2));
     }
     #[test]
     fn steam_shortcuts_accept_standalone_ids_with_any_line_ending() {
