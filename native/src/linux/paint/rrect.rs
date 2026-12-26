@@ -1,5 +1,5 @@
 use super::*;
-/// Shared row geometry for axis-aligned rounded rectangles (`fill_rrect` and `clipped_box_image`).
+/// Shared row geometry for rounded fills, strokes, and clipped images.
 pub(super) struct RRectGeom {
     dl: f32,
     dt: f32,
