@@ -15,8 +15,14 @@ use patchit_classfile::AccessFlags as A;
 use smali::Class;
 use std::{env, fs, path::Path};
 
-fn adapters(test: bool) -> Result<Vec<Class>> {
-    let mut classes = classes::shared();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Launcher,
+    Reader,
+}
+
+fn adapters(target: Target) -> Result<Vec<Class>> {
+    let mut classes = classes::shared()?;
     macro_rules! declare {
         (@method $class:ident $name:literal $desc:ident static) => {
             $class.add_method(A::PUBLIC | A::STATIC | A::NATIVE, $name, $desc, "")
@@ -42,21 +48,22 @@ fn adapters(test: bool) -> Result<Vec<Class>> {
         };
     }
     callbacks::common!(declare);
-    if test {
-        classes.push(classes::reader());
+    if target == Target::Reader {
+        classes.push(classes::reader()?);
         reader::instrumentation!(declare);
     } else {
-        classes.extend(classes::launcher());
+        classes.extend(classes::launcher()?);
         callbacks::launcher!(declare);
     }
     Ok(classes)
 }
 
 fn write(path: &Path, classes: &[Class]) -> Result<()> {
-    fs::create_dir(path)?;
+    fs::create_dir(path).with_context(|| format!("create {}", path.display()))?;
     for class in classes {
         let name = class.name.replace('/', ".");
-        fs::write(path.join(format!("{name}.smali")), class.to_string())?;
+        let file = path.join(format!("{name}.smali"));
+        fs::write(&file, class.render()?).with_context(|| format!("write {}", file.display()))?;
     }
     Ok(())
 }
@@ -66,11 +73,12 @@ fn main() -> Result<()> {
     let [sdk, kind, output] = args.as_slice() else {
         bail!("expected android.jar, launcher or reader, and a new output directory");
     };
-    ensure!(
-        kind == "launcher" || kind == "reader",
-        "unknown package {kind:?}"
-    );
-    let classes = adapters(kind == "reader")?;
+    let target = match kind.to_str() {
+        Some("launcher") => Target::Launcher,
+        Some("reader") => Target::Reader,
+        _ => bail!("unknown package {kind:?}"),
+    };
+    let classes = adapters(target)?;
     sdk::check(Path::new(sdk), &classes)?;
     write(Path::new(output), &classes)
 }

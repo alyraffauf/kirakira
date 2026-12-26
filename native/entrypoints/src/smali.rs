@@ -1,15 +1,17 @@
 //! Only framework adapters go in the DEX. The build uses a separate
 //! assembler to allocate identifiers, encode instructions and write the file.
 use super::A;
-use std::fmt::{self, Display, Formatter};
+use anyhow::{Result, ensure};
+use std::fmt::Write;
 
 pub struct Class {
     pub name: &'static str,
     pub parent: &'static str,
     pub access: A,
     pub base: Option<&'static str>,
-    interfaces: Vec<&'static str>,
-    annotations: String,
+    pub interfaces: Vec<&'static str>,
+    enclosing: Option<&'static str>,
+    members: Vec<&'static str>,
     fields: Vec<(A, &'static str, &'static str)>,
     pub methods: Vec<Method>,
 }
@@ -29,22 +31,27 @@ impl Class {
             access: A::PUBLIC,
             base: None,
             interfaces: Vec::new(),
-            annotations: String::new(),
+            enclosing: None,
+            members: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
         }
+    }
+
+    pub fn is_abstract(&self) -> bool {
+        self.access.contains(A::ABSTRACT)
     }
 
     pub fn make_abstract(&mut self) {
         self.access |= A::ABSTRACT;
     }
 
-    pub fn implements(&mut self, interfaces: &[&'static str]) {
-        self.interfaces.extend_from_slice(interfaces);
+    pub fn make_final(&mut self) {
+        self.access |= A::FINAL;
     }
 
-    pub fn bases(&self) -> impl Iterator<Item = &'static str> + '_ {
-        std::iter::once(self.parent).chain(self.interfaces.iter().copied())
+    pub fn implements(&mut self, interfaces: &[&'static str]) {
+        self.interfaces.extend_from_slice(interfaces);
     }
 
     pub fn overrides(&self) -> impl Iterator<Item = &Method> {
@@ -55,28 +62,25 @@ impl Class {
 
     // Android parcelable creators carry both halves of the nested class
     // relationship. Derive the descriptor and short name from their owners.
-    pub fn static_member(&mut self, member: &mut Self) {
-        let name = member
-            .name
-            .strip_prefix(self.name)
-            .and_then(|s| s.strip_prefix('$'))
-            .expect("member must be nested in its enclosing class");
-        member.annotations = format!(
-            r#".annotation system Ldalvik/annotation/EnclosingClass;
-    value = L{};
-.end annotation
-.annotation system Ldalvik/annotation/InnerClass;
-    accessFlags = 0x19
-    name = "{name}"
-.end annotation"#,
+    pub fn static_member(&mut self, member: &mut Self) -> Result<()> {
+        ensure!(
+            member
+                .name
+                .strip_prefix(self.name)
+                .and_then(|s| s.strip_prefix('$'))
+                .is_some_and(|s| !s.is_empty()),
+            "{} is not nested in {}",
+            member.name,
             self.name
         );
-        self.annotations = format!(
-            ".annotation system Ldalvik/annotation/MemberClasses;
-    value = {{ L{}; }}
-.end annotation",
+        ensure!(
+            member.enclosing.is_none(),
+            "{} already has an enclosing class",
             member.name
         );
+        member.enclosing = Some(self.name);
+        self.members.push(member.name);
+        Ok(())
     }
 
     pub fn add_field(&mut self, flags: A, name: &'static str, ty: &'static str) {
@@ -123,7 +127,7 @@ impl Class {
     }
 }
 
-fn flags(f: &mut Formatter<'_>, access: A) -> fmt::Result {
+fn flags(f: &mut String, mut access: A) -> Result<()> {
     for (bit, flag) in [
         (A::PUBLIC, "public"),
         (A::PRIVATE, "private"),
@@ -134,20 +138,47 @@ fn flags(f: &mut Formatter<'_>, access: A) -> fmt::Result {
     ] {
         if access.contains(bit) {
             write!(f, "{flag} ")?;
+            access.remove(bit);
         }
     }
+    ensure!(access.is_empty(), "unsupported access flags {access:?}");
     Ok(())
 }
 
-impl Display for Class {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+impl Class {
+    pub fn render(&self) -> Result<String> {
+        let mut source = String::new();
+        let f = &mut source;
         write!(f, ".class ")?;
         flags(f, self.access)?;
         writeln!(f, "L{};\n.super L{};", self.name, self.parent)?;
         for interface in &self.interfaces {
             writeln!(f, ".implements L{interface};")?;
         }
-        writeln!(f, "{}", self.annotations)?;
+        if let Some(outer) = self.enclosing {
+            let name = &self.name[outer.len() + 1..];
+            let access = (self.access | A::STATIC).bits();
+            writeln!(
+                f,
+                r#".annotation system Ldalvik/annotation/EnclosingClass;
+    value = L{outer};
+.end annotation
+.annotation system Ldalvik/annotation/InnerClass;
+    accessFlags = {access:#x}
+    name = "{name}"
+.end annotation"#
+            )?;
+        }
+        if !self.members.is_empty() {
+            let members = self.members.join(";, L");
+            writeln!(
+                f,
+                ".annotation system Ldalvik/annotation/MemberClasses;
+    value = {{ L{members}; }}
+.end annotation"
+            )?;
+        }
+        writeln!(f)?;
         for &(access, name, ty) in &self.fields {
             write!(f, ".field ")?;
             flags(f, access)?;
@@ -165,6 +196,6 @@ impl Display for Class {
             }
             writeln!(f, ".end method")?;
         }
-        Ok(())
+        Ok(source)
     }
 }
