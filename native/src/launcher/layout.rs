@@ -251,6 +251,7 @@ pub struct Layout {
     pub grid: Grid,
     pub size: f32,
     pub pitch: f32,
+    grid_center: f32,
     pub step: f32,
     pub case_height: f32,
     top: f32,
@@ -316,9 +317,10 @@ impl Layout {
             3 => [(4, 2), (5, 2), (7, 3)],
             _ => [(5, 3), (7, 4), (9, 5)],
         }[density as usize];
-        let shift = if profile >= 3 { 277. } else { 0. };
-        let width = panel.w - 2. * panel.inset - 2. * shift;
-        let pitch = (width - 64.) / columns as f32;
+        let side = profile >= 3;
+        let left = if side { panel.art_edge() } else { panel.inset };
+        let margin = if side { 12. } else { 32. };
+        let pitch = (panel.w - panel.inset - left - 2. * margin) / columns as f32;
         let top = panel.header_height();
         let height = panel.page_dots_y() - 24. - top;
         // Keep adjacent tiles within the focus animation's travel limits.
@@ -336,6 +338,7 @@ impl Layout {
             grid: Grid { columns, rows },
             size,
             pitch,
+            grid_center: (left + panel.w - panel.inset) * 0.5,
             step,
             case_height: (size * 1.07).min(step * 0.90),
             top: top + (height - step * (rows - 1) as f32) * 0.5,
@@ -343,7 +346,8 @@ impl Layout {
             lift: 0.,
             header_caption: true,
             caption_y: top * 0.5,
-            shift,
+            // Keep the dock and its controller hints aligned with other tabs.
+            shift: if side { 277. } else { 0. },
         }
     }
     fn collection(panel: Panel, density: Density, has_art: bool) -> Self {
@@ -368,6 +372,7 @@ impl Layout {
             grid,
             size,
             pitch,
+            grid_center: panel.w * 0.5 + shift,
             step: step + gap,
             case_height: ((step + gap) * 0.78).min(size * 1.07),
             header_caption: false,
@@ -448,8 +453,8 @@ impl Layout {
     pub fn center(self, i: usize) -> (f32, f32) {
         let cols = self.grid.columns as usize;
         let line = i % self.capacity() / cols;
-        let offset = self.shift - (cols as f32 - 1.) * self.pitch / 2.;
-        let x = self.panel.w * 0.5 + offset + (i % cols) as f32 * self.pitch;
+        let offset = (i % cols) as f32 - (cols as f32 - 1.) * 0.5;
+        let x = self.grid_center + offset * self.pitch;
         let rise = self.raised[line] * self.lift;
         let y = self.top + line as f32 * self.step - rise;
         (x, y)
@@ -652,6 +657,17 @@ mod tests {
                             b.tab = tab.to_owned();
                             b.has_art = art;
                             let layout = Layout::library(panel, &b, d);
+                            if b.home() {
+                                let focus = layout
+                                    .tile(0)
+                                    .enlarge(1. + Layout::FOCUS_GROWTH)
+                                    .inset(-Layout::MAX_FOCUS_BORDER);
+                                if layout.side() {
+                                    assert!(focus.l >= panel.art_edge(), "{layout:?} {focus:?}");
+                                }
+                                assert!(focus.r < layout.tile(1).l);
+                                assert!(focus.b < layout.tile(layout.grid.columns as usize).t);
+                            }
                             for i in 0..layout.capacity() {
                                 let r = layout.tile(i).enlarge(1.036);
                                 assert!(
