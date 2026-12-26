@@ -8,6 +8,7 @@ use crate::{
             Action, Companion, Overlay,
             light::{self, Light},
         },
+        dispatch::CompanionAction,
         panels::{self, Command, Sheet},
     },
     library::entry::Entry,
@@ -428,12 +429,11 @@ impl Runtime {
         }
         self.changed(env)
     }
-    pub fn companion_command(&mut self, env: &mut Env, cmd: Command, key: &str) -> Result<()> {
+    pub fn companion_command(&mut self, env: &mut Env, cmd: CompanionAction) -> Result<()> {
         if let Some(c) = &self.companion {
             self.sheets.pop();
             match cmd {
-                Command::CompanionFavorite => {
-                    let key = key.to_owned();
+                CompanionAction::Favorite(key) => {
                     if let Some(e) = self.h.b.entry_mut(&key) {
                         let enable = !e.favorite;
                         e.favorite = enable;
@@ -446,9 +446,9 @@ impl Runtime {
                         })?;
                     }
                 }
-                Command::Suspend => self.back_to_library(env, None, false)?,
-                Command::QuitCompanion => self.back_to_library(env, None, true)?,
-                Command::PlayerInfo => {
+                CompanionAction::Suspend => self.back_to_library(env, None, false)?,
+                CompanionAction::Quit => self.back_to_library(env, None, true)?,
+                CompanionAction::PlayerInfo => {
                     let i = Intent::uri(
                         "android.settings.APPLICATION_DETAILS_SETTINGS",
                         format!("package:{}", c.running),
@@ -457,7 +457,6 @@ impl Runtime {
                         self.message(env, "App settings are unavailable.")?;
                     }
                 }
-                _ => unreachable!(),
             }
         }
         self.changed(env)

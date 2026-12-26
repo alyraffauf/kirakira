@@ -347,9 +347,11 @@ impl App {
             }
             Notice(text) => eprintln!("KiraKira: {text}"),
             Changed | QuickOpened | Density | Edit(_) => {}
-            Swap | Playing | Access | Choose | AppInfo(_) | MissingTitle | Link(_) | Quick(_)
-            | Submit | RefreshArt(_) | Disconnect(_) | Connect(_) | Badges(_) | Web(_)
-            | Companion(..) | Session(..) | Document(..) => self.h.sound(Cue::Bump, 0),
+            Swap | Playing | Access | Choose | AppInfo(_) | MissingTitle | Manage | Displays
+            | Backup(_) | SystemSettings | HomeSettings | Profile(_) | ConfirmDisconnect(_)
+            | Sync | Update | RefreshSound | Scrape | Quick(_) | Submit | RefreshArt(_)
+            | Disconnect(_) | Connect(_) | Badges(_) | Web(_) | Companion(..) | Session(..)
+            | Document(..) => self.h.sound(Cue::Bump, 0),
         }
     }
     /// Run the emulator pak in the foreground, as NextUI does, and come back

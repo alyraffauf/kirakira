@@ -1,4 +1,4 @@
-//! Decode targets shared by the software and Android image loaders.
+//! Image specs shared by the software and Android image loaders.
 use crate::ui::{Metrics, Palette, Panel, THEMES};
 
 pub const FOCUS_BIAS: f32 = 0.64;

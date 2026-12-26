@@ -444,6 +444,22 @@ mod tests {
         assert_eq!((t.size.w, t.size.h), (400., 200.));
     }
     #[test]
+    fn a_visible_miss_can_retry_after_the_decode_queue_fills() {
+        let mut images = Images::new(sources(), 1, || {});
+        // Replies stay pending until the render thread collects them.
+        for i in 0..MAX_PENDING {
+            images.request_size(&Image::Glyph(format!("missing-{i}")));
+        }
+        let visible = Image::Glyph("heart-fill".into());
+        images.request_size(&visible);
+        assert!(!images.pending.contains(&visible));
+        images.drain_pending();
+        images.request_size(&visible);
+        images.drain_pending();
+        assert!(images.request_texture(&visible).is_some());
+    }
+
+    #[test]
     fn clear_rejects_stale_epoch_replies_and_caps_oversized_scaled_entries() {
         let mut imgs = Images::new(sources(), 1, || {});
         let img = Image::Glyph("heart-fill".into());
