@@ -13,17 +13,11 @@ impl Runtime {
         }
         Ok(())
     }
-    pub fn volume_key(&mut self, env: &mut Env, key: i32, down: bool) -> Result<bool> {
+    pub fn volume_key(&mut self, env: &mut Env, level: Volume, down: bool) -> Result<bool> {
         if !down {
             return Ok(self.handled_volume);
         }
         self.handled_volume = false;
-        let level = match key {
-            24 => Volume::Up,
-            25 => Volume::Down,
-            164 => Volume::ToggleMute,
-            _ => return Ok(false),
-        };
         if maybe(env, |env| volume(env, &self.activity, level)).is_none() {
             return Ok(false);
         }

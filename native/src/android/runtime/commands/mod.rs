@@ -2,6 +2,7 @@
 mod documents;
 mod editor;
 mod sheets;
+use super::play::{CompanionCommand, SessionAction, SessionCommand};
 use crate::android::{runtime::Runtime, *};
 use crate::{
     input::Key,
@@ -14,6 +15,19 @@ use crate::{
 };
 pub(super) use documents::SavedMedia;
 pub(super) use editor::Editor;
+enum DocumentCommand {
+    Pick(panels::Document),
+    Clear(panels::ClearTarget),
+    ResetArt,
+    ResetWallpapers,
+    ScreenPath,
+    CloseExtra(std::path::PathBuf),
+    Root(std::path::PathBuf),
+    GrantAccess,
+    ResetRoot,
+    Screenshots(std::path::PathBuf),
+    Restore(std::sync::Arc<crate::library::prefs::Backup>),
+}
 impl Runtime {
     pub fn dispatch_key(&mut self, env: &mut Env, k: Key, repeat: bool) -> Result<()> {
         if self.editor.is_some() {
@@ -213,6 +227,11 @@ impl Runtime {
         match action {
             R::Command(command, key) => {
                 use Command::*;
+                use CompanionCommand as C;
+                use DocumentCommand as D;
+                use SessionAction as A;
+                use SessionCommand as S;
+
                 match command {
                     Back => self.sheets.back(&mut self.h),
                     Quick(a) => return self.quick_action(env, a),
@@ -240,23 +259,42 @@ impl Runtime {
                     Connect(account) => return self.open_login(env, account),
                     Badges => return self.view_badges(env, &key),
                     Web(url) => return self.open_release(env, &url),
-                    Suspend | QuitCompanion | CompanionFavorite | PlayerInfo => {
-                        return self.companion_command(env, command, &key);
+                    Suspend => return self.companion_command(env, C::Suspend, &key),
+                    QuitCompanion => return self.companion_command(env, C::QuitCompanion, &key),
+                    CompanionFavorite => {
+                        return self.companion_command(env, C::CompanionFavorite, &key);
                     }
-                    LaunchAgain
-                    | Activity(_)
-                    | Management
-                    | CloseGame
-                    | SessionMenu
-                    | CloseAll { .. }
-                    | Session(_)
-                    | SessionInfo(_)
-                    | RemoveSession(_)
-                    | SessionOption(_)
-                    | CloseSession(_) => return self.session_action(env, command, &key),
-                    Pick(_) | Clear(_) | ResetArt | ResetWallpapers | ScreenPath
-                    | CloseExtra(_) | Root(_) | GrantAccess | ResetRoot | Screenshots(_)
-                    | Restore(_) => return self.document_action(env, command, &key),
+                    PlayerInfo => return self.companion_command(env, C::PlayerInfo, &key),
+                    LaunchAgain => return self.session_action(env, S::LaunchAgain, &key),
+                    Activity(k) => return self.session_action(env, S::Activity(k), &key),
+                    Management => return self.session_action(env, S::Management, &key),
+                    CloseGame => return self.session_action(env, S::CloseGame, &key),
+                    SessionMenu => return self.session_action(env, S::SessionMenu, &key),
+                    CloseAll { confirm, enhanced } => {
+                        return self.session_action(env, S::CloseAll { confirm, enhanced }, &key);
+                    }
+                    Session(i) => return self.session_action(env, S::At(i, A::Resume), &key),
+                    SessionInfo(i) => return self.session_action(env, S::At(i, A::Info), &key),
+                    RemoveSession(i) => return self.session_action(env, S::At(i, A::Remove), &key),
+                    SessionOption(i) => {
+                        return self.session_action(env, S::At(i, A::Options), &key);
+                    }
+                    CloseSession(i) => return self.session_action(env, S::At(i, A::Close), &key),
+                    Pick(doc) => return self.document_action(env, D::Pick(doc), &key),
+                    Clear(doc) => return self.document_action(env, D::Clear(doc), &key),
+                    ResetArt => return self.document_action(env, D::ResetArt, &key),
+                    ResetWallpapers => return self.document_action(env, D::ResetWallpapers, &key),
+                    ScreenPath => return self.document_action(env, D::ScreenPath, &key),
+                    CloseExtra(path) => {
+                        return self.document_action(env, D::CloseExtra(path), &key);
+                    }
+                    Root(path) => return self.document_action(env, D::Root(path), &key),
+                    GrantAccess => return self.document_action(env, D::GrantAccess, &key),
+                    ResetRoot => return self.document_action(env, D::ResetRoot, &key),
+                    Screenshots(path) => {
+                        return self.document_action(env, D::Screenshots(path), &key);
+                    }
+                    Restore(backup) => return self.document_action(env, D::Restore(backup), &key),
                     ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
                     | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
                     | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_)

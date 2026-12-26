@@ -49,6 +49,7 @@ macro_rules! set_field {
         $env.set_field($obj, jni::jni_str!($name), jni::jni_sig!($sig), $value)
     };
 }
+const PREFS: &str = "kirakira";
 fn obj<'a, 'b: 'a>(x: &'a impl AsRef<JObject<'b>>) -> JValue<'a> {
     JValue::Object(x.as_ref())
 }
@@ -220,3 +221,13 @@ mod runtime;
 mod sound;
 mod system;
 mod window;
+
+fn package_manager<'a>(env: &mut Env<'a>, ctx: &JObject) -> Result<JObject<'a>> {
+    call!(
+        env,
+        ctx,
+        "getPackageManager",
+        "()Landroid/content/pm/PackageManager;"
+    )?
+    .l()
+}

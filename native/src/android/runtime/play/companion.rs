@@ -1,5 +1,6 @@
 //! The lower activity is independent from the launcher presentation. A
 //! checked owner / tracker pair is the only link between the two windows.
+use super::CompanionCommand;
 use crate::android::{runtime::Runtime, *};
 use crate::{
     input::Key,
@@ -74,7 +75,12 @@ impl Runtime {
             .extras
             .insert("trackerId".into(), Extra::Long(id as i64));
         let started = maybe(env, |env| {
-            launch::start(env, &self.activity, &intent, Some(display), None)
+            launch::start(
+                env,
+                &self.activity,
+                &intent,
+                launch::LaunchOptions::on_display(display),
+            )
         })
         .unwrap_or(false);
         if started {
@@ -210,7 +216,9 @@ impl Runtime {
         hardware::set_window(env, &self.activity, c.light.window(resumed))?;
         if resumed && std::mem::take(&mut c.opening_app) {
             let i = launch::activity(&self.h.application, "Companion$ReturnFocus");
-            maybe(env, |e| launch::start(e, &self.activity, &i, Some(0), None));
+            maybe(env, |e| {
+                launch::start(e, &self.activity, &i, launch::LaunchOptions::on_display(0))
+            });
         }
         Ok(())
     }
@@ -297,7 +305,10 @@ impl Runtime {
             intent.string("focusKey", &key);
         }
         let start = move |env: &mut Env, activity: &JObject| {
-            maybe(env, |e| launch::start(e, activity, &intent, Some(0), None)).unwrap_or(false)
+            maybe(env, |e| {
+                launch::start(e, activity, &intent, launch::LaunchOptions::on_display(0))
+            })
+            .unwrap_or(false)
         };
         if quit && let Some(c) = &self.companion {
             let key = c.key.clone();
@@ -367,7 +378,12 @@ impl Runtime {
                 let spec = Intent::main(app.clone());
                 let display = window::display_id(env, &self.activity)?;
                 if maybe(env, |e| {
-                    launch::start(e, &self.activity, &spec, Some(display), None)
+                    launch::start(
+                        e,
+                        &self.activity,
+                        &spec,
+                        launch::LaunchOptions::on_display(display),
+                    )
                 })
                 .unwrap_or(false)
                 {
@@ -428,11 +444,16 @@ impl Runtime {
         }
         self.changed(env)
     }
-    pub fn companion_command(&mut self, env: &mut Env, cmd: Command, key: &str) -> Result<()> {
+    pub(in crate::android::runtime) fn companion_command(
+        &mut self,
+        env: &mut Env,
+        cmd: CompanionCommand,
+        key: &str,
+    ) -> Result<()> {
         if let Some(c) = &self.companion {
             self.sheets.pop();
             match cmd {
-                Command::CompanionFavorite => {
+                CompanionCommand::CompanionFavorite => {
                     let key = key.to_owned();
                     if let Some(e) = self.h.b.entry_mut(&key) {
                         let enable = !e.favorite;
@@ -446,9 +467,9 @@ impl Runtime {
                         })?;
                     }
                 }
-                Command::Suspend => self.back_to_library(env, None, false)?,
-                Command::QuitCompanion => self.back_to_library(env, None, true)?,
-                Command::PlayerInfo => {
+                CompanionCommand::Suspend => self.back_to_library(env, None, false)?,
+                CompanionCommand::QuitCompanion => self.back_to_library(env, None, true)?,
+                CompanionCommand::PlayerInfo => {
                     let i = Intent::uri(
                         "android.settings.APPLICATION_DETAILS_SETTINGS",
                         format!("package:{}", c.running),
@@ -457,7 +478,6 @@ impl Runtime {
                         self.message(env, "App settings are unavailable.")?;
                     }
                 }
-                _ => unreachable!(),
             }
         }
         self.changed(env)

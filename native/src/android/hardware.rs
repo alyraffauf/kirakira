@@ -385,6 +385,17 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
         haptic_feedback_enabled: maybe(env, |env| system_touch(env, ctx)).unwrap_or(false),
         ..Default::default()
     };
+    if let Some(timeout) = maybe(env, |env| {
+        static_call!(
+            env,
+            "android/view/ViewConfiguration",
+            "getLongPressTimeout",
+            "()I"
+        )?
+        .i()
+    }) {
+        hw.long_press_ms = i64::from(timeout);
+    }
     if let Some((time, date, month)) = maybe(env, |env| clock(env, ctx)) {
         hw.time = time;
         hw.date = date;

@@ -1,5 +1,6 @@
 //! Android lifecycle policy for launched games. Task inspection and storage
 //! reads run off the UI thread. Only the current activity owns the model.
+
 use crate::android::{runtime::Runtime, *};
 mod companion;
 mod manager;
@@ -8,7 +9,7 @@ use crate::{
     launcher::{
         home::{Cue, Home},
         pages::{Access, Page},
-        panels::{self, Body, Command},
+        panels::{self, Body},
     },
     library::entry::{Component, Entry},
     players::intent::Intent,
@@ -24,6 +25,28 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
 };
 
+pub(super) enum CompanionCommand {
+    Suspend,
+    QuitCompanion,
+    CompanionFavorite,
+    PlayerInfo,
+}
+pub(super) enum SessionAction {
+    Resume,
+    Info,
+    Remove,
+    Options,
+    Close,
+}
+pub(super) enum SessionCommand {
+    LaunchAgain,
+    Activity(String),
+    Management,
+    CloseGame,
+    SessionMenu,
+    CloseAll { confirm: bool, enhanced: bool },
+    At(usize, SessionAction),
+}
 // Pause cancels a launch ticket, but a stop already sent to Android
 // can still be running. A later launch must wait for that stop.
 static LAUNCHES: jobs::Serial = jobs::Serial::new();
@@ -187,11 +210,17 @@ impl Runtime {
                         i
                     }
                 })
-                .map_err(|e| e.to_string());
-            let closed = if let (Some(connection), Ok(i)) = (&auto, &result)
-                && i.component.is_some()
-                && i.package() != app
-            {
+                .map_err(|e| e.to_string())
+                .and_then(|intent| {
+                    let component = intent
+                        .component
+                        .as_ref()
+                        .filter(|c| c.package != app)
+                        .ok_or("Could not resolve the launch activity.")?
+                        .legacy();
+                    Ok((intent, component))
+                });
+            let closed = if let (Some(connection), Ok((i, _))) = (&auto, &result) {
                 let old = previous
                     .iter()
                     .filter(|s| s.rom && s.pkg != i.package())
@@ -231,13 +260,13 @@ impl Runtime {
                         return Ok(());
                     }
                     match result {
-                        Ok(i) if i.component.is_some() && i.package() != app => {
+                        Ok((i, component)) => {
                             let s = Session {
                                 key: entry.key.clone(),
                                 title: entry.title.clone(),
                                 system: entry.label().to_owned(),
                                 pkg: i.package().into(),
-                                component: i.component.as_ref().unwrap().legacy(),
+                                component,
                                 player: name,
                                 rom: entry.rom().is_some(),
                                 ..Default::default()
@@ -245,7 +274,6 @@ impl Runtime {
                             rt.start_game(env, s, Some(entry), i, true)?;
                         }
                         Err(message) => rt.launch_failed(env, &message)?,
-                        _ => rt.launch_failed(env, "Could not resolve the launch activity.")?,
                     }
                     rt.changed(env)
                 })
@@ -412,13 +440,15 @@ impl Runtime {
         };
         let launch = |env: &mut Env, display| {
             maybe(env, |env| {
-                launch::start_with_motion(
+                launch::start(
                     env,
                     &self.activity,
                     intent,
-                    Some(display),
-                    None,
-                    s.rom && self.h.hw.motion,
+                    launch::LaunchOptions {
+                        display: Some(display),
+                        request: None,
+                        fade: s.rom && self.h.hw.motion,
+                    },
                 )
             })
             .unwrap_or(false)
@@ -451,7 +481,7 @@ impl Runtime {
         self.games.sync(&mut self.h);
         self.refresh_stats(&key);
         if quit.as_ref() == Some(&key) {
-            self.session_action(env, Command::CloseGame, &key)?;
+            self.session_action(env, SessionCommand::CloseGame, &key)?;
         }
         Ok(())
     }
@@ -491,8 +521,13 @@ impl Runtime {
         }
         Ok(())
     }
-    pub fn session_action(&mut self, env: &mut Env, command: Command, key: &str) -> Result<()> {
-        use Command::*;
+    pub(super) fn session_action(
+        &mut self,
+        env: &mut Env,
+        command: SessionCommand,
+        key: &str,
+    ) -> Result<()> {
+        use SessionCommand::*;
         let enhanced = self.h.info.access == Access::Ready;
         match command {
             LaunchAgain => {
@@ -542,27 +577,29 @@ impl Runtime {
             CloseGame | SessionMenu => {
                 self.games.snapshot = self.games.playing.snapshot();
                 if let Some(i) = self.games.snapshot.iter().position(|s| s.key == key) {
-                    let action = if command == CloseGame {
-                        CloseSession(i)
+                    let action = if matches!(command, CloseGame) {
+                        SessionAction::Close
                     } else {
-                        SessionOption(i)
+                        SessionAction::Options
                     };
-                    return self.session_action(env, action, key);
+                    return self.session_action(env, At(i, action), key);
                 }
                 self.sheets.complete();
                 self.message(env, "Session is no longer available.")?;
             }
-            Session(i) | SessionOption(i) | CloseSession(i) | RemoveSession(i) | SessionInfo(i) => {
+            At(i, action) => {
                 let Some(s) = self.games.snapshot.get(i).cloned() else {
                     return Ok(());
                 };
                 if !self.games.playing.generation_matches(&s) {
                     self.sessions_changed(env, i)?;
                 } else {
-                    match command {
-                        Session(_) => self.resume_session(env, s)?,
-                        CloseSession(_) if enhanced => return self.close_sessions(env, vec![s], i),
-                        SessionOption(_) | CloseSession(_) => {
+                    match action {
+                        SessionAction::Resume => self.resume_session(env, s)?,
+                        SessionAction::Close if enhanced => {
+                            return self.close_sessions(env, vec![s], i);
+                        }
+                        SessionAction::Options | SessionAction::Close => {
                             let sheet = panels::sessions::options(
                                 &s,
                                 i,
@@ -574,7 +611,7 @@ impl Runtime {
                             );
                             self.sheets.push(&mut self.h, sheet);
                         }
-                        SessionInfo(_) => {
+                        SessionAction::Info => {
                             let settings = Intent::uri(
                                 "android.settings.APPLICATION_DETAILS_SETTINGS",
                                 format!("package:{}", s.pkg),
@@ -583,15 +620,13 @@ impl Runtime {
                                 self.message(env, "App settings are unavailable.")?;
                             }
                         }
-                        RemoveSession(_) => {
+                        SessionAction::Remove => {
                             self.games.playing.dismiss(&s, elapsed(env)?);
                             self.sessions_changed(env, i)?;
                         }
-                        _ => unreachable!(),
                     }
                 }
             }
-            _ => unreachable!(),
         }
         self.changed(env)
     }

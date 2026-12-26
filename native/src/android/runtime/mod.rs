@@ -34,11 +34,16 @@ use std::{
     },
 };
 
+enum PostAction {
+    None,
+    Redraw,
+    Changed,
+}
 thread_local! {
     static HOSTS: RefCell<HashMap<i32, Runtime>> = RefCell::new(HashMap::new());
 }
 static NEXT: AtomicI32 = AtomicI32::new(1);
-pub const PREFS: &str = "kirakira";
+pub(super) use super::PREFS;
 
 /// Borrowed Android objects expire when the callback returns. Only events
 /// retained by startup are promoted to global references.
@@ -630,128 +635,18 @@ impl Runtime {
         use Event::*;
         self.h.now = now(env)?;
         self.h.wall_time = wall();
-        match event {
-            Start => {
-                self.visible = true;
-                if self.role == 0 {
-                    self.attach_with_redraw(env, false)?;
-                    if let Some(notice) = self.h.prefs.take_recovery_notice() {
-                        self.message(env, notice)?;
-                    }
-                    self.restore_view();
-                }
-                self.epoch += 1;
-                self.status_tick(env)?;
-                for d in self.displays.iter_mut().flatten() {
-                    d.surface.entering();
-                }
-                // Some OEMs skip onEnterAnimationComplete for disabled transitions.
-                self.publish_after_enter(env, 900)?;
-                self.publish_artwork();
-                return self.redraw(env);
-            }
-            Resume => {
-                self.active = true;
-                if self.role == 0 {
-                    self.return_home(env)?;
-                    if self.h.b.loaded {
-                        self.sync_trophies(env, false)?;
-                    }
-                    self.check_management(env)?;
-                }
-                self.resume_at = self.h.now;
-                self.refresh_hardware(env)?;
-                if self.role == 1 {
-                    self.lower_tick(env)?;
-                    self.lower_state(env, true)?;
-                }
-                // Defer AudioManager IPC and SoundPool warmup until after the first
-                // frame renders so hot returns stay off the critical path.
-                let id = self.id;
-                let epoch = self.epoch;
-                if let Err(e) = self.main.delay(env, 16, move |env| {
-                    Runtime::with(env, id, (), |env, rt| {
-                        if rt.visible && rt.active && rt.epoch == epoch {
-                            rt.audio_state(env);
-                            rt.sync_audio(env);
-                        }
-                        Ok(())
-                    })
-                }) {
-                    report(env, &format!("Audio warmup schedule: {e}"));
-                }
-                self.publish_artwork();
-                self.sync_editor(env)?;
-                self.sync_video(env);
-                self.update_score();
-                self.refresh_packages(env)?;
-                if self.pages.open() {
-                    self.pages.refresh(&self.h);
-                }
-                self.persist(env)?;
-                return self.redraw(env);
-            }
-            Pause => {
-                self.active = false;
-                if self.role == 1 {
-                    self.commit_light(env)?;
-                    self.lower_state(env, false)?;
-                }
-                if self.role == 0 {
-                    self.h.b.remember_home(&mut self.h.prefs);
-                    self.games.generation += 1;
-                    if self.games.pause(&mut self.h) {
-                        self.stop_companion(env, true)?;
-                    }
-                }
-                self.cancel_touch();
-                self.pad.reset();
-            }
-            Stop => {
-                self.visible = false;
-                // A Presentation outlives its owner unless dismissed. Leaving
-                // it up can steal focus from the game or a new default Home.
-                self.close_secondary(env);
-                self.discard_layers(env);
-                // Keep a tiny working set for fast hot returns (< 5 s), then
-                // release everything else once truly settled in the background.
-                self.images
-                    .release_background(graphics::cache::BACKGROUND_BYTES);
-                self.images.recycle_retired(env);
-                for d in self.displays.iter_mut().flatten() {
-                    d.surface.entering();
-                }
-                if self.role == 1 {
-                    let finishing = call!(env, &*self.activity, "isFinishing", "()Z")?.z()?;
-                    self.flush_play(env, finishing)?;
-                }
-                self.sync_music(env);
-                self.epoch += 1;
-                purge_memory(false);
-                let id = self.id;
-                let epoch = self.epoch;
-                if let Err(e) = self.main.delay(env, 5000, move |env| {
-                    Runtime::with(env, id, (), |env, rt| {
-                        if !rt.visible && rt.epoch == epoch {
-                            rt.discard_layers(env);
-                            rt.images.clear_background();
-                            rt.images.recycle_retired(env);
-                            rt.pens.trim_caches();
-                            rt.sound.close(env);
-                            purge_memory(true);
-                        }
-                        Ok(())
-                    })
-                }) {
-                    report(env, &format!("Background trim schedule: {e}"));
-                }
-            }
+        let post = match event {
+            Start => self.on_start(env)?,
+            Resume => self.on_resume(env)?,
+            Pause => self.on_pause(env)?,
+            Stop => self.on_stop(env)?,
             WindowFocus(active) => {
                 if active {
                     window::immersive(env, &self.activity)?;
                 } else {
                     self.pad.reset();
                 }
+                PostAction::Changed
             }
             Configuration => {
                 self.h.hw = hardware::snapshot(env, &self.activity);
@@ -760,53 +655,48 @@ impl Runtime {
                     primary.metrics = window::metrics(env, &self.activity)?.0;
                 }
                 self.relayout();
+                PostAction::Changed
             }
-            Intent(data) if self.role == 0 => self.receive_home(env, data)?,
+            Intent(data) if self.role == 0 => {
+                self.receive_home(env, data)?;
+                PostAction::Changed
+            }
             Back => {
                 if self.editor.is_some() {
                     self.stop_edit(env)?;
                 } else {
                     self.dispatch_key(env, Key::Cancel, false)?;
                 }
+                PostAction::Changed
             }
-            Displays if self.visible && self.role == 0 => {
-                let selected = window::choose(env, &self.activity)?.map(|(_, id)| id);
-                self.h.info.physical = selected.is_some();
-                let expected = selected.filter(|_| {
-                    !self.games.lower_open && !self.h.prefs.flag("singleScreen", false)
-                });
-                if expected != self.displays[1].as_ref().map(|d| d.id) {
-                    self.attach(env)?;
-                }
-            }
-            Displays => return Ok(()),
-            Layout(id) => {
-                let Some(display) = self.displays.iter_mut().flatten().find(|d| d.id == id) else {
-                    return Ok(());
-                };
-                if !display.refresh_metrics(env)? {
-                    return Ok(());
-                }
-                self.relayout();
-            }
+            Displays if self.visible && self.role == 0 => self.on_displays(env)?,
+            Displays => PostAction::None,
+            Layout(id) => self.on_layout(env, id)?,
             AudioFocus(value) => {
                 self.focus_change(env, value);
-                return Ok(());
+                PostAction::None
             }
             Playback => {
                 self.audio_state(env);
                 self.sync_music(env);
-                return Ok(());
+                PostAction::None
             }
-            Entered => return self.publish_after_enter(env, 34),
+            Entered => {
+                self.publish_after_enter(env, 34)?;
+                PostAction::None
+            }
             Brightness => {
                 if self.visible {
                     self.lower_tick(env)?;
-                    self.redraw(env)?;
+                    PostAction::Redraw
+                } else {
+                    PostAction::None
                 }
-                return Ok(());
             }
-            Broadcast(data) => return self.broadcast(env, data),
+            Broadcast(data) => {
+                self.broadcast(env, data)?;
+                PostAction::None
+            }
             Network => {
                 if self.visible {
                     self.h.hw.network =
@@ -815,28 +705,175 @@ impl Runtime {
                             Default::default()
                         });
                     self.hw_generation = self.hw_generation.wrapping_add(1);
-                    self.redraw(env)?;
-                }
-                return Ok(());
-            }
-            Save(data) => self.save(env, data)?,
-            Trim => {
-                if self.visible {
-                    self.images.prune(graphics::cache::TRIM_BYTES);
-                    self.images.recycle_retired(env);
-                    self.pens.trim_caches();
-                    purge_memory(false);
+                    PostAction::Redraw
                 } else {
-                    self.discard_layers(env);
-                    self.images.clear_background_aggressive();
-                    self.images.recycle_retired(env);
-                    self.pens.trim_caches();
+                    PostAction::None
+                }
+            }
+            Save(data) => {
+                self.save(env, data)?;
+                PostAction::Changed
+            }
+            Trim => self.on_trim(env)?,
+            Intent(_) | Destroy => PostAction::Changed,
+        };
+        match post {
+            PostAction::None => Ok(()),
+            PostAction::Redraw => self.redraw(env),
+            PostAction::Changed => self.changed(env),
+        }
+    }
+    fn on_start(&mut self, env: &mut Env) -> Result<PostAction> {
+        self.visible = true;
+        if self.role == 0 {
+            self.attach_with_redraw(env, false)?;
+            if let Some(notice) = self.h.prefs.take_recovery_notice() {
+                self.message(env, notice)?;
+            }
+            self.restore_view();
+        }
+        self.epoch += 1;
+        self.status_tick(env)?;
+        for d in self.displays.iter_mut().flatten() {
+            d.surface.entering();
+        }
+        // Some OEMs skip onEnterAnimationComplete for disabled transitions.
+        self.publish_after_enter(env, 900)?;
+        self.publish_artwork();
+        Ok(PostAction::Redraw)
+    }
+    fn on_resume(&mut self, env: &mut Env) -> Result<PostAction> {
+        self.active = true;
+        if self.role == 0 {
+            self.return_home(env)?;
+            if self.h.b.loaded {
+                self.sync_trophies(env, false)?;
+            }
+            self.check_management(env)?;
+        }
+        self.resume_at = self.h.now;
+        self.refresh_hardware(env)?;
+        if self.role == 1 {
+            self.lower_tick(env)?;
+            self.lower_state(env, true)?;
+        }
+        // Defer AudioManager IPC and SoundPool warmup until after the first
+        // frame renders so hot returns stay off the critical path.
+        let id = self.id;
+        let epoch = self.epoch;
+        if let Err(e) = self.main.delay(env, 16, move |env| {
+            Runtime::with(env, id, (), |env, rt| {
+                if rt.visible && rt.active && rt.epoch == epoch {
+                    rt.audio_state(env);
+                    rt.sync_audio(env);
+                }
+                Ok(())
+            })
+        }) {
+            report(env, &format!("Audio warmup schedule: {e}"));
+        }
+        self.publish_artwork();
+        self.sync_editor(env)?;
+        self.sync_video(env);
+        self.update_score();
+        self.refresh_packages(env)?;
+        if self.pages.open() {
+            self.pages.refresh(&self.h);
+        }
+        self.persist(env)?;
+        Ok(PostAction::Redraw)
+    }
+    fn on_pause(&mut self, env: &mut Env) -> Result<PostAction> {
+        self.active = false;
+        if self.role == 1 {
+            self.commit_light(env)?;
+            self.lower_state(env, false)?;
+        }
+        if self.role == 0 {
+            self.h.b.remember_home(&mut self.h.prefs);
+            self.games.generation += 1;
+            if self.games.pause(&mut self.h) {
+                self.stop_companion(env, true)?;
+            }
+        }
+        self.cancel_touch();
+        self.pad.reset();
+        Ok(PostAction::Changed)
+    }
+    fn on_stop(&mut self, env: &mut Env) -> Result<PostAction> {
+        self.visible = false;
+        // A Presentation outlives its owner unless dismissed. Leaving
+        // it up can steal focus from the game or a new default Home.
+        self.close_secondary(env);
+        self.discard_layers(env);
+        // Keep a tiny working set for fast hot returns (< 5 s), then
+        // release everything else once truly settled in the background.
+        self.images
+            .release_background(graphics::cache::BACKGROUND_BYTES);
+        self.images.recycle_retired(env);
+        for d in self.displays.iter_mut().flatten() {
+            d.surface.entering();
+        }
+        if self.role == 1 {
+            let finishing = call!(env, &*self.activity, "isFinishing", "()Z")?.z()?;
+            self.flush_play(env, finishing)?;
+        }
+        self.sync_music(env);
+        self.epoch += 1;
+        purge_memory(false);
+        let id = self.id;
+        let epoch = self.epoch;
+        if let Err(e) = self.main.delay(env, 5000, move |env| {
+            Runtime::with(env, id, (), |env, rt| {
+                if !rt.visible && rt.epoch == epoch {
+                    rt.discard_layers(env);
+                    rt.images.clear_background();
+                    rt.images.recycle_retired(env);
+                    rt.pens.trim_caches();
+                    rt.sound.close(env);
                     purge_memory(true);
                 }
-            }
-            Intent(_) | Destroy => {}
+                Ok(())
+            })
+        }) {
+            report(env, &format!("Background trim schedule: {e}"));
         }
-        self.changed(env)
+        Ok(PostAction::Changed)
+    }
+    fn on_displays(&mut self, env: &mut Env) -> Result<PostAction> {
+        let selected = window::choose(env, &self.activity)?.map(|(_, id)| id);
+        self.h.info.physical = selected.is_some();
+        let expected = selected
+            .filter(|_| !self.games.lower_open && !self.h.prefs.flag("singleScreen", false));
+        if expected != self.displays[1].as_ref().map(|d| d.id) {
+            self.attach(env)?;
+        }
+        Ok(PostAction::Changed)
+    }
+    fn on_trim(&mut self, env: &mut Env) -> Result<PostAction> {
+        if self.visible {
+            self.images.prune(graphics::cache::TRIM_BYTES);
+            self.images.recycle_retired(env);
+            self.pens.trim_caches();
+            purge_memory(false);
+        } else {
+            self.discard_layers(env);
+            self.images.clear_background_aggressive();
+            self.images.recycle_retired(env);
+            self.pens.trim_caches();
+            purge_memory(true);
+        }
+        Ok(PostAction::Changed)
+    }
+    fn on_layout(&mut self, env: &mut Env, id: i32) -> Result<PostAction> {
+        let Some(display) = self.displays.iter_mut().flatten().find(|d| d.id == id) else {
+            return Ok(PostAction::None);
+        };
+        if !display.refresh_metrics(env)? {
+            return Ok(PostAction::None);
+        }
+        self.relayout();
+        Ok(PostAction::Changed)
     }
     pub fn draw<'a>(
         &mut self,
@@ -1063,13 +1100,7 @@ impl Runtime {
 }
 
 fn version(env: &mut Env, activity: &JObject) -> Result<String> {
-    let pm = call!(
-        env,
-        activity,
-        "getPackageManager",
-        "()Landroid/content/pm/PackageManager;"
-    )?
-    .l()?;
+    let pm = package_manager(env, activity)?;
     let pkg = call!(env, activity, "getPackageName", "()Ljava/lang/String;")?.l()?;
     let info = call!(
         env,
@@ -1088,7 +1119,15 @@ use crate::players::intent::Intent;
 impl Runtime {
     pub fn external(&self, env: &mut Env, i: &Intent, request: Option<i32>) -> Result<bool> {
         Ok(maybe(env, |env| {
-            launch::start(env, &self.activity, i, None, request)
+            launch::start(
+                env,
+                &self.activity,
+                i,
+                launch::LaunchOptions {
+                    request,
+                    ..Default::default()
+                },
+            )
         })
         .unwrap_or(false))
     }

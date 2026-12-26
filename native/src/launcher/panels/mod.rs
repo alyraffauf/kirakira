@@ -21,6 +21,12 @@ pub mod search;
 pub mod sessions;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClearTarget {
+    Wallpaper { upper: bool },
+    Track,
+    Screenshots,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Document {
     Root,
     Extra,
@@ -112,7 +118,7 @@ pub enum Command {
     Submit,
     Route(Route),
     Pick(Document),
-    Clear(Document),
+    Clear(ClearTarget),
     ToggleFavorite,
     MoveTo(String),
     Reorder,
