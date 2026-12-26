@@ -926,7 +926,8 @@ impl Runtime {
         let mut frame = Frame {
             env,
             canvas,
-            pens: &mut self.pens,
+            pens: &mut self.pens.shapes,
+            text: Some(&mut self.pens.text),
             images: &mut self.images,
             failed: false,
             used_images: None,

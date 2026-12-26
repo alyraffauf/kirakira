@@ -123,7 +123,8 @@ impl Runtime {
                 let mut frame = Frame {
                     env,
                     canvas: None,
-                    pens: &mut self.pens,
+                    pens: &mut self.pens.shapes,
+                    text: Some(&mut self.pens.text),
                     images: &mut self.images,
                     failed: false,
                     used_images: None,
@@ -308,7 +309,8 @@ impl Runtime {
             let mut frame = Frame {
                 env,
                 canvas: None,
-                pens: &mut self.pens,
+                pens: &mut self.pens.shapes,
+                text: Some(&mut self.pens.text),
                 images: &mut self.images,
                 failed: false,
                 used_images: None,
@@ -344,7 +346,8 @@ impl Runtime {
             let mut frame = Frame {
                 env,
                 canvas: None,
-                pens: &mut self.pens,
+                pens: &mut self.pens.shapes,
+                text: Some(&mut self.pens.text),
                 images: &mut self.images,
                 failed: false,
                 used_images: None,
@@ -498,7 +501,8 @@ impl Runtime {
             let mut frame = Frame {
                 env,
                 canvas: Some(canvas),
-                pens: &mut self.pens,
+                pens: &mut self.pens.shapes,
+                text: Some(&mut self.pens.text),
                 images: &mut self.images,
                 failed: false,
                 used_images: None,
@@ -577,7 +581,8 @@ impl Runtime {
                     let mut frame = Frame {
                         env,
                         canvas: Some(&rec_canvas),
-                        pens: &mut self.pens,
+                        pens: &mut self.pens.shapes,
+                        text: Some(&mut self.pens.text),
                         images: &mut self.images,
                         failed: false,
                         used_images: Some(&mut layers.content_images),
@@ -668,7 +673,8 @@ impl Runtime {
             let mut frame = Frame {
                 env,
                 canvas: Some(&canvas),
-                pens: &mut self.pens,
+                pens: &mut self.pens.shapes,
+                text: Some(&mut self.pens.text),
                 images: &mut self.images,
                 failed: false,
                 used_images: Some(&mut used),
@@ -700,7 +706,8 @@ impl Runtime {
             let mut frame = Frame {
                 env,
                 canvas: Some(&canvas),
-                pens: &mut self.pens,
+                pens: &mut self.pens.shapes,
+                text: Some(&mut self.pens.text),
                 images: &mut self.images,
                 failed: false,
                 used_images: Some(&mut used),
@@ -787,7 +794,8 @@ impl Runtime {
                 let mut frame = Frame {
                     env,
                     canvas: Some(&rec_canvas),
-                    pens: &mut self.pens,
+                    pens: &mut self.pens.shapes,
+                    text: Some(&mut self.pens.text),
                     images: &mut self.images,
                     failed: false,
                     used_images: Some(&mut layers.grid_page.images),
@@ -864,7 +872,8 @@ impl Runtime {
                     let mut frame = Frame {
                         env,
                         canvas: Some(&rec_canvas),
-                        pens: &mut self.pens,
+                        pens: &mut self.pens.shapes,
+                        text: Some(&mut self.pens.text),
                         images: &mut self.images,
                         failed: false,
                         used_images: Some(&mut layers.side_hero.images),
@@ -933,7 +942,8 @@ impl Runtime {
                     let mut frame = Frame {
                         env,
                         canvas: None,
-                        pens: &mut self.pens,
+                        pens: &mut self.pens.shapes,
+                        text: Some(&mut self.pens.text),
                         images: &mut self.images,
                         failed: false,
                         used_images: None,
@@ -952,7 +962,8 @@ impl Runtime {
                     let mut frame = Frame {
                         env,
                         canvas: Some(canvas),
-                        pens: &mut self.pens,
+                        pens: &mut self.pens.shapes,
+                        text: Some(&mut self.pens.text),
                         images: &mut self.images,
                         failed: false,
                         used_images: None,
@@ -979,7 +990,8 @@ impl Runtime {
                     let mut frame = Frame {
                         env,
                         canvas: Some(canvas),
-                        pens: &mut self.pens,
+                        pens: &mut self.pens.shapes,
+                        text: Some(&mut self.pens.text),
                         images: &mut self.images,
                         failed: false,
                         used_images: None,
@@ -1056,7 +1068,8 @@ impl Runtime {
                         let mut frame = Frame {
                             env,
                             canvas: Some(&rec_canvas),
-                            pens: &mut self.pens,
+                            pens: &mut self.pens.shapes,
+                            text: Some(&mut self.pens.text),
                             images: &mut self.images,
                             failed: false,
                             used_images: Some(&mut layers.grid_caption.images),
