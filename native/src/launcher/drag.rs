@@ -201,7 +201,6 @@ impl Home {
             return None;
         }
         let at_edge = drag.moved
-            && drag.source == self.b.tab
             && self.layout().page_edge(x) != 0
             && y >= self.panel().header_height()
             && y < self.panel().dock();
@@ -392,6 +391,28 @@ mod tests {
         assert!(h.b.shelf.row(&folder).is_empty());
         assert_eq!(h.b.shelf.row(HOME), before.row(HOME));
         assert!(h.b.tray_keys().is_empty());
+    }
+
+    #[test]
+    fn releasing_after_a_page_turn_places_the_game_on_home() {
+        let mut h = home(false);
+        h.install(example(46, 1, 0), Default::default());
+        h.tab("sys0");
+        let key = h.b.items[0].clone();
+        let (x, y) = point(&h, 0);
+        assert!(h.begin_drag(0, x, y));
+        hover_back(&mut h);
+        let edge = h.panel().w - 1.;
+        let (_, y) = point(&h, h.b.cursor);
+        let due = h.drag_to(edge, y).unwrap();
+        h.now = due;
+        h.drag_turn(due);
+        assert_eq!(h.b.page_index(), 1);
+        assert!(h.drag_target(edge, y).is_none());
+        h.end_drag(edge, y);
+        assert!(h.b.home());
+        assert_eq!(h.b.page_index(), 1);
+        assert_eq!(h.prefs.shelf().row(HOME)[h.b.cursor], key);
     }
 
     #[test]
