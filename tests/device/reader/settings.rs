@@ -46,13 +46,17 @@ impl Driver<'_, '_> {
         for enabled in [false, true] {
             self.second_screen(enabled)?;
             if !enabled {
-                let quick = self.wait_with("single-screen status", |n, nodes| {
-                    n.display == 0
-                        && n.label.starts_with("Quick controls, ")
-                        && nodes.iter().all(|node| node.display == 0)
-                })?;
+                let quick = self.wait_with(
+                    "single-screen status with battery percentage",
+                    |n, nodes| {
+                        n.display == 0
+                            && n.label.starts_with("Quick controls, ")
+                            && n.label.contains("Battery ")
+                            && n.label.contains(" percent")
+                            && nodes.iter().all(|node| node.display == 0)
+                    },
+                )?;
                 let summary = &quick.label;
-                ensure!(summary.contains("Battery ") && summary.contains(" percent"));
                 ensure!(
                     [
                         "online",
