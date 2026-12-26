@@ -110,36 +110,6 @@ fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
                 d.p.ink,
             );
         }
-        let label = match &h.focus.drag {
-            Some(drag) if let Some(i) = drag.folder => {
-                let title =
-                    h.b.key_at(i, false)
-                        .and_then(|key| h.b.entry(key))
-                        .map_or("", |e| e.title.as_str());
-                format!("Drop in {title}")
-            }
-            Some(_) if !h.b.home() => "Hold over Back for Home".into(),
-            Some(_) if h.b.home() && h.b.selected().is_some_and(|e| !e.folder()) => {
-                "Drop on Home or a folder".into()
-            }
-            _ => "Move".into(),
-        };
-        let folder = h.layout().folder;
-        let left = if h.dragging() && !h.b.home() {
-            rects[0].r
-        } else {
-            folder.map_or(0., |r| r.l)
-        };
-        let right = folder.map_or(panel.w, |r| r.r);
-        d.fit(
-            &label,
-            (left + right) * 0.5,
-            folder.map_or(88., |_| rects[0].y() + 16.),
-            46.,
-            right - left - 80.,
-            d.p.ink,
-            Align::Center,
-        );
         return;
     }
     control(d, h, 0, rects[0]);
