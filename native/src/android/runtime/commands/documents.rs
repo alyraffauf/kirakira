@@ -431,8 +431,8 @@ impl Runtime {
                 } else {
                     self.scan_generation += 1;
                 }
-                if let Some(e) = self.h.b.entry_mut(&key) {
-                    for (picture, path) in [(&mut e.art.cover, cover), (&mut e.art.hero, hero)] {
+                if self.h.b.edit_art(&key, |art| {
+                    for (picture, path) in [(&mut art.cover, cover), (&mut art.hero, hero)] {
                         if picture.path == path {
                             continue;
                         }
@@ -440,7 +440,7 @@ impl Runtime {
                             self.images.forget(&old);
                         }
                     }
-                    self.h.b.art_changed(&key);
+                }) {
                     self.h.refresh_layout();
                 }
             }

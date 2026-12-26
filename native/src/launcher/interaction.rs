@@ -64,7 +64,7 @@ pub enum Gesture {
 }
 
 pub(super) struct TileDrag {
-    pub(super) source: String,
+    pub(super) source: crate::library::browser::Tab,
     pub(super) folder: Option<usize>,
     pub(super) start: (f32, f32),
     pub(super) offset: (f32, f32),

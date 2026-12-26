@@ -129,7 +129,7 @@ mod tests {
         ));
         assert!(!stack.open());
         assert!(
-            h.b.shelf
+            h.b.shelf()
                 .collections()
                 .any(|(_, label)| label == "Adventure")
         );

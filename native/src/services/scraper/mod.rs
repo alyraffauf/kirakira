@@ -79,17 +79,18 @@ impl Changes {
     pub fn updated(&self) -> bool {
         !self.images.is_empty() || !self.fields.is_empty()
     }
+    #[cfg(test)]
     pub fn apply(&self, e: &mut Entry, private: &Path) {
-        self.apply_images(e, private);
+        self.apply_images(&mut e.art, private);
         e.merge(self.fields.clone());
     }
-    pub fn apply_images(&self, e: &mut Entry, private: &Path) {
+    pub fn apply_images(&self, art: &mut crate::library::entry::Media, private: &Path) {
         let scraped_dir = private.join("scraped_media");
         for (slot, path) in &self.images {
             let target = match slot {
-                Slot::Cover => download_target(&mut e.art.cover, private),
-                Slot::Hero => download_target(&mut e.art.hero, private),
-                Slot::Logo => &mut e.art.logo,
+                Slot::Cover => download_target(&mut art.cover, private),
+                Slot::Hero => download_target(&mut art.hero, private),
+                Slot::Logo => &mut art.logo,
             };
             if replaceable(target.as_deref(), &scraped_dir, true) {
                 *target = Some(path.clone());

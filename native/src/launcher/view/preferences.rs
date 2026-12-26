@@ -248,7 +248,7 @@ mod tests {
                 assert_eq!(hit, arrow.hit);
                 pages.hit(&mut h, hit, Gesture::Tap);
                 assert_eq!(
-                    h.b.order_label(),
+                    h.b.order().label(),
                     if delta < 0 { "Most played" } else { "Title" }
                 );
             }

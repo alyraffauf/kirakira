@@ -1,5 +1,6 @@
 //! Android lifetime and display management. Each activity has its own state
 //! on its UI thread. Worker responses look the activity up again by id.
+use crate::library::browser::Navigate;
 mod commands;
 mod input;
 mod media;
@@ -159,15 +160,19 @@ struct SavedView {
 impl SavedView {
     fn capture(home: &Home, pages: &crate::launcher::pages::Pages) -> Self {
         Self {
-            tab: home.b.tab.clone(),
+            tab: home.b.tab().as_key().to_owned(),
             item: home.b.selected().map(|e| e.key.clone()).unwrap_or_default(),
             pages: pages.save(),
-            filter: home.b.filter.clone(),
+            filter: home.b.filter().clone(),
         }
     }
     fn apply(self, home: &mut Home, pages: &mut crate::launcher::pages::Pages) {
         home.clear_focus();
-        home.b.restore(&self.tab, &self.item, self.filter);
+        home.b.navigate(Navigate::Restore(
+            crate::library::browser::Tab::parse(&self.tab),
+            &self.item,
+            self.filter,
+        ));
         home.refresh_layout();
         pages.load(home, &self.pages);
     }
@@ -343,7 +348,7 @@ impl Runtime {
     }
     fn restore_view(&mut self) {
         if self.visible
-            && self.h.b.loaded
+            && self.h.b.loaded()
             && let Some(view) = self.restore_position.take()
         {
             view.apply(&mut self.h, &mut self.pages);
@@ -753,7 +758,7 @@ impl Runtime {
         self.active = true;
         if self.role == 0 {
             self.return_home(env)?;
-            if self.h.b.loaded {
+            if self.h.b.loaded() {
                 self.sync_trophies(env, false)?;
             }
             self.check_management(env)?;
@@ -1202,8 +1207,8 @@ mod saved_view_tests {
             unplayed: true,
             ..Default::default()
         };
-        before.b.apply(filter.clone(), None);
-        before.b.go(9);
+        before.b.navigate(Navigate::Search(filter.clone(), None));
+        before.b.navigate(Navigate::Tile(9));
         pages.enter(&mut before, Page::Folders);
         pages.focus(&before, 4);
         let state = serde_json::to_string(&SavedView::capture(&before, &pages)).unwrap();
@@ -1212,9 +1217,9 @@ mod saved_view_tests {
         serde_json::from_str::<SavedView>(&state)
             .unwrap()
             .apply(&mut after, &mut restored);
-        assert_eq!(after.b.filter, filter);
-        assert_eq!(after.b.items, before.b.items);
-        assert_eq!(after.b.cursor, 9);
+        assert_eq!(after.b.filter(), &filter);
+        assert_eq!(after.b.items(), before.b.items());
+        assert_eq!(after.b.cursor(), 9);
         assert_eq!(restored.index(), 4);
         assert_eq!(
             restored.item().unwrap().action,
@@ -1223,6 +1228,6 @@ mod saved_view_tests {
         let old = serde_json::from_str::<SavedView>(r#"[":home","sys1","[]"]"#).unwrap();
         old.apply(&mut after, &mut restored);
         assert_eq!(after.b.selected().unwrap().key, "sys1");
-        assert_eq!(after.b.filter, Filter::default());
+        assert_eq!(after.b.filter(), &Filter::default());
     }
 }

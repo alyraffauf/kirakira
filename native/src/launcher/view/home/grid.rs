@@ -7,7 +7,7 @@ use crate::library::entry::Entry;
 pub struct GridPageSignature {
     theme: &'static str,
     version: u64,
-    tab: String,
+    tab: crate::library::browser::Tab,
     page: usize,
     tray: Option<usize>,
     density: Density,
@@ -32,8 +32,8 @@ impl GridPageSignature {
         }
         Self {
             theme: h.palette().id,
-            version: h.b.version,
-            tab: h.b.tab.clone(),
+            version: h.b.version(),
+            tab: h.b.tab().clone(),
             page: h.b.page_index(),
             tray: h.b.tray_index(),
             density: h.density,
@@ -56,7 +56,7 @@ impl GridPageSignature {
 }
 
 fn page_press(h: &Home) -> Hit {
-    if h.grid_focus() && h.focus.pressed == Hit::Tile(h.b.cursor) {
+    if h.grid_focus() && h.focus.pressed == Hit::Tile(h.b.cursor()) {
         Hit::None
     } else {
         h.focus.pressed
@@ -76,7 +76,7 @@ fn caption_row_top(frame_top: f32, active: bool) -> f32 {
 /// Cached tops are page-relative and already include caption tip clearance.
 pub fn neighbor_row_top(h: &Home, layout: Layout, tops: impl Iterator<Item = f32>) -> f32 {
     let cols = layout.grid.columns as usize;
-    let cursor = h.b.cursor % layout.capacity();
+    let cursor = h.b.cursor() % layout.capacity();
     tops.enumerate()
         .filter(|(i, top)| *i != cursor && i / cols == cursor / cols && top.is_finite())
         .map(|(_, top)| top)
@@ -170,12 +170,12 @@ fn paint_order(h: &Home, start: usize, end: usize) -> impl Iterator<Item = usize
     let b = &h.b;
     // Paint the sliding backing before its neighbours. Only a dragged item
     // needs to cover other tiles.
-    let current = (start..end).contains(&b.cursor).then_some(b.cursor);
+    let current = (start..end).contains(&b.cursor()).then_some(b.cursor());
     let dragging = h.focus.drag.is_some();
     current
         .filter(|_| !dragging)
         .into_iter()
-        .chain((start..end).filter(|&i| i != b.cursor))
+        .chain((start..end).filter(|&i| i != b.cursor()))
         .chain(current.filter(|_| dragging))
 }
 
@@ -203,9 +203,9 @@ pub(super) fn draw_page(
         if base.r + layout.size * 0.25 < boundary || base.l - layout.size * 0.25 > panel.w {
             continue;
         }
-        let active = h.grid_focus() && b.cursor == i;
+        let active = h.grid_focus() && b.cursor() == i;
         let top = paint_grid_tile(d, h, layout, i, active, dx, interactive);
-        if i / cols == b.cursor / cols {
+        if i / cols == b.cursor() / cols {
             row_top = row_top.min(top);
         }
     }
@@ -262,7 +262,7 @@ pub fn draw_grid_side_hero(d: &mut Draw, h: &Home, layout: Layout) {
 
 /// Include plate shadows, badges and the focus backing throughout a slide.
 pub fn active_overlay_bounds(h: &Home, layout: Layout, previous: Option<FocusSlide>) -> Rect {
-    let (_, slot) = grid_tile_slot(h, layout, h.b.cursor, true, 1.);
+    let (_, slot) = grid_tile_slot(h, layout, h.b.cursor(), true, 1.);
     let pad = (slot.w().max(slot.h()) * 0.24).max(36.);
     let bounds = if let Some(slide) = previous {
         slot.union(slide.shown()).union(slide.origin())
@@ -287,7 +287,7 @@ fn paint_grid_tile(
     interactive: bool,
 ) -> f32 {
     let b = &h.b;
-    let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
+    let Some(item) = b.items().get(i).and_then(|key| b.entry(key)) else {
         return f32::INFINITY;
     };
     let live = h.running.suspended.contains(&item.key);
@@ -311,7 +311,7 @@ fn paint_grid_tile(
 
 /// Build a target without painting when Android reuses a recorded page.
 pub fn grid_tile_node(h: &Home, layout: Layout, i: usize, active: bool) -> Option<Node> {
-    let item = h.b.entry(h.b.key_at(i, false)?)?;
+    let item = h.b.entry(h.b.items().get(i)?)?;
     let live = h.running.suspended.contains(&item.key);
     Some(tile_node(h, layout, item, i, active, live, layout.tile(i)))
 }

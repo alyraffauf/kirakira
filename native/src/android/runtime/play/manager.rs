@@ -247,7 +247,7 @@ impl Runtime {
     }
     pub fn probe_games(&mut self, env: &mut Env) -> Result<()> {
         let gen_id = self.games.generation;
-        if self.role != 0 || !self.probing(gen_id) || !self.h.b.loaded {
+        if self.role != 0 || !self.probing(gen_id) || !self.h.b.loaded() {
             return Ok(());
         }
         let Some(provider) = self.games.management.connection.clone() else {

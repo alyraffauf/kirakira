@@ -402,7 +402,7 @@ mod tests {
     #[test]
     fn flush_crash_restore_and_duplicate_finish_are_idempotent() {
         let h = home(true);
-        let e = &h.b.index[&h.b.games[0]];
+        let e = h.b.games().next().unwrap();
         let mut tracker = Tracker::default();
         let mut p = Prefs::default();
         let id = tracker.begin(&mut p, e, clock(200, 300));

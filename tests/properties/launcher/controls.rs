@@ -1,4 +1,5 @@
 use super::*;
+use crate::library::browser::Navigate;
 use crate::{
     input::Key,
     launcher::{
@@ -44,7 +45,7 @@ fn edge(h: &mut Home, toward: Key) {
     let top = toward == Key::Up;
     let away = if top { Key::Down } else { Key::Up };
     let index = if top { 0 } else { h.b.items_count() - 1 };
-    h.b.go(index);
+    h.b.navigate(Navigate::Tile(index));
     let tiles = tree(h, grid);
     let x = tiles.active().unwrap().rect.x();
     let mut row: Vec<_> = tiles
@@ -166,7 +167,7 @@ proptest! {
     ) {
         let mut h = launcher(2, swapped);
         h.tab(APPS);
-        h.b.go(selection);
+        h.b.navigate(Navigate::Tile(selection));
         let grid = h.grid_slot();
         let mut original = tree(&mut h, grid);
         let mut art = tree(&mut h, 1 - grid);
@@ -179,7 +180,7 @@ proptest! {
         let hero = target(&art, Hit::Artwork);
         for index in history {
             prop_assert_eq!(h.activate(Hit::Tile(index), Gesture::Preview, true), None);
-            prop_assert_eq!(h.b.cursor, index);
+            prop_assert_eq!(h.b.cursor(), index);
             prop_assert_eq!(original.accepts(add, &h.b, original.screen), index == selection);
             prop_assert_eq!(original.accepts(heart, &h.b, original.screen), index == selection);
             prop_assert_eq!(art.accepts(hero, &h.b, art.screen), index == selection);
@@ -187,9 +188,9 @@ proptest! {
         let mut redrawn = tree(&mut h, grid);
         redrawn.assign(&original, &mut next);
         let pin = target(&redrawn, Hit::Dock(DockButton::Add));
-        prop_assert_eq!(pin == add, h.b.cursor == selection);
+        prop_assert_eq!(pin == add, h.b.cursor() == selection);
         prop_assert!(redrawn.accepts(pin, &h.b, redrawn.screen));
-        let pinned = h.b.cursor;
+        let pinned = h.b.cursor();
         let selected = h.b.selected().unwrap().key.clone();
         prop_assert_eq!(h.activate(Hit::Dock(DockButton::Add), Gesture::Tap, false), Some(Route::Move));
         h.transfer(&selected, TRAY);

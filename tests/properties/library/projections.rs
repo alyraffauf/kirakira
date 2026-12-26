@@ -1,7 +1,9 @@
 use super::*;
+use crate::library::browser::Edit as BrowserEdit;
+use crate::library::browser::Navigate;
 use crate::{
     library::{
-        browser::Browser,
+        browser::{Browser, Tab},
         prefs::Prefs,
         scan::Scan,
         search::Filter,
@@ -71,19 +73,18 @@ proptest! {
         let mut browser = Browser::new(&mut prefs);
         browser.install(scan(card, package), &mut prefs, false);
         for key in [removable, optional, appearance] {
-            browser.shelf.add(HOME, key);
+            browser.edit_shelf(|s| s.add(HOME, key));
         }
         for key in &tray {
-            browser.shelf.add(TRAY, key);
+            browser.edit_shelf(|s| s.add(TRAY, key));
         }
         browser.save_shelf(&mut prefs);
-        browser.rebuild();
-        browser.apply(Filter { achievements: true, ..Default::default() }, None);
-        browser.open(HOME);
+        browser.navigate(Navigate::Search(Filter { achievements: true, ..Default::default() }, None));
+        browser.navigate(Navigate::Open(Tab::Home));
         let mut cursor = grid_focus.index(home.len());
         let mut quick = Some(tray[tray_focus.index(tray.len())]);
-        browser.go(cursor);
-        browser.focus_tray(quick.map(|key| slot(&tray, key)));
+        browser.navigate(Navigate::Tile(cursor));
+        browser.navigate(Navigate::Tray(quick.map(|key| slot(&tray, key))));
         let mut grid = home.clone();
         let mut dock = tray.clone();
 
@@ -104,7 +105,7 @@ proptest! {
                 Edit::Hide => {
                     hidden = !hidden;
                     if !hidden { tray.retain(|&key| key != "sys1"); }
-                    browser.show_system(&mut prefs, "sys1", !hidden);
+                    browser.edit(&mut prefs, BrowserEdit::ShowSystem("sys1", !hidden));
                 }
                 Edit::Pin(to_tray, index) => {
                     let key = shortcuts[index.index(shortcuts.len())];
@@ -120,7 +121,7 @@ proptest! {
                 Edit::Replace(index) if tray.len() == TRAY_SIZE && !tray.contains(&"sys0") => {
                     let old = index.index(tray.len());
                     let outgoing = tray[old];
-                    browser.replace_tray(&mut prefs, outgoing, "sys0");
+                    browser.edit(&mut prefs, BrowserEdit::ReplaceTray(outgoing, "sys0"));
                     if !home.contains(&outgoing) {
                         home.push(outgoing);
                     }
@@ -138,23 +139,22 @@ proptest! {
                     quick = Some(dock[from]);
                     let [source, target] = [from, to].map(|i| slot(&tray, dock[i]));
                     tray.swap(source, target);
-                    browser.focus_tray(Some(from));
-                    browser.shift_tray(if right { 1 } else { -1 });
+                    browser.navigate(Navigate::Tray(Some(from)));
+                    browser.navigate(Navigate::ShiftTray(if right { 1 } else { -1 }));
                     browser.save_shelf(&mut prefs);
-                    browser.rebuild();
                 }
                 Edit::Move(from, to, save) => {
                     quick = None;
                     let from = from.index(grid.len());
                     let to = to.index(grid.len());
                     selected = grid[from];
-                    browser.focus_tray(None);
-                    browser.go(from);
-                    browser.begin_move();
-                    browser.go(to);
+                    browser.navigate(Navigate::Tray(None));
+                    browser.navigate(Navigate::Tile(from));
+                    browser.navigate(Navigate::Reorder);
+                    browser.navigate(Navigate::Tile(to));
                     browser.update_matches(|key| key == first);
                     prop_assert!(browser.moving());
-                    browser.finish_move(save);
+                    browser.navigate(Navigate::Finish(save));
                     if save {
                         // Move across the visible neighbors without touching absent slots.
                         let mut i = from;
@@ -183,12 +183,12 @@ proptest! {
             cursor = grid.iter().position(|&key| key == selected).unwrap_or(cursor.min(grid.len() - 1));
             quick = quick.filter(|key| dock.contains(key));
 
-            prop_assert_eq!(browser.shelf.row(HOME), home.as_slice());
-            prop_assert_eq!(browser.shelf.row(TRAY), tray.as_slice());
+            prop_assert_eq!(browser.shelf().row(HOME), home.as_slice());
+            prop_assert_eq!(browser.shelf().row(TRAY), tray.as_slice());
             prop_assert_eq!(browser.tray_full(), tray.len() == TRAY_SIZE);
-            prop_assert_eq!(browser.items.as_slice(), grid.as_slice());
-            prop_assert_eq!(browser.tray.as_slice(), dock.as_slice());
-            prop_assert_eq!(browser.cursor, cursor);
+            prop_assert_eq!(browser.items(), grid.as_slice());
+            prop_assert_eq!(browser.tray_keys(), dock.as_slice());
+            prop_assert_eq!(browser.cursor(), cursor);
             prop_assert_eq!(browser.tray_index(), quick.map(|key| slot(&dock, key)));
             prop_assert_eq!(browser.highlighted().unwrap().key.as_str(), quick.unwrap_or(grid[cursor]));
         }

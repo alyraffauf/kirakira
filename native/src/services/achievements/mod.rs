@@ -105,7 +105,7 @@ impl Library {
             });
         }
         Self {
-            fingerprint: b.fingerprint.clone(),
+            fingerprint: b.fingerprint().to_owned(),
             groups,
         }
     }

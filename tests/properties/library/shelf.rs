@@ -1,4 +1,5 @@
 use super::*;
+use crate::library::browser::Navigate;
 use crate::{
     library::{browser::Browser, entry::Entry},
     library::{
@@ -59,17 +60,16 @@ proptest! {
     ) {
         let mut prefs = Prefs::default();
         let mut b = Browser::new(&mut prefs);
-        let mut items = example(1, 10, 0).games;
-        let id = b.shelf.create(TITLE);
+        let scan = example(1, 10, 0);
+        let mut items = scan.games.clone();
+        b.install(scan, &mut prefs, false);
+        let id = b.edit_shelf(|s| s.create(TITLE));
         let first = items[0].key.clone();
         items.push(Entry::collection(&id, TITLE));
-        b.shelf.add(&id, &first);
-        b.shelf.set_cover(&id, &first);
-        b.shelf.set_banner(&id, &first);
-        for e in &items {
-            b.index.insert(e.key.clone(), e.clone());
-        }
-        b.shelf.reconcile(&[], &[], &[]);
+        b.edit_shelf(|s| s.add(&id, &first));
+        b.edit_shelf(|s| s.set_cover(&id, &first));
+        b.edit_shelf(|s| s.set_banner(&id, &first));
+        b.edit_shelf(|s| s.reconcile(&[], &[], &[]));
         let mut pins: Vec<String> = Vec::new();
         let mut absent = HashSet::new();
         let mut deleted = false;
@@ -79,16 +79,16 @@ proptest! {
             match op {
                 Op::Add if !absent.contains(key) => {
                     let allowed = pins.len() < TRAY_SIZE && !pins.contains(key);
-                    prop_assert_eq!(b.shelf.add(TRAY, key), allowed);
+                    prop_assert_eq!(b.edit_shelf(|s| s.add(TRAY, key)), allowed);
                     if allowed {
                         pins.push(key.clone());
                     }
                 }
                 Op::Remove => {
-                    prop_assert_eq!(b.shelf.remove(TRAY, key), pins.contains(key));
+                    prop_assert_eq!(b.edit_shelf(|s| s.remove(TRAY, key)), pins.contains(key));
                     pins.retain(|p| p != key);
                 }
-                Op::Swap if b.tray.len() > 1 => {
+                Op::Swap if b.tray_keys().len() > 1 => {
                     let visible: Vec<usize> = pins
                         .iter()
                         .enumerate()
@@ -97,57 +97,52 @@ proptest! {
                     let from = index % visible.len();
                     let to = (from + 1) % visible.len();
                     pins.swap(visible[from], visible[to]);
-                    b.tray.swap(from, to);
-                    b.shelf.reorder(TRAY, &b.tray);
+                    b.navigate(Navigate::Tray(Some(from)));
+                    b.navigate(Navigate::ShiftTray(1));
                 }
                 Op::TogglePresence if key != &id => {
-                    if absent.remove(key) {
-                        b.index.insert(key.clone(), item.clone());
-                    } else {
-                        absent.insert(key.clone());
-                        b.index.remove(key);
-                    }
+                    if !absent.remove(key) { absent.insert(key.clone()); }
+                    let mut scan = example(1, 10, 0);
+                    scan.games.retain(|e| !absent.contains(&e.key));
+                    b.install(scan, &mut prefs, false);
                 }
                 Op::Reload | Op::Restore => {
-                    prefs.save_shelf(&b.shelf);
+                    prefs.save_shelf(b.shelf());
                     if op == Op::Restore {
                         let bytes = prefs.export().unwrap();
                         prefs = Prefs::default();
                         prefs.restore(&bytes).unwrap();
                     }
-                    b.shelf = prefs.load_or_recover_shelf();
-                    b.shelf
-                        .reconcile(&[], &[], &["app:com.android.chrome/.Main".into()]);
+                    b.edit_shelf(|s| *s = prefs.load_or_recover_shelf());
+                    b.edit_shelf(|s| s.reconcile(&[], &[], &["app:com.android.chrome/.Main".into()]));
                 }
                 Op::Delete => {
-                    b.shelf.delete(&id);
-                    b.index.remove(&id);
+                    b.edit_shelf(|s| s.delete(&id));
                     pins.retain(|p| p != &id);
                     absent.insert(id.clone());
                     deleted = true;
                 }
                 Op::Clear => {
                     for p in pins.drain(..) {
-                        b.shelf.remove(TRAY, &p);
+                        b.edit_shelf(|s| s.remove(TRAY, &p));
                     }
                 }
                 _ => {}
             }
-            b.refresh_tray();
             let expected: Vec<_> = pins
                 .iter()
                 .filter(|k| !absent.contains(*k))
                 .cloned()
                 .collect();
-            prop_assert_eq!(&b.tray, &expected);
-            prop_assert_eq!(b.shelf.row(TRAY), pins.as_slice());
-            prop_assert_eq!(b.shelf.name(&id), (!deleted).then_some(TITLE));
-            prop_assert_eq!(b.shelf.cover(&id), (!deleted).then_some(&first));
-            prop_assert_eq!(b.shelf.banner(&id), (!deleted).then_some(&first));
-            prop_assert_eq!(b.shelf.contains(HOME, &id), !deleted);
-            prop_assert_eq!(b.shelf.row(&id).len(), usize::from(!deleted));
+            prop_assert_eq!(b.tray_keys(), &expected);
+            prop_assert_eq!(b.shelf().row(TRAY), pins.as_slice());
+            prop_assert_eq!(b.shelf().name(&id), (!deleted).then_some(TITLE));
+            prop_assert_eq!(b.shelf().cover(&id), (!deleted).then_some(&first));
+            prop_assert_eq!(b.shelf().banner(&id), (!deleted).then_some(&first));
+            prop_assert_eq!(b.shelf().contains(HOME, &id), !deleted);
+            prop_assert_eq!(b.shelf().row(&id).len(), usize::from(!deleted));
             if !deleted {
-                prop_assert_eq!(b.shelf.row(&id), std::slice::from_ref(&first));
+                prop_assert_eq!(b.shelf().row(&id), std::slice::from_ref(&first));
             }
         }
     }

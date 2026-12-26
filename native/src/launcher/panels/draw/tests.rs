@@ -3,7 +3,7 @@ use crate::launcher::panels::{quick, search};
 use crate::{
     input::Key,
     launcher::home::Route,
-    library::browser::{ALL, SEARCH},
+    library::browser::{ALL, Navigate, SEARCH},
     testing::{home, render},
 };
 fn overlay(h: &Home, s: &mut Sheets) -> Tree {
@@ -191,7 +191,7 @@ fn history_cannot_move_a_different_focused_entry() {
     }
     let mut sheets = Sheets::default();
     for tray in [None, Some(0)] {
-        h.b.focus_tray(tray);
+        h.b.navigate(Navigate::Tray(tray));
         let menu = items::organize(&h, h.b.entry(&apps[2]).unwrap());
         assert!(
             !menu
@@ -326,9 +326,12 @@ fn details_scroll_metadata_above_the_fixed_gallery_action() {
         let mut h = home(dual);
         h.tab(ALL);
         let key = h.b.selected().unwrap().key.clone();
-        let e = h.b.entry_mut(&key).unwrap();
-        e.merge(
-            [
+        h.b.update_metadata(|e| {
+            if e.key != key {
+                return None;
+            }
+            let mut art = e.art.clone();
+            let fields = [
                 ("releasedate".into(), "20260501".into()),
                 ("genre".into(), "Puzzle".into()),
                 ("rating".into(), "0.83".into()),
@@ -337,11 +340,12 @@ fn details_scroll_metadata_above_the_fixed_gallery_action() {
                 ("publisher".into(), "Label".into()),
                 ("desc".into(), "A playable test. ".repeat(130)),
             ]
-            .into(),
-        );
-        e.art.screenshots = (0..30)
-            .map(|i| format!("some/game-{i}.png").into())
-            .collect();
+            .into();
+            art.screenshots = (0..30)
+                .map(|i| format!("some/game-{i}.png").into())
+                .collect();
+            Some((art, fields))
+        });
         h.running.suspended.insert(key);
         let mut s = Sheets::default();
         s.route(&mut h, Route::Details);
@@ -643,13 +647,13 @@ fn search_draft_and_transfer_to_grid() {
     for dual in [false, true] {
         let mut h = home(dual);
         let mut s = Sheets::default();
-        let start = h.b.tab.clone();
+        let start = h.b.tab().as_key().to_owned();
         s.route(&mut h, Route::Search);
         for c in "app 20".chars() {
             s.key(&mut h, Key::Character(c));
         }
-        assert_eq!(h.b.tab, start);
-        assert!(h.b.filter.query.is_empty());
+        assert_eq!(h.b.tab().as_key(), start);
+        assert!(h.b.filter().query.is_empty());
         let tree = overlay(&h, &mut s);
         let row = tree.nodes.iter().find(|n| n.hit == Hit::Option(0)).unwrap();
         assert!(row.label.starts_with("App 20"));
@@ -658,9 +662,9 @@ fn search_draft_and_transfer_to_grid() {
             panic!()
         };
         crate::launcher::panels::search::apply(&mut s, &mut h, a);
-        assert_eq!(h.b.tab, SEARCH);
+        assert_eq!(h.b.tab().as_key(), SEARCH);
         assert_eq!(h.b.highlighted().unwrap().key, row.key);
-        assert_eq!(h.b.filter.query, "app 20");
+        assert_eq!(h.b.filter().query, "app 20");
     }
 }
 #[test]
