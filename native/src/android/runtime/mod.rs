@@ -209,6 +209,7 @@ pub struct Runtime {
     epoch: u64,
     hw_generation: u64,
     audio_generation: u64,
+    network_generation: u64,
     pub scan_generation: u64,
     scan_access: bool,
     pub resume_at: i64,
@@ -551,6 +552,7 @@ impl Runtime {
         self.hw_generation = self.hw_generation.wrapping_add(1);
         let generation = self.hw_generation;
         let audio_generation = self.audio_generation;
+        let network_generation = self.network_generation;
         let id = self.id;
         let context = self.context.clone();
         let main = self.main.clone();
@@ -562,6 +564,11 @@ impl Runtime {
                         return Ok(());
                     }
                     let mut hw = hw;
+                    // A network callback supersedes only the network reading. Dropping the
+                    // whole startup snapshot leaves battery and controller status unknown.
+                    if rt.network_generation != network_generation {
+                        hw.network = rt.h.hw.network;
+                    }
                     if rt.audio_generation != audio_generation {
                         // Preserve fresher volume/mute state from an intervening audio broadcast
                         // without discarding unrelated battery, network, or permission updates.
@@ -704,7 +711,7 @@ impl Runtime {
                             clear(env);
                             Default::default()
                         });
-                    self.hw_generation = self.hw_generation.wrapping_add(1);
+                    self.network_generation = self.network_generation.wrapping_add(1);
                     PostAction::Redraw
                 } else {
                     PostAction::None
