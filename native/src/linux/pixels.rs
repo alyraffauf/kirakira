@@ -1,6 +1,6 @@
 //! Low-level RGBA8888 pixel blending, clipping rects, and texture spans for
 //! the Linux software renderer.
-use crate::ui::{Color, Image, Size};
+use crate::ui::{Color, Image, Rect, Size};
 use std::rc::Rc;
 use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 
@@ -13,6 +13,15 @@ pub struct ClipRect {
     pub b: i32,
 }
 impl ClipRect {
+    pub(super) fn enclosing(bounds: Rect) -> Self {
+        Self {
+            l: bounds.l.floor() as i32,
+            t: bounds.t.floor() as i32,
+            r: bounds.r.ceil() as i32,
+            b: bounds.b.ceil() as i32,
+        }
+    }
+
     pub const EMPTY: Self = Self {
         l: 0,
         t: 0,
@@ -385,16 +394,6 @@ pub fn copy_rect(dst: &mut Pixmap, src: &Pixmap, area: ClipRect) {
         let off = (y * w + clip.l) as usize * 4;
         ddata[off..off + row_bytes].copy_from_slice(&sdata[off..off + row_bytes]);
     }
-}
-
-/// Signed distance to a rounded rectangle `(l, t, r, b)` with radius `rad`.
-#[inline(always)]
-pub fn rrect_sdf(px: f32, py: f32, cx: f32, cy: f32, hx: f32, hy: f32, rad: f32) -> f32 {
-    let qx = (px - cx).abs() - (hx - rad);
-    let qy = (py - cy).abs() - (hy - rad);
-    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
-    let inside = qx.max(qy).min(0.0);
-    outside + inside - rad
 }
 
 /// Interpolate straight (unpremultiplied) RGBA stops and premultiply the

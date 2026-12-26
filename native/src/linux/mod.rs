@@ -8,8 +8,13 @@ mod layers;
 mod nextui;
 mod paint;
 mod pixels;
+mod prefs;
 mod status;
 mod text;
+mod wake;
+
+use prefs::PrefsStore;
+use wake::Wake;
 
 use crate::{
     device::Hardware,
@@ -19,15 +24,14 @@ use crate::{
         pages::{Link, Output, Page, Pages},
         panels::{self, Command, ResultAction, Sheets},
     },
-    library::{files, prefs::Prefs, storage::Storage},
+    library::storage::Storage,
     sessions::history::Tracker,
     ui::{Draw, FocusSlide, Metrics, ScreenId, home, screen_id},
 };
 use anyhow::{Context, Result};
-use serde_json::{Map, Value};
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -98,44 +102,6 @@ impl Config {
     }
 }
 
-/// A pipe that wakes the event loop when a decode finishes.
-struct Wake {
-    read: i32,
-    write: i32,
-}
-impl Wake {
-    fn new() -> Result<Self> {
-        let mut fds = [0; 2];
-        // SAFETY: pipe fills both descriptors on success.
-        anyhow::ensure!(unsafe { libc::pipe(fds.as_mut_ptr()) } == 0, "No wake pipe");
-        for fd in fds {
-            // SAFETY: Both are fds pipe just opened. Neither end may block
-            // the event loop or a worker, and emulators must not inherit them.
-            unsafe {
-                libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK);
-                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            }
-        }
-        Ok(Self {
-            read: fds[0],
-            write: fds[1],
-        })
-    }
-    fn notifier(&self) -> impl Fn() + Send + Sync + 'static {
-        let fd = self.write;
-        // SAFETY: The pipe lives as long as the process. A full pipe
-        // already guarantees a wake, so a failed write is harmless.
-        move || unsafe {
-            libc::write(fd, [1u8].as_ptr().cast(), 1);
-        }
-    }
-    fn drain(&self) {
-        let mut buf = [0u8; 64];
-        // SAFETY: Reads into a local buffer from a nonblocking pipe.
-        while unsafe { libc::read(self.read, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
-    }
-}
-
 struct App {
     h: Home,
     pages: Pages,
@@ -151,8 +117,7 @@ struct App {
     wake: Wake,
     pad: Pad,
     tracker: Tracker,
-    prefs_file: PathBuf,
-    saved: Map<String, Value>,
+    prefs_store: PrefsStore,
     sys: PathBuf,
     started: Instant,
     focus: Option<(ScreenId, FocusSlide)>,
@@ -189,8 +154,8 @@ impl App {
     fn new(config: Config) -> Result<Self> {
         std::fs::create_dir_all(&config.data)
             .with_context(|| format!("Creating {}", config.data.display()))?;
-        let prefs_file = config.data.join("prefs.json");
-        let saved = load_prefs(&prefs_file)?;
+
+        let (prefs_store, mut prefs) = PrefsStore::load(config.data.join("prefs.json"))?;
         let display = display::Display::open(&config.display, config.size)?;
         let (width, height) = display.size();
         let frame = Pixmap::new(width, height).context("Empty display")?;
@@ -209,7 +174,6 @@ impl App {
             cache,
             ..Default::default()
         };
-        let mut prefs = Prefs::new(saved.clone());
         let tracker = Tracker::restore(&mut prefs, 0);
         let hw = Hardware {
             file_access: true,
@@ -238,8 +202,7 @@ impl App {
             wake,
             pad: Pad::default(),
             tracker,
-            prefs_file,
-            saved,
+            prefs_store,
             sys: config.sys,
             started: Instant::now(),
             focus: None,
@@ -556,12 +519,14 @@ impl App {
         let (next, slide, dirty, should_present) = if !self.pages.open() && !self.sheets.open() {
             let res = self.layers.render_library(
                 &mut self.frame,
-                &mut self.h,
-                &mut self.glyphs,
-                &mut self.images,
-                time,
-                screen,
-                previous_focus,
+                layers::FrameCtx {
+                    h: &mut self.h,
+                    glyphs: &mut self.glyphs,
+                    images: &mut self.images,
+                    time,
+                    screen,
+                    previous_focus,
+                },
             );
             (res.next_frame, res.slide, res.dirty, res.present)
         } else {
@@ -614,55 +579,8 @@ impl App {
         }
     }
     fn save_prefs(&mut self) {
-        let (saved, path) = (&mut self.saved, &self.prefs_file);
-        let result = self.h.prefs.flush(|changes| {
-            for (key, value) in changes {
-                if value.is_null() {
-                    saved.remove(*key);
-                } else {
-                    saved.insert((*key).to_owned(), (*value).clone());
-                }
-            }
-            let bytes = serde_json::to_vec(&*saved)?;
-            files::replace(path, &bytes)
-        });
-        if let Err(e) = result {
+        if let Err(e) = self.prefs_store.flush(&mut self.h.prefs) {
             eprintln!("KiraKira: Could not save settings: {e:#}");
         }
     }
-}
-/// Start fresh only without a file. A damaged file is set aside rather than
-/// overwritten, so favorites and play history can still be recovered.
-fn load_prefs(path: &Path) -> Result<Map<String, Value>> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(e) => return Err(e).with_context(|| format!("Reading {}", path.display())),
-    };
-    match serde_json::from_slice(&bytes) {
-        Ok(map) => Ok(map),
-        Err(e) => {
-            let aside = unique_damaged_path(path);
-            std::fs::rename(path, &aside)
-                .with_context(|| format!("Moving aside {}", path.display()))?;
-            eprintln!(
-                "KiraKira: Moved unreadable settings to {}: {e}",
-                aside.display()
-            );
-            Ok(Map::new())
-        }
-    }
-}
-fn unique_damaged_path(path: &Path) -> PathBuf {
-    let base = path.with_extension("json.damaged");
-    if !base.exists() {
-        return base;
-    }
-    for n in 1u32..=1000 {
-        let candidate = path.with_extension(format!("json.damaged.{n}"));
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    path.with_extension(format!("json.damaged.{}", wall()))
 }
