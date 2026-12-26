@@ -176,7 +176,12 @@ fn controls_have_one_touch_region_and_one_focus_stop() {
                     );
                 }
 
-                let row = if single { &[0, 1, 2][..] } else { &[0, 1][..] };
+                use crate::launcher::interaction::HeaderTool::{Grid, Primary, Quick};
+                let row = if single {
+                    &[Primary, Grid, Quick][..]
+                } else {
+                    &[Primary, Grid][..]
+                };
                 assert_eq!(rects.iter().filter(|r| r.valid()).count(), row.len());
                 for (i, &current) in row.iter().enumerate() {
                     let r = rects[current];

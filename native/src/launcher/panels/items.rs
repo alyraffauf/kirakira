@@ -81,13 +81,13 @@ fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
             items.push(Choice::new(
                 "folder-simple-plus",
                 "New folder",
-                NewFolder(false),
+                CreateFolder,
             ));
         }
         if e.system().is_some() {
             items.push(Choice::new("minus-circle", "Hide from Home", Hide));
         } else if e.key != SETTINGS && shelf.custom(&e.key) {
-            items.push(Choice::new("trash", "Delete folder", DeleteFolder(false)));
+            items.push(Choice::new("trash", "Delete folder", ConfirmDeleteFolder));
         }
     } else if e.setting().is_none() {
         if playable {
@@ -264,7 +264,7 @@ pub(super) fn move_options(h: &Home, e: &Entry) -> Sheet {
         choices.push(Choice::new(
             "folder-simple-plus",
             "New folder",
-            Command::NewFolder(true),
+            Command::MoveToNewFolder,
         ));
         choices.extend(
             b.folders()
@@ -280,19 +280,19 @@ fn choose_art(h: &Home, e: &Entry) -> Sheet {
         Choice::new(
             "squares-four",
             "Use as folder tile",
-            Command::SetArt(Some(false)),
+            Command::SetArt(FolderArtChoice::Cover),
         ),
         Choice::new(
             "game-controller",
             "Use as folder banner",
-            Command::SetArt(Some(true)),
+            Command::SetArt(FolderArtChoice::Banner),
         ),
     ];
     if h.b.shelf.cover(&h.b.tab).is_some() || h.b.shelf.banner(&h.b.tab).is_some() {
         options.push(Choice::new(
             "arrows-clockwise",
             "Restore original artwork",
-            Command::SetArt(None),
+            Command::SetArt(FolderArtChoice::Reset),
         ));
     }
     Sheet::list("Folder artwork", options).key(&e.key)
@@ -346,7 +346,7 @@ fn confirm_delete(e: &Entry) -> Sheet {
             "Games, apps and saves stay where they are."
         ),
         "Delete folder",
-        Command::DeleteFolder(true),
+        Command::DeleteFolder,
     )
     .key(&e.key)
 }
@@ -385,7 +385,7 @@ fn validate_edit_target<'a>(
             .ok_or("Library refreshed. Choose the item again.")?;
     if matches!(
         cmd,
-        Move | MoveTo(_) | NewFolder(true) | Reorder | MoveTray(_) | ReplaceTray(_) | Remove
+        Move | MoveTo(_) | MoveToNewFolder | Reorder | MoveTray(_) | ReplaceTray(_) | Remove
     ) && (h.b.highlighted().is_none_or(|item| item.key != key)
         || matches!(cmd, MoveTray(_)) && !h.b.tray_focused()
         || *cmd == Reorder && h.b.tray_focused())
@@ -401,8 +401,9 @@ fn open_subsheet(h: &Home, e: &Entry, cmd: &Command) -> Option<Sheet> {
         Move => Some(move_options(h, e)),
         Mode => Some(screen_modes(h, e)),
         Rename => Some(name(Some(e), None).key(key)),
-        NewFolder(add) => Some(name(None, add.then(|| key.into())).key(key)),
-        DeleteFolder(false) => Some(confirm_delete(e)),
+        CreateFolder => Some(name(None, None).key(key)),
+        MoveToNewFolder => Some(name(None, Some(key.into())).key(key)),
+        ConfirmDeleteFolder => Some(confirm_delete(e)),
         MoveTo(id) if id == TRAY && !h.b.pinned(TRAY, key) && h.b.tray_full() => {
             let options =
                 h.b.shelf
@@ -491,21 +492,21 @@ fn apply_edit(h: &mut Home, cmd: Command, key: &str) -> ResultAction {
                 save_and_refresh(h);
             }
         }
-        DeleteFolder(true) => {
+        DeleteFolder => {
             if h.b.shelf.delete(key) {
                 save_and_refresh(h);
             }
         }
-        SetArt(banner) => {
+        SetArt(choice) => {
             let id = h.b.tab.clone();
-            match banner {
-                Some(true) => {
+            match choice {
+                FolderArtChoice::Banner => {
                     h.b.shelf.set_banner(&id, key);
                 }
-                Some(false) => {
+                FolderArtChoice::Cover => {
                     h.b.shelf.set_cover(&id, key);
                 }
-                None => h.b.shelf.clear_art(&id),
+                FolderArtChoice::Reset => h.b.shelf.clear_art(&id),
             }
             h.tab(HOME);
             h.b.focus(&id);

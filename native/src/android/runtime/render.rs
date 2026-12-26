@@ -233,10 +233,7 @@ impl Runtime {
     ) -> window::GridPageKey {
         let cols = layout.grid.columns as usize;
         let highlighted = self.h.b.highlighted();
-        let has_y_cue = highlighted.is_some_and(|item| !item.is_setup())
-            && self.h.focus.status.is_none()
-            && self.h.focus.dock.is_none()
-            && self.h.focus.tool.is_none();
+        let has_y_cue = highlighted.is_some_and(|item| !item.is_setup()) && self.h.item_focus();
         let has_x_cue =
             has_y_cue && highlighted.is_some_and(|item| !item.folder() && item.setting().is_none());
         let add_target_key = self
@@ -269,7 +266,6 @@ impl Runtime {
             b_version: self.h.b.version,
             page_index: self.h.b.page_index(),
             b_tab: self.h.b.tab.clone(),
-            b_tray: self.h.b.tray_index(),
             density: self.h.density,
             dual: self.h.dual,
             swapped: self.h.swapped(),
@@ -277,13 +273,11 @@ impl Runtime {
                 crate::launcher::pages::style(&self.h),
                 self.h.prefs.flag("swapAB", false),
             ),
-            focus_tool: self.h.focus.tool,
-            focus_dock: self.h.focus.dock,
-            focus_status: self.h.focus.status,
+            surface: self.h.b.surface(),
+            upper_status: self.h.focus.upper_status,
             focus_pressed: non_active_pressed,
             has_x_cue,
             has_y_cue,
-            grid_focus: self.h.grid_focus(),
             add_target_key,
             hw: self.h.hw.clone(),
             suspended: self.h.running.suspended.clone(),
@@ -429,7 +423,6 @@ impl Runtime {
             b_version: self.h.b.version,
             b_cursor: self.h.b.cursor,
             b_tab: self.h.b.tab.clone(),
-            b_tray: self.h.b.tray_index(),
             b_moving: self.h.b.moving(),
             density: self.h.density,
             dual: self.h.dual,
@@ -438,9 +431,8 @@ impl Runtime {
                 crate::launcher::pages::style(&self.h),
                 self.h.prefs.flag("swapAB", false),
             ),
-            focus_tool: self.h.focus.tool,
-            focus_dock: self.h.focus.dock,
-            focus_status: self.h.focus.status,
+            surface: self.h.b.surface(),
+            upper_status: self.h.focus.upper_status,
             focus_pressed: self.h.focus.pressed,
             has_jump: self.h.focus.jump.is_some(),
             hw: self.h.hw.clone(),
@@ -713,7 +705,7 @@ impl Runtime {
             (top, draw.slide, draw.next_frame)
         };
         let row_top = active_top.min(neighbor_top);
-        if self.h.focus.status.is_none() && row_top.is_finite() {
+        if self.h.focus.upper_status.is_none() && row_top.is_finite() {
             let mut frame = Frame {
                 env,
                 canvas: Some(&canvas),
@@ -995,7 +987,7 @@ impl Runtime {
                     (top, draw.slide, draw.next_frame)
                 };
                 let row_top = active_top.min(neighbor_top);
-                if self.h.focus.status.is_none() && row_top.is_finite() {
+                if self.h.focus.upper_status.is_none() && row_top.is_finite() {
                     let mut frame = Frame {
                         env,
                         canvas: Some(canvas),
@@ -1026,7 +1018,7 @@ impl Runtime {
                 display.surface.hide_overlay(env);
                 display.focus = None;
             }
-            let show_caption = self.h.focus.status.is_none();
+            let show_caption = self.h.focus.upper_status.is_none();
             if show_caption {
                 let cap_y = layout.caption_y;
                 let caption_key = window::CaptionKey {
@@ -1036,12 +1028,9 @@ impl Runtime {
                     b_version: self.h.b.version,
                     b_cursor: self.h.b.cursor,
                     b_tab: self.h.b.tab.clone(),
-                    b_tray: self.h.b.tray_index(),
                     density: self.h.density,
-                    focus_tool: self.h.focus.tool,
-                    focus_dock: self.h.focus.dock,
-                    focus_status: self.h.focus.status,
-                    grid_focus: false,
+                    surface: self.h.b.surface(),
+                    upper_status: self.h.focus.upper_status,
                 };
                 let cap_top_px = ((cap_y - panel.caption_radius() - 32.) * scale)
                     .floor()

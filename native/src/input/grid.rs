@@ -66,42 +66,68 @@ impl Grid {
 
 pub const MAX_ROWS: usize = 5;
 
-/// Layouts are measured in panel design units, once per profile. Each tuple is
-/// columns, rows, face width, column pitch, row pitch, first row center, offset.
-/// Width/height changes outside these reference ratios add symmetric margins.
-pub fn layout(profile: i32, density: i32) -> [f32; 7] {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayProfile {
+    Narrow,
+    Wide,
+    WideDocked,
+    WideArt,
+    WideArtDocked,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct GridSpec {
+    pub columns: i32,
+    pub rows: i32,
+    pub tile_size: f32,
+    pub pitch: f32,
+    pub step: f32,
+    pub top: f32,
+    pub shift: f32,
+}
+
+/// Measurements in panel design units.
+pub fn layout(profile: DisplayProfile, density: i32) -> GridSpec {
+    use DisplayProfile::*;
+    let spec = |columns, rows, tile_size, pitch, step, top, shift| GridSpec {
+        columns,
+        rows,
+        tile_size,
+        pitch,
+        step,
+        top,
+        shift,
+    };
     // Large, medium and compact. Page capacities never change when focus moves.
-    let index = density.clamp(0, 2) as usize;
     let profiles = match profile {
-        0 => [
-            [4., 2., 236., 290., 283., 308., 0.],
-            [5., 2., 209., 240., 275., 311., 0.],
-            [6., 3., 152., 195., 181., 266., 0.],
+        Narrow => [
+            spec(4, 2, 236., 290., 283., 308., 0.),
+            spec(5, 2, 209., 240., 275., 311., 0.),
+            spec(6, 3, 152., 195., 181., 266., 0.),
         ],
-        1 => [
-            [5., 2., 259., 338., 325., 337., 0.],
-            [7., 3., 180., 249., 223., 280., 0.],
-            [9., 4., 137., 195., 170., 251., 0.],
+        Wide => [
+            spec(5, 2, 259., 338., 325., 337., 0.),
+            spec(7, 3, 180., 249., 223., 280., 0.),
+            spec(9, 4, 137., 195., 170., 251., 0.),
         ],
-        2 => [
-            [6., 3., 181., 278., 223., 278., 0.],
-            [8., 4., 138., 218., 170., 249., 0.],
-            [10., 5., 107., 176., 134., 228., 0.],
+        WideDocked => [
+            spec(6, 3, 181., 278., 223., 278., 0.),
+            spec(8, 4, 138., 218., 170., 249., 0.),
+            spec(10, 5, 107., 176., 134., 228., 0.),
         ],
         // The title illustration takes the left third of a single-screen library.
-        3 => [
-            [4., 2., 265., 325., 315., 350., 277.],
-            [5., 2., 232., 261., 319., 364., 277.],
-            [7., 3., 157., 185., 213., 295., 277.],
+        WideArt => [
+            spec(4, 2, 265., 325., 315., 350., 277.),
+            spec(5, 2, 232., 261., 319., 364., 277.),
+            spec(7, 3, 157., 185., 213., 295., 277.),
         ],
-        4 => [
-            [5., 3., 178., 256., 218., 288., 277.],
-            [7., 4., 133., 186., 165., 261., 277.],
-            [9., 5., 105., 143., 133., 237., 277.],
+        WideArtDocked => [
+            spec(5, 3, 178., 256., 218., 288., 277.),
+            spec(7, 4, 133., 186., 165., 261., 277.),
+            spec(9, 5, 105., 143., 133., 237., 277.),
         ],
-        _ => unreachable!("unknown display profile"),
     };
-    profiles[index]
+    profiles[density.clamp(0, 2) as usize]
 }
 
 #[cfg(test)]
@@ -110,20 +136,29 @@ mod tests {
 
     #[test]
     fn no_tile_or_cursor_clips_the_adjacent_row_or_screen() {
-        for profile in 0..=4 {
+        use DisplayProfile::*;
+        for profile in [Narrow, Wide, WideDocked, WideArt, WideArtDocked] {
             for density in 0..3 {
-                let [cols, rows, size, pitch, step, y, shift] = layout(profile, density);
-                assert!(rows <= MAX_ROWS as f32);
-                let (w, h) = if profile == 0 {
+                let GridSpec {
+                    columns: cols,
+                    rows,
+                    tile_size: size,
+                    pitch,
+                    step,
+                    top: y,
+                    shift,
+                } = layout(profile, density);
+                assert!(rows as usize <= MAX_ROWS);
+                let (w, h) = if profile == Narrow {
                     (1280., 960.)
                 } else {
                     (1920., 1080.)
                 };
                 let radius = size * 0.59;
-                assert!(shift + (cols - 1.) * pitch * 0.5 + radius < w * 0.5);
+                assert!(shift + (cols - 1) as f32 * pitch * 0.5 + radius < w * 0.5);
                 assert!(size * 0.5 + radius < pitch.min(step));
                 assert!(y - radius > 150.);
-                assert!(y + step * (rows - 1.) + radius < h - 175.);
+                assert!(y + step * (rows - 1) as f32 + radius < h - 175.);
             }
         }
     }

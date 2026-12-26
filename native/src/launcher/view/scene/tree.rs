@@ -1,6 +1,6 @@
 use crate::launcher::{
     home::Home,
-    interaction::{DockButton, Hit},
+    interaction::{DockButton, HeaderTool, Hit},
     layout::Rect,
     pages::{Page, Pages},
     panels::Sheets,
@@ -176,7 +176,7 @@ impl Node {
 
     fn matches_browser(&self, browser: &crate::library::browser::Browser) -> bool {
         match self.hit {
-            Hit::Tool(0) => browser.tab == self.key,
+            Hit::Tool(HeaderTool::Primary) => browser.tab == self.key,
             Hit::Empty => browser.tab == self.key && browser.items_count() == 0,
             Hit::Dock(DockButton::Add) => {
                 browser.tray_keys().is_empty()
@@ -409,7 +409,11 @@ mod tests {
         let mut h = testing::home(false);
         let mut tree = testing::tree(&mut h, 0);
         tree.assign(&Tree::default(), &mut 0);
-        let menu = tree.nodes.iter().find(|n| n.hit == Hit::Tool(0)).unwrap();
+        let menu = tree
+            .nodes
+            .iter()
+            .find(|n| n.hit == Hit::Tool(HeaderTool::Primary))
+            .unwrap();
         assert!(tree.accepts(menu.id, &h.b, tree.screen));
         h.key(Key::Apps, false);
         assert!(!tree.accepts(menu.id, &h.b, tree.screen));

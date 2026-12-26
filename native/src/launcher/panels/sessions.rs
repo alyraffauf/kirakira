@@ -103,20 +103,22 @@ pub fn options(
         choices.push(Choice::new(
             "trash",
             if enhanced { "Close all" } else { "Clear all" },
-            CloseAll {
-                confirm: false,
-                enhanced,
-            },
+            ConfirmCloseAll(if enhanced {
+                SessionAction::Close
+            } else {
+                SessionAction::Dismiss
+            }),
         ));
     }
     Sheet::list(&s.title, choices).key(&s.key)
 }
 pub struct CloseOptions {
-    pub enhanced: bool,
+    pub mode: SessionAction,
     pub apps: bool,
 }
 
-pub fn close_all(snapshot: &[Session], CloseOptions { enhanced, apps }: CloseOptions) -> Sheet {
+pub fn close_all(snapshot: &[Session], CloseOptions { mode, apps }: CloseOptions) -> Sheet {
+    let enhanced = mode == SessionAction::Close;
     let action = if enhanced { "Close all" } else { "Clear all" };
     let mut warning = String::from(if enhanced {
         "Unsaved progress may be lost."
@@ -137,10 +139,7 @@ pub fn close_all(snapshot: &[Session], CloseOptions { enhanced, apps }: CloseOpt
         format!("{action} {} sessions?", snapshot.len()),
         warning,
         action,
-        Command::CloseAll {
-            confirm: true,
-            enhanced,
-        },
+        Command::CloseAll(mode),
     )
 }
 pub fn activity(h: &Home, mut local: impl FnMut(i64) -> i32) -> Sheet {

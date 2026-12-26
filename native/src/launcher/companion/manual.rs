@@ -30,29 +30,35 @@ pub fn render_size(width: i32, height: i32, viewport: i32, zoom: f32) -> (i32, i
     (w as i32, h as i32)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ManualPageState {
+    Idle,
+    Loading,
+    Displayed(usize),
+    Error,
+}
+
 pub struct Manual {
-    pub displayed: Option<usize>,
+    pub state: ManualPageState,
     pub total: usize,
     pub page: usize,
     pub zoom: f32,
     pub pan: (f32, f32),
     pub viewport: Rect,
     pub fitted: Rect,
-    pub error: bool,
     pub pinch: f32,
     pub last_tap: i64,
 }
 impl Default for Manual {
     fn default() -> Self {
         Self {
-            displayed: None,
+            state: ManualPageState::Idle,
             total: 0,
             page: 0,
             zoom: 1.,
             pan: (0., 0.),
             viewport: Rect::default(),
             fitted: Rect::default(),
-            error: false,
             pinch: 0.,
             last_tap: 0,
         }
@@ -60,9 +66,12 @@ impl Default for Manual {
 }
 impl Manual {
     pub fn open(&mut self, p: &Prefs, key: &str, pages: usize) {
-        self.displayed = None;
         self.total = pages;
-        self.error = pages == 0;
+        self.state = if pages == 0 {
+            ManualPageState::Error
+        } else {
+            ManualPageState::Idle
+        };
         self.page =
             (p.number(&format!("manualPage/{key}")).max(0) as usize).min(pages.saturating_sub(1));
         self.reset();
@@ -80,12 +89,15 @@ impl Manual {
         }
         self.page = page;
         self.reset();
-        self.displayed = None;
+        self.state = ManualPageState::Idle;
     }
     /// Called after a real frame. A request may still be pending, failed, or
     /// obsolete when a user flips through a large manual.
     pub fn remember(&mut self, p: &mut Prefs, key: &str) -> Option<(String, usize)> {
-        let page = self.displayed.take()?;
+        let ManualPageState::Displayed(page) = self.state else {
+            return None;
+        };
+        self.state = ManualPageState::Idle;
         if page != self.page || page >= self.total {
             return None;
         }
@@ -173,15 +185,15 @@ mod tests {
         m.open(&p, "game", 20);
         m.step(6);
         assert!(m.remember(&mut p, "game").is_none());
-        m.displayed = Some(6);
+        m.state = ManualPageState::Displayed(6);
         m.remember(&mut p, "game").unwrap();
         m.open(&p, "game", 3);
         assert_eq!(m.page, 2);
         m.step(i32::MIN);
-        m.displayed = Some(2);
+        m.state = ManualPageState::Displayed(2);
         assert!(m.remember(&mut p, "game").is_none());
         assert_eq!(p.number("manualPage/game"), 6);
-        m.displayed = Some(m.page);
+        m.state = ManualPageState::Displayed(m.page);
         m.remember(&mut p, "game").unwrap();
         assert_eq!(m.page, 0);
         assert_eq!(p.number("manualPage/game"), 0);

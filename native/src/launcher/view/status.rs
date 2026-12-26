@@ -1,9 +1,7 @@
 use super::*;
 use crate::device::{Access, Hardware};
-use crate::launcher::{home::Home, interaction::status::*};
+use crate::launcher::{home::Home, interaction::StatusButton};
 use Point::*;
-
-const NAMES: [&str; 4] = ["Home", "View sessions", "Quick controls", "Settings"];
 
 struct UpperStatusLayout {
     left: Rect,
@@ -229,7 +227,7 @@ impl Draw<'_> {
 
     /// Preview pages show the same readout but leave all input on the other screen.
     pub fn upper_status(&mut self, home: &Home, preview: Option<&str>, over_photo: bool) {
-        let focus = home.focus.status.filter(|_| preview.is_none());
+        let focus = home.focus.upper_status.filter(|_| preview.is_none());
         let interactive = preview.is_none() && self.show_focus;
         let score = home
             .progress
@@ -266,7 +264,7 @@ impl Draw<'_> {
         } else if self.show_focus {
             self.draw_upper_status_controls(home, &layout, over_photo, score, title_size);
         }
-        self.draw_status_readout(&home.hw, &layout, focus == Some(QUICK));
+        self.draw_status_readout(&home.hw, &layout, focus == Some(StatusButton::Quick));
     }
     fn draw_status_readout(&mut self, hw: &Hardware, layout: &UpperStatusLayout, focused: bool) {
         self.local(layout.end, layout.left.y(), layout.scale);
@@ -291,10 +289,13 @@ impl Draw<'_> {
             ..
         } = *layout;
         let y = left.y();
-        let focus = home.focus.status;
+        let focus = home.focus.upper_status;
         let pressed = home.focus.pressed;
         let action = |i, r, label| Node::new(Hit::Status(i), r, label).selected(focus == Some(i));
-        let ink = self.header_action(action(HOME, left, "Home".into()).extra("Menu"), pressed);
+        let ink = self.header_action(
+            action(StatusButton::Home, left, "Home".into()).extra("Menu"),
+            pressed,
+        );
         self.glyph(
             "house-simple",
             left.x(),
@@ -304,14 +305,14 @@ impl Draw<'_> {
         );
         if let Some(r) = playing {
             let label = format!("Now playing, {}", home.running.title);
-            let ink = self.header_action(action(PLAYING, r, label), pressed);
+            let ink = self.header_action(action(StatusButton::Playing, r, label), pressed);
             self.session_light(r.l + 43., y, panel.pick(12., 10.));
             self.fit(
                 &home.running.title,
                 (r.l + 72., y + title_size * 0.34),
                 TextStyle::bold(
                     title_size,
-                    if over_photo && pressed != Hit::Status(PLAYING) {
+                    if over_photo && pressed != Hit::Status(StatusButton::Playing) {
                         WHITE
                     } else {
                         ink
@@ -324,12 +325,24 @@ impl Draw<'_> {
         if let Some(rect) = progress {
             self.draw_progress_pill(rect, score, &home.progress);
         }
-        self.header_action(action(QUICK, quick, home.hw.quick_label()), pressed);
-        let ink = self.header_action(action(SETTINGS, gear, "Open settings".into()), pressed);
+        self.header_action(
+            action(StatusButton::Quick, quick, home.hw.quick_label()),
+            pressed,
+        );
+        let ink = self.header_action(
+            action(StatusButton::Settings, gear, "Open settings".into()),
+            pressed,
+        );
         self.glyph("gear-six-fill", gear.x(), y, panel.pick(61., 55.), ink);
-        if let Some(name) = focus.and_then(|i| NAMES.get(i))
+        if let Some(button) = focus
             && let Some(n) = self.tree.active()
         {
+            let name = match button {
+                StatusButton::Home => "Home",
+                StatusButton::Quick => "Quick controls",
+                StatusButton::Playing => "View sessions",
+                StatusButton::Settings => "Settings",
+            };
             let center = (
                 n.center_x(),
                 panel.header_height() + panel.caption_radius() + 6.,

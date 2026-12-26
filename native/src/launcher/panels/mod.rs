@@ -112,6 +112,18 @@ impl Field {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderArtChoice {
+    Cover,
+    Banner,
+    Reset,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionAction {
+    Dismiss,
+    Close,
+}
+
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Command {
     Back,
@@ -127,13 +139,15 @@ pub enum Command {
     Move,
     Hide,
     Rename,
-    NewFolder(bool),
-    DeleteFolder(bool),
+    CreateFolder,
+    MoveToNewFolder,
+    ConfirmDeleteFolder,
+    DeleteFolder,
     Remove,
     CustomArt,
     ResetArt,
     FolderArt,
-    SetArt(Option<bool>),
+    SetArt(FolderArtChoice),
     Emulator,
     Player(Option<String>),
     Mode,
@@ -168,7 +182,8 @@ pub enum Command {
     QuitCompanion,
     CompanionFavorite,
     PlayerInfo,
-    CloseAll { confirm: bool, enhanced: bool },
+    ConfirmCloseAll(SessionAction),
+    CloseAll(SessionAction),
     RemoveSession(usize),
     CloseSession(usize),
 }
@@ -479,7 +494,14 @@ impl Sheets {
             Route::Quick => quick::sheet(h, quick::Source::Home),
             Route::Search => search::sheet(h),
             Route::Organize | Route::Details if h.b.moving() => return None,
-            Route::Organize if h.focus.tool.is_some() => return None,
+            Route::Organize
+                if matches!(
+                    h.b.surface(),
+                    crate::launcher::interaction::SurfaceFocus::Tool(_)
+                ) =>
+            {
+                return None;
+            }
             Route::Organize | Route::Details => {
                 let Some(e) = h.b.highlighted() else {
                     return Some(Route::Menu);

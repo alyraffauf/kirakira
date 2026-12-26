@@ -1,9 +1,10 @@
 use super::*;
+use crate::launcher::interaction::HeaderTool;
 use crate::{
     input::Key,
     launcher::{
         home::{Home, Route},
-        interaction::{DockButton, Gesture, Hit, status},
+        interaction::{DockButton, Gesture, Hit, StatusButton},
         panels::{ResultAction, Sheets},
     },
     library::{browser::APPS, shelf::TRAY},
@@ -58,12 +59,12 @@ fn edge(h: &mut Home, toward: Key) {
         .collect();
     row.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut expected = if top {
-        vec![Hit::Tool(0), Hit::Tool(1)]
+        vec![Hit::Tool(HeaderTool::Primary), Hit::Tool(HeaderTool::Grid)]
     } else {
         vec![Hit::Dock(DockButton::Apps)]
     };
     if top && !h.dual {
-        expected.push(Hit::Tool(2));
+        expected.push(Hit::Tool(HeaderTool::Quick));
     } else if !top && h.b.tray_keys().is_empty() {
         expected.push(Hit::Dock(DockButton::Add));
     } else if !top {
@@ -82,11 +83,14 @@ fn edge(h: &mut Home, toward: Key) {
             }
         }
         status_row.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let mut expected = vec![Hit::Status(status::HOME)];
+        let mut expected = vec![Hit::Status(StatusButton::Home)];
         if !h.running.suspended.is_empty() {
-            expected.push(Hit::Status(status::PLAYING));
+            expected.push(Hit::Status(StatusButton::Playing));
         }
-        expected.extend([Hit::Status(status::QUICK), Hit::Status(status::SETTINGS)]);
+        expected.extend([
+            Hit::Status(StatusButton::Quick),
+            Hit::Status(StatusButton::Settings),
+        ]);
         assert_eq!(status_row.iter().map(|p| p.0).collect::<Vec<_>>(), expected);
     }
     h.key(toward, false);
@@ -104,17 +108,17 @@ fn edge(h: &mut Home, toward: Key) {
         let arrival = if h.running.suspended.is_empty() {
             nearest(&status_row, row[0].1 / h.panel().w)
         } else {
-            Hit::Status(status::PLAYING)
+            Hit::Status(StatusButton::Playing)
         };
         let start = status_row.iter().position(|p| p.0 == arrival).unwrap();
         status_row.rotate_left(start);
         assert!(tree(h, grid).active().is_none());
         for (action, _) in status_row {
             assert_eq!(focused(&tree(h, other)), action);
-            if action == Hit::Status(status::PLAYING) {
+            if action == Hit::Status(StatusButton::Playing) {
                 assert_eq!(h.key(Key::Confirm, false), Some(Route::Playing));
             }
-            if action == Hit::Status(status::QUICK) {
+            if action == Hit::Status(StatusButton::Quick) {
                 assert_eq!(h.key(Key::Confirm, false), Some(Route::Quick));
                 let mut sheets = Sheets::default();
                 sheets.route(h, Route::Quick);

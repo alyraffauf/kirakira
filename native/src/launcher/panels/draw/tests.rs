@@ -510,7 +510,7 @@ fn the_search_list_does_not_consume_keyboard_and_filter_drags() {
         let Body::Search(s) = &sheet.body else {
             unreachable!()
         };
-        assert_eq!(s.section, 1);
+        assert_eq!(s.section, SearchSection::Keyboard);
         let first = usize::from(hit == Hit::Option(0));
         assert_eq!((s.list.first, s.list.index), (first, first));
     }
@@ -680,4 +680,29 @@ fn secret_fields_mask_text_for_drawing_and_accessibility() {
     );
     assert!(s.secure());
     assert!(!format!("{:?}", overlay(&h, &mut s)).contains("test-value"));
+}
+#[test]
+fn search_key_labels_match_the_edits_they_make() {
+    let mut h = home(true);
+    let mut sheets = Sheets::default();
+    sheets.route(&mut h, Route::Search);
+    for (label, query) in [
+        ("Q", "Q"),
+        ("Space", "Q "),
+        ("Hyphen", "Q -"),
+        ("Backspace", "Q "),
+        ("Period", "Q ."),
+    ] {
+        let tree = overlay(&h, &mut sheets);
+        let key = tree
+            .nodes
+            .iter()
+            .find(|n| matches!(n.hit, Hit::Keyboard(_)) && n.label == label)
+            .unwrap();
+        sheets.hit(&mut h, key.hit, Gesture::Tap);
+        let Body::Search(draft) = &sheets.current().unwrap().body else {
+            panic!("search closed after tapping {label}");
+        };
+        assert_eq!(draft.filter.query, query);
+    }
 }

@@ -64,7 +64,7 @@ fn draw_filter_chips(d: &mut Draw, h: &Home, s: &Search, r: Rect) {
         let left = r.l + 27. + (i % row) as f32 * w;
         let top = r.t + 133. + (i / row) as f32 * step;
         let rect = Rect::new(left + 6., top, left + w - 6., top + step - 12.);
-        let selected = d.editing.is_none() && s.section == 0 && s.chip == i;
+        let selected = d.editing.is_none() && s.section == SearchSection::Filters && s.chip == i;
         let rad = rect.h() / 2.;
         let label = if i == 5 {
             "Achievements"
@@ -113,11 +113,13 @@ fn draw_keyboard(d: &mut Draw, s: &Search, keyboard: Rect) {
     let wide = d.panel.wide;
     let w = keyboard.w() / 10.;
     let height = keyboard.h() / 4.;
-    for (i, text) in KEYS.iter().enumerate() {
+    for (i, cap) in KEYS.into_iter().enumerate() {
+        let mut buf = [0; 4];
+        let text = cap.label(&mut buf);
         let x = keyboard.l + w * (i % 10) as f32;
         let y = keyboard.t + height * (i / 10) as f32;
         let key = Rect::new(x + 4., y + 5., x + w - 4., y + height - 5.);
-        let selected = s.section == 1 && s.cursor == i;
+        let selected = s.section == SearchSection::Keyboard && s.cursor == i;
         let rad = if wide { 21. } else { 15. };
         d.round(key.offset(0., 4.), rad, p.hairline);
         if selected && d.show_focus {
@@ -126,7 +128,7 @@ fn draw_keyboard(d: &mut Draw, s: &Search, keyboard: Rect) {
             d.round(key, rad, p.tile);
             d.edge(key, rad, p.hairline, 1.6);
         }
-        let size = if text.chars().count() > 1 {
+        let size = if cap == KeyCap::Space {
             25.
         } else {
             if wide { 38. } else { 33. }
@@ -137,11 +139,11 @@ fn draw_keyboard(d: &mut Draw, s: &Search, keyboard: Rect) {
             TextStyle::bold(size, d.foreground(selected, p.ink), Align::Center),
             key.w() - 9.,
         );
-        let name = match i {
-            29 => "Hyphen",
-            38 => "Backspace",
-            39 => "Period",
-            _ => *text,
+        let name = match cap {
+            KeyCap::Char('-') => "Hyphen",
+            KeyCap::Backspace => "Backspace",
+            KeyCap::Char('.') => "Period",
+            KeyCap::Char(_) | KeyCap::Space => text,
         };
         d.node(
             Node::new(Hit::Keyboard(i), key, name)
@@ -203,7 +205,8 @@ fn draw_results(d: &mut Draw, h: &Home, s: &Search, area: Rect) {
         };
         let y = area.t + (i - start) as f32 * hrow;
         let rect = Rect::new(area.l, y, area.r - 14., y + hrow).inset(2.);
-        let selected = d.editing.is_none() && s.section == 2 && s.list.index == i;
+        let selected =
+            d.editing.is_none() && s.section == SearchSection::Results && s.list.index == i;
         if selected {
             d.focus_row(rect);
         }

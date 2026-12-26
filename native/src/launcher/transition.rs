@@ -4,7 +4,7 @@ use crate::ui::*;
 use crate::{
     launcher::{
         home::Home,
-        panels::{Body, Command, Sheets},
+        panels::{Body, Command, Sheets, search::SearchSection},
     },
     library::entry::{Component, Entry},
     sessions::now::Session,
@@ -24,7 +24,9 @@ pub fn preview<'a>(
     for sheet in sheets.stack.iter().rev() {
         let key = match &sheet.body {
             Body::Sessions => return sessions.get(sheet.list.index).map(Preview::Session),
-            Body::Search(s) if s.section == 2 => s.results.get(s.list.index)?,
+            Body::Search(s) if s.section == SearchSection::Results => {
+                s.results.get(s.list.index)?
+            }
             Body::Activity => {
                 let Command::Activity(key) = &sheet.options.get(sheet.list.index)?.command else {
                     return None;
