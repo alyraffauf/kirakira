@@ -46,7 +46,41 @@ fn caption_shape(half: f32, r: f32, x: f32, tip: bool) -> Vec<Point> {
     path
 }
 
+pub(super) struct Bubble {
+    pub x: f32,
+    pub half: f32,
+    icon: f32,
+    size: f32,
+    max: f32,
+    radius: f32,
+}
+
 impl Draw<'_> {
+    pub(super) fn bubble_layout(
+        &mut self,
+        label: &str,
+        favorite: bool,
+        anchor: f32,
+        area: Rect,
+    ) -> Bubble {
+        let panel = self.panel;
+        let icon = if favorite { 50. } else { 0. };
+        let size = panel.pick(38., 35.);
+        let max = (area.w() - 102. - icon).clamp(1., 810.);
+        let width = self.width(label, size).min(max);
+        let radius = panel.caption_radius();
+        let half = ((width + icon) * 0.5 + 31.).max(radius);
+        let x = anchor.max(area.l + 20. + half).min(area.r - half - 20.);
+        Bubble {
+            x,
+            half,
+            icon,
+            size,
+            max,
+            radius,
+        }
+    }
+
     pub(super) fn bubble(
         &mut self,
         label: &str,
@@ -56,14 +90,14 @@ impl Draw<'_> {
         tip: bool,
     ) {
         let (anchor, cy) = anchor;
-        let panel = self.panel;
-        let icon = if game.is_some() { 50. } else { 0. };
-        let size = panel.pick(38., 35.);
-        let max = (area.w() - 102. - icon).clamp(1., 810.);
-        let width = self.width(label, size).min(max);
-        let radius = panel.caption_radius();
-        let half = ((width + icon) * 0.5 + 31.).max(radius);
-        let x = anchor.max(area.l + 20. + half).min(area.r - half - 20.);
+        let Bubble {
+            x,
+            half,
+            icon,
+            size,
+            max,
+            radius,
+        } = self.bubble_layout(label, game.is_some(), anchor, area);
         let reach = (half - radius - 19.).max(0.);
         let nib = (anchor - x).clamp(-reach, reach);
         let [top, shade] = self.pearl_colors();

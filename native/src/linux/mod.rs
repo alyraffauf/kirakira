@@ -20,9 +20,10 @@ use crate::{
     device::Hardware,
     input::{Key, Pad, Step},
     launcher::{
-        home::{Cue, Home, Route},
-        pages::{Link, Output, Page, Pages},
-        panels::{self, Command, ResultAction, Sheets},
+        dispatch::{HostEffect, Input, dispatch},
+        home::{Cue, Home},
+        pages::Pages,
+        panels::{self, Sheets},
     },
     library::storage::Storage,
     sessions::history::Tracker,
@@ -319,127 +320,36 @@ impl App {
     fn steps(&mut self, steps: Vec<Step>) {
         for step in steps {
             match step {
-                Step::Key(k, repeat) => self.key(k, repeat),
-                Step::Jump(delta, _) => self.jump(delta),
+                Step::Key(k, repeat) => self.dispatch(Input::Key(k, repeat)),
+                Step::Jump(delta, _) => self.dispatch(Input::Scroll(delta)),
             }
             self.pad.dispatched(step, self.now());
         }
     }
-    fn key(&mut self, k: Key, repeat: bool) {
-        self.h.now = self.now();
-        self.h.focus.touch_at = None;
-        self.layers.mark_foreground_dirty();
-        self.dirty = true;
-        if self.sheets.open() {
-            let result = self.sheets.key(&mut self.h, k);
-            self.handle(result);
-        } else if self.pages.open() {
-            let output = self.pages.key(&mut self.h, k);
-            self.page_action(output);
-        } else {
-            let route = self.h.key(k, repeat);
-            self.route(route);
-        }
-    }
-    fn jump(&mut self, delta: i32) {
+    fn dispatch(&mut self, input: Input) {
+        use HostEffect::*;
         self.h.now = self.now();
         self.layers.mark_foreground_dirty();
         self.dirty = true;
-        if self.sheets.open() {
-            self.key(if delta > 0 { Key::Down } else { Key::Up }, false);
-        } else if self.pages.open() {
-            self.pages.scroll(&mut self.h, delta);
-        } else {
-            self.h.jump(None, delta);
-        }
-    }
-    fn route(&mut self, route: Option<Route>) {
-        let route = route.and_then(|route| self.sheets.route(&mut self.h, route));
-        if self.sheets.open() {
-            self.pad.reset();
-        }
-        let Some(route) = route else {
-            return;
-        };
-        match route {
-            Route::Finish => self.quit = true,
-            Route::Launch(key) => self.launch(&key),
-            Route::Menu => self.enter(Page::Menu),
-            Route::Preference(section) => self.enter(section.into()),
-            Route::SystemFolders => self.enter(Page::Folders),
-            Route::Scan => self.rescan(),
-            // One display, no Android apps, accounts or other activities.
-            Route::Swap | Route::Playing | Route::Access | Route::Choose | Route::AppInfo(_) => {
-                self.h.sound(Cue::Bump, 0)
-            }
-            Route::Quick
-            | Route::Search
-            | Route::Details
-            | Route::Organize
-            | Route::Move
-            | Route::Density => {}
-        }
-    }
-    fn enter(&mut self, page: Page) {
-        self.pad.reset();
-        self.pages.enter(&mut self.h, page);
-    }
-    fn page_action(&mut self, out: Option<Output>) {
-        match out {
-            Some(Output::Route(route)) => self.route(Some(route)),
-            Some(Output::Link(Link::Prompt(request))) => self.sheets.prompt(&mut self.h, request),
-            Some(Output::Link(Link::Activity)) => {
+        match dispatch(
+            &mut self.h,
+            &mut self.sheets,
+            &mut self.pages,
+            &mut self.pad,
+            input,
+        ) {
+            Finish => self.quit = true,
+            Launch(key) | LaunchAgain(key) => self.launch(&key),
+            Scan => self.rescan(),
+            ActivityLog => {
                 let sheet = panels::sessions::activity(&self.h, status::offset_minutes);
                 self.sheets.push(&mut self.h, sheet);
             }
-            // The remaining links open Android settings, accounts or files.
-            Some(Output::Link(_)) => self.h.sound(Cue::Bump, 0),
-            None => {}
-        }
-    }
-    fn handle(&mut self, action: ResultAction) {
-        use Command::*;
-        match action {
-            ResultAction::Command(command, key) => match command {
-                Back => self.sheets.back(&mut self.h),
-                Search(a) => {
-                    let result = panels::search::apply(&mut self.sheets, &mut self.h, a);
-                    if !self.sheets.open() {
-                        self.pages.close();
-                    }
-                    self.handle(result);
-                }
-                Route(route) => {
-                    use crate::launcher::home::Route::{AppInfo, Details};
-                    if !matches!(route, Details | AppInfo(_)) {
-                        self.sheets.clear();
-                        self.pages.close();
-                    }
-                    self.route(Some(route));
-                }
-                ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
-                | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
-                | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_) | Options
-                | Gallery(_) => {
-                    let result = panels::items::edit(&mut self.sheets, &mut self.h, command, &key);
-                    self.handle(result);
-                }
-                LaunchAgain => self.launch(&key),
-                Activity(key) => match self.h.b.entry(&key) {
-                    Some(e) => {
-                        let sheet = if e.rom().is_some() {
-                            panels::items::details(&self.h, e)
-                        } else {
-                            panels::items::organize(&self.h, e)
-                        };
-                        self.sheets.push(&mut self.h, sheet);
-                    }
-                    None => self.h.sound(Cue::Bump, 0),
-                },
-                _ => self.h.sound(Cue::Bump, 0),
-            },
-            ResultAction::Notice(text) => eprintln!("KiraKira: {text}"),
-            ResultAction::Edit(_) | ResultAction::Changed | ResultAction::Ignored => {}
+            Notice(text) => eprintln!("KiraKira: {text}"),
+            Changed | QuickOpened | Density | Edit(_) => {}
+            Swap | Playing | Access | Choose | AppInfo(_) | MissingTitle | Link(_) | Quick(_)
+            | Submit | RefreshArt(_) | Disconnect(_) | Connect(_) | Badges(_) | Web(_)
+            | Companion(..) | Session(..) | Document(..) => self.h.sound(Cue::Bump, 0),
         }
     }
     /// Run the emulator pak in the foreground, as NextUI does, and come back

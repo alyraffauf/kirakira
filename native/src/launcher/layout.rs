@@ -50,6 +50,14 @@ impl Rect {
     pub fn intersects(self, b: Self) -> bool {
         self.l < b.r && self.r > b.l && self.t < b.b && self.b > b.t
     }
+    pub fn union(self, b: Self) -> Self {
+        Self::new(
+            self.l.min(b.l),
+            self.t.min(b.t),
+            self.r.max(b.r),
+            self.b.max(b.b),
+        )
+    }
     pub fn intersection(self, b: Self) -> Self {
         Self::new(
             self.l.max(b.l),
