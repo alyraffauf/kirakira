@@ -385,9 +385,11 @@ impl Runtime {
                 })
             })
         });
-        posted.inspect_err(|_| {
+        if let Err(error) = posted {
             self.observers.begin(false);
-        })
+            report(env, &format!("Package refresh unavailable: {error}"));
+        }
+        Ok(())
     }
 }
 

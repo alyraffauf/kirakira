@@ -17,6 +17,7 @@ use jni::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 type Owned = Global<JObject<'static>>;
 
@@ -167,7 +168,7 @@ fn cached(path: &Path, make: impl FnOnce() -> Vec<u8>) -> bool {
     content.len() > 44 && files::replace(path, &content).is_ok()
 }
 impl Pool {
-    pub(super) fn close(self, env: &mut Env) {
+    pub(super) fn close(&self, env: &mut Env) {
         release(env, &self.pool);
     }
     pub(super) fn prepare(env: &mut Env, dir: &Path) -> Result<Self> {
@@ -437,7 +438,7 @@ pub(super) fn open(env: &mut Env, file: &Path) -> Result<Option<Owned>> {
 pub struct Sound {
     gate: Gate,
     listener: Option<Listener>,
-    pool: Option<Pool>,
+    pool: Option<Arc<Pool>>,
     loading: jobs::InFlight,
     effects_epoch: u64,
     prepared: bool,
@@ -528,7 +529,7 @@ impl Sound {
         true
     }
 
-    pub fn prepare(&mut self, env: &mut Env, effects: bool) -> Option<(u64, std::sync::Arc<()>)> {
+    pub fn prepare(&mut self, env: &mut Env, effects: bool) -> Option<(u64, Arc<()>)> {
         if !effects && let Some(pool) = self.pool.take() {
             pool.close(env);
         }
@@ -542,7 +543,7 @@ impl Sound {
         &mut self,
         epoch: u64,
         motor: Option<Rumble>,
-        pool: &mut Option<Pool>,
+        pool: &mut Option<Arc<Pool>>,
         effects: bool,
     ) {
         if epoch != self.effects_epoch {

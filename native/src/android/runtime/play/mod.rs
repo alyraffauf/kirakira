@@ -155,7 +155,7 @@ impl Runtime {
         self.games.ticket.clone()
     }
     pub fn fresh(&mut self, env: &mut Env, key: &str) -> Result<()> {
-        if self.games.launching || self.games.management.closing.active() {
+        if self.games.launching || self.closing_sessions() {
             return Ok(());
         }
         let Some(entry) = self.h.b.entry(key).filter(|e| !e.folder()).cloned() else {
@@ -260,7 +260,7 @@ impl Runtime {
     }
     fn resume_session(&mut self, env: &mut Env, s: Session) -> Result<()> {
         if self.games.launching
-            || self.games.management.closing.active()
+            || self.closing_sessions()
             || !self.games.playing.generation_matches(&s)
         {
             return Ok(());

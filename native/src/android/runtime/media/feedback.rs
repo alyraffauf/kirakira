@@ -28,12 +28,13 @@ impl Runtime {
         let cache = self.h.storage.cache.clone();
         self.worker.post(env, move |env| {
             let motor = maybe(env, |env| Rumble::probe(env, &ctx)).flatten();
-            let mut pool = if effects {
-                maybe(env, |env| Pool::prepare(env, &cache))
+            let prepared = if effects {
+                maybe(env, |env| Pool::prepare(env, &cache)).map(std::sync::Arc::new)
             } else {
                 None
             };
-            main.post(env, move |env| {
+            let mut pool = prepared.clone();
+            let posted = main.post(env, move |env| {
                 Runtime::with(env, id, (), |_, rt| {
                     drop(loading);
                     rt.sound.ready(
@@ -48,7 +49,14 @@ impl Runtime {
                     unused.close(env);
                 }
                 Ok(())
-            })
+            });
+            if posted.is_err()
+                && let Some(unused) = prepared
+            {
+                clear(env);
+                unused.close(env);
+            }
+            posted
         })
     }
     pub fn pulse(&mut self, env: &mut Env, kind: Pulse) {
