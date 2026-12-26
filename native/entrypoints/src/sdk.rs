@@ -19,7 +19,12 @@ struct Contract {
 }
 
 impl Contract {
-    fn inherit(&mut self, sdk: &mut ZipArchive<File>, name: String) -> Result<()> {
+    fn inherit(
+        &mut self,
+        sdk: &mut ZipArchive<File>,
+        name: String,
+        collect_constructors: bool,
+    ) -> Result<()> {
         if !self.visited.insert(name.clone()) {
             return Ok(());
         }
@@ -33,7 +38,7 @@ impl Contract {
                 continue;
             }
             let method = class.pool.utf8(m.name_index)?.to_string();
-            if method == "<init>" && self.visited.len() != 1 {
+            if method == "<init>" && !collect_constructors {
                 continue;
             }
             let signature = class.pool.utf8(m.descriptor_index)?.to_string();
@@ -42,16 +47,22 @@ impl Contract {
             self.methods.entry((method, signature)).or_insert(m.access);
         }
         if let Some(parent) = class.super_name()? {
-            self.inherit(sdk, parent.to_string())?;
+            self.inherit(sdk, parent.to_string(), false)?;
         }
         for interface in class.interfaces() {
-            self.inherit(sdk, interface?.to_string())?;
+            self.inherit(sdk, interface?.to_string(), false)?;
         }
         Ok(())
     }
 
     fn verify(&self, class: &Class) -> Result<()> {
         for m in class.overrides() {
+            ensure!(
+                !m.access.contains(A::PRIVATE),
+                "private override {}.{}",
+                class.name,
+                m.name
+            );
             let flags = self
                 .methods
                 .get(&(m.name.to_owned(), m.desc.clone()))
@@ -63,10 +74,15 @@ impl Contract {
                 m.name
             );
         }
+        if class.is_abstract() {
+            return Ok(());
+        }
         for ((method, sig), flags) in &self.methods {
             if flags.contains(A::ABSTRACT) {
                 ensure!(
-                    class.method(method, sig).is_some(),
+                    class.overrides().any(|m| m.name == method.as_str()
+                        && m.desc == *sig
+                        && !m.access.contains(A::ABSTRACT)),
                     "{} needs {method}{sig}",
                     class.name
                 );
@@ -74,47 +90,69 @@ impl Contract {
         }
         Ok(())
     }
+
+    // Walk generated parents first so their implementations take precedence
+    // over abstract SDK declarations. Constructors belong only to the direct parent.
+    fn generated_parents<'a>(
+        &mut self,
+        class: &'a Class,
+        classes: &'a [Class],
+    ) -> Result<Vec<&'a Class>> {
+        let mut chain = vec![class];
+        let mut current = class;
+        while let Some(parent) = classes.iter().find(|c| c.name == current.parent) {
+            ensure!(
+                self.visited.insert(parent.name.into()),
+                "cyclic superclass {}",
+                parent.name
+            );
+            for m in &parent.methods {
+                if m.access.intersects(A::PRIVATE | A::STATIC)
+                    || (m.name == "<init>" && current.name != class.name)
+                {
+                    continue;
+                }
+                self.methods
+                    .entry((m.name.into(), m.desc.clone()))
+                    .or_insert(m.access);
+            }
+            chain.push(parent);
+            current = parent;
+        }
+        Ok(chain)
+    }
 }
 
-// Constructors are not inherited. Only the direct parent can supply the
-// constructor referenced by the generated invoke-direct instruction.
 pub fn check(platform: &Path, classes: &[Class]) -> Result<()> {
-    let mut sdk = ZipArchive::new(File::open(platform)?)?;
+    let file = File::open(platform).with_context(|| format!("open {}", platform.display()))?;
+    let mut sdk = ZipArchive::new(file)?;
     for class in classes {
-        let parent = class.parent;
-        let init = class.base;
-        if let Some(base) = classes.iter().find(|c| c.name == parent) {
-            let desc = init.context("missing activity constructor")?;
-            ensure!(
-                class.overrides().next().is_none() && class.bases().nth(1).is_none(),
-                "{} must inherit its callbacks and interfaces from {parent}",
-                class.name
-            );
-            ensure!(
-                base.method("<init>", desc).is_some(),
-                "{} calls unknown constructor {parent}{desc}",
-                class.name
-            );
-            continue;
-        }
         let mut contract = Contract::default();
-        for base in class.bases() {
-            contract.inherit(&mut sdk, base.to_string())?;
+        let chain = contract.generated_parents(class, classes)?;
+        let sdk_parent = chain.last().context("missing adapter")?.parent;
+        let direct_super = class.parent == sdk_parent;
+        contract.inherit(&mut sdk, sdk_parent.into(), direct_super)?;
+        for adapter in chain.iter().rev() {
+            for &interface in &adapter.interfaces {
+                contract.inherit(&mut sdk, interface.into(), false)?;
+            }
         }
         contract.verify(class)?;
-        if let Some(desc) = init {
+        if let Some(desc) = class.base {
             ensure!(
                 contract
                     .methods
                     .contains_key(&("<init>".into(), desc.into())),
-                "{} calls unknown constructor {parent}{desc}",
-                class.name
+                "{} calls unknown constructor {}{desc}",
+                class.name,
+                class.parent
             );
         } else {
             ensure!(
-                class.overrides().next().is_none(),
-                "{} lacks a super constructor",
-                class.name
+                class.overrides().next().is_none() && direct_super,
+                "{} lacks a super constructor for {}",
+                class.name,
+                class.parent
             );
         }
     }
@@ -124,6 +162,31 @@ pub fn check(platform: &Path, classes: &[Class]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concrete_subclasses_must_supply_outstanding_callbacks() -> Result<()> {
+        let mut parent = Class::new("Base", "java/lang/Object");
+        parent.make_abstract();
+        parent.native("start", "()V");
+        let mut child = Class::new("Worker", "Base");
+        let mut api = Contract::default();
+        for name in ["start", "run"] {
+            api.methods
+                .insert((name.into(), "()V".into()), A::PUBLIC | A::ABSTRACT);
+        }
+        api.verify(&parent)?;
+        let mut inherited = Contract::default();
+        inherited.generated_parents(&child, &[parent])?;
+        for (signature, flags) in api.methods {
+            inherited.methods.entry(signature).or_insert(flags);
+        }
+        assert!(inherited.verify(&child).is_err());
+        child.add_method(A::PRIVATE, "run", "()V", "return-void");
+        assert!(inherited.verify(&child).is_err());
+        child.methods.pop();
+        child.native("run", "()V");
+        inherited.verify(&child)
+    }
 
     #[test]
     fn reject_mistyped_or_missing_callbacks_before_packaging() {

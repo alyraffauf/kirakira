@@ -132,23 +132,24 @@ impl Driver<'_, '_> {
         self.act(&clock, CLICK)?;
         // Home and the launched app can both be visible during the Android
         // transition. Wait for the actual handoff before testing the companion.
-        let until = Instant::now() + Duration::from_secs(6);
-        while Instant::now() < until {
-            let windows = self.windows()?;
-            if windows.iter().any(|w| {
-                w.display == 0 && (w.package.contains("clock") || w.package.contains("calculator"))
-            }) && !windows
-                .iter()
-                .any(|w| w.display == 0 && w.package == PACKAGE)
-            {
-                break;
-            }
-            sleep(Duration::from_millis(75));
-        }
+        self.wait_windows(
+            "handoff to Clock or Calculator",
+            Duration::from_secs(6),
+            |windows| {
+                (windows.iter().any(|w| {
+                    w.display == 0
+                        && (w.package.contains("clock") || w.package.contains("calculator"))
+                }) && !windows
+                    .iter()
+                    .any(|w| w.display == 0 && w.package == PACKAGE))
+                .then_some(())
+            },
+        )?;
+        let handed_off_at = Instant::now();
         if companion {
             self.companion()?;
         }
-        sleep(Duration::from_secs(6));
+        sleep(Duration::from_secs(6).saturating_sub(handed_off_at.elapsed()));
         ensure!(
             self.windows()?.iter().any(|w| w.display == 0
                 && (w.package.contains("clock") || w.package.contains("calculator"))),
@@ -209,7 +210,7 @@ impl Driver<'_, '_> {
     pub fn management(&mut self) -> Check<()> {
         self.open("Settings, folder, ")?;
         self.click("System")?;
-        self.repeat(DOWN, 4)?;
+        self.scroll_to("System", "Game management")?;
         let game = self.wait_for("game management without a grant", |n| {
             n.selected
                 && n.label.starts_with("Game management")

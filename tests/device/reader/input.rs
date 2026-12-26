@@ -64,20 +64,45 @@ impl Driver<'_, '_> {
         Ok(())
     }
     fn input_display(&mut self, preferred: i32) -> Check<i32> {
-        let until = Instant::now() + Duration::from_secs(4);
-        while Instant::now() < until {
-            let windows = self.windows()?;
-            let mut focus = windows.iter().filter(|w| w.focused && w.package == PACKAGE);
-            if let Some(w) = focus
-                .clone()
-                .find(|w| w.display == preferred)
-                .or_else(|| focus.next())
+        self.wait_windows(
+            "launcher controller focus",
+            Duration::from_secs(4),
+            |windows| {
+                let mut focus = windows.iter().filter(|w| w.focused && w.package == PACKAGE);
+                focus
+                    .clone()
+                    .find(|w| w.display == preferred)
+                    .or_else(|| focus.next())
+                    .map(|w| w.display)
+            },
+        )
+    }
+    pub fn scroll_to(&mut self, page: &str, label: &str) -> Check<()> {
+        let mut previous = None;
+        let start = Instant::now();
+        loop {
+            let row = self.wait_with(label, |n, nodes| {
+                n.selected
+                    && previous.as_ref() != Some(&n.label)
+                    && nodes
+                        .iter()
+                        .any(|list| list.list() && list.label == page && list.window == n.window)
+            })?;
+            if row.label == label
+                || row
+                    .label
+                    .strip_prefix(label)
+                    .is_some_and(|s| s.starts_with(", "))
             {
-                return Ok(w.display);
+                return Ok(());
             }
-            sleep(Duration::from_millis(50));
+            ensure!(
+                start.elapsed() < Duration::from_secs(10),
+                "Could not reach {label}"
+            );
+            previous = Some(row.label);
+            self.key(DOWN)?;
         }
-        bail!("No launcher window owns controller focus")
     }
     pub fn stick(&mut self, preferred: i32, x: f32, y: f32, hold: u64) -> Check<()> {
         let display = self.input_display(preferred)?;

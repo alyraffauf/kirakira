@@ -27,7 +27,7 @@ jobs:
       ((github.event_name == 'push' && github.event.created) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     outputs:
@@ -50,7 +50,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for attempt in {1..80}; do
+          # Allow the full 25-minute Android CI job plus time to verify the APK.
+          for attempt in {1..101}; do
             result=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml \
               --branch main --commit "$GITHUB_SHA" --json event,status,conclusion,databaseId \
               --jq 'map(select(.event == "push" or .event == "workflow_dispatch"))[0] |
@@ -73,7 +74,7 @@ jobs:
               fi
               exit 1
             fi
-            sleep 15
+            if (( attempt < 101 )); then sleep 15; fi
           done
           echo "::error::Timed out waiting for Android CI on main"
           exit 1

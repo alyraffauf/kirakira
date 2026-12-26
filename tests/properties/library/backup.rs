@@ -202,12 +202,12 @@ proptest! {
                 expected["swap"] = json!(true);
             }
         } else {
-            assert!(result.is_err());
-            assert_eq!(prefs.string("gridDensity"), "LARGE");
+            prop_assert!(result.is_err());
+            prop_assert_eq!(prefs.string("gridDensity"), "LARGE");
         }
-        assert_eq!(prefs.flag("swap", true), swap.unwrap_or(false));
-        assert_eq!(prefs.string("customArt.1"), "local");
-        assert_eq!(Value::Object(prefs.changes()), expected);
+        prop_assert_eq!(prefs.flag("swap", true), swap.unwrap_or(false));
+        prop_assert_eq!(prefs.string("customArt.1"), "local");
+        prop_assert_eq!(Value::Object(prefs.changes()), expected);
     }
 
     #[test]
@@ -247,22 +247,22 @@ proptest! {
                         written = Some(Map::from_iter(edits));
                         if op == 4 { Err(()) } else { Ok(()) }
                     });
-                    assert_eq!(written.as_ref(), (!pending.is_empty()).then_some(&pending));
+                    prop_assert_eq!(written.as_ref(), (!pending.is_empty()).then_some(&pending));
                     if op == 4 && !pending.is_empty() {
-                        assert_eq!(result, Err(()));
+                        prop_assert_eq!(result, Err(()));
                     } else {
                         result.unwrap();
                         saved.extend(std::mem::take(&mut pending));
                     }
                 }
             }
-            assert_eq!(prefs.changes(), pending);
+            prop_assert_eq!(&prefs.changes(), &pending);
         }
         saved.extend(pending);
         let portable: Map<_, _> = saved.into_iter().filter(|(_, value)| !value.is_null())
             .map(|(key, value)| (key, json!({"type":"string","value":value}))).collect();
         let exported: Value = serde_json::from_slice(&prefs.export().unwrap()).unwrap();
-        assert_eq!(exported, json!({"version":1,"prefs":portable}));
+        prop_assert_eq!(exported, json!({"version":1,"prefs":portable}));
     }
 
     #[test]
@@ -287,17 +287,17 @@ proptest! {
         let mut entry = Entry::collection("game.bin", "Live");
         entry.last_played = live.unwrap_or_default();
         let summary = Summary::new(&prefs, |_| live.map(|_| &entry));
-        assert_eq!(summary.recent.len(), starts.len());
-        assert_eq!(summary.sessions, plays.max(starts.len() as i64));
+        prop_assert_eq!(summary.recent.len(), starts.len());
+        prop_assert_eq!(summary.sessions, plays.max(starts.len() as i64));
         for (i, row) in summary.recent.iter().enumerate() {
-            assert_eq!(row.key, "game.bin");
-            assert_eq!(row.title, format!("Game {i}"));
-            assert_eq!(row.started_at, starts[i]);
-            assert_eq!(row.duration_ms, 1);
+            prop_assert_eq!(row.key.as_str(), "game.bin");
+            prop_assert_eq!(&row.title, &format!("Game {i}"));
+            prop_assert_eq!(row.started_at, starts[i]);
+            prop_assert_eq!(row.duration_ms, 1);
         }
         let expected = starts.iter().copied().chain([played]).chain(live).max().unwrap();
-        assert_eq!(summary.games[0].last, expected);
+        prop_assert_eq!(summary.games[0].last, expected);
         let title = if live.is_some() { "Live" } else if starts.is_empty() { "game" } else { "Game 0" };
-        assert_eq!(summary.games[0].title, title);
+        prop_assert_eq!(&summary.games[0].title, &title);
     }
 }

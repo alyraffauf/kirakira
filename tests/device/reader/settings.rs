@@ -80,7 +80,16 @@ impl Driver<'_, '_> {
         self.wait_for("theme picker", |n| {
             n.label.ends_with(", Open Light theme") || n.label.ends_with(", Open Dark theme")
         })?;
-        self.repeat(DOWN, if dual { 11 } else { 9 })?;
+        self.scroll_to(
+            "Appearance",
+            if custom {
+                "Reset wallpapers"
+            } else if dual {
+                "Upper screen wallpaper"
+            } else {
+                "Home wallpaper"
+            },
+        )?;
         let value = if custom { "Custom" } else { "Default" };
         if dual {
             self.find(&format!("Lower screen wallpaper, {value}"))?;
@@ -106,7 +115,7 @@ impl Driver<'_, '_> {
         })?;
         self.click("Next sort order")?;
         self.selected(&sort.label)?;
-        self.repeat(DOWN, 4)?;
+        self.scroll_to("Library", "Download artwork")?;
         self.selected("Download artwork")?;
         self.key(ENTER)?;
         self.click("Back to Library")?;
@@ -146,7 +155,7 @@ impl Driver<'_, '_> {
                 })?;
             }
         }
-        self.repeat(DOWN, 4 + usize::from(dual) + usize::from(second))?;
+        self.scroll_to("System", "Check for updates")?;
         self.hint("Check for updates")?;
         self.click("Back to Settings")?;
         self.wallpapers(dual, custom)?;
@@ -185,7 +194,7 @@ impl Driver<'_, '_> {
     pub fn scraper(&mut self) -> Check<()> {
         self.open("Settings, folder, ")?;
         self.click("Library")?;
-        self.repeat(DOWN, 5)?;
+        self.scroll_to("Library", "Download artwork")?;
         self.open("Download artwork")?;
         self.click("Find missing artwork")?;
         self.wait_for("connect prompt", |n| {
@@ -209,7 +218,7 @@ impl Driver<'_, '_> {
     pub fn video(&mut self) -> Check<()> {
         self.open("Settings, folder, ")?;
         self.click("Appearance")?;
-        self.repeat(DOWN, 5)?;
+        self.scroll_to("Appearance", "Video snaps")?;
         self.open("Video snaps")?;
         self.click("Back to Settings")?;
         self.click("Back to Home")?;
@@ -232,10 +241,9 @@ impl Driver<'_, '_> {
     pub fn update(&mut self) -> Check<()> {
         self.open("Settings, folder, ")?;
         self.click("System")?;
-        self.repeat(DOWN, 7)?;
+        self.scroll_to("System", "Check for updates")?;
         self.open("Check for updates")?;
-        sleep(Duration::from_millis(6500));
-        self.wait_for("update result", |n| {
+        self.wait_with_timeout("update result", Duration::from_secs(11), |n, _| {
             ["up to date", "GitHub", "ahead of latest", "→", "timed out"]
                 .iter()
                 .any(|s| n.label.contains(s))

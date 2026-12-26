@@ -261,6 +261,21 @@ impl Driver<'_, '_> {
     pub fn windows(&mut self) -> Check<Vec<Window>> {
         self.env.with_local_frame(64, |env| windows(env, &self.ui))
     }
+    pub fn wait_windows<T>(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        find: impl Fn(&[Window]) -> Option<T>,
+    ) -> Check<T> {
+        let start = Instant::now();
+        loop {
+            if let Some(value) = find(&self.windows()?) {
+                return Ok(value);
+            }
+            ensure!(start.elapsed() < timeout, "Timed out waiting for {what}");
+            sleep(Duration::from_millis(75));
+        }
+    }
     fn refresh(&mut self) -> Check<()> {
         self.nodes.clear();
         for w in self.windows()?.into_iter().filter(|w| w.package == PACKAGE) {
@@ -280,6 +295,14 @@ impl Driver<'_, '_> {
         self.wait_with(what, |n, _| f(n))
     }
     pub fn wait_with(&mut self, what: &str, f: impl Fn(&Node, &[Node]) -> bool) -> Check<Node> {
+        self.wait_with_timeout(what, Duration::from_secs(4), f)
+    }
+    pub fn wait_with_timeout(
+        &mut self,
+        what: &str,
+        timeout: Duration,
+        f: impl Fn(&Node, &[Node]) -> bool,
+    ) -> Check<Node> {
         let start = Instant::now();
         let mut cleared = false;
         loop {
@@ -295,7 +318,7 @@ impl Driver<'_, '_> {
                 cleared = true;
                 continue;
             }
-            if start.elapsed() > Duration::from_secs(4) {
+            if start.elapsed() >= timeout {
                 // Avoid printing the UI text of account forms or private game titles.
                 let focus = self
                     .nodes

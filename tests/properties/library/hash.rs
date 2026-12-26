@@ -2,26 +2,35 @@
 use super::*;
 use crate::{library::catalog::Platform, services::achievements::cartridge::compute};
 use md5::{Digest, Md5};
+use proptest::test_runner::TestCaseResult;
 
 fn expected(bytes: &[u8]) -> String {
     format!("{:x}", Md5::digest(bytes))
 }
 
-fn verify(id: &str, ext: &str, bytes: &[u8], want: Option<&str>) {
-    let dir = tempfile::tempdir().unwrap();
+fn verify(
+    dir: &std::path::Path,
+    id: &str,
+    ext: &str,
+    bytes: &[u8],
+    want: Option<&str>,
+) -> TestCaseResult {
     let sys = Platform::new(id, id, id, &format!("{ext} zip"));
-    let path = dir.path().join(format!("Game.{ext}"));
+    let path = dir.join(format!("Game.{ext}"));
     std::fs::write(&path, bytes).unwrap();
-    let zip = archive(dir.path(), ext, bytes, 1);
+    let zip = archive(dir, ext, bytes, 1);
     for file in [path, zip] {
-        assert_eq!(
-            compute(&sys, &file).ok().as_deref(),
+        let actual = compute(&sys, &file).ok();
+        prop_assert_eq!(
+            actual.as_deref(),
             want,
-            "{id} {} ({})",
+            "{} {} ({})",
+            id,
             file.display(),
             bytes.len()
         );
     }
+    Ok(())
 }
 
 const BOUNDARIES: &[usize] = &[
@@ -38,20 +47,21 @@ proptest! {
         pattern in any::<[u8; 32]>(),
         id in prop::sample::select(vec!["gba", "gb", "gbc"])
     ) {
+        let dir = tempfile::tempdir().unwrap();
         let body: Vec<u8> = pattern.into_iter().cycle().take(size).collect();
         let reference = expected(&body);
-        verify(id, id, &body, Some(&reference));
+        verify(dir.path(), id, id, &body, Some(&reference))?;
 
         let mut nes = vec![0u8; 16];
         nes[..4].copy_from_slice(b"NES\x1a");
         nes.extend(&body);
-        verify("nes", "nes", &nes, Some(&reference));
+        verify(dir.path(), "nes", "nes", &nes, Some(&reference))?;
         if size <= 16 {
             let slice = if size < 16 { &nes[..size] } else { &[] };
-            verify("nes", "nes", &nes[..size], Some(&expected(slice)));
+            verify(dir.path(), "nes", "nes", &nes[..size], Some(&expected(slice)))?;
         }
         nes[3] = 25;
-        verify("nes", "nes", &nes, Some(&expected(&nes)));
+        verify(dir.path(), "nes", "nes", &nes, Some(&expected(&nes)))?;
 
         let mut snes = vec![0u8; 512];
         snes.extend(&body);
@@ -60,7 +70,7 @@ proptest! {
         } else {
             &snes
         };
-        verify("snes", "smc", &snes, Some(&expected(logical)));
+        verify(dir.path(), "snes", "smc", &snes, Some(&expected(logical)))?;
     }
 
     #[test]
@@ -68,6 +78,7 @@ proptest! {
         words in prop::sample::select(vec![1usize, 2, 16383, 16384, 16385, 32769]),
         pattern in any::<[u8; 32]>()
     ) {
+        let dir = tempfile::tempdir().unwrap();
         let mut data: Vec<_> = pattern.into_iter().cycle().take(4 * words).collect();
         data[..4].copy_from_slice(&0x80371240u32.to_be_bytes());
         let reference = expected(&data);
@@ -76,13 +87,13 @@ proptest! {
                 .chunks_exact(unit)
                 .flat_map(|c| c.iter().rev().copied())
                 .collect();
-            verify("n64", ext, &image, Some(&reference));
+            verify(dir.path(), "n64", ext, &image, Some(&reference))?;
             if unit > 1 {
-                verify("n64", ext, &image[..image.len() - 1], None);
+                verify(dir.path(), "n64", ext, &image[..image.len() - 1], None)?;
             }
         }
         data[0] = 0x12;
-        verify("n64", "z64", &data, None);
+        verify(dir.path(), "n64", "z64", &data, None)?;
     }
 
     #[test]
@@ -94,11 +105,19 @@ proptest! {
         a7 in prop::collection::vec(any::<u8>(), 1..512),
         icon in any::<[u8; 32]>()
     ) {
-        check_ds(order, tail, wrapped, &a9, &a7, icon);
+        check_ds(order, tail, wrapped, &a9, &a7, icon)?;
     }
 }
 
-fn check_ds(order: &str, tail: i32, wrapped: bool, a9: &[u8], a7: &[u8], icon: [u8; 32]) {
+fn check_ds(
+    order: &str,
+    tail: i32,
+    wrapped: bool,
+    a9: &[u8],
+    a7: &[u8],
+    icon: [u8; 32],
+) -> TestCaseResult {
+    let dir = tempfile::tempdir().unwrap();
     let len = if order.ends_with('I') {
         tail
     } else if order.contains('I') {
@@ -128,19 +147,25 @@ fn check_ds(order: &str, tail: i32, wrapped: bool, a9: &[u8], a7: &[u8], icon: [
     padded.resize(2560, 0);
     let reference = expected(&[&image[..352], a9, a7, &padded].concat());
     let contents = |data: Vec<u8>| if wrapped { wrapped_ds(&data) } else { data };
-    verify("nds", "nds", &contents(image.clone()), Some(&reference));
+    verify(
+        dir.path(),
+        "nds",
+        "nds",
+        &contents(image.clone()),
+        Some(&reference),
+    )?;
     if order.ends_with('I') {
         image.copy_within(0x20..0x24, 0x30);
     } else {
         image.pop();
     }
-    verify("nds", "nds", &contents(image), None);
+    verify(dir.path(), "nds", "nds", &contents(image), None)
 }
 
 #[test]
 fn ambiguous_or_empty_cartridges_are_skipped() {
-    verify("gba", "gba", &[], None);
     let dir = tempfile::tempdir().unwrap();
+    verify(dir.path(), "gba", "gba", &[], None).unwrap();
     let sys = Platform::new("gba", "Handheld", "gba", "gba zip");
     for n in [0, 2, 3] {
         assert!(compute(&sys, &archive(dir.path(), "gba", &[1], n)).is_err());

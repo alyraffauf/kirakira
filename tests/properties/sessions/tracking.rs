@@ -111,7 +111,7 @@ proptest! {
         let raw = format!(r#"{{"elapsed":1000000,"tasks":[{}]}}"#, rows.join(","));
         let probe = Probe::capture(vec![], SELF, || Snapshot::parse(&raw));
         let wanted = probe.packages();
-        assert_eq!(wanted, recent);
+        prop_assert_eq!(&wanted, &recent);
         let mut ps = String::from("UID ARGS\n");
         let mut expected = HashSet::new();
         for (app, user, service) in processes {
@@ -123,6 +123,6 @@ proptest! {
                 expected.insert(pkg);
             }
         }
-        assert_eq!(running(&ps, profile, &wanted), Some(expected));
+        prop_assert_eq!(running(&ps, profile, &wanted), Some(expected));
     }
 }

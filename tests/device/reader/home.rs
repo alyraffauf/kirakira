@@ -13,21 +13,16 @@ impl Driver<'_, '_> {
         self.act(&button, CLICK)?;
         self.find("Open your library")?;
         self.click("Allow file access")?;
-        let until = Instant::now() + Duration::from_secs(6);
-        loop {
-            if self
-                .windows()?
-                .iter()
-                .any(|w| w.display == 0 && w.package == "com.android.settings")
-            {
-                break;
-            }
-            ensure!(
-                Instant::now() < until,
-                "All files access did not open on the primary display"
-            );
-            sleep(Duration::from_millis(75));
-        }
+        self.wait_windows(
+            "All files access on the primary display",
+            Duration::from_secs(6),
+            |windows| {
+                windows
+                    .iter()
+                    .any(|w| w.display == 0 && w.package == "com.android.settings")
+                    .then_some(())
+            },
+        )?;
         self.key(BACK)?;
         // Accessibility can mix the moving window bounds with a child's
         // final bounds during the Android Settings exit animation.

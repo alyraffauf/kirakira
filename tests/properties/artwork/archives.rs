@@ -3,7 +3,7 @@ use crate::{
     library::{catalog::Platform, embedded},
     services::achievements::cartridge,
 };
-use std::{fs, io::Write};
+use std::fs;
 
 const MEMBERS: &[(&str, bool)] = &[
     ("Game.nds", true),
@@ -51,20 +51,13 @@ proptest! {
         decoy[0x622] = 1;
         let rom = if wrapped { wrapped_ds(&rom) } else { rom };
         fs::write(&raw, &rom).unwrap();
-        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
-        let options = zip::write::SimpleFileOptions::default();
-        let mut count = 0;
-        for (i, ((leaf, visible), windows)) in members.into_iter().enumerate() {
+        let count = members.iter().filter(|((_, visible), _)| *visible).count();
+        let entries = members.into_iter().enumerate().map(|(i, ((leaf, visible), windows))| {
             let name = format!("{i}/{leaf}").replace('/', if windows { "\\" } else { "/" });
-            if leaf.ends_with('/') {
-                zip.add_directory(name, options).unwrap();
-                continue;
-            }
-            zip.start_file(name, options).unwrap();
-            zip.write_all(if visible { &rom } else { &decoy }).unwrap();
-            count += usize::from(visible);
-        }
-        zip.finish().unwrap();
+            let data = if visible { &rom } else { &decoy };
+            (name, (!leaf.ends_with('/')).then_some(data.as_slice()))
+        });
+        write_archive(&path, zip::CompressionMethod::Deflated, entries);
 
         let system = Platform::new("nds", "Nintendo DS", "nds", "nds zip");
         let cover = |file: &std::path::Path| embedded::cached(file, root, false).map(|p| fs::read(p).unwrap());

@@ -25,20 +25,34 @@ fn disk_cases() -> ProptestConfig {
 }
 
 fn archive(dir: &std::path::Path, ext: &str, data: &[u8], count: usize) -> std::path::PathBuf {
-    use std::io::Write;
     let path = dir.join("Game.zip");
-    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-    let options =
-        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    zip.start_file("readme.txt", options).unwrap();
-    zip.write_all(b"test fixture").unwrap();
-    for i in 0..count {
-        zip.start_file(format!("Folder/Game {i}.{ext}"), options)
-            .unwrap();
-        zip.write_all(data).unwrap();
+    let readme = ("readme.txt".to_owned(), Some(b"test fixture".as_slice()));
+    let games = (0..count).map(|i| (format!("Folder/Game {i}.{ext}"), Some(data)));
+    write_archive(
+        &path,
+        zip::CompressionMethod::Stored,
+        std::iter::once(readme).chain(games),
+    );
+    path
+}
+
+fn write_archive<'a>(
+    path: &std::path::Path,
+    compression: zip::CompressionMethod,
+    members: impl IntoIterator<Item = (String, Option<&'a [u8]>)>,
+) {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let options = zip::write::SimpleFileOptions::default().compression_method(compression);
+    for (name, data) in members {
+        if let Some(bytes) = data {
+            zip.start_file(name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        } else {
+            zip.add_directory(name, options).unwrap();
+        }
     }
     zip.finish().unwrap();
-    path
 }
 
 fn wrapped_ds(bytes: &[u8]) -> Vec<u8> {

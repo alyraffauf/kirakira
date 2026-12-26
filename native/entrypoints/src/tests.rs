@@ -37,14 +37,17 @@ fn components(manifest: &str) -> Result<BTreeSet<String>> {
 
 #[test]
 fn both_manifests_resolve_public_no_arg_components() -> Result<()> {
-    for (test, manifest) in [
-        (false, include_str!("../../../AndroidManifest.xml")),
+    for (target, manifest) in [
         (
-            true,
+            Target::Launcher,
+            include_str!("../../../AndroidManifest.xml"),
+        ),
+        (
+            Target::Reader,
             include_str!("../../../tests/device/AndroidManifest.xml"),
         ),
     ] {
-        let classes = adapters(test)?;
+        let classes = adapters(target)?;
         let names = components(manifest)?;
         assert!(!names.is_empty());
         for name in names {
@@ -65,11 +68,11 @@ fn both_manifests_resolve_public_no_arg_components() -> Result<()> {
             classes
                 .iter()
                 .any(|c| c.name == "town/aly/kirakira/check/Reader"),
-            test
+            target == Target::Reader
         );
         assert_eq!(
             classes.iter().any(|c| c.name == "town/aly/kirakira/Home"),
-            !test
+            target == Target::Launcher
         );
     }
     Ok(())
@@ -77,7 +80,7 @@ fn both_manifests_resolve_public_no_arg_components() -> Result<()> {
 
 #[test]
 fn task_helper_exposes_the_android_process_entry_point() -> Result<()> {
-    let classes = adapters(false)?;
+    let classes = adapters(Target::Launcher)?;
     let helper = classes
         .iter()
         .find(|c| c.name == "town/aly/kirakira/TaskSnapshotHelper")
@@ -90,11 +93,11 @@ fn task_helper_exposes_the_android_process_entry_point() -> Result<()> {
 }
 #[test]
 fn every_native_override_has_one_bodyless_dex_declaration() -> Result<()> {
-    for test in [false, true] {
+    for target in [Target::Launcher, Target::Reader] {
         let mut names = BTreeSet::new();
-        for class in adapters(test)? {
+        for class in adapters(target)? {
             assert!(names.insert(class.name));
-            let source = class.to_string();
+            let source = class.render()?;
             assert_eq!(source.matches(".method ").count(), class.methods.len());
             for method in &class.methods {
                 if method.access.contains(A::NATIVE) {
@@ -116,19 +119,49 @@ fn every_native_override_has_one_bodyless_dex_declaration() -> Result<()> {
 }
 #[test]
 fn wide_arguments_and_inherited_arguments_have_distinct_registers() -> Result<()> {
-    let types = adapters(false)?;
+    let types = adapters(Target::Launcher)?;
     let source = |suffix: &str| {
         types
             .iter()
             .find(|c| c.name.ends_with(suffix))
-            .unwrap()
-            .to_string()
+            .with_context(|| format!("missing adapter {suffix}"))?
+            .render()
     };
-    let screen = source("/Screen");
+    let screen = source("/Screen")?;
     assert!(screen.contains("invoke-direct {p0, p1, p2, p3}, Landroid/app/Presentation;-><init>"));
     assert!(screen.contains("iput p4, p0, Ltown/aly/kirakira/Screen;->host:I"));
-    let snap = source("/Snap");
+    let snap = source("/Snap")?;
     assert!(snap.contains("iput-wide p2, p0, Ltown/aly/kirakira/Snap;->token:J"));
     assert!(snap.contains("iput p4, p0, Ltown/aly/kirakira/Snap;->radius:F"));
     Ok(())
+}
+
+#[test]
+fn nested_classes_share_one_member_annotation() -> Result<()> {
+    let mut outer = Class::new("Outer", "Object");
+    let mut first = Class::new("Outer$First", "Object");
+    let mut second = Class::new("Outer$Second", "Object");
+    outer.static_member(&mut first)?;
+    outer.static_member(&mut second)?;
+    let source = outer.render()?;
+    assert_eq!(source.matches("MemberClasses;").count(), 1);
+    assert!(source.contains("LOuter$First;, LOuter$Second;"));
+    for member in [first, second] {
+        let source = member.render()?;
+        assert!(source.contains("value = LOuter;"));
+        assert!(source.contains("accessFlags = 0x9"));
+    }
+    assert!(
+        outer
+            .static_member(&mut Class::new("Other", "Object"))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn unsupported_flags_fail_rendering() {
+    let mut class = Class::new("Invalid", "Object");
+    class.add_field(A::VOLATILE, "bad", "I");
+    assert!(class.render().is_err());
 }

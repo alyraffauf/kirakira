@@ -45,7 +45,9 @@
                 patchInstructions = ''
                   ln -s "$PWD" "$out/libexec/android-sdk/ndk-bundle"
                   patchShebangs toolchains
-                '' + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux args.patchElfBnaries;
+                '' + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux
+                  # Older nixpkgs misspells patchElfBinaries.
+                  (args.patchElfBinaries or args.patchElfBnaries or "");
               }
             );
           };
