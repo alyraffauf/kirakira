@@ -3,7 +3,7 @@
 use super::{service::*, *};
 use jni::JValue::Long;
 use std::{
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -48,12 +48,24 @@ fn stream(env: &mut Env, process: &JObject, op: i32) -> Option<Binder> {
                 "(Landroid/os/ParcelFileDescriptor;)V",
                 obj(&fd)
             )?;
-            Ok(Some(std::sync::Arc::new(env.new_global_ref(input)?)))
+            Ok(Some(Arc::new(env.new_global_ref(input)?)))
         },
     )
     .flatten()
 }
-fn drain(env: &mut Env, input: &Binder) -> Option<mpsc::Receiver<Option<Vec<u8>>>> {
+// Consume stderr to EOF even when it exceeds the stdout budget. Retain no bytes.
+fn discard_stderr(env: &mut Env, input: &JObject) -> Result<()> {
+    let buffer = env.new_byte_array(32 * 1024)?;
+    while call!(env, input, "read", "([B)I", obj(&buffer))?.i()? > 0 {}
+    Ok(())
+}
+
+fn drain<T: Send + 'static>(
+    env: &mut Env,
+    input: &Binder,
+    permit: Arc<jobs::Permit>,
+    read: impl FnOnce(&mut Env, &JObject) -> Option<T> + Send + 'static,
+) -> Option<mpsc::Receiver<Option<T>>> {
     let (tx, rx) = mpsc::sync_channel(1);
     let vm = env.get_java_vm().ok()?;
     let source = input.clone();
@@ -62,12 +74,13 @@ fn drain(env: &mut Env, input: &Binder) -> Option<mpsc::Receiver<Option<Vec<u8>>
         .spawn(move || {
             let result = vm
                 .attach_current_thread(|env| -> Result<_> {
-                    let data = io::read(env, &source, MAX_OUTPUT).ok();
+                    let data = read(env, &source);
                     clear(env);
                     Ok(data)
                 })
                 .ok()
                 .flatten();
+            drop(permit);
             let _ = tx.send(result);
         })
         .ok()?;
@@ -113,6 +126,10 @@ pub(super) fn execute(
     if !granted(env, remote) {
         return None;
     }
+    // At most two commands with two readers each. A blocked read keeps
+    // its command's permit even after the caller destroys the process.
+    static READERS: jobs::TimedCalls = jobs::TimedCalls::with_capacity("game-status", 2);
+    let readers = Arc::new(READERS.acquire()?);
     let proc = ipc(
         env,
         remote,
@@ -143,8 +160,13 @@ pub(super) fn execute(
     let out = stream(env, &proc, OUTPUT);
     let err = stream(env, &proc, ERROR);
     let text = (|| {
-        let stdout = drain(env, out.as_ref()?)?;
-        let stderr = drain(env, err.as_ref()?)?;
+        let (out, err) = (out.as_ref()?, err.as_ref()?);
+        let stdout = drain(env, out, readers.clone(), |env, stream| {
+            io::read(env, stream, MAX_OUTPUT).ok()
+        })?;
+        let stderr = drain(env, err, readers.clone(), |env, stream| {
+            discard_stderr(env, stream).ok()
+        })?;
         if !wait(env, &proc, op.timeout()) {
             return None;
         }
@@ -153,7 +175,7 @@ pub(super) fn execute(
             return None;
         }
         let data = stdout.recv_timeout(Duration::from_millis(600)).ok()??;
-        stderr.recv_timeout(Duration::from_millis(600)).ok()??;
+        let _ = stderr.recv_timeout(Duration::from_millis(600));
         Some(String::from_utf8_lossy(&data).into_owned())
     })();
     if text.is_none() {

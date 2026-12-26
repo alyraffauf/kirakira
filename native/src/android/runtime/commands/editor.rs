@@ -238,7 +238,7 @@ impl Runtime {
             &edit,
             "setTypeface",
             "(Landroid/graphics/Typeface;)V",
-            obj(self.pens.face(Weight::Bold))
+            obj(self.pens.text.face(Weight::Bold))
         )?;
         let opts = 0x12000000 | if index + 1 < sheet.fields() { 5 } else { 6 };
         call!(env, &edit, "setImeOptions", "(I)V", Int(opts))?;

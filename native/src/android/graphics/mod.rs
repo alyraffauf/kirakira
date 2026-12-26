@@ -25,6 +25,37 @@ struct Shaders {
     radial: HashMap<RadialKey, Global<Shader<'static>>>,
     unit_radial: HashMap<Vec<u32>, Global<Shader<'static>>>,
 }
+fn color_array<'a>(env: &mut Env<'a>, colors: &[u32]) -> Result<JIntArray<'a>> {
+    let array = JIntArray::new(env, colors.len())?;
+    let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
+    array.set_region(env, 0, &data)?;
+    Ok(array)
+}
+
+fn cache_shader<'a, 'local, K: Eq + std::hash::Hash>(
+    env: &mut Env<'local>,
+    cache: &'a mut HashMap<K, Global<Shader<'static>>>,
+    key: K,
+    limit: usize,
+    colors: &[u32],
+    create: impl FnOnce(&mut Env<'local>, &JIntArray) -> Result<Shader<'local>>,
+) -> Result<&'a Global<Shader<'static>>> {
+    if cache.len() >= limit && !cache.contains_key(&key) {
+        cache.clear();
+    }
+    match cache.entry(key) {
+        std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            let array = color_array(env, colors)?;
+            let shader = create(env, &array)?;
+            let global = env.new_global_ref(&shader)?;
+            env.delete_local_ref(shader);
+            env.delete_local_ref(array);
+            Ok(entry.insert(global))
+        }
+    }
+}
+
 impl Shaders {
     fn new(tile: Global<Tile<'static>>) -> Self {
         Self {
@@ -52,21 +83,17 @@ impl Shaders {
             [x.to_bits(), y.to_bits(), u.to_bits(), v.to_bits()],
             colors.to_vec(),
         );
-        if !self.linear.contains_key(&key) {
-            if self.linear.len() >= MAX_LINEAR_SHADERS {
-                self.linear.clear();
-            }
-            let a = JIntArray::new(env, colors.len())?;
-            let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
-            a.set_region(env, 0, &data)?;
-            let shader = Linear::new(env, x, y, u, v, &a, JFloatArray::null(), &self.tile)?;
-            let shader = env.cast_local::<Shader>(shader)?;
-            let global = env.new_global_ref(&shader)?;
-            env.delete_local_ref(shader);
-            env.delete_local_ref(a);
-            self.linear.insert(key.clone(), global);
-        }
-        Ok(&self.linear[&key])
+        cache_shader(
+            env,
+            &mut self.linear,
+            key,
+            MAX_LINEAR_SHADERS,
+            colors,
+            |env, array| {
+                let shader = Linear::new(env, x, y, u, v, array, JFloatArray::null(), &self.tile)?;
+                env.cast_local::<Shader>(shader)
+            },
+        )
     }
     fn radial(
         &mut self,
@@ -77,38 +104,33 @@ impl Shaders {
         colors: &[u32],
     ) -> Result<&Global<Shader<'static>>> {
         let key: RadialKey = ([x.to_bits(), y.to_bits(), r.to_bits()], colors.to_vec());
-        if !self.radial.contains_key(&key) {
-            if self.radial.len() >= MAX_RADIAL_SHADERS {
-                self.radial.clear();
-            }
-            let a = JIntArray::new(env, colors.len())?;
-            let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
-            a.set_region(env, 0, &data)?;
-            let shader = Radial::new(env, x, y, r, &a, JFloatArray::null(), &self.tile)?;
-            let shader = env.cast_local::<Shader>(shader)?;
-            let global = env.new_global_ref(&shader)?;
-            env.delete_local_ref(shader);
-            env.delete_local_ref(a);
-            self.radial.insert(key.clone(), global);
-        }
-        Ok(&self.radial[&key])
+        cache_shader(
+            env,
+            &mut self.radial,
+            key,
+            MAX_RADIAL_SHADERS,
+            colors,
+            |env, array| {
+                let shader = Radial::new(env, x, y, r, array, JFloatArray::null(), &self.tile)?;
+                env.cast_local::<Shader>(shader)
+            },
+        )
     }
     fn unit_radial(&mut self, env: &mut Env, colors: &[u32]) -> Result<&Global<Shader<'static>>> {
-        if !self.unit_radial.contains_key(colors) {
-            if self.unit_radial.len() >= MAX_RADIAL_SHADERS {
-                self.unit_radial.clear();
-            }
-            let a = JIntArray::new(env, colors.len())?;
-            let data: Vec<i32> = colors.iter().map(|c| *c as i32).collect();
-            a.set_region(env, 0, &data)?;
-            let shader = Radial::new(env, 0., 0., 1., &a, JFloatArray::null(), &self.tile)?;
-            let shader = env.cast_local::<Shader>(shader)?;
-            let global = env.new_global_ref(&shader)?;
-            env.delete_local_ref(shader);
-            env.delete_local_ref(a);
-            self.unit_radial.insert(colors.to_vec(), global);
+        if self.unit_radial.contains_key(colors) {
+            return Ok(&self.unit_radial[colors]);
         }
-        Ok(&self.unit_radial[colors])
+        cache_shader(
+            env,
+            &mut self.unit_radial,
+            colors.to_vec(),
+            MAX_RADIAL_SHADERS,
+            colors,
+            |env, array| {
+                let shader = Radial::new(env, 0., 0., 1., array, JFloatArray::null(), &self.tile)?;
+                env.cast_local::<Shader>(shader)
+            },
+        )
     }
     fn bitmap_shader(&self, env: &mut Env, bitmap: &Bitmap) -> Result<Global<Shader<'static>>> {
         let shader = BitmapShader::new(env, bitmap, &self.tile, &self.tile)?;
@@ -120,26 +142,43 @@ impl Shaders {
 }
 
 pub struct Pens {
+    pub shapes: ShapePens,
+    pub text: TextPens,
+}
+pub struct ShapePens {
     normal: Global<Paint<'static>>,
     line: Global<Paint<'static>>,
-    text: Global<Paint<'static>>,
     path: Global<Path<'static>>,
     outline: Vec<Point>,
     dst: Global<BoxF<'static>>,
     matrix: Global<Matrix<'static>>,
     dir: Global<Dir<'static>>,
     shaders: Shaders,
-    faces: Option<[Global<Typeface<'static>>; 3]>,
-    aligns: Option<[Global<Align<'static>>; 3]>,
-    text_state: Option<(Weight, f32)>,
-    alignment: Option<ui::Align>,
     normal_color: Option<i32>,
     line_color: Option<i32>,
     line_width: Option<f32>,
-    text_color: Option<i32>,
     points: Option<(Vec<f32>, Global<JFloatArray<'static>>)>,
+}
+pub struct TextPens {
+    text: Global<Paint<'static>>,
+    faces: [Global<Typeface<'static>>; 3],
+    aligns: [Global<Align<'static>>; 3],
+    text_state: Option<(Weight, f32)>,
+    alignment: Option<ui::Align>,
+    text_color: Option<i32>,
     text_widths: HashMap<TextKey, f32>,
 }
+
+struct TextRun<'a> {
+    s: &'a str,
+    x: f32,
+    y: f32,
+    size: f32,
+    color: u32,
+    weight: Weight,
+    align: ui::Align,
+}
+
 fn font(env: &mut Env, assets: &JObject, weight: i32) -> Result<Global<Typeface<'static>>> {
     let file = env.new_string("nunito.ttf")?;
     let variation = env.new_string(format!("'wght' {weight}"))?;
@@ -168,22 +207,10 @@ fn font(env: &mut Env, assets: &JObject, weight: i32) -> Result<Global<Typeface<
     env.new_cast_global_ref::<Typeface>(&face)
 }
 
-impl Pens {
-    pub fn face(&self, weight: Weight) -> &JObject<'static> {
-        self.faces.as_ref().expect("full Pens")[weight as usize].as_ref()
-    }
-
-    fn base(
-        env: &mut Env,
-        faces: Option<[Global<Typeface<'static>>; 3]>,
-        aligns: Option<[Global<Align<'static>>; 3]>,
-    ) -> Result<Self> {
+impl ShapePens {
+    fn new(env: &mut Env) -> Result<Self> {
         let normal = Paint::new(env, 1 | 2 | 4)?;
         let line = Paint::new(env, 1 | 4)?;
-        let text = Paint::new(env, 1 | 128)?;
-        if faces.is_some() {
-            text.set_letter_spacing(env, -0.012)?;
-        }
         let cap = constant!(
             env,
             "android/graphics/Paint$Cap",
@@ -228,31 +255,21 @@ impl Pens {
         Ok(Self {
             normal: env.new_global_ref(normal)?,
             line: env.new_global_ref(line)?,
-            text: env.new_global_ref(text)?,
             path: env.new_global_ref(path)?,
             outline: Vec::new(),
             dst: env.new_global_ref(dst)?,
             matrix: env.new_global_ref(matrix)?,
             dir: env.new_cast_global_ref::<Dir>(&dir)?,
             shaders: Shaders::new(env.new_cast_global_ref::<Tile>(&tile)?),
-            faces,
-            aligns,
-            text_state: None,
-            alignment: None,
             normal_color: None,
             line_color: None,
             line_width: None,
-            text_color: None,
             points: None,
-            text_widths: HashMap::new(),
         })
     }
+}
 
-    /// Lightweight pen set for offscreen RGB_565 backdrop rasterization without loading fonts.
-    pub fn backdrop(env: &mut Env) -> Result<Self> {
-        Self::base(env, None, None)
-    }
-
+impl Pens {
     pub fn new(env: &mut Env, context: &JObject) -> Result<Self> {
         let assets = call!(
             env,
@@ -279,12 +296,30 @@ impl Pens {
             }};
         }
         let aligns = [align!("LEFT"), align!("CENTER"), align!("RIGHT")];
-        Self::base(env, Some(faces), Some(aligns))
+        let text = Paint::new(env, 1 | 128)?;
+        text.set_letter_spacing(env, -0.012)?;
+        Ok(Self {
+            shapes: ShapePens::new(env)?,
+            text: TextPens {
+                text: env.new_global_ref(text)?,
+                faces,
+                aligns,
+                text_state: None,
+                alignment: None,
+                text_color: None,
+                text_widths: HashMap::new(),
+            },
+        })
     }
 
     pub fn trim_caches(&mut self) {
+        self.shapes.trim_caches();
+        self.text.trim_caches();
+    }
+}
+impl ShapePens {
+    fn trim_caches(&mut self) {
         self.shaders.clear();
-        self.text_widths.clear();
     }
 
     fn set_normal_color(&mut self, env: &mut Env, color: i32) -> Result<()> {
@@ -307,19 +342,6 @@ impl Pens {
         Ok(())
     }
 
-    fn style(&mut self, env: &mut Env, weight: Weight, size: f32) -> Result<()> {
-        if self.text_state == Some((weight, size)) {
-            return Ok(());
-        }
-        if self.text_state.is_none_or(|(face, _)| face != weight) {
-            let faces = self.faces.as_ref().expect("full Pens");
-            let old = self.text.set_typeface(env, &faces[weight as usize])?;
-            env.delete_local_ref(old);
-        }
-        self.text.set_text_size(env, size)?;
-        self.text_state = Some((weight, size));
-        Ok(())
-    }
     fn shape(&mut self, env: &mut Env, s: Shape<'_>) -> Result<()> {
         // Reuse the outline across successive shadow, fill and rim passes,
         // and across particles drawn with different canvas transforms.
@@ -409,12 +431,15 @@ impl Pens {
             Shape::Line(x, y, u, v) => canvas.draw_line(env, x, y, u, v, p),
             Shape::Path(_) => canvas.draw_path(env, &self.path, p),
             Shape::Dots(points) => {
-                if self.points.as_ref().is_none_or(|(old, _)| old != points) {
-                    let data = env.new_float_array(points.len())?;
-                    data.set_region(env, 0, points)?;
-                    self.points = Some((points.to_vec(), env.new_global_ref(data)?));
-                }
-                canvas.draw_points(env, &self.points.as_ref().unwrap().1, p)
+                let data = match &mut self.points {
+                    Some((old, data)) if old == points => data,
+                    slot => {
+                        let data = env.new_float_array(points.len())?;
+                        data.set_region(env, 0, points)?;
+                        &mut slot.insert((points.to_vec(), env.new_global_ref(data)?)).1
+                    }
+                };
+                canvas.draw_points(env, data, p)
             }
         };
         if has_shader && let Ok(shader) = self.normal.set_shader(env, Shader::null()) {
@@ -434,10 +459,10 @@ impl Pens {
         if texture.size.w <= 0. || texture.size.h <= 0. {
             return Ok(());
         }
-        if texture.shader.is_none() {
-            texture.shader = Some(self.shaders.bitmap_shader(env, &texture.bitmap)?);
-        }
-        let shader = texture.shader.as_ref().unwrap();
+        let shader = match &mut texture.shader {
+            Some(shader) => shader,
+            slot => slot.insert(self.shaders.bitmap_shader(env, &texture.bitmap)?),
+        };
         self.matrix
             .set_scale(env, rect.w() / texture.size.w, rect.h() / texture.size.h)?;
         self.matrix.post_translate(env, rect.l, rect.t)?;
@@ -470,35 +495,6 @@ impl Pens {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn draw_text(
-        &mut self,
-        env: &mut Env,
-        canvas: &Canvas,
-        s: &str,
-        x: f32,
-        y: f32,
-        size: f32,
-        color: u32,
-        weight: Weight,
-        align: ui::Align,
-    ) -> Result<()> {
-        self.style(env, weight, size)?;
-        if self.alignment != Some(align) {
-            let aligns = self.aligns.as_ref().expect("full Pens");
-            self.text.set_text_align(env, &aligns[align as usize])?;
-            self.alignment = Some(align);
-        }
-        if self.text_color != Some(color as i32) {
-            self.text.set_color(env, color as i32)?;
-            self.text_color = Some(color as i32);
-        }
-        let text = env.new_string(s)?;
-        canvas.draw_text(env, &text, x, y, &self.text)?;
-        env.delete_local_ref(text);
-        Ok(())
-    }
-
     fn draw_bitmap(
         &mut self,
         env: &mut Env,
@@ -517,7 +513,8 @@ impl Pens {
 pub struct Frame<'a, 'local> {
     pub env: &'a mut Env<'local>,
     pub canvas: Option<&'a Canvas<'local>>,
-    pub pens: &'a mut Pens,
+    pub pens: &'a mut ShapePens,
+    pub text: Option<&'a mut TextPens>,
     pub images: &'a mut Cache,
     pub failed: bool,
     pub used_images: Option<&'a mut Vec<Image>>,
@@ -552,8 +549,23 @@ impl Frame<'_, '_> {
             Op::Clip(s) => self.pens.clip_shape(self.env, c, s)?,
             Op::Draw(shape, ink) => self.pens.stroke(self.env, c, shape, ink)?,
             Op::Text(s, x, y, size, color, weight, align) => {
-                self.pens
-                    .draw_text(self.env, c, s, x, y, size, color, weight, align)?;
+                if let Some(text) = &mut self.text {
+                    text.draw_text(
+                        self.env,
+                        c,
+                        TextRun {
+                            s,
+                            x,
+                            y,
+                            size,
+                            color,
+                            weight,
+                            align,
+                        },
+                    )?;
+                } else {
+                    self.failed = true;
+                }
             }
             Op::Image(image, rect, tint) => {
                 self.record_image(image);
@@ -576,7 +588,54 @@ impl Frame<'_, '_> {
         Ok(())
     }
 }
-impl Pens {
+impl TextPens {
+    fn trim_caches(&mut self) {
+        self.text_widths.clear();
+    }
+
+    pub fn face(&self, weight: Weight) -> &JObject<'static> {
+        self.faces[weight as usize].as_ref()
+    }
+
+    fn style(&mut self, env: &mut Env, weight: Weight, size: f32) -> Result<()> {
+        if self.text_state == Some((weight, size)) {
+            return Ok(());
+        }
+        if self.text_state.is_none_or(|(face, _)| face != weight) {
+            let faces = &self.faces;
+            let old = self.text.set_typeface(env, &faces[weight as usize])?;
+            env.delete_local_ref(old);
+        }
+        self.text.set_text_size(env, size)?;
+        self.text_state = Some((weight, size));
+        Ok(())
+    }
+    fn draw_text(&mut self, env: &mut Env, canvas: &Canvas, run: TextRun<'_>) -> Result<()> {
+        let TextRun {
+            s,
+            x,
+            y,
+            size,
+            color,
+            weight,
+            align,
+        } = run;
+        self.style(env, weight, size)?;
+        if self.alignment != Some(align) {
+            let aligns = &self.aligns;
+            self.text.set_text_align(env, &aligns[align as usize])?;
+            self.alignment = Some(align);
+        }
+        if self.text_color != Some(color as i32) {
+            self.text.set_color(env, color as i32)?;
+            self.text_color = Some(color as i32);
+        }
+        let text = env.new_string(s)?;
+        canvas.draw_text(env, &text, x, y, &self.text)?;
+        env.delete_local_ref(text);
+        Ok(())
+    }
+
     fn measure_text(&mut self, env: &mut Env, s: &str, size: f32, weight: Weight) -> Result<f32> {
         let key = (weight, size.to_bits(), s.to_owned());
         if let Some(&w) = self.text_widths.get(&key) {
@@ -604,7 +663,11 @@ impl Painter for Frame<'_, '_> {
     }
     fn measure(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
         if !self.failed {
-            match self.pens.measure_text(self.env, s, size, weight) {
+            let Some(text) = &mut self.text else {
+                self.failed = true;
+                return 0.;
+            };
+            match text.measure_text(self.env, s, size, weight) {
                 Ok(n) => return n,
                 Err(e) => {
                     self.failed = true;

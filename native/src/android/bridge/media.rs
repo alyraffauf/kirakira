@@ -23,7 +23,17 @@ pub(super) fn header(
     let size = call!(env, &info, "getSize", "()Landroid/util/Size;")?.l()?;
     let w = call!(env, &size, "getWidth", "()I")?.i()?;
     let h = call!(env, &size, "getHeight", "()I")?.i()?;
-    bitmap::configure(env, &decoder, w, h, width, height, flags)
+    bitmap::configure(
+        env,
+        &decoder,
+        bitmap::DecodeSpec {
+            w,
+            h,
+            limit: width,
+            crop_height: height,
+            flags,
+        },
+    )
 }
 
 pub(super) fn outline(env: &mut Env, this: JObject, view: JObject, outline: JObject) -> Result<()> {

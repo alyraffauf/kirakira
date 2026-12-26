@@ -81,7 +81,7 @@ pub struct TimedCalls {
     running: AtomicUsize,
     capacity: usize,
 }
-struct Permit(&'static TimedCalls);
+pub(super) struct Permit(&'static TimedCalls);
 
 impl Drop for Permit {
     fn drop(&mut self) {
@@ -120,18 +120,22 @@ impl TimedCalls {
         })
     }
 
+    pub(super) fn acquire(&'static self) -> Option<Permit> {
+        self.running
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < self.capacity).then_some(n + 1)
+            })
+            .ok()?;
+        Some(Permit(self))
+    }
+
     fn wait<T: Send + 'static>(
         &'static self,
         limit: Duration,
         work: impl FnOnce() -> Option<T> + Send + 'static,
     ) -> Option<T> {
         let start = std::time::Instant::now();
-        self.running
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < self.capacity).then_some(n + 1)
-            })
-            .ok()?;
-        let guard = Permit(self);
+        let guard = self.acquire()?;
         let (tx, rx) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name(self.name.into())
@@ -155,14 +159,32 @@ impl Queue {
         })
     }
     pub fn worker(env: &mut Env, count: i32) -> Result<Self> {
-        let executor = static_call!(
+        // The default AbortPolicy throws on overflow or shutdown. delay then
+        // removes the rejected closure and its global references from JOBS.
+        const CAPACITY: i32 = 128;
+        let queue = new!(
             env,
-            "java/util/concurrent/Executors",
-            "newFixedThreadPool",
-            "(I)Ljava/util/concurrent/ExecutorService;",
-            Int(count)
+            "java/util/concurrent/ArrayBlockingQueue",
+            "(I)V",
+            Int(CAPACITY)
+        )?;
+        let unit = constant!(
+            env,
+            "java/util/concurrent/TimeUnit",
+            "SECONDS",
+            "Ljava/util/concurrent/TimeUnit;"
         )?
         .l()?;
+        let executor = new!(
+            env,
+            "java/util/concurrent/ThreadPoolExecutor",
+            "(IIJLjava/util/concurrent/TimeUnit;Ljava/util/concurrent/BlockingQueue;)V",
+            Int(count),
+            Int(count),
+            Long(0),
+            obj(&unit),
+            obj(&queue)
+        )?;
         Ok(Self {
             target: Arc::new(env.new_global_ref(executor)?),
             main: false,
@@ -207,6 +229,7 @@ impl Queue {
             .map(|_| true)
         };
         if !matches!(sent, Ok(true)) {
+            clear(env);
             discard(id);
         }
         sent.map(|_| ())
