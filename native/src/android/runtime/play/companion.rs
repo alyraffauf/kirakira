@@ -1,6 +1,5 @@
 //! The lower activity is independent from the launcher presentation. A
 //! checked owner / tracker pair is the only link between the two windows.
-use super::CompanionCommand;
 use crate::android::{runtime::Runtime, *};
 use crate::{
     input::Key,
@@ -9,6 +8,7 @@ use crate::{
             Action, Companion, Overlay,
             light::{self, Light},
         },
+        dispatch::CompanionAction,
         panels::{self, Command, Sheet},
     },
     library::entry::Entry,
@@ -447,14 +447,12 @@ impl Runtime {
     pub(in crate::android::runtime) fn companion_command(
         &mut self,
         env: &mut Env,
-        cmd: CompanionCommand,
-        key: &str,
+        cmd: CompanionAction,
     ) -> Result<()> {
         if let Some(c) = &self.companion {
             self.sheets.pop();
             match cmd {
-                CompanionCommand::CompanionFavorite => {
-                    let key = key.to_owned();
+                CompanionAction::Favorite(key) => {
                     if let Some(e) = self.h.b.entry_mut(&key) {
                         let enable = !e.favorite;
                         e.favorite = enable;
@@ -467,9 +465,9 @@ impl Runtime {
                         })?;
                     }
                 }
-                CompanionCommand::Suspend => self.back_to_library(env, None, false)?,
-                CompanionCommand::QuitCompanion => self.back_to_library(env, None, true)?,
-                CompanionCommand::PlayerInfo => {
+                CompanionAction::Suspend => self.back_to_library(env, None, false)?,
+                CompanionAction::Quit => self.back_to_library(env, None, true)?,
+                CompanionAction::PlayerInfo => {
                     let i = Intent::uri(
                         "android.settings.APPLICATION_DETAILS_SETTINGS",
                         format!("package:{}", c.running),

@@ -8,7 +8,6 @@ use crate::{
     launcher::{
         dispatch::{HostEffect as E, Input, dispatch},
         home::{Cue, Route},
-        pages::Link,
         panels::{self, ResultAction},
     },
     players::intent::Intent,
@@ -48,25 +47,18 @@ impl Runtime {
                 return self.companion_hit(env, hit, gesture);
             }
         }
-        if self.sheets.open() {
-            if self.editor.is_some() {
-                self.stop_edit(env)?;
-            }
-            let result = self.sheets.hit(&mut self.h, hit, gesture);
-            return self.handle(env, result);
+        if self.sheets.open() && self.editor.is_some() {
+            self.stop_edit(env)?;
         }
-        if self.pages.open() {
-            let output = self.pages.hit(&mut self.h, hit, gesture);
-            return self.dispatch(env, Input::Output(output));
-        }
-        if slot != self.h.grid_slot()
+        if !self.sheets.open()
+            && !self.pages.open()
+            && slot != self.h.grid_slot()
             && let Hit::Page(dir) = hit
         {
             self.h.step_artwork(dir);
             return self.changed(env);
         }
-        let route = self.h.activate(hit, gesture, accessibility);
-        self.route(env, route)
+        self.dispatch(env, Input::Touch(hit, gesture, accessibility))
     }
     pub fn right_stick(&mut self, env: &mut Env, delta: i32) -> Result<()> {
         self.h.now = now(env)?;
@@ -75,7 +67,7 @@ impl Runtime {
             self.cancel_touch();
             return self.changed(env);
         }
-        if self.sheets.open() {
+        if self.sheets.open() && self.editor.is_some() {
             return self.dispatch_key(env, if delta > 0 { Key::Down } else { Key::Up }, false);
         }
         self.dispatch(env, Input::Scroll(delta))
@@ -142,43 +134,27 @@ impl Runtime {
             E::Launch(key) => self.launch_entry(env, &key)?,
             E::Playing => self.now_playing(env, 0)?,
             E::ActivityLog => self.activity_log(env)?,
-            E::Link(link) => match link {
-                Link::Activity | Link::Prompt(_) => unreachable!("handled by launcher dispatch"),
-                Link::Manage => return self.setup_management(env),
-
-                Link::Displays => self.attach(env)?,
-                Link::Brightness => return self.quick_action(env, panels::quick::Action::Link),
-                Link::Roots => return self.setup_folders(env),
-                Link::Import | Link::Export => {
-                    return self.document(
-                        env,
-                        if link == Link::Import {
-                            crate::launcher::panels::Document::Import
-                        } else {
-                            crate::launcher::panels::Document::Export
-                        },
-                    );
+            E::Manage => return self.setup_management(env),
+            E::Displays => self.attach(env)?,
+            E::Backup(doc) => return self.document(env, doc),
+            effect @ (E::SystemSettings | E::HomeSettings) => {
+                let action = if matches!(effect, E::SystemSettings) {
+                    "android.settings.SETTINGS"
+                } else {
+                    "android.settings.HOME_SETTINGS"
+                };
+                if !self.external(env, &Intent::action(action), None)? {
+                    self.message(env, "Android settings are unavailable.")?;
                 }
-                Link::Android | Link::HomeApp => {
-                    let action = if link == Link::Android {
-                        "android.settings.SETTINGS"
-                    } else {
-                        "android.settings.HOME_SETTINGS"
-                    };
-                    if !self.external(env, &Intent::action(action), None)? {
-                        self.message(env, "Android settings are unavailable.")?;
-                    }
-                }
-                Link::Retro | Link::SteamGrid | Link::ScreenScraper | Link::Disconnect => {
-                    return self.profile_link(env, link);
-                }
-                Link::Sync => {
-                    self.sync_trophies(env, true)?;
-                }
-                Link::Update => return self.check_updates(env),
-                Link::RefreshSound => self.sync_music(env),
-                Link::Scrape => return self.scrape(env, None),
-            },
+            }
+            E::Profile(account) => return self.profile_link(env, account),
+            E::ConfirmDisconnect(account) => self
+                .sheets
+                .push(&mut self.h, panels::accounts::disconnect(account)),
+            E::Sync => self.sync_trophies(env, true)?,
+            E::Update => return self.check_updates(env),
+            E::RefreshSound => self.sync_music(env),
+            E::Scrape => return self.scrape(env, None),
             E::Quick(a) => return self.quick_action(env, a),
             E::Submit => return self.submit(env),
             E::RefreshArt(key) => return self.scrape(env, Some(&key)),
@@ -186,9 +162,9 @@ impl Runtime {
             E::Connect(account) => return self.open_login(env, account),
             E::Badges(key) => return self.view_badges(env, &key),
             E::Web(url) => return self.open_release(env, &url),
-            E::Companion(command, key) => return self.companion_command(env, command, &key),
-            E::Session(command, key) => return self.session_action(env, command, &key),
-            E::Document(command, key) => return self.document_action(env, command, &key),
+            E::Companion(action) => return self.companion_command(env, action),
+            E::Session(action) => return self.session_action(env, action),
+            E::Document(action) => return self.document_action(env, action),
             E::LaunchAgain(key) => {
                 self.sheets.clear();
                 self.fresh(env, &key)?;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    launcher::{home::Info, pages::Link, panels::accounts},
+    launcher::{home::Info, panels::accounts},
     library::prefs::Prefs,
     services::{
         account::{Account, DEVELOPER, Login, RETRO_USER, SCREEN_USER},
@@ -51,21 +51,15 @@ impl Runtime {
         self.online
             .read_profile(env, &self.context, &mut self.h.info, a);
     }
-    pub fn profile_link(&mut self, env: &mut Env, link: Link) -> Result<()> {
-        match link {
-            Link::Disconnect => self
-                .sheets
-                .push(&mut self.h, accounts::disconnect(Account::Retro)),
-            Link::SteamGrid if self.h.info.steam => self
+    pub fn profile_link(&mut self, env: &mut Env, account: Account) -> Result<()> {
+        match account {
+            Account::SteamGrid if self.h.info.steam => self
                 .sheets
                 .push(&mut self.h, accounts::provider(Account::SteamGrid)),
-            Link::ScreenScraper if !self.h.info.scraper_user.is_empty() => self
+            Account::ScreenScraper if !self.h.info.scraper_user.is_empty() => self
                 .sheets
                 .push(&mut self.h, accounts::provider(Account::ScreenScraper)),
-            Link::SteamGrid => return self.open_login(env, Account::SteamGrid),
-            Link::ScreenScraper => return self.open_login(env, Account::ScreenScraper),
-            Link::Retro => return self.open_login(env, Account::Retro),
-            _ => {}
+            _ => return self.open_login(env, account),
         }
         self.changed(env)
     }
