@@ -388,7 +388,8 @@ impl Palette {
         THEMES
             .iter()
             .find(|p| p.dark == dark && p.id == name)
-            .unwrap_or(&THEMES[if dark { 5 } else { 0 }])
+            .or_else(|| THEMES.iter().find(|p| p.dark == dark))
+            .unwrap_or(&THEMES[0])
     }
     pub fn short(&self) -> String {
         self.label

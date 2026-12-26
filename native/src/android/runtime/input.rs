@@ -451,7 +451,7 @@ impl Runtime {
                 && self.pages.open()
                 && matches!(
                     t.hit,
-                    Hit::List | Hit::Settings(_) | Hit::Tab(_) | Hit::Cycle(..)
+                    Hit::List | Hit::Settings(_) | Hit::Choice(..) | Hit::Cycle(..)
                 )
             {
                 let rows = self.pages.rows(&self.h);

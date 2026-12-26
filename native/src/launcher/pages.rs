@@ -179,9 +179,9 @@ impl Item {
         }
     }
 }
-pub const MODE_NAMES: [&str; 3] = ["System", "Light", "Dark"];
+pub const MODE_NAMES: [&str; MODES.len()] = ["System", "Light", "Dark"];
 pub const MODES: [&str; 3] = ["SYSTEM", "LIGHT", "DARK"];
-pub const STYLE_NAMES: [&str; 3] = ["Nintendo", "Xbox", "PlayStation"];
+pub const STYLE_NAMES: [&str; STYLES.len()] = ["Nintendo", "Xbox", "PlayStation"];
 pub const STYLES: [&str; 3] = ["NINTENDO", "XBOX", "PLAYSTATION"];
 pub fn mode(h: &Home) -> usize {
     MODES
@@ -649,18 +649,24 @@ impl Pages {
         if h.b.moving() || self.page() == Some(page) {
             return;
         }
-        let index = match page {
-            Page::Appearance if h.palette().dark => 2,
-            Page::Appearance => 1,
-            Page::Dark | Page::Light => active(h, page == Page::Dark) % 5,
-            _ => 0,
-        };
         self.path.push(Location {
             page,
-            cursor: ListCursor { index, first: 0 },
+            cursor: ListCursor::default(),
         });
         h.sound(Cue::Confirm, 0);
         self.show_page(h);
+        let selected = match page {
+            Page::Appearance => Action::Section(if h.palette().dark {
+                Page::Dark
+            } else {
+                Page::Light
+            }),
+            Page::Dark | Page::Light => Action::Theme(active(h, page == Page::Dark)),
+            _ => return,
+        };
+        if let Some(index) = self.items.iter().position(|item| item.action == selected) {
+            self.focus(h, index);
+        }
     }
     pub fn back(&mut self, h: &mut Home) {
         let child = self.path.pop();
@@ -826,7 +832,7 @@ impl Pages {
             }
             Hit::Settings(i) => return self.activate(h, i, 1, None),
             Hit::Cycle(i, delta) => return self.activate(h, i, delta, None),
-            Hit::Tab(i) => return self.activate(h, i / 3, 1, Some(i % 3)),
+            Hit::Choice(i, choice) => return self.activate(h, i, 1, Some(choice)),
             _ => {}
         }
         None
@@ -844,7 +850,11 @@ impl Pages {
         }
         let item = self.items.get(i)?.clone();
         self.focus(h, i);
-        let cycle = |at: usize| choice.unwrap_or_else(|| wrap_step(at, delta, 3)).min(2);
+        let cycle = |at: usize, len: usize| {
+            choice
+                .unwrap_or_else(|| wrap_step(at, delta, len))
+                .min(len - 1)
+        };
         h.sound(Cue::Toggle, 0);
         let mut out = None;
         match item.action {
@@ -891,14 +901,22 @@ impl Pages {
                 };
             }
             Action::Mode => {
-                h.prefs.set("appearance", MODES[cycle(mode(h))]);
+                h.prefs
+                    .set("appearance", MODES[cycle(mode(h), MODES.len())]);
                 out = Some(Link::RefreshSound);
             }
-            Action::Density => h.set_density(Density::ALL[cycle(h.density as usize)]),
-            Action::Sort => {
-                h.b.select_order(&mut h.prefs, Order::ALL[cycle(h.b.order as usize)]);
+            Action::Density => {
+                h.set_density(Density::ALL[cycle(h.density as usize, Density::ALL.len())])
             }
-            Action::Buttons => h.prefs.set("buttonStyle", STYLES[cycle(style(h))]),
+            Action::Sort => {
+                h.b.select_order(
+                    &mut h.prefs,
+                    Order::ALL[cycle(h.b.order as usize, Order::ALL.len())],
+                );
+            }
+            Action::Buttons => h
+                .prefs
+                .set("buttonStyle", STYLES[cycle(style(h), STYLES.len())]),
             Action::Theme(i) => {
                 let theme = &THEMES[i];
                 h.prefs.set(
@@ -922,6 +940,53 @@ impl Pages {
 mod tests {
     use super::*;
     use crate::{library::browser, testing::home};
+    #[test]
+    fn theme_pages_focus_the_saved_theme_or_the_first_matching_fallback() {
+        let mut h = home(true);
+        for (page, key) in [(Page::Light, "lightTheme"), (Page::Dark, "darkTheme")] {
+            let dark = page == Page::Dark;
+            let first = THEMES.iter().find(|theme| theme.dark == dark).unwrap();
+            h.prefs.set(key, "missing");
+            assert_eq!(Palette::saved(&h.prefs, dark).id, first.id);
+            for (index, theme) in THEMES.iter().enumerate().filter(|(_, t)| t.dark == dark) {
+                h.prefs.set(key, theme.id);
+                let mut pages = Pages::default();
+                pages.enter(&mut h, page);
+                assert_eq!(pages.item().unwrap().action, Action::Theme(index));
+            }
+        }
+    }
+
+    #[test]
+    fn appearance_choices_and_controller_wrap_use_each_rows_options() {
+        let mut h = home(true);
+        let mut pages = Pages::default();
+        pages.enter(&mut h, Page::Appearance);
+        for (action, len) in [
+            (Action::Mode, MODES.len()),
+            (Action::Density, Density::ALL.len()),
+        ] {
+            let row = pages
+                .items
+                .iter()
+                .position(|item| item.action == action)
+                .unwrap();
+            let current = |h: &Home| {
+                if action == Action::Mode {
+                    mode(h)
+                } else {
+                    h.density as usize
+                }
+            };
+            pages.hit(&mut h, Hit::Choice(row, usize::MAX), Gesture::Tap);
+            assert_eq!(current(&h), len - 1);
+            pages.key(&mut h, Key::Right);
+            assert_eq!(current(&h), 0);
+            pages.key(&mut h, Key::Left);
+            assert_eq!(current(&h), len - 1);
+        }
+    }
+
     #[test]
     fn panning_a_page_scrolls_one_row_and_only_moves_focus_when_clipped() {
         let mut h = home(true);
