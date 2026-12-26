@@ -23,11 +23,26 @@ pub enum SignalLevel {
     Fair,
     Strong,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WifiBand {
+    Ghz24,
+    Ghz5,
+    Ghz6,
+}
+impl WifiBand {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ghz24 => "2.4 GHz",
+            Self::Ghz5 => "5 GHz",
+            Self::Ghz6 => "6 GHz",
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Network {
     pub access: Access,
     pub transport: Transport,
-    pub band: &'static str,
+    pub band: Option<WifiBand>,
     pub signal: Option<SignalLevel>,
 }
 pub struct NetworkReading {
@@ -61,10 +76,10 @@ impl Network {
         };
         if transport == Transport::Wifi {
             n.band = match frequency_mhz {
-                2400..=2500 => "2.4 GHz",
-                4900..=5924 => "5 GHz",
-                5925..=7125 => "6 GHz",
-                _ => "",
+                2400..=2500 => Some(WifiBand::Ghz24),
+                4900..=5924 => Some(WifiBand::Ghz5),
+                5925..=7125 => Some(WifiBand::Ghz6),
+                _ => None,
             };
             n.signal = match rssi_dbm {
                 -60..=-1 => Some(SignalLevel::Strong),
@@ -90,8 +105,7 @@ impl Network {
             Access::Offline => "Offline",
             Access::SignIn => "Sign in",
             Access::Limited => "Limited",
-            Access::Online if !self.band.is_empty() => self.band,
-            Access::Online => self.name(),
+            Access::Online => self.band.map_or_else(|| self.name(), WifiBand::label),
         }
     }
     pub fn description(&self) -> String {
@@ -99,8 +113,8 @@ impl Network {
         if self.transport != Transport::Other {
             s.push(self.name());
         }
-        if !self.band.is_empty() {
-            s.push(self.band);
+        if let Some(band) = self.band {
+            s.push(band.label());
         }
         if let Some(b) = self.signal {
             s.push(match b {
@@ -119,13 +133,31 @@ impl Network {
         s.join(", ")
     }
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BatteryStatus {
+    Known { percent: i32, charging: bool },
+    ChargingUnknown,
+}
+impl BatteryStatus {
+    pub fn charging(self) -> bool {
+        matches!(
+            self,
+            Self::ChargingUnknown | Self::Known { charging: true, .. }
+        )
+    }
+    pub fn percent(self) -> Option<i32> {
+        match self {
+            Self::Known { percent, .. } => Some(percent),
+            Self::ChargingUnknown => None,
+        }
+    }
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Hardware {
     pub network: Network,
     pub time: String,
     pub date: String,
-    pub battery: i32,
-    pub charging: bool,
+    pub battery: Option<BatteryStatus>,
     pub volume: i32,
     pub max_volume: i32,
     pub muted: bool,
@@ -133,8 +165,7 @@ pub struct Hardware {
     pub bluetooth: Option<String>,
     pub controllers: usize,
     pub controller_name: String,
-    pub controller_battery: i32,
-    pub controller_charging: bool,
+    pub controller_battery: Option<BatteryStatus>,
     pub file_access: bool,
     pub write_settings: bool,
     pub haptic_feedback_enabled: bool,
@@ -150,8 +181,7 @@ impl Default for Hardware {
             network: Network::default(),
             time: String::new(),
             date: String::new(),
-            battery: -1,
-            charging: false,
+            battery: None,
             volume: 0,
             max_volume: 15,
             muted: false,
@@ -159,8 +189,7 @@ impl Default for Hardware {
             bluetooth: None,
             controllers: 0,
             controller_name: String::new(),
-            controller_battery: -1,
-            controller_charging: false,
+            controller_battery: None,
             file_access: false,
             write_settings: false,
             haptic_feedback_enabled: false,
@@ -190,15 +219,19 @@ impl Hardware {
             plugged,
             fallback,
         }: BatteryReading,
-    ) -> (i32, bool) {
+    ) -> Option<BatteryStatus> {
+        let charging = status == 2 || plugged != 0 && !matches!(status, 3 | 4);
         let pct = if scale > 0 && level >= 0 {
             ((level as f32 * 100. / scale as f32).round() as i32).clamp(0, 100)
         } else if (0..=100).contains(&fallback) {
             fallback
         } else {
-            -1
+            return charging.then_some(BatteryStatus::ChargingUnknown);
         };
-        (pct, status == 2 || plugged != 0 && !matches!(status, 3 | 4))
+        Some(BatteryStatus::Known {
+            percent: pct,
+            charging,
+        })
     }
     pub fn volume_percent(&self) -> i32 {
         if self.muted || self.max_volume <= 0 {
@@ -220,9 +253,11 @@ impl Hardware {
             1 => self.controller_name.clone(),
             n => format!("{n} controllers"),
         };
-        if self.controller_battery >= 0 {
-            summary += &format!(" · {}%", self.controller_battery);
-            if self.controller_charging {
+        if let Some(b) = self.controller_battery {
+            if let Some(percent) = b.percent() {
+                summary += &format!(" · {percent}%");
+            }
+            if b.charging() {
                 summary += " charging";
             }
         }
@@ -233,11 +268,13 @@ impl Hardware {
     }
     pub fn summary(&self) -> String {
         let mut labels = vec![self.network.description(), self.time.clone()];
-        if self.battery >= 0 {
-            labels.push(format!("Battery {} percent", self.battery));
-        }
-        if self.charging {
-            labels.push("charging".into());
+        if let Some(b) = self.battery {
+            if let Some(percent) = b.percent() {
+                labels.push(format!("Battery {percent} percent"));
+            }
+            if b.charging() {
+                labels.push("charging".into());
+            }
         }
         if self.muted {
             labels.push("muted".into());
@@ -278,13 +315,36 @@ mod tests {
     fn hardware_readings() {
         assert_eq!(
             Hardware::battery(BatteryReading {
+                level: -1,
+                scale: 0,
+                status: 2,
+                plugged: 1,
+                fallback: -1
+            }),
+            Some(BatteryStatus::ChargingUnknown)
+        );
+        assert_eq!(
+            Hardware::battery(BatteryReading {
+                level: -1,
+                scale: 0,
+                status: 0,
+                plugged: 0,
+                fallback: -1
+            }),
+            None
+        );
+        assert_eq!(
+            Hardware::battery(BatteryReading {
                 level: 1,
                 scale: 3,
                 status: 5,
                 plugged: 1,
                 fallback: -1
             }),
-            (33, true)
+            Some(BatteryStatus::Known {
+                percent: 33,
+                charging: true
+            })
         );
         assert_eq!(
             Hardware::battery(BatteryReading {
@@ -294,7 +354,10 @@ mod tests {
                 plugged: 1,
                 fallback: 65
             }),
-            (65, false)
+            Some(BatteryStatus::Known {
+                percent: 65,
+                charging: false
+            })
         );
         let n = Network::connected(
             Transport::Wifi,

@@ -1,5 +1,6 @@
 //! Small streaming visitor shared by ES-DE configuration, game lists and
 //! ScreenScraper responses. Keep one path, never a full document tree.
+pub(super) mod command;
 use quick_xml::{Reader, XmlVersion, escape::resolve_predefined_entity, events::Event};
 use std::io::{self, BufReader, Read};
 

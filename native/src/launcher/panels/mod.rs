@@ -131,7 +131,7 @@ pub enum Command {
     Emulator,
     Player(Option<String>),
     Mode,
-    SetMode(usize),
+    SetMode(crate::sessions::DualMode),
     RefreshArt,
     LaunchAgain,
     CloseGame,

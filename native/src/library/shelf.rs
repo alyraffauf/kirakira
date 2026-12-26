@@ -170,11 +170,7 @@ impl Shelf {
             home.insert(index, id.into());
         }
     }
-    fn next_id(&self) -> String {
-        let time = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
+    fn next_id(&self, time: u128) -> String {
         let mut id = format!("folder:{time:x}");
         while self.names.contains_key(&id) {
             id.push('0');
@@ -182,7 +178,14 @@ impl Shelf {
         id
     }
     pub fn create(&mut self, title: &str) -> String {
-        let id = self.next_id();
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        self.create_with_id(title, time)
+    }
+    fn create_with_id(&mut self, title: &str, time: u128) -> String {
+        let id = self.next_id(time);
         self.create_folder(&id, title, None);
         id
     }
@@ -382,7 +385,8 @@ mod tests {
     #[test]
     fn moving_a_legacy_tile_consolidates_copies_and_deleting_its_folder_restores_it() {
         let mut shelf = Shelf::default();
-        let folder = shelf.create("Weekend");
+        let folder = shelf.create_with_id("Weekend", 42);
+        assert_eq!(folder, "folder:2a");
         let key = "gba/example.gba";
         shelf.add(HOME, key);
         shelf.add(TRAY, key);

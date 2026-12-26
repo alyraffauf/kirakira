@@ -1,10 +1,7 @@
 //! KiraKira only contacts these services on the user's request. Requests can
 //! carry credentials, so neither URLs nor raw transport errors are printable.
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
 
@@ -84,14 +81,20 @@ pub fn https(url: &str) -> Option<(&str, &str)> {
     Some((host, path))
 }
 
+#[derive(Default)]
+struct Cancellation {
+    cancelled: Mutex<bool>,
+    wake: Condvar,
+}
 #[derive(Default, Clone)]
-pub struct Cancel(Arc<AtomicBool>);
+pub struct Cancel(Arc<Cancellation>);
 impl Cancel {
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        *self.0.cancelled.lock().unwrap() = true;
+        self.0.wake.notify_all();
     }
     pub fn cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        *self.0.cancelled.lock().unwrap()
     }
     pub fn check(&self) -> Result<()> {
         if self.cancelled() {
@@ -104,16 +107,39 @@ impl Cancel {
         Arc::ptr_eq(&self.0, &other.0)
     }
     pub fn wait(&self, duration: Duration) -> Result<()> {
-        let start = std::time::Instant::now();
-        loop {
-            self.check()?;
-            let left = duration.saturating_sub(start.elapsed());
-            if left.is_zero() {
-                return Ok(());
-            }
-            std::thread::sleep(left.min(Duration::from_millis(50)));
+        let guard = self.0.cancelled.lock().unwrap();
+        let (cancelled, _) = self
+            .0
+            .wake
+            .wait_timeout_while(guard, duration, |flag| !*flag)
+            .unwrap();
+        if *cancelled {
+            Err(Error::Cancelled)
+        } else {
+            Ok(())
         }
     }
+}
+pub(super) fn retry<T>(cancel: &Cancel, mut work: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut wait = 1500;
+    for attempt in 0..3 {
+        cancel.check()?;
+        let result = work();
+        if attempt == 2 {
+            return result;
+        }
+        let delay = match result {
+            Err(Error::Limited(n)) if n <= 10_000 => n,
+            Err(Error::Unavailable(n)) if !(400..500).contains(&n) => {
+                let ms = wait;
+                wait *= 2;
+                ms
+            }
+            _ => return result,
+        };
+        cancel.wait(Duration::from_millis(delay))?;
+    }
+    unreachable!()
 }
 pub struct Request<'a> {
     pub provider: Provider,
@@ -282,5 +308,32 @@ mod tests {
         c.cancel();
         assert_eq!(worker.wait(Duration::from_secs(10)), Err(Error::Cancelled));
         assert!(!Cancel::default().cancelled());
+    }
+    #[test]
+    fn cancellation_wakes_a_blocked_waiter() {
+        use std::sync::mpsc::{RecvTimeoutError, channel};
+        // Keep the waiter pending before cancellation. Retry if the scheduler
+        // preempts the woken thread during the sub-millisecond deadline.
+        for _ in 0..5 {
+            let cancel = Cancel::default();
+            let worker = cancel.clone();
+            let (tx, rx) = channel();
+            let waiter = std::thread::spawn(move || {
+                tx.send(Ok(())).unwrap();
+                tx.send(worker.wait(Duration::from_secs(1))).unwrap();
+            });
+            assert_eq!(rx.recv(), Ok(Ok(())));
+            assert_eq!(
+                rx.recv_timeout(Duration::from_millis(2)),
+                Err(RecvTimeoutError::Timeout)
+            );
+            cancel.cancel();
+            let result = rx.recv_timeout(Duration::from_micros(999));
+            waiter.join().unwrap();
+            if result == Ok(Err(Error::Cancelled)) {
+                return;
+            }
+        }
+        panic!("cancellation failed to wake a waiter within 1 ms");
     }
 }

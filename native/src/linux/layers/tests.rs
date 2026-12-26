@@ -34,7 +34,10 @@ fn setup() -> (tempfile::TempDir, Home, Glyphs, Images) {
     h.hw = Hardware {
         file_access: true,
         motion: true,
-        battery: 82,
+        battery: Some(crate::device::BatteryStatus::Known {
+            percent: 82,
+            charging: false,
+        }),
         time: "9:34 AM".into(),
         network: Network {
             access: Access::Online,

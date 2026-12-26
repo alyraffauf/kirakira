@@ -110,7 +110,7 @@ pub fn network(env: &mut Env, ctx: &JObject) -> Result<Network> {
         },
     ))
 }
-fn battery(env: &mut Env, ctx: &JObject) -> Result<(i32, bool)> {
+fn battery(env: &mut Env, ctx: &JObject) -> Result<Option<crate::device::BatteryStatus>> {
     let action = env.new_string("android.intent.action.BATTERY_CHANGED")?;
     let filter = new!(
         env,
@@ -269,9 +269,15 @@ fn controllers(env: &mut Env, hw: &mut Hardware) -> Result<()> {
                 let pct = call!(env, &state, "getCapacity", "()F")?.f()?;
                 if (0.0..=1.).contains(&pct) {
                     let battery = (pct * 100.).round() as i32;
-                    if hw.controller_battery < 0 || battery < hw.controller_battery {
-                        hw.controller_battery = battery;
-                        hw.controller_charging = call!(env, &state, "getStatus", "()I")?.i()? == 2;
+                    if hw
+                        .controller_battery
+                        .and_then(|b| b.percent())
+                        .is_none_or(|current| battery < current)
+                    {
+                        hw.controller_battery = Some(crate::device::BatteryStatus::Known {
+                            percent: battery,
+                            charging: call!(env, &state, "getStatus", "()I")?.i()? == 2,
+                        });
                     }
                 }
             }
@@ -468,10 +474,7 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
 pub fn snapshot(env: &mut Env, ctx: &JObject) -> Hardware {
     let mut hw = snapshot_startup(env, ctx);
     hw.network = maybe(env, |env| network(env, ctx)).unwrap_or_default();
-    if let Some((level, charging)) = maybe(env, |env| battery(env, ctx)) {
-        hw.battery = level;
-        hw.charging = charging;
-    }
+    hw.battery = maybe(env, |env| battery(env, ctx)).flatten();
     maybe(env, |env| audio(env, ctx, &mut hw));
     maybe(env, |env| controllers(env, &mut hw));
     if let Some(level) = maybe(env, |env| screen_brightness(env, ctx)) {

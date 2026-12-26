@@ -16,10 +16,7 @@ use std::{
 const DEFAULTS: &str = include_str!("../../../assets/standalone.json");
 const ICONS: &str = include_str!("../../../assets/systems/catalog.json");
 const ALIASES: &str = include_str!("../../../assets/systems/aliases.json");
-pub const ARTEMIS: &str = "%STREAM_ARTEMIS%";
-pub const MOONLIGHT: &str = "%STREAM_MOONLIGHT%";
-pub const GAMEHUB: &str = "%PC_GAMEHUB%";
-pub const RETROARCH: &str = "%EMULATOR_RETROARCH%";
+pub use xml::command::{ARTEMIS, Command, GAMEHUB, MOONLIGHT, shortcut_source};
 const CONFIG: [&str; 2] = ["es_systems.xml", "es_find_rules.xml"];
 
 pub fn valid_id(id: &str) -> bool {
@@ -41,106 +38,6 @@ pub(crate) fn hardware(id: &str) -> &str {
         "neogeocdjp" => "neogeocd",
         _ => id,
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct Command {
-    pub label: String,
-    pub launcher: String,
-    pub args: Vec<String>,
-    pub source: Option<String>,
-}
-impl Command {
-    pub fn parse(label: &str, template: &str) -> Self {
-        let mut words = words(template).into_iter();
-        let launcher = words.next().unwrap_or_default();
-        let args: Vec<_> = words.collect();
-        let source = match launcher.as_str() {
-            ARTEMIS => Some("ARTEMIS"),
-            MOONLIGHT => Some("MOONLIGHT"),
-            GAMEHUB => Some("GAMEHUB"),
-            _ if args.iter().any(|a| a == "%EXTRA_shortcut_path%=%ROM%") => Some("DESKTOP"),
-            _ => args
-                .iter()
-                .find_map(|a| a.strip_prefix("%EXTRA_game_source%="))
-                .filter(|v| !v.is_empty()),
-        }
-        .map(str::to_owned);
-        Self {
-            label: label.to_owned(),
-            launcher,
-            args,
-            source,
-        }
-    }
-    pub fn display(&self) -> String {
-        if self.launcher == RETROARCH {
-            format!("RetroArch  ·  {}", self.label)
-        } else {
-            self.label.trim_end_matches(" (Standalone)").to_owned()
-        }
-    }
-    pub fn compatible(&self, ext: &str) -> bool {
-        let Some(required) = &self.source else {
-            return true;
-        };
-        let ext = shortcut_source(ext);
-        ext == *required
-            || matches!(
-                (required.as_str(), ext.as_str()),
-                ("ARTEMIS", "MOONLIGHT") | ("MOONLIGHT", "ARTEMIS") | ("GAMEHUB", "STEAM")
-            )
-    }
-    pub fn emulator_key(&self) -> Option<&str> {
-        match self.launcher.as_str() {
-            ARTEMIS => Some("ARTEMIS"),
-            MOONLIGHT => Some("MOONLIGHT"),
-            GAMEHUB => Some("GAMEHUB"),
-            launch => launch.strip_prefix("%EMULATOR_")?.strip_suffix('%'),
-        }
-    }
-}
-pub fn shortcut_source(ext: &str) -> String {
-    match ext.to_ascii_uppercase().as_str() {
-        "STEAMAPPID" => "STEAM",
-        "PCGAME" => "CUSTOM_GAME",
-        s => s,
-    }
-    .into()
-}
-/// ES-DE quoting rules for intent arguments. This never invokes a shell.
-pub fn words(line: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut quoted = None;
-    let mut started = false;
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if let Some(q) = quoted {
-            if ch == q {
-                quoted = None;
-            } else if q == '"' && ch == '\\' && matches!(chars.peek(), Some('"' | '\\')) {
-                current.push(chars.next().unwrap());
-            } else {
-                current.push(ch);
-            }
-        } else if matches!(ch, '\'' | '"') {
-            quoted = Some(ch);
-            started = true;
-        } else if ch.is_whitespace() {
-            if started {
-                words.push(std::mem::take(&mut current));
-                started = false;
-            }
-        } else {
-            current.push(ch);
-            started = true;
-        }
-    }
-    if started {
-        words.push(current);
-    }
-    words
 }
 
 #[derive(Default, Clone, Debug)]
@@ -437,18 +334,44 @@ impl Catalog {
         }
         Ok(())
     }
-    pub(super) fn layer(
+    fn layer(&mut self, reader: impl Read, profile: Option<&Path>) -> Result<(), xml::XmlError> {
+        self.parse_layer(reader, profile, |p| !p.is_symlink() && p.is_dir())
+    }
+    pub(super) fn parse_layer(
         &mut self,
         reader: impl Read,
         profile: Option<&Path>,
+        is_installed_dir: impl Fn(&Path) -> bool,
     ) -> Result<(), xml::XmlError> {
         let mut systems = IndexMap::new();
         let mut packages = HashMap::new();
+        // Both sections may occur in one custom file. Commit neither on malformed XML.
+        {
+            let mut system = self.parse_systems_xml(&mut systems, profile, is_installed_dir);
+            let mut rule = parse_find_rules_xml(&mut packages);
+            xml::visit(reader, xml::CONFIG, |stack, element| {
+                if stack.last().is_some_and(|p| p.name == "system") || element.name == "system" {
+                    system(stack, element);
+                } else {
+                    rule(stack, element);
+                }
+            })?;
+        }
+        self.systems.extend(systems);
+        self.packages.extend(packages);
+        Ok(())
+    }
+    fn parse_systems_xml(
+        &self,
+        systems: &mut IndexMap<String, Arc<Platform>>,
+        profile: Option<&Path>,
+        is_installed_dir: impl Fn(&Path) -> bool,
+    ) -> impl FnMut(&[xml::Element], xml::Element) {
         let (mut id, mut title, mut path, mut formats) =
             (String::new(), String::new(), String::new(), String::new());
         let mut commands = IndexMap::new();
-        let mut entries = Vec::new();
-        xml::visit(reader, xml::CONFIG, |stack, element| {
+
+        move |stack, element| {
             let tag = element.name.as_str();
             let text = element.text.trim();
             let parent = stack.last().map(|p| p.name.as_str());
@@ -485,8 +408,7 @@ impl Catalog {
                         && files::name(folder)
                             .strip_prefix("installed-")
                             .is_some_and(valid_id)
-                        && !folder.is_symlink()
-                        && folder.is_dir()
+                        && is_installed_dir(folder)
                 });
                 if valid_id(&id) && (installed || dir.split('/').all(valid_id)) {
                     let mut sys = Platform::new(&id, &title, dir, &formats);
@@ -503,29 +425,35 @@ impl Catalog {
                 path.clear();
                 formats.clear();
                 commands.clear();
-            } else if tag == "entry"
-                && !text.is_empty()
-                && let [.., emulator, rule] = stack
-                && emulator.name == "emulator"
-                && rule.name == "rule"
-                && rule.attr("type") == Some("androidpackage")
-            {
-                entries.push(text.to_owned());
-            } else if tag == "emulator" {
-                if let Some(key) = element.attr("name")
-                    && !entries.is_empty()
-                {
-                    packages.insert(key.to_owned(), std::mem::take(&mut entries));
-                }
-                entries.clear();
             }
-        })?;
-        self.systems.extend(systems);
-        self.packages.extend(packages);
-        Ok(())
+        }
     }
 }
-
+fn parse_find_rules_xml(
+    packages: &mut HashMap<String, Vec<String>>,
+) -> impl FnMut(&[xml::Element], xml::Element) {
+    let mut entries = Vec::new();
+    move |stack, element| {
+        let tag = element.name.as_str();
+        let text = element.text.trim();
+        if tag == "entry"
+            && !text.is_empty()
+            && let [.., emulator, rule] = stack
+            && emulator.name == "emulator"
+            && rule.name == "rule"
+            && rule.attr("type") == Some("androidpackage")
+        {
+            entries.push(text.to_owned());
+        } else if tag == "emulator" {
+            if let Some(key) = element.attr("name")
+                && !entries.is_empty()
+            {
+                packages.insert(key.to_owned(), std::mem::take(&mut entries));
+            }
+            entries.clear();
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -580,7 +508,10 @@ mod tests {
         }
         assert_eq!(cat.systems["nds"].console, 18);
         assert!(cat.systems["n3ds"].dual);
-        assert_eq!(cat.systems["gba"].commands["mGBA"].launcher, RETROARCH);
+        assert_eq!(
+            cat.systems["gba"].commands["mGBA"].launcher,
+            xml::command::RETROARCH
+        );
         assert_eq!(
             Platform::new("sfc", "", "sfc", "").console,
             cat.systems["snes"].console
@@ -595,8 +526,14 @@ mod tests {
         let mut cat = Catalog::default();
         let rules = r#"<ruleList><emulator name="RETROARCH"><rule type="androidpackage"><entry> </entry></rule></emulator><emulator name="OTHER"><rule type="androidpackage"><entry>org.app/.Start</entry></rule><entry>wrong/.Start</entry></emulator></ruleList>"#;
         let orig = cat.packages["RETROARCH"].clone();
-        cat.layer(rules.as_bytes(), Some(Path::new("ES-DE")))
-            .unwrap();
+        let mixed = format!(
+            "{rules}<system><name>installed</name><path>/ES-DE/installed-vita</path></system>"
+        );
+        cat.parse_layer(mixed.as_bytes(), Some(Path::new("/ES-DE")), |dir| {
+            dir == Path::new("/ES-DE/installed-vita")
+        })
+        .unwrap();
+        assert!(cat.systems.contains_key("installed"));
         assert_eq!(cat.packages["OTHER"], ["org.app/.Start"]);
         assert_eq!(cat.packages["RETROARCH"], orig);
         let xml = r#"<systemList><system><name>escape</name><path>%ROMPATH%/../outside</path></system><system><name>future</name><path>%ROMPATH%/a/b/</path><extra><name>wrong</name></extra><extension>.disc .M3U .iso.gz</extension><command label="empty">  </command><command label="Real">%EMULATOR_OTHER%</command></system></systemList>"#;
@@ -708,12 +645,5 @@ mod tests {
         assert!(cat.systems["steam"].playable("Game.gamehub"));
         cat.layer(&xml[..], Some(Path::new("ES-DE"))).unwrap();
         assert!(!cat.systems["steam"].playable("Game.gamehub"));
-    }
-    #[test]
-    fn preserves_quotes_empty_extras_and_escapes() {
-        assert_eq!(
-            words(r#"%X% %EXTRA%="a b" '' "p\"q\\d" 'd:\games' !!"#),
-            ["%X%", "%EXTRA%=a b", "", "p\"q\\d", "d:\\games", "!!"]
-        );
     }
 }

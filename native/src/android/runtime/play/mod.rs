@@ -331,8 +331,7 @@ impl Runtime {
             );
             companion = self.start_companion(env, e, id);
         }
-        if s.external
-            && s.task_id > 0
+        if s.task_id().is_some()
             && !fresh
             && let Some(provider) = self.games.management.connection.clone()
         {
@@ -405,11 +404,7 @@ impl Runtime {
         Ok(())
     }
     fn launch_target(&self, env: &mut Env, intent: &Intent, s: &Session) -> bool {
-        let display = if s.external && s.display_id > 0 {
-            s.display_id
-        } else {
-            0
-        };
+        let display = s.display_id().unwrap_or_default();
         let launch = |env: &mut Env, display| {
             maybe(env, |env| {
                 launch::start_with_motion(
@@ -650,7 +645,11 @@ mod tests {
         let h = home(false);
         let mut session = Session {
             key: h.b.games().next().unwrap().key.clone(),
-            external: true,
+            origin: crate::sessions::now::SessionOrigin::External {
+                task_id: None,
+                display_id: None,
+                last_active_ms: 0,
+            },
             rom: true,
             ..Default::default()
         };

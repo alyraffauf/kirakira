@@ -192,18 +192,21 @@ fn store(dir: &Path, out: &Path, bytes: &[u8]) -> io::Result<()> {
     const LIMIT: u64 = 32 * 1024 * 1024;
     // Both image workers share the same private directory. Replacements
     // can overcount, so measure again before actually evicting a file.
-    static SIZE: Mutex<Option<(PathBuf, u64)>> = Mutex::new(None);
-    let mut size = SIZE.lock().unwrap_or_else(|e| e.into_inner());
+    static SIZES: Mutex<std::collections::BTreeMap<PathBuf, u64>> =
+        Mutex::new(std::collections::BTreeMap::new());
+    let mut sizes = SIZES.lock().unwrap_or_else(|e| e.into_inner());
     files::replace(out, bytes)?;
-    if let Some((root, used)) = size.as_mut()
-        && root == dir
-    {
+    if let Some(used) = sizes.get_mut(dir) {
         *used = used.saturating_add(bytes.len() as u64);
         if *used <= LIMIT {
             return Ok(());
         }
     }
-    *size = prune(dir, out, LIMIT).map(|used| (dir.to_owned(), used));
+    if let Some(used) = prune(dir, out, LIMIT) {
+        sizes.insert(dir.to_owned(), used);
+    } else {
+        sizes.remove(dir);
+    }
     Ok(())
 }
 fn prune(dir: &Path, keep: &Path, limit: u64) -> Option<u64> {

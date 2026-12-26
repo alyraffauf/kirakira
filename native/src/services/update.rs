@@ -103,7 +103,7 @@ pub(crate) fn notes(raw: &str, limit: usize) -> String {
     let mut units = 0;
     let mut truncated = false;
     let mut blank = false;
-    'notes: for line in raw.replace("\r\n", "\n").replace('\r', "\n").trim().lines() {
+    'notes: for line in raw.trim().lines().flat_map(|line| line.split('\r')) {
         let s = line.trim();
         if s.is_empty() {
             blank = true;
@@ -286,6 +286,7 @@ mod tests {
             ),
             "New\n\n• Game art"
         );
+        assert_eq!(notes("a\rb", 10), "a\nb");
         assert_eq!(notes("X🌟XYZ", 2), "X…");
         assert_eq!(notes("## \n", 5), "No release notes provided.");
         let raw = "[".repeat(50000);

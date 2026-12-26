@@ -1,6 +1,8 @@
 //! Launch history and running games. All persisted times are milliseconds.
+mod close;
 pub mod history;
 pub mod now;
+mod session;
 pub mod tracking;
 
 pub fn playtime(ms: i64) -> String {
@@ -47,26 +49,50 @@ pub fn both(pkg: &str) -> bool {
             | "com.retroidpocket.dualscreen.assistant"
     )
 }
-pub const MODE_KEYS: [&str; 3] = ["AUTO", "COMPANION", "BOTH"];
-pub fn mode(prefs: &crate::library::prefs::Prefs, item: &crate::library::entry::Entry) -> usize {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DualMode {
+    Auto,
+    Companion,
+    Both,
+}
+impl DualMode {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Companion, Self::Both];
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "AUTO",
+            Self::Companion => "COMPANION",
+            Self::Both => "BOTH",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Companion => "Companion",
+            Self::Both => "Both screens",
+        }
+    }
+}
+pub fn mode(prefs: &crate::library::prefs::Prefs, item: &crate::library::entry::Entry) -> DualMode {
     let current = prefs.string(&format!("dualMode/{}", item.key));
-    if let Some(i) = MODE_KEYS.iter().position(|k| *k == current) {
+    if let Some(i) = DualMode::ALL.into_iter().find(|m| m.key() == current) {
         return i;
     }
     let legacy = item
         .app()
         .is_some_and(|c| prefs.flag(&format!("dual/{}", c.legacy()), false));
     if prefs.flag(&format!("dual/{}", item.key), legacy) {
-        2
+        DualMode::Both
     } else {
-        0
+        DualMode::Auto
     }
 }
 pub fn uses_both(prefs: &crate::library::prefs::Prefs, e: &crate::library::entry::Entry) -> bool {
     match mode(prefs, e) {
-        2 => true,
-        1 => false,
-        _ => e.system().is_some_and(|s| s.dual) || e.app().is_some_and(|c| both(&c.package)),
+        DualMode::Both => true,
+        DualMode::Companion => false,
+        DualMode::Auto => {
+            e.system().is_some_and(|s| s.dual) || e.app().is_some_and(|c| both(&c.package))
+        }
     }
 }
 #[derive(Debug, PartialEq, Eq)]

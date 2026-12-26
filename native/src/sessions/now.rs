@@ -1,156 +1,16 @@
 //! Recent tasks are keyed by game, with one game per player process. Every
 //! destructive operation checks the generation that the user actually saw.
-use crate::{library::entry::Component, library::prefs::Prefs, players::intent::Intent};
-use serde::{Deserialize, Serialize};
+use super::session::candidate;
+pub use super::session::{MAX_APPS, SELF, Session, SessionOrigin, package};
+use crate::library::prefs::Prefs;
 use std::collections::{HashMap, HashSet};
 
 pub const MAX: usize = 6;
-pub const MAX_APPS: usize = 12;
-pub const SELF: &str = "town.aly.kirakira";
 pub const AUTO_CLOSE: &str = "nowPlaying.autoClosePrevious";
 pub const CLOSE_APPS: &str = "nowPlaying.closeCompanionOnQuit";
 const SESSIONS: &str = "nowPlaying.sessions";
 const BOOT: &str = "nowPlaying.bootCount";
 
-pub fn package(name: &str) -> bool {
-    name.len() <= 255 && crate::library::entry::valid_package(name)
-}
-fn candidate(name: &str) -> bool {
-    package(name) && name != SELF
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Session {
-    pub key: String,
-    pub title: String,
-    pub system: String,
-    pub pkg: String,
-    pub component: String,
-    pub player: String,
-    #[serde(rename = "started")]
-    pub started_ms: i64,
-    #[serde(rename = "suspended")]
-    pub suspended_ms: i64,
-    pub companion: bool,
-    pub rom: bool,
-    #[serde(rename = "gen")]
-    pub generation: i64,
-    pub external: bool,
-    pub task_id: i32,
-    pub display_id: i32,
-    #[serde(rename = "taskLastActive")]
-    pub task_last_active_ms: i64,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub companion_pkgs: Vec<String>,
-}
-impl Default for Session {
-    fn default() -> Self {
-        Self {
-            key: String::new(),
-            title: String::new(),
-            system: String::new(),
-            pkg: String::new(),
-            component: String::new(),
-            player: String::new(),
-            started_ms: 0,
-            suspended_ms: 0,
-            companion: false,
-            rom: true,
-            generation: 1,
-            external: false,
-            task_id: -1,
-            display_id: -1,
-            task_last_active_ms: 0,
-            companion_pkgs: vec![],
-        }
-    }
-}
-impl Session {
-    fn checked(mut self) -> Option<Self> {
-        for s in [
-            &mut self.key,
-            &mut self.title,
-            &mut self.system,
-            &mut self.pkg,
-            &mut self.component,
-            &mut self.player,
-        ] {
-            *s = s.trim().into();
-        }
-        if self.key.is_empty() || self.title.is_empty() || !candidate(&self.pkg) {
-            return None;
-        }
-        let mut seen = HashSet::new();
-        self.companion_pkgs = self
-            .companion_pkgs
-            .into_iter()
-            .map(|v| v.trim().to_owned())
-            .filter(|v| candidate(v) && v != &self.pkg && seen.insert(v.clone()))
-            .take(MAX_APPS)
-            .collect();
-        self.started_ms = self.started_ms.max(0);
-        self.suspended_ms = self.suspended_ms.max(0);
-        self.generation = self.generation.max(1);
-        self.task_last_active_ms = self.task_last_active_ms.max(0);
-        Some(self)
-    }
-    pub fn subtitle(&self, now: i64) -> String {
-        let mut parts = Vec::new();
-        if !self.system.is_empty() {
-            parts.push(self.system.clone());
-        }
-        if !self.player.is_empty() && self.title != self.player {
-            parts.push(self.player.clone());
-        }
-        match self.companion_pkgs.len() {
-            0 => (),
-            1 => parts.push("+1 app".into()),
-            n => parts.push(format!("+{n} apps")),
-        }
-        if self.suspended_ms > 0 && now > 0 {
-            parts.push(age(self.suspended_ms, now));
-        }
-        parts.join("  ·  ")
-    }
-    pub fn resume(&self, main: Option<Component>) -> Option<Intent> {
-        if !candidate(&self.pkg) {
-            return None;
-        }
-        main.or_else(|| Component::parse(&self.component))
-            .filter(|c| c.package == self.pkg)
-            .map(Intent::main)
-    }
-    pub fn packages(&self) -> impl Iterator<Item = &String> {
-        std::iter::once(&self.pkg).chain(self.companion_pkgs.iter())
-    }
-    pub fn targets(&self, companions: bool, others: &[Self], protected: &[&str]) -> Vec<String> {
-        let mut skip: HashSet<_> = protected.iter().copied().collect();
-        skip.extend(
-            others
-                .iter()
-                .filter(|o| o.key != self.key)
-                .flat_map(Session::packages)
-                .map(String::as_str),
-        );
-        self.packages()
-            .take(if companions { MAX_APPS + 1 } else { 1 })
-            .filter(|v| candidate(v) && skip.insert(v))
-            .cloned()
-            .collect()
-    }
-}
-pub fn age(then: i64, now: i64) -> String {
-    if then <= 0 || now <= 0 {
-        return String::new();
-    }
-    match (now - then) / 60000 {
-        ..1 => "Just now".into(),
-        m @ 1..60 => format!("{m}m ago"),
-        m @ 60..1440 => format!("{}h ago", m / 60),
-        m => format!("{}d ago", m / 1440),
-    }
-}
 #[derive(Clone, Debug, Default)]
 pub struct Playing {
     boot: i32,
@@ -315,46 +175,58 @@ impl Playing {
         }
         true
     }
+    fn update_existing_external(&mut self, i: usize, s: &Session) -> bool {
+        let current = &mut self.list[i];
+        let task_id = s.task_id().or(current.task_id());
+        let display_id = s.display_id().or(current.display_id());
+        let changed = (task_id, display_id) != (current.task_id(), current.display_id());
+        current.origin = SessionOrigin::External {
+            task_id,
+            display_id,
+            last_active_ms: current.last_active_ms().max(s.last_active_ms()),
+        };
+        if changed {
+            self.list[i].generation = self.next();
+        }
+        changed
+    }
+    fn evict_external_if_full(&mut self) -> bool {
+        if self.list.len() < MAX {
+            return true;
+        }
+        let Some(i) = self
+            .list
+            .iter()
+            .rposition(|v| matches!(v.origin, SessionOrigin::External { .. }))
+        else {
+            return false;
+        };
+        self.list.remove(i);
+        true
+    }
     pub fn adopt(&mut self, s: Session) -> bool {
         let Some(mut s) = s.checked() else {
+            return false;
+        };
+        let SessionOrigin::External { last_active_ms, .. } = s.origin else {
             return false;
         };
         if self
             .dismissed
             .get(&s.pkg)
-            .is_some_and(|t| s.task_last_active_ms <= *t)
+            .is_some_and(|t| last_active_ms <= *t)
         {
             return false;
         }
         if let Some(i) = self.list.iter().position(|v| v.pkg == s.pkg) {
             let current = &self.list[i];
-            if !current.external {
+            if current.origin == SessionOrigin::Managed {
                 return false;
             }
             if current.key == s.key {
-                let (task, display) = (
-                    if s.task_id > 0 {
-                        s.task_id
-                    } else {
-                        current.task_id
-                    },
-                    if s.display_id >= 0 {
-                        s.display_id
-                    } else {
-                        current.display_id
-                    },
-                );
-                let changed = (task, display) != (current.task_id, current.display_id);
-                let timestamp = current.task_last_active_ms.max(s.task_last_active_ms);
-                if changed {
-                    self.list[i].generation = self.next();
-                    self.list[i].task_id = task;
-                    self.list[i].display_id = display;
-                }
-                self.list[i].task_last_active_ms = timestamp;
-                return changed;
+                return self.update_existing_external(i, &s);
             }
-            if s.task_last_active_ms <= current.task_last_active_ms {
+            if last_active_ms <= current.last_active_ms() {
                 return false;
             }
         }
@@ -362,14 +234,10 @@ impl Playing {
             return false;
         }
         self.list.retain(|v| v.pkg != s.pkg);
-        if self.list.len() >= MAX {
-            let Some(i) = self.list.iter().rposition(|v| v.external) else {
-                return false;
-            };
-            self.list.remove(i);
+        if !self.evict_external_if_full() {
+            return false;
         }
         self.dismissed.remove(&s.pkg);
-        s.external = true;
         s.companion = false;
         s.companion_pkgs.clear();
         s.generation = self.next();
@@ -396,88 +264,11 @@ impl Playing {
         removed
     }
 }
-#[derive(Debug, Default)]
-pub struct Closed {
-    pub games: Vec<Session>,
-    pub companions: Vec<String>,
-    pub failed: usize,
-}
-
-fn owners<'a>(pkg: &'a str, all: &'a [Session]) -> HashSet<&'a str> {
-    let mut owners = HashSet::from([pkg]);
-    loop {
-        let count = owners.len();
-        for session in all {
-            if session
-                .companion_pkgs
-                .iter()
-                .any(|p| owners.contains(p.as_str()))
-            {
-                owners.insert(&session.pkg);
-            }
-        }
-        if owners.len() == count {
-            return owners;
-        }
-    }
-}
-
-/// Stop games before their companion apps. Unselected and failed games
-/// protect every package they still use. Mutually dependent games have no
-/// safe first stop, so try them in selection order until a stop fails.
-pub fn close(
-    snapshot: &[Session],
-    all: &[Session],
-    apps: bool,
-    protected: &[&str],
-    mut stop: impl FnMut(&str) -> bool,
-) -> Closed {
-    let mut result = Closed::default();
-    let mut requested: Vec<_> = snapshot
-        .iter()
-        .filter(|s| {
-            all.iter()
-                .any(|v| v.key == s.key && v.generation == s.generation)
-        })
-        .map(|s| (s, owners(&s.pkg, all)))
-        .collect();
-    let mut eligible: HashSet<_> = requested
-        .iter()
-        .map(|(s, _)| s.pkg.as_str())
-        .filter(|pkg| candidate(pkg) && !protected.contains(pkg))
-        .collect();
-    // Each owner's set is a subset of its dependents' sets. Close owners
-    // first, keeping selection order within a mutually dependent group.
-    requested.sort_by_key(|(_, owners)| owners.len());
-    for (s, owners) in requested {
-        if !owners.is_subset(&eligible) || !stop(&s.pkg) {
-            eligible.remove(s.pkg.as_str());
-            result.failed += 1;
-            continue;
-        }
-        result.games.push(s.clone());
-    }
-    if apps {
-        let remaining: Vec<_> = all
-            .iter()
-            .filter(|s| !eligible.contains(s.pkg.as_str()))
-            .cloned()
-            .collect();
-        let mut seen: HashSet<_> = result.games.iter().map(|s| s.pkg.clone()).collect();
-        for s in &result.games {
-            for pkg in s.targets(true, &remaining, protected) {
-                if seen.insert(pkg.clone()) && stop(&pkg) {
-                    result.companions.push(pkg);
-                }
-            }
-        }
-    }
-    result
-}
-
+pub use super::close::close;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sessions::session::age;
     fn sample(key: &str, pkg: &str) -> Session {
         Session {
             key: key.into(),
@@ -527,25 +318,35 @@ mod tests {
     fn external_updates_respect_dismissal_and_never_replace_managed_games() {
         let mut a = Playing::default();
         let mut s = sample("title", "a.b");
-        s.task_last_active_ms = 1000;
+        s.origin = SessionOrigin::External {
+            task_id: None,
+            display_id: None,
+            last_active_ms: 1000,
+        };
         assert!(a.adopt(s.clone()));
         let old = a.list()[0].clone();
-        s.task_last_active_ms += 80;
+        s.origin = SessionOrigin::External {
+            task_id: None,
+            display_id: None,
+            last_active_ms: 1080,
+        };
         assert!(!a.adopt(s.clone()));
-        s.task_id = 8;
+        s.origin = SessionOrigin::external(8, 0, 1080);
         assert!(a.adopt(s.clone()));
         assert!(!a.remove(&old));
         let current = a.list()[0].clone();
         a.dismiss(&current, 1200);
         assert!(!a.adopt(s.clone()));
-        s.task_last_active_ms = 1201;
+        s.origin = SessionOrigin::external(8, 0, 1201);
         assert!(a.adopt(s.clone()));
         for i in 0..MAX {
             a.launch(sample(&i.to_string(), &format!("app.game{i}")), true);
         }
         assert!(!a.adopt(s));
         assert_eq!(a.list().len(), MAX);
-        assert!(!a.adopt(sample("external", "app.game3")));
+        let mut external = sample("external", "app.game3");
+        external.origin = SessionOrigin::external(9, 0, 1300);
+        assert!(!a.adopt(external));
     }
     #[test]
     fn delayed_process_probe_cannot_prune_a_new_launch() {

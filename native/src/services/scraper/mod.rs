@@ -2,8 +2,21 @@
 mod screen;
 mod steam;
 mod systems;
-use crate::{library::media::Slot, services::net::Provider};
+mod validate;
+use crate::{
+    library::files,
+    library::{
+        entry::{Entry, Fields, Picture, SCRAPED_FIELDS},
+        media::{self, Slot},
+    },
+    services::{
+        account::{self, Screen, query_value},
+        net::{Cancel, Client, Error, Provider, Request, Result, retry},
+    },
+};
 use serde_json::Value;
+use std::path::{Path, PathBuf};
+pub use validate::format;
 
 const SLOTS: [Slot; 3] = [Slot::Cover, Slot::Hero, Slot::Logo];
 fn text(v: &Value) -> &str {
@@ -30,45 +43,12 @@ struct Candidate {
     provider: Provider,
 }
 
-use crate::{
-    artwork::image,
-    library::files,
-    library::{
-        entry::{Entry, Fields, Picture, SCRAPED_FIELDS},
-        media,
-    },
-    services::{
-        account::{self, Screen, query_value},
-        net::{Cancel, Client, Error, Request, Result},
-    },
-};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
-
 pub trait Service: Client {
     /// Obtain the actual static format from the platform decoder. A path or
     /// Content-Type supplied by a provider is only a candidate preference.
     fn decoded_mime(&mut self, bytes: &[u8]) -> Option<String>;
 }
 
-pub fn format(bytes: &[u8], mime: &str) -> Option<&'static str> {
-    if !(12..=8 * 1024 * 1024).contains(&bytes.len()) {
-        return None;
-    }
-    match mime {
-        "image/png" if image::complete_png(bytes, 16384) => Some("png"),
-        "image/jpeg" if bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]) => {
-            Some("jpg")
-        }
-        "image/webp" if &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => {
-            let len = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
-            (12..=bytes.len() - 8).contains(&len).then_some("webp")
-        }
-        _ => None,
-    }
-}
 fn current(e: &Entry, slot: Slot) -> Option<&Path> {
     match slot {
         Slot::Cover => e.art.cover.path.as_deref(),
@@ -76,17 +56,18 @@ fn current(e: &Entry, slot: Slot) -> Option<&Path> {
         Slot::Logo => e.art.logo.as_deref(),
     }
 }
-fn replaceable(path: Option<&Path>, private: &Path, manual: bool) -> bool {
-    path.is_none_or(|p| manual && p.starts_with(private.join("scraped_media")))
+fn replaceable(path: Option<&Path>, scraped_dir: &Path, manual: bool) -> bool {
+    path.is_none_or(|p| manual && p.starts_with(scraped_dir))
 }
 pub fn missing(e: &Entry) -> bool {
     e.rom().is_some() && SLOTS.iter().any(|s| current(e, *s).is_none())
 }
 pub fn has_downloads(e: &Entry, private: &Path) -> bool {
+    let scraped_dir = private.join("scraped_media");
     e.data().is_some_and(|g| !g.scraped.is_empty())
         || SLOTS
             .iter()
-            .any(|s| current(e, *s).is_some_and(|p| p.starts_with(private.join("scraped_media"))))
+            .any(|s| current(e, *s).is_some_and(|p| p.starts_with(&scraped_dir)))
 }
 #[derive(Default)]
 pub struct Changes {
@@ -103,13 +84,14 @@ impl Changes {
         e.merge(self.fields.clone());
     }
     pub fn apply_images(&self, e: &mut Entry, private: &Path) {
+        let scraped_dir = private.join("scraped_media");
         for (slot, path) in &self.images {
             let target = match slot {
                 Slot::Cover => download_target(&mut e.art.cover, private),
                 Slot::Hero => download_target(&mut e.art.hero, private),
                 Slot::Logo => &mut e.art.logo,
             };
-            if replaceable(target.as_deref(), private, true) {
+            if replaceable(target.as_deref(), &scraped_dir, true) {
                 *target = Some(path.clone());
             }
         }
@@ -126,27 +108,6 @@ fn download_target<'a>(picture: &'a mut Picture, private: &Path) -> &'a mut Opti
     }
 }
 
-fn retry<T>(cancel: &Cancel, mut work: impl FnMut() -> Result<T>) -> Result<T> {
-    let mut wait = 1500;
-    for attempt in 0..3 {
-        cancel.check()?;
-        let result = work();
-        if attempt == 2 {
-            return result;
-        }
-        let delay = match result {
-            Err(Error::Limited(n)) if n <= 10_000 => n,
-            Err(Error::Unavailable(n)) if !(400..500).contains(&n) => {
-                let ms = wait;
-                wait *= 2;
-                ms
-            }
-            _ => return result,
-        };
-        cancel.wait(Duration::from_millis(delay))?;
-    }
-    unreachable!()
-}
 fn save(private: &Path, e: &Entry, slot: Slot, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
     let target = media::downloaded(private, e.system_id(), slot, e.relative(), ext)
         .map_err(|_| Error::Storage)?;
@@ -369,9 +330,10 @@ pub fn run(
         cancel,
     }: Scrape<'_>,
 ) -> Changes {
+    let scraped_dir = dir.join("scraped_media");
     let need = SLOTS
         .into_iter()
-        .filter(|&s| replaceable(current(entry, s), dir, manual))
+        .filter(|&s| replaceable(current(entry, s), &scraped_dir, manual))
         .collect();
     let mut work = Work {
         service,
