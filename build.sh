@@ -32,15 +32,9 @@ kirakira_package() {
     cd "$work/dex"
     zip -0 -q ../package.apk "$@"
   )
-  "$tools/zipalign" -P 16 -f 4 "$work/package.apk" "$work/aligned.apk"
-  "$tools/zipalign" -c -P 16 4 "$work/aligned.apk"
-  if [[ $mode == --unsigned ]]; then
-    name+=-unsigned
-    mv "$work/aligned.apk" "$out/$name.apk"
-  else
-    kirakira_sign_local "$work/aligned.apk" "$work/signed.apk"
-    mv "$work/signed.apk" "$out/$name.apk"
-  fi
+  if [[ $mode == --unsigned ]]; then name+=-unsigned; fi
+  kirakira_align_and_sign "$work/package.apk" "$work/output.apk" "$mode"
+  mv "$work/output.apk" "$out/$name.apk"
   echo "$out/$name.apk"
 }
 

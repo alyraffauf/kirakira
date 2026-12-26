@@ -17,25 +17,33 @@ fi
 # Keep the assembler and local signer out of the Android library and off
 # the user's PATH. Cargo resolves their transitive dependencies from each
 # published lockfile. A version change gets a new cache directory.
-kirakira_tool() {
+kirakira_tool() (
   local package=$1 version=$2 executable=$3
   shift 3
   local root="$PWD/build/tools/$package-$version"
   if [[ ! -x "$root/bin/$executable" ]]; then
-    cargo install --locked --debug --root "$root" --version "=$version" "$@" "$package" >&2 || return
+    mkdir -p "$root/bin" || return
+    local stage
+    stage=$(mktemp -d "$root/install.XXXXXXXX") || return
+    trap 'rm -rf "$stage"' EXIT
+    cargo install --locked --debug --root "$stage" --version "=$version" "$@" "$package" >&2 || return
+    mv -f "$stage/bin/$executable" "$root/bin/$executable" || return
   fi
   printf '%s\n' "$root/bin/$executable"
-}
+)
 
-kirakira_entrypoints() {
+kirakira_entrypoints() (
   local kind=$1 out=$2 assembler
   mkdir -p "$out"
+  local stage
+  stage=$(mktemp -d "$out/stage.XXXXXXXX")
+  trap 'rm -rf "$stage"' EXIT
   cargo run --quiet --locked --manifest-path native/Cargo.toml -p kirakira-entrypoints -- \
-    "$platform" "$kind" "$out.smali"
+    "$platform" "$kind" "$stage/src.smali"
   assembler=$(kirakira_tool smali 0.7.0 smali2dex --example smali2dex)
-  "$assembler" "$out.smali" "$out/classes.dex"
+  "$assembler" "$stage/src.smali" "$out/classes.dex"
   [[ -s $out/classes.dex ]] || { echo "Missing DEX for $kind" >&2; return 1; }
-}
+)
 
 # Keep the local development identity across upgrades and concurrent builds.
 # The temporary private key never enters the checkout.
@@ -60,4 +68,16 @@ kirakira_sign_local() {
     --v4-signing-enabled false --out "$apk" "$source"
   "$signer" verify "$apk"
   "$sdk/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+}
+
+kirakira_align_and_sign() {
+  local source=$1 output=$2 mode=${3:-}
+  local aligned="${source%/*}/aligned.apk" zipalign="$sdk/build-tools/35.0.0/zipalign"
+  "$zipalign" -P 16 -f 4 "$source" "$aligned"
+  "$zipalign" -c -P 16 4 "$aligned"
+  if [[ $mode == --unsigned ]]; then
+    mv "$aligned" "$output"
+  else
+    kirakira_sign_local "$aligned" "$output"
+  fi
 }

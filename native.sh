@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Cross-compile the Rust launcher or instrumentation harness for Android.
 set -euo pipefail
-cd "$(dirname "$0")"
 
 if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && $2 != --reader ) ]]; then
   echo "Usage: ./native.sh APK_STAGING_DIRECTORY [--reader]" >&2
   exit 2
 fi
+staging=$1
+if [[ $staging != /* ]]; then staging="$PWD/$staging"; fi
+cd "$(dirname "$0")"
 . ./android.sh
 ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
 case "$(uname -s)" in
@@ -24,8 +26,13 @@ features=()
 if [[ ${2:-} == --reader ]]; then features=(--features device-check); fi
 targets=()
 args=()
-abis=()
-for abi in ${KIRAKIRA_ABIS:-arm64-v8a armeabi-v7a x86_64 x86}; do
+requested=${KIRAKIRA_ABIS:-arm64-v8a armeabi-v7a x86_64 x86}
+read -r -a abis <<<"${requested//$'\n'/ }"
+if (( ${#abis[@]} == 0 )); then
+  echo "KIRAKIRA_ABIS must include at least one Android ABI" >&2
+  exit 2
+fi
+for abi in "${abis[@]}"; do
   case "$abi" in
     arm64-v8a) target=aarch64-linux-android ;;
     armeabi-v7a) target=armv7-linux-androideabi ;;
@@ -35,16 +42,15 @@ for abi in ${KIRAKIRA_ABIS:-arm64-v8a armeabi-v7a x86_64 x86}; do
   esac
   # Rust spells the 32-bit ARM target armv7, the NDK spells it armv7a.
   prefix=${target/armv7-/armv7a-}
+  if [[ ! -x "$bin/${prefix}33-clang" ]]; then
+    echo "Missing NDK compiler for $abi: $bin/${prefix}33-clang" >&2
+    exit 1
+  fi
   key=$(tr '[:lower:]-' '[:upper:]_' <<<"$target")
   export "CARGO_TARGET_${key}_LINKER=$bin/${prefix}33-clang"
   targets+=("$target")
   args+=(--target "$target")
-  abis+=("$abi")
 done
-if (( ${#abis[@]} == 0 )); then
-  echo "KIRAKIRA_ABIS must include at least one Android ABI" >&2
-  exit 2
-fi
 case ${KIRAKIRA_PROFILE:-release} in
   release) profile=release; output=release ;;
   dev) profile=dev; output=debug ;;
@@ -52,7 +58,7 @@ case ${KIRAKIRA_PROFILE:-release} in
 esac
 cargo build --locked -p kirakira --lib --profile "$profile" --manifest-path native/Cargo.toml "${features[@]}" "${args[@]}"
 for i in "${!abis[@]}"; do
-  dest="$1/lib/${abis[i]}"
+  dest="$staging/lib/${abis[i]}"
   mkdir -p "$dest"
   cp "${CARGO_TARGET_DIR:-native/target}/${targets[i]}/$output/libkirakira.so" "$dest/"
 done

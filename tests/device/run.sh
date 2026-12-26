@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if [[ $# == 0 ]]; then set -- home; fi
+scenarios="home|move|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade"
 for screen in "$@"; do
   case "$screen" in
     fuzz-*)
@@ -10,9 +11,9 @@ for screen in "$@"; do
         echo "Use ./tests/device/emulator.sh ./tests/device/run.sh fuzz-<seed> with a positive 1–9 digit seed" >&2
         exit 2
       fi ;;
-    home|move|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade) ;;
     --build-only) [[ $# == 1 ]] || { echo "--build-only takes no other arguments" >&2; exit 2; } ;;
-    *) echo "Usage: $0 [home|move|gestures|first-run|settings|settings-defaults|library|status|swap|displays|details|item-menu|options|sessions|companion|empty-tray|full-tray|tray|platform|scraper|achievements|video|journey|open-companion|management|update|prepare-upgrade|verify-upgrade|fuzz-<seed>]... or --build-only" >&2; exit 2 ;;
+    *) [[ "|$scenarios|" == *"|$screen|"* && $screen != *"|"* ]] && continue
+       echo "Usage: $0 [$scenarios|fuzz-<seed>]... or --build-only" >&2; exit 2 ;;
   esac
 done
 . ./android.sh
@@ -27,8 +28,7 @@ aapt2 link -I "$platform" --manifest tests/device/AndroidManifest.xml -o "$work/
   cd "$work/dex"
   zip -0 -q ../reader.apk classes*.dex lib/*/libkirakira.so
 )
-zipalign -P 16 -f 4 "$work/reader.apk" "$work/aligned.apk"
-kirakira_sign_local "$work/aligned.apk" "$work/test.apk"
+kirakira_align_and_sign "$work/reader.apk" "$work/test.apk"
 if [[ ${1:-} == --build-only ]]; then
   mv "$work/test.apk" build/kirakira-reader.apk
   exit 0
@@ -41,7 +41,7 @@ if adb shell pm path "$package" | grep -q '^package:'; then
   exit 1
 fi
 adb install -t --no-incremental "$work/test.apk"
-trap 'adb uninstall "$package"; rm -rf "$work"' EXIT
+trap 'adb uninstall "$package" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 # Keep a single installation while checking multiple states on the same display pair.
 for screen in "$@"; do
   echo "Checking $screen"
