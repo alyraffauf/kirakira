@@ -282,57 +282,51 @@ impl Opening {
         h.wall_time = wall();
         let primary = Display::primary(env, &activity, id)?;
         let listener = window::monitor(env, &activity, id)?;
+        let images_worker = Queue::worker(env, 2)?;
+        let pens = Pens::new(env, &activity)?;
+        let games = if role == 0 {
+            play::Games::new(&mut h)
+        } else {
+            Default::default()
+        };
         let mut rt = Runtime {
-            id,
-            activity: self.activity,
-            context: self.context,
-            worker: self.worker,
-            main: self.main,
-            images_worker: Queue::worker(env, 2)?,
-            displays: [Some(primary), None],
-            pens: Pens::new(env, &activity)?,
-            listener,
-            companion: None,
-            games: if role == 0 {
-                play::Games::new(&mut h)
-            } else {
-                Default::default()
-            },
             h,
-            sound: Default::default(),
-            volume_until: 0,
-            handled_volume: false,
-            brightness_override: None,
-            observers: if role == 0 {
-                observe::Observers::new(env, &activity, id)
-            } else {
-                observe::Observers::companion(env, &activity, id)
-            },
-            pages: Default::default(),
-            sheets: Default::default(),
-            protected: false,
-            video: Default::default(),
-            pending_art: None,
-            offered_access: false,
-            editor: None,
             online,
-            restore_position: None,
-            images: Cache::new(graphics::cache::FOREGROUND_BYTES),
-            active: false,
-            visible: false,
-            pad: Pad::default(),
-            pad_due: None,
-            touch: Default::default(),
-            epoch: 0,
-            hw_generation: 0,
-            audio_generation: 0,
-            scan_generation: 0,
-            scan_access: false,
-            resume_at: 0,
-            role,
+            pages: Default::default(),
+            host: ActivityHost {
+                id,
+                role,
+                activity: self.activity,
+                context: self.context,
+                worker: self.worker,
+                main: self.main,
+                images_worker,
+                listener,
+                observers: if role == 0 {
+                    observe::Observers::new(env, &activity, id)
+                } else {
+                    observe::Observers::companion(env, &activity, id)
+                },
+            },
+            rig: DisplayRig {
+                displays: [Some(primary), None],
+                pens,
+                images: Cache::new(graphics::cache::FOREGROUND_BYTES),
+                brightness_override: None,
+            },
+            session: Session {
+                games,
+                companion: None,
+                sound: Default::default(),
+                video: Default::default(),
+            },
+            input: Default::default(),
+            forms: Default::default(),
+            library: Default::default(),
+            life: Default::default(),
         };
         if role == 1 && !rt.bind_companion(env)? {
-            play::finish(env, &rt.activity)?;
+            play::finish(env, &rt.host.activity)?;
         } else {
             // Start owns the presentation. A slow read can finish after Stop.
             rt.relayout();

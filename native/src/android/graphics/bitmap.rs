@@ -420,16 +420,7 @@ pub fn load(
                 let canvas = Canvas::bitmap(env, image)?;
                 let mut pens = ShapePens::new(env)?;
                 let mut images = Cache::new(0);
-                let mut frame = Frame {
-                    env,
-                    canvas: Some(&canvas),
-                    pens: &mut pens,
-                    text: None,
-                    images: &mut images,
-                    failed: false,
-                    used_images: None,
-                    missed_image: false,
-                };
+                let mut frame = Frame::shapes(env, Some(&canvas), &mut pens, &mut images);
                 let mut draw = Draw::new(&mut frame, panel, palette, 0, false);
                 draw.local(0., 0., panel.scale);
                 draw.paint_backdrop(*top);
