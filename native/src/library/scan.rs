@@ -14,7 +14,6 @@ use crate::{
         xml,
     },
 };
-use anyhow::{Result, ensure};
 use indexmap::IndexMap;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -284,11 +283,11 @@ struct GameList {
     preferred: Option<String>,
 }
 impl GameList {
-    fn parse(&mut self, file: &Path, base: &Path) -> Result<()> {
+    fn parse(&mut self, file: &Path, base: &Path) -> Result<(), xml::XmlError> {
         let mut has_root = false;
         let mut fields = Fields::new();
         let mut path = None;
-        xml::visit(File::open(file)?, |parents, e| {
+        xml::visit(File::open(file)?, xml::GAME_LIST, |parents, e| {
             let v = e.text.trim();
             match parents {
                 [] if matches!(e.name.as_str(), "gameList" | "alternativeEmulator") => {
@@ -324,7 +323,9 @@ impl GameList {
                 _ => {}
             }
         })?;
-        ensure!(has_root, "Missing gameList");
+        if !has_root {
+            return Err(xml::XmlError::Malformed);
+        }
         Ok(())
     }
 }
@@ -439,9 +440,10 @@ fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Option<Scan
     for job in jobs {
         let mut list = GameList::default();
         if let Some(file) = &job.list
-            && list.parse(file, &job.dir).is_err()
+            && let Err(error) = list.parse(file, &job.dir)
         {
-            warnings.push(format!("Check the ES-DE game list for {}", system.title));
+            warnings.push(error.warning(format_args!("the ES-DE game list for {}", system.title)));
+            list = GameList::default();
         }
         for (file, info) in candidates(job, &mut list, &mut warnings) {
             let fields = list.records.shift_remove(&file).unwrap_or_default();
@@ -560,6 +562,21 @@ mod tests {
             Extra::Strings(vec!["-r".into(), "PCSE00001".into()])
         );
         assert!(storage.game_file(&prefs, game.rom().unwrap()).is_none());
+    }
+    #[test]
+    fn rejected_game_list_cannot_hide_an_earlier_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(root, "roms/gba/Example.gba", "");
+        put(
+            root,
+            "roms/gba/gamelist.xml",
+            "<gameList><game><path>./Example.gba</path><hidden>true</hidden></game><broken>",
+        );
+        let result = scan(root);
+        assert_eq!(result.warnings.len(), 1);
+        assert_eq!(result.games.len(), 1);
+        assert_eq!(result.games[0].key, "gba/Example.gba");
     }
     #[test]
     fn list_in_sibling_root_can_follow_roms() {

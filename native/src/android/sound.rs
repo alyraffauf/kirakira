@@ -7,7 +7,7 @@ use crate::{
     library::storage::Storage,
     library::{
         files,
-        prefs::{CUSTOM_SHA, CUSTOM_TRACK, Prefs},
+        prefs::{AMBIENT_MUSIC, CUSTOM_SHA, CUSTOM_TRACK, Prefs},
     },
 };
 use jni::{
@@ -593,8 +593,7 @@ impl Sound {
         foreground: Foreground,
         video: bool,
     ) -> Result<Music> {
-        let enabled =
-            foreground != Foreground::Hidden && h.prefs.flag("appearance.ambientMusic", true);
+        let enabled = foreground != Foreground::Hidden && h.prefs.flag(AMBIENT_MUSIC, true);
         let target = Target::evaluate(MusicContext {
             enabled,
             foreground: self.interactive

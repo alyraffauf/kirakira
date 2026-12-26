@@ -28,11 +28,11 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 pub fn atomic(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     checked(path, write, |_| Ok(()))
 }
-pub fn checked(
+pub fn checked<E: From<io::Error>>(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
-    verify: impl FnOnce(&Path) -> io::Result<()>,
-) -> io::Result<()> {
+    verify: impl FnOnce(&Path) -> Result<(), E>,
+) -> Result<(), E> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let dir = path
         .parent()
@@ -51,8 +51,9 @@ pub fn checked(
     };
     let result = write(&mut f)
         .and_then(|_| f.sync_all())
+        .map_err(E::from)
         .and_then(|_| verify(&tmp))
-        .and_then(|_| fs::rename(&tmp, path));
+        .and_then(|_| fs::rename(&tmp, path).map_err(E::from));
     if result.is_err() {
         let _ = fs::remove_file(tmp);
     }

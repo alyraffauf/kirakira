@@ -1,6 +1,9 @@
 //! Match local cartridge formats to RetroAchievements IDs.
 use super::*;
-use crate::{library::catalog::Platform, services::achievements::cartridge::compute};
+use crate::{
+    library::catalog::Platform,
+    services::achievements::cartridge::{HashError, compute},
+};
 use md5::{Digest, Md5};
 use proptest::test_runner::TestCaseResult;
 
@@ -168,6 +171,9 @@ fn ambiguous_or_empty_cartridges_are_skipped() {
     verify(dir.path(), "gba", "gba", &[], None).unwrap();
     let sys = Platform::new("gba", "Handheld", "gba", "gba zip");
     for n in [0, 2, 3] {
-        assert!(compute(&sys, &archive(dir.path(), "gba", &[1], n)).is_err());
+        assert!(matches!(
+            compute(&sys, &archive(dir.path(), "gba", &[1], n)),
+            Err(HashError::Cartridge(_))
+        ));
     }
 }
