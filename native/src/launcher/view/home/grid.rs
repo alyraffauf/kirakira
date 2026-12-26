@@ -1,4 +1,5 @@
 use super::*;
+use crate::launcher::interaction::{StatusButton, SurfaceFocus};
 use crate::library::entry::Entry;
 
 /// Inputs to the page behind the moving focus. Cursor changes within a
@@ -9,14 +10,12 @@ pub struct GridPageSignature {
     version: u64,
     tab: crate::library::browser::Tab,
     page: usize,
-    tray: Option<usize>,
     density: Density,
     dual: bool,
     swapped: bool,
     buttons: (usize, bool),
-    tool: Option<usize>,
-    dock: Option<DockButton>,
-    status: Option<usize>,
+    surface: SurfaceFocus,
+    upper_status: Option<StatusButton>,
     pressed: Hit,
     cues: super::dock::DockCues,
     hw: crate::device::Hardware,
@@ -35,7 +34,6 @@ impl GridPageSignature {
             version: h.b.version(),
             tab: h.b.tab().clone(),
             page: h.b.page_index(),
-            tray: h.b.tray_index(),
             density: h.density,
             dual: h.dual,
             swapped: h.swapped(),
@@ -43,9 +41,8 @@ impl GridPageSignature {
                 crate::launcher::pages::style(h),
                 h.prefs.flag("swapAB", false),
             ),
-            tool: h.focus.tool,
-            dock: h.focus.dock,
-            status: h.focus.status,
+            surface: h.b.surface(),
+            upper_status: h.focus.upper_status,
             pressed: page_press(h),
             cues: super::dock::cues(h),
             hw: h.hw.clone(),

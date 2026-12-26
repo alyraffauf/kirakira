@@ -1,6 +1,9 @@
 //! The Apps button and pinned tiles are interactive. Controller cues have no hit area.
 use super::{controls::Dock, *};
-use crate::launcher::{home::Home, interaction::DockButton};
+use crate::launcher::{
+    home::Home,
+    interaction::{DockButton, DockTarget},
+};
 #[cfg(test)]
 use crate::library::browser::Navigate;
 
@@ -102,12 +105,13 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
     if let Some(x) = dock.divider {
         d.divider(x, face.y(), d.panel.pick(64., 56.));
     }
-    let current = h.focus.dock_hit(b);
-    for (hit, r) in dock.items() {
-        let focused = h.focus.status.is_none() && current == Some(hit);
+    let current = DockTarget::from_surface(b.surface());
+    for (target, r) in dock.items() {
+        let hit = Hit::from(target);
+        let focused = h.focus.upper_status.is_none() && current == Some(target);
         let pressed = h.focus.pressed == hit;
-        match hit {
-            Hit::Dock(button) => {
+        match target {
+            DockTarget::Button(button) => {
                 let (icon, size, node) = match button {
                     DockButton::Apps => (
                         "dots-nine-bold",
@@ -143,12 +147,11 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
                 );
                 d.node(node.selected(focused));
             }
-            Hit::Tray(i) => {
+            DockTarget::Tray(i) => {
                 let size = dock.pin_size * if pressed { 0.92 } else { 1. };
                 let visual = Rect::square(r.x(), face.y(), size);
                 draw_tray_pin(d, h, i, visual, r, TrayPin::Home { focused });
             }
-            _ => unreachable!("not a dock item"),
         }
     }
 }
@@ -163,7 +166,7 @@ pub(super) fn cues(h: &Home) -> DockCues {
     let Some(item) = h.b.highlighted().filter(|item| !item.is_setup()) else {
         return DockCues::Hidden;
     };
-    if h.focus.status.is_some() || h.focus.dock.is_some() || h.focus.tool.is_some() {
+    if !h.item_focus() {
         DockCues::Hidden
     } else if item.folder() || item.setting().is_some() {
         DockCues::Y
@@ -277,7 +280,9 @@ mod tests {
                 }
                 let layout = h.layout();
                 let dock = Dock::new(layout, &h.b);
-                h.focus.dock = Some(DockButton::Apps);
+                h.b.focus_surface(crate::launcher::interaction::SurfaceFocus::Dock(
+                    DockButton::Apps,
+                ));
                 let mut canvas = Canvas::default();
                 let mut d = Draw::new(&mut canvas, h.panel(), h.palette(), h.now, true);
                 let slot = h.grid_slot();
@@ -299,7 +304,7 @@ mod tests {
                 assert_eq!(dock.items().count(), 1 + count.max(1));
                 for (hit, rect) in dock.items() {
                     assert_eq!(rect.intersection(dock.frame), rect);
-                    assert_eq!(tree.hit(rect.x(), y), hit);
+                    assert_eq!(tree.hit(rect.x(), y), Hit::from(hit));
                 }
                 if count == 0 {
                     assert_eq!(split, dock.frame.x());
@@ -364,7 +369,9 @@ mod tests {
         assert_eq!(cues(&mut h), (false, false));
         h.focus.touch_at = None;
         assert_eq!(cues(&mut h), (true, true));
-        h.focus.dock = Some(DockButton::Apps);
+        h.b.focus_surface(crate::launcher::interaction::SurfaceFocus::Dock(
+            DockButton::Apps,
+        ));
         assert_eq!(cues(&mut h), (false, false));
     }
 }

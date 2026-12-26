@@ -9,15 +9,7 @@ use crate::{
 use light::Light;
 use manual::Manual;
 
-pub const HOME: usize = 0;
-pub const APPS: usize = 1;
-pub const QUICK: usize = 2;
-pub const INFO: usize = 3;
-pub const BRIGHTNESS: usize = 4;
-pub const BLANK: usize = 5;
-pub const BADGES: usize = 6;
-pub const CLOSE: usize = 7;
-pub const ZOOM: usize = 8;
+pub use super::interaction::CompanionButton;
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Overlay {
     #[default]
@@ -103,6 +95,16 @@ impl Companion {
             _ => (),
         }
     }
+    fn show_info(&mut self, h: &Home, manual: bool) -> Action {
+        self.info_scroll = 0.;
+        if manual && h.b.entry(&self.key).is_some_and(|e| e.art.manual.is_some()) {
+            self.overlay = Overlay::Manual;
+            Action::Manual
+        } else {
+            self.overlay = Overlay::Info;
+            Action::None
+        }
+    }
     pub fn hit(&mut self, h: &mut Home, hit: Hit, gesture: Gesture) -> Action {
         self.light.wake(h.now);
         if self.blank {
@@ -113,36 +115,29 @@ impl Companion {
             return Action::None;
         }
         match hit {
-            Hit::Companion(HOME) => {
-                return if gesture == Gesture::Hold {
-                    Action::Session
-                } else {
-                    Action::Home
-                };
-            }
-            Hit::Companion(APPS) => self.show_drawer(),
-            Hit::Companion(QUICK) => return Action::Quick(quick::Source::Companion),
-            Hit::Companion(BRIGHTNESS) => return Action::Quick(quick::Source::Brightness),
-            Hit::Companion(BADGES)
-                if self.overlay == Overlay::Playing && h.book.id(&self.key).is_some() =>
-            {
-                return Action::Badges;
-            }
-            Hit::Companion(INFO) | Hit::Tab(0) | Hit::Tab(1) => {
-                let manual = h.b.entry(&self.key).is_some_and(|e| e.art.manual.is_some());
-                self.info_scroll = 0.;
-                self.overlay = if hit != Hit::Tab(0) && manual {
-                    Overlay::Manual
-                } else {
-                    Overlay::Info
-                };
-                if self.overlay == Overlay::Manual {
-                    return Action::Manual;
+            Hit::Companion(button) => match button {
+                CompanionButton::Home => {
+                    return if gesture == Gesture::Hold {
+                        Action::Session
+                    } else {
+                        Action::Home
+                    };
                 }
-            }
-            Hit::Companion(BLANK) => self.blank = true,
-            Hit::Companion(CLOSE) | Hit::Shade => self.close(),
-            Hit::Companion(ZOOM) => self.manual.toggle(),
+                CompanionButton::Apps => self.show_drawer(),
+                CompanionButton::Quick => return Action::Quick(quick::Source::Companion),
+                CompanionButton::Brightness => return Action::Quick(quick::Source::Brightness),
+                CompanionButton::Badges => {
+                    if self.overlay == Overlay::Playing && h.book.id(&self.key).is_some() {
+                        return Action::Badges;
+                    }
+                }
+                CompanionButton::Info => return self.show_info(h, true),
+                CompanionButton::Blank => self.blank = true,
+                CompanionButton::Close => self.close(),
+                CompanionButton::Zoom => self.manual.toggle(),
+            },
+            Hit::Tab(i @ 0..=1) => return self.show_info(h, i == 1),
+            Hit::Shade => self.close(),
             Hit::Page(dir) => self.step(h, dir),
             Hit::Scroll | Hit::List | Hit::Manual => {
                 if let Gesture::Page(dir) = gesture {

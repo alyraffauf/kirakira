@@ -230,7 +230,7 @@ impl Renderer<'_> {
         out.surface.hide_overlay(env);
         *out.focus = None;
         let layer = &mut out.layers.grid_caption;
-        if self.h.focus.status.is_some() {
+        if self.h.focus.upper_status.is_some() {
             layer.discard(env);
             return Ok(Vec::new());
         }
@@ -247,12 +247,9 @@ impl Renderer<'_> {
             b_version: self.h.b.version(),
             b_cursor: self.h.b.cursor(),
             b_tab: self.h.b.tab().clone(),
-            b_tray: self.h.b.tray_index(),
             density: self.h.density,
-            focus_tool: self.h.focus.tool,
-            focus_dock: self.h.focus.dock,
-            focus_status: self.h.focus.status,
-            grid_focus: false,
+            surface: self.h.b.surface(),
+            upper_status: self.h.focus.upper_status,
         };
         let band = layout.caption_band();
         let scale = layout.panel.scale;

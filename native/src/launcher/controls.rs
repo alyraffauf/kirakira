@@ -1,19 +1,28 @@
 //! Hit areas for the header and the user's pinned shortcuts.
-use super::interaction::{DockButton, Hit};
+use super::interaction::{DockButton, DockTarget, HeaderTool};
 use super::layout::{Layout, Panel, Rect};
 use crate::library::browser::{self, Browser};
 
-pub const GRID: usize = 1;
-pub const QUICK: usize = 2;
-pub const SORT: usize = 3;
-pub const COUNT: usize = 4;
+use HeaderTool::*;
+pub const COUNT: usize = HeaderTool::Sort as usize + 1;
+impl std::ops::Index<HeaderTool> for [Rect; COUNT] {
+    type Output = Rect;
+    fn index(&self, tool: HeaderTool) -> &Rect {
+        &self[tool as usize]
+    }
+}
+impl std::ops::IndexMut<HeaderTool> for [Rect; COUNT] {
+    fn index_mut(&mut self, tool: HeaderTool) -> &mut Rect {
+        &mut self[tool as usize]
+    }
+}
 
-const DUAL: &[usize] = &[0, GRID];
-const SINGLE: &[usize] = &[0, GRID, QUICK];
+const DUAL: &[HeaderTool] = &[Primary, Grid];
+const SINGLE: &[HeaderTool] = &[Primary, Grid, Quick];
 
 pub struct Controls {
     pub rects: [Rect; COUNT],
-    header: &'static [usize],
+    header: &'static [HeaderTool],
 }
 
 impl Controls {
@@ -24,7 +33,12 @@ impl Controls {
         }
         if layout.header_caption {
             let buttons = Self::library(layout).rects;
-            Rect::new(buttons[0].r, 0., buttons[GRID].l, panel.header_height())
+            Rect::new(
+                buttons[Primary].r,
+                0.,
+                buttons[Grid].l,
+                panel.header_height(),
+            )
         } else {
             let mut area = panel.below_header();
             if layout.side() {
@@ -42,19 +56,19 @@ impl Controls {
             let left = r.l + 10.;
             let right = r.r - 10.;
             let y = r.t + h * 0.5;
-            controls.rects[0] = Rect::square(left + h * 0.5, y, h);
+            controls.rects[Primary] = Rect::square(left + h * 0.5, y, h);
             if p.single {
-                controls.rects[QUICK].b = r.t;
+                controls.rects[Quick].b = r.t;
             }
-            controls.rects[GRID] = Rect::square(right - h * 0.5, y, h);
+            controls.rects[Grid] = Rect::square(right - h * 0.5, y, h);
             if layout.sort {
                 controls.header = if p.single {
-                    &[0, SORT, GRID, QUICK]
+                    &[Primary, Sort, Grid, Quick]
                 } else {
-                    &[0, SORT, GRID]
+                    &[Primary, Sort, Grid]
                 };
                 let width = 300.;
-                controls.rects[SORT] = Rect::centered(right - h - width * 0.5, y, width, h);
+                controls.rects[Sort] = Rect::centered(right - h - width * 0.5, y, width, h);
             }
         }
         controls
@@ -65,7 +79,7 @@ impl Controls {
         } = panel;
         let header = if single { SINGLE } else { DUAL };
         let mut regions = [Rect::default(); COUNT];
-        let mut place = |id: usize, left, top, right, bottom| {
+        let mut place = |id: HeaderTool, left, top, right, bottom| {
             regions[id] = Rect::new(left, top, right, bottom);
         };
         let margin = if wide { 40. } else { 18. };
@@ -76,10 +90,10 @@ impl Controls {
         } else {
             w - margin
         };
-        place(0, header_left, 0., header_left + head_h, head_h);
-        place(GRID, header_right - head_h, 0., header_right, head_h);
+        place(Primary, header_left, 0., header_left + head_h, head_h);
+        place(Grid, header_right - head_h, 0., header_right, head_h);
         if single {
-            place(QUICK, header_right, 0., w - margin, head_h);
+            place(Quick, header_right, 0., w - margin, head_h);
         }
         Self {
             rects: regions,
@@ -87,18 +101,18 @@ impl Controls {
         }
     }
 
-    pub fn step(&self, current: usize, delta: i32) -> usize {
+    pub fn step(&self, current: HeaderTool, delta: i32) -> HeaderTool {
         let row = self.header;
         let at = row.iter().position(|&it| it == current).unwrap_or_default();
         row[(at as i32 + delta.signum()).rem_euclid(row.len() as i32) as usize]
     }
     pub fn back_button(&self) -> Rect {
-        self.rects[0]
+        self.rects[Primary]
     }
-    pub fn center(&self, i: usize) -> f32 {
+    pub fn center(&self, i: HeaderTool) -> f32 {
         self.rects[i].x()
     }
-    pub fn nearest(&self, x: f32) -> usize {
+    pub fn nearest(&self, x: f32) -> HeaderTool {
         self.header
             .iter()
             .min_by(|&&a, &&b| {
@@ -107,7 +121,7 @@ impl Controls {
                     .total_cmp(&(self.center(b) - x).abs())
             })
             .copied()
-            .unwrap_or(0)
+            .unwrap_or(Primary)
     }
 }
 
@@ -188,20 +202,20 @@ impl Dock {
         let x = self.tray.x() + (i as f32 + 0.5 - self.count as f32 * 0.5) * self.pitch;
         Rect::centered(x, self.tray.y(), self.pitch, self.tray.h())
     }
-    pub fn items(&self) -> impl Iterator<Item = (Hit, Rect)> + '_ {
-        let apps = self.apps.map(|r| (Hit::Dock(DockButton::Apps), r));
+    pub fn items(&self) -> impl Iterator<Item = (DockTarget, Rect)> + '_ {
+        let apps = self.apps.map(|r| (DockTarget::Button(DockButton::Apps), r));
         let add = (self.count == 0 && self.tray.valid())
-            .then_some((Hit::Dock(DockButton::Add), self.tray));
+            .then_some((DockTarget::Button(DockButton::Add), self.tray));
         apps.into_iter()
             .chain(add)
-            .chain((0..self.count).map(|i| (Hit::Tray(i), self.slot(i))))
+            .chain((0..self.count).map(|i| (DockTarget::Tray(i), self.slot(i))))
     }
-    pub fn nearest(&self, x: f32) -> Option<Hit> {
+    pub fn nearest(&self, x: f32) -> Option<DockTarget> {
         self.items()
             .min_by(|(_, a), (_, b)| (a.x() - x).abs().total_cmp(&(b.x() - x).abs()))
             .map(|(hit, _)| hit)
     }
-    pub fn step(&self, current: Hit, delta: i32) -> Option<Hit> {
+    pub fn step(&self, current: DockTarget, delta: i32) -> Option<DockTarget> {
         let index = self.items().position(|(hit, _)| hit == current)?;
         let len = self.items().count();
         let next = (index as i32 + delta).rem_euclid(len as i32);

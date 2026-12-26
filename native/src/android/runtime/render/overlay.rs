@@ -93,7 +93,7 @@ impl Renderer<'_> {
             caption: Vec::new(),
         };
         let row_top = top.min(neighbor_top);
-        if self.h.focus.status.is_none() && row_top.is_finite() {
+        if self.h.focus.upper_status.is_none() && row_top.is_finite() {
             let mut draw = Draw::new(&mut frame, panel, self.h.palette(), time, motion);
             draw.local(0., 0., panel.scale);
             home::draw_grid_caption(&mut draw, self.h, layout, row_top);

@@ -29,6 +29,26 @@ pub const FAVORITES: &str = ":favorites";
 pub const RECENT: &str = ":recent";
 pub const SEARCH: &str = ":search";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HeaderTool {
+    Primary,
+    Grid,
+    Quick,
+    Sort,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DockButton {
+    Apps,
+    Add,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum SurfaceFocus {
+    #[default]
+    Grid,
+    Tool(HeaderTool),
+    Dock(DockButton),
+    Tray(usize),
+}
 mod actions;
 mod movement;
 mod navigation;
@@ -308,13 +328,13 @@ impl Browser {
         }
     }
     fn refresh(&mut self) {
-        let quick = self.tray_index();
+        let surface = self.surface();
         let selected = self.nav.items.get(self.nav.cursor).cloned();
         self.open(self.nav.tab.clone());
         if let Some(key) = selected {
             self.focus(&key);
         }
-        self.focus_tray(quick);
+        self.focus_surface(surface);
     }
     pub fn home_backdrop(&self, capacity: usize) -> &[String] {
         let keys = &self.nav.home_backdrop;

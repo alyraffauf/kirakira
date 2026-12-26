@@ -54,7 +54,9 @@ impl Browser {
             .and_then(|i| self.nav.tray.get(i))
             .and_then(|key| tray.iter().position(|candidate| candidate == key));
         self.nav.tray = tray;
-        self.focus_tray(focus);
+        if self.tray_focused() {
+            self.focus_tray(focus);
+        }
     }
     pub(super) fn select_order(&mut self, prefs: &mut Prefs, order: Order) {
         if self.view.order != order {
