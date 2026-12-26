@@ -19,12 +19,12 @@ proptest! {
             shelf.add(TRAY, &item.to_string());
         }
         let expected: indexmap::IndexSet<_> = items.into_iter().map(|n| n.to_string()).collect();
-        assert_eq!(
+        prop_assert_eq!(
             shelf.row(TRAY),
             expected.into_iter().take(TRAY_SIZE).collect::<Vec<_>>()
         );
         let p = serde_json::to_string(&shelf).unwrap();
-        assert_eq!(serde_json::from_str::<Shelf>(&p).unwrap(), shelf);
+        prop_assert_eq!(serde_json::from_str::<Shelf>(&p).unwrap(), shelf);
     }
 
     #[test]

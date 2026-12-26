@@ -148,14 +148,14 @@ proptest! {
             let pkg = format!("app.guide{id}");
             let generation = playing.list()[0].generation;
             let added = !expected.contains(&pkg);
-            assert_eq!(playing.record_app("game", &pkg), added);
+            prop_assert_eq!(playing.record_app("game", &pkg), added);
             if added {
                 expected.push(pkg);
                 expected.drain(..expected.len().saturating_sub(12));
             }
             let current = &playing.list()[0];
-            assert_eq!(current.companion_pkgs, expected);
-            assert_eq!(current.generation != generation, added);
+            prop_assert_eq!(&current.companion_pkgs, &expected);
+            prop_assert_eq!(current.generation != generation, added);
         }
     }
 
@@ -169,15 +169,15 @@ proptest! {
             started: 1000, suspended: 1000, external: true,
             task_last_active: 100, task_id: 1, display_id: 0, ..Default::default()
         };
-        assert!(playing.adopt(report.clone()));
-        assert!(playing.record_app(&report.key, "app.guide"));
+        prop_assert!(playing.adopt(report.clone()));
+        prop_assert!(playing.record_app(&report.key, "app.guide"));
         let mut shown = playing.snapshot();
-        assert!(playing.launch(Session {
+        prop_assert!(playing.launch(Session {
             key: "sys/other".into(), title: "Other".into(), pkg: "app.other".into(),
             ..Default::default()
-        }, true));
-        assert_eq!(playing.refresh_selection(&mut shown, 0), Some(1));
-        assert_eq!(shown[1].companion_pkgs, ["app.guide"]);
+        }, true), "session launch failed");
+        prop_assert_eq!(playing.refresh_selection(&mut shown, 0), Some(1));
+        prop_assert_eq!(shown[1].companion_pkgs.as_slice(), ["app.guide"]);
         let mut expected = shown.clone();
         for (task, display) in reports {
             let moved = (task, display) != (report.task_id, report.display_id);
@@ -186,33 +186,33 @@ proptest! {
             report.task_last_active += 1;
             report.started += 1;
             report.suspended += 1;
-            assert_eq!(playing.adopt(report.clone()), moved);
+            prop_assert_eq!(playing.adopt(report.clone()), moved);
             let current = &mut expected[1];
             current.task_id = task;
             current.display_id = display;
             current.task_last_active += 1;
             let generation = playing.list()[1].generation;
-            assert_eq!(generation != current.generation, moved);
+            prop_assert_eq!(generation != current.generation, moved);
             current.generation = generation;
-            assert_eq!(playing.list(), expected);
+            prop_assert_eq!(playing.list(), expected.as_slice());
         }
         report.key = "sys/second".into();
         report.title = "Second".into();
-        assert!(!playing.adopt(report.clone()));
+        prop_assert!(!playing.adopt(report.clone()));
         report.task_last_active += 1;
-        assert!(playing.adopt(report.clone()));
-        assert_eq!(playing.refresh_selection(&mut shown, 0), Some(1));
-        assert_eq!(shown[0].key, "sys/second");
-        assert!(shown[0].companion_pkgs.is_empty());
-        assert_eq!(shown[1], expected[0]);
-        assert!(playing.dismiss(&shown[0], 200));
+        prop_assert!(playing.adopt(report.clone()));
+        prop_assert_eq!(playing.refresh_selection(&mut shown, 0), Some(1));
+        prop_assert_eq!(shown[0].key.as_str(), "sys/second");
+        prop_assert!(shown[0].companion_pkgs.is_empty());
+        prop_assert_eq!(&shown[1], &expected[0]);
+        prop_assert!(playing.dismiss(&shown[0], 200));
         report.task_last_active = 200;
-        assert!(!playing.adopt(report.clone()));
+        prop_assert!(!playing.adopt(report.clone()));
         report.task_last_active = 201;
-        assert!(playing.adopt(report));
+        prop_assert!(playing.adopt(report));
 
         // Changing the emulator does not change which title the user selected.
-        assert!(playing.launch(Session { pkg: "app.alternate".into(), ..shown[1].clone() }, true));
-        assert_eq!(playing.refresh_selection(&mut shown, 1), Some(0));
+        prop_assert!(playing.launch(Session { pkg: "app.alternate".into(), ..shown[1].clone() }, true), "session launch failed");
+        prop_assert_eq!(playing.refresh_selection(&mut shown, 1), Some(0));
     }
 }

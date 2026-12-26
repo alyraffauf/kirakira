@@ -37,17 +37,17 @@ proptest! {
             } else {
                 format!("app:{0}/{0}.Main", PACKAGES[i])
             };
-            assert!(playing.launch(Session {
+            prop_assert!(playing.launch(Session {
                 key: key.clone(), title: key.clone(), pkg: PACKAGES[i].into(),
                 companion: true, rom, ..Default::default()
-            }, true));
+            }, true), "session launch failed");
             for (j, pkg) in PACKAGES.iter().enumerate().skip(i + 1) {
                 if apps & (1 << j) != 0 {
-                    assert!(playing.record_app(&key, pkg));
+                    prop_assert!(playing.record_app(&key, pkg));
                 }
             }
             if mode == 0 && stale & (1 << i) != 0 {
-                assert!(playing.record_app(&key, "app.exited"));
+                prop_assert!(playing.record_app(&key, "app.exited"));
             }
         }
         let shown = playing.snapshot();
@@ -107,16 +107,16 @@ proptest! {
             commands.push(pkg.to_owned());
             succeeds(pkg)
         });
-        assert_eq!(commands.len(), attempts.len(), "{commands:?} vs {attempts:?}");
+        prop_assert_eq!(commands.len(), attempts.len(), "{:?} vs {:?}", commands, attempts);
         commands[..primary_count].sort();
         commands[primary_count..].sort();
         attempts[primary_count..].sort();
         result.games.sort_by(|a, b| a.pkg.cmp(&b.pkg));
         apps.sort();
         result.companions.sort();
-        assert_eq!(commands, attempts);
-        assert_eq!(result.games, closed);
-        assert_eq!(result.failed, failed);
-        assert_eq!(result.companions, apps);
+        prop_assert_eq!(commands, attempts);
+        prop_assert_eq!(result.games, closed);
+        prop_assert_eq!(result.failed, failed);
+        prop_assert_eq!(result.companions, apps);
     }
 }

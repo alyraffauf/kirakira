@@ -186,7 +186,7 @@ proptest! {
             sources.reverse();
             prefs.set("romRoot", phone.join("ROMs/roms").to_str().unwrap());
         }
-        assert!(storage::add_extra(&mut prefs, &sources[1].0.join("ROMs/roms")));
+        prop_assert!(storage::add_extra(&mut prefs, &sources[1].0.join("ROMs/roms")));
         let mut favorites = HashMap::new();
         let removed = temp.path().join("removed");
         for step in 0..3 {
