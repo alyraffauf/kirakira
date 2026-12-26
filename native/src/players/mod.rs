@@ -207,7 +207,7 @@ impl Installed {
                 ));
             }
             ensure!(
-                crate::library::entry::valid_component(&format!("{text}/Main")),
+                crate::library::entry::valid_package(&text),
                 "Invalid app shortcut"
             );
             return Ok(Intent {

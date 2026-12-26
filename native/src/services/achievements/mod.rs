@@ -1,13 +1,8 @@
+pub mod cache;
 pub mod cartridge;
 pub mod progress;
-use crate::library::prefs::Prefs;
-pub fn clear(p: &mut Prefs) {
-    for k in p.keys().cloned().collect::<Vec<_>>() {
-        p.remove(&k);
-    }
-}
-pub mod cache;
 
+use crate::library::prefs::Prefs;
 use crate::{
     library::files,
     library::{browser::Browser, catalog::Platform},
@@ -140,6 +135,9 @@ fn hash(
         cache.remove(&stamp);
         None
     }
+}
+pub fn clear(p: &mut Prefs) {
+    retain(p, |_| false);
 }
 fn retain(p: &mut Prefs, mut keep: impl FnMut(&str) -> bool) {
     let remove: Vec<_> = p.keys().filter(|k| !keep(k)).cloned().collect();

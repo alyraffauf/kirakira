@@ -63,22 +63,15 @@ fn valid_class_segment(part: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
 }
 
+pub fn valid_package(name: &str) -> bool {
+    name.contains('.') && name.split('.').all(valid_package_segment)
+}
+
 pub fn valid_component(value: &str) -> bool {
     let Some((pkg, class)) = value.split_once('/') else {
         return false;
     };
-    let mut pkg_parts = pkg.split('.');
-    if pkg_parts.next().is_none_or(|p| !valid_package_segment(p)) {
-        return false;
-    }
-    let mut has_dot = false;
-    for part in pkg_parts {
-        has_dot = true;
-        if !valid_package_segment(part) {
-            return false;
-        }
-    }
-    if !has_dot {
+    if !valid_package(pkg) {
         return false;
     }
     let class = class.strip_prefix('.').unwrap_or(class);
@@ -90,6 +83,12 @@ pub struct Picture {
     pub fallback: Option<PathBuf>,
 }
 impl Picture {
+    pub fn candidates(&self) -> impl Iterator<Item = &PathBuf> {
+        self.path.iter().chain(&self.fallback)
+    }
+    pub fn primary(&self) -> Option<&PathBuf> {
+        self.candidates().next()
+    }
     pub fn file(path: Option<PathBuf>) -> Self {
         Self {
             path,
