@@ -1,5 +1,6 @@
 use super::*;
 use crate::launcher::companion::light::{IDLE_DIM_MS, ShadeInput};
+use crate::launcher::companion::manual::ManualPageState;
 use crate::{
     launcher::{companion::*, home::Home},
     library::entry::Entry,
@@ -33,7 +34,8 @@ fn header(d: &mut Draw, h: &Home) {
     header_item(
         d,
         HeaderAction {
-            node: Node::new(Hit::Companion(HOME), left, "Home").hold("Session options"),
+            node: Node::new(Hit::Companion(CompanionButton::Home), left, "Home")
+                .hold("Session options"),
             icon: "house-simple",
             size: 58.,
             color: p.ink,
@@ -46,7 +48,11 @@ fn header(d: &mut Draw, h: &Home) {
     header_item(
         d,
         HeaderAction {
-            node: Node::new(Hit::Companion(BRIGHTNESS), sun, "Brightness"),
+            node: Node::new(
+                Hit::Companion(CompanionButton::Brightness),
+                sun,
+                "Brightness",
+            ),
             icon: "sun-duotone",
             size: 65.,
             color: p.star_gold,
@@ -56,7 +62,11 @@ fn header(d: &mut Draw, h: &Home) {
     header_item(
         d,
         HeaderAction {
-            node: Node::new(Hit::Companion(BLANK), moon, "Blank lower screen"),
+            node: Node::new(
+                Hit::Companion(CompanionButton::Blank),
+                moon,
+                "Blank lower screen",
+            ),
             icon: "moon-stars-duotone",
             size: 58.,
             color: p.toolbar[5],
@@ -64,7 +74,7 @@ fn header(d: &mut Draw, h: &Home) {
     );
     d.heading("Now playing", Rect::new(left.r, 0., sun.l, HEADER));
     let quick = Rect::new(end, 0., right, HEADER);
-    d.quick_status(Hit::Companion(QUICK), quick, &h.hw, false);
+    d.quick_status(Hit::Companion(CompanionButton::Quick), quick, &h.hw, false);
 }
 fn subheader(d: &mut Draw, h: &Home, e: &Entry, overlay: Overlay) {
     let p = d.p;
@@ -83,7 +93,7 @@ fn subheader(d: &mut Draw, h: &Home, e: &Entry, overlay: Overlay) {
     header_item(
         d,
         HeaderAction {
-            node: Node::new(Hit::Companion(CLOSE), back, prompt),
+            node: Node::new(Hit::Companion(CompanionButton::Close), back, prompt),
             icon: "arrow-left-bold",
             size: 58.,
             color: p.ink,
@@ -141,9 +151,9 @@ fn tray(d: &mut Draw, h: &Home, e: &Entry, playing: bool) {
             end - 2. * width - 26.
         };
         for (i, (id, title, label)) in [
-            (APPS, "Apps", "Apps"),
+            (CompanionButton::Apps, "Apps", "Apps"),
             (
-                INFO,
+                CompanionButton::Info,
                 if e.art.manual.is_some() {
                     "Manual"
                 } else {
@@ -259,7 +269,7 @@ fn playing_trophy_progress(
     d.progress_bar(bar, bar.w() * fraction, p.hairline, p.star_gold, None);
     d.node(
         Node::new(
-            Hit::Companion(BADGES),
+            Hit::Companion(CompanionButton::Badges),
             Rect::new(start - 42., y - 51., bar.r + 18., y + 51.).intersection(area),
             format!("Achievements, {} of {} earned", score.earned, score.total),
         )
@@ -387,8 +397,8 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
     let p = d.p;
     m.viewport = Rect::new(28., HEADER + 14., w - 28., d.panel.dock() - 14.);
     let r = m.viewport;
-    if m.error || m.total == 0 {
-        let state = if m.error {
+    if m.total == 0 {
+        let state = if m.state == ManualPageState::Error {
             "Couldn’t open this manual"
         } else {
             "Opening manual…"
@@ -419,7 +429,7 @@ fn manual_page(d: &mut Draw, m: &mut manual::Manual, image: &Image) {
     let r = m.viewport;
     let p = d.p;
     if let Some(size) = d.request_image(image) {
-        m.displayed = Some(m.page);
+        m.state = ManualPageState::Displayed(m.page);
         m.fitted = r.fit(size.w, size.h);
         m.bound();
         d.save();
@@ -432,8 +442,10 @@ fn manual_page(d: &mut Draw, m: &mut manual::Manual, image: &Image) {
         d.restore();
     } else {
         let state = if d.painter.failed(image) {
+            m.state = ManualPageState::Error;
             "Couldn’t load this page"
         } else {
+            m.state = ManualPageState::Loading;
             "Loading page…"
         };
         d.center(state, r.x(), r.y(), 34., p.muted);
@@ -461,7 +473,7 @@ fn manual_toolbar(d: &mut Draw, m: &manual::Manual, page: &str) {
         (
             if m.zoom > 1.05 { "Fit page" } else { "Zoom in" },
             "Zoom",
-            Hit::Companion(ZOOM),
+            Hit::Companion(CompanionButton::Zoom),
             true,
         ),
         ("Next", "Next page", Hit::Page(1), m.page + 1 < m.total),
@@ -478,7 +490,7 @@ fn manual_toolbar(d: &mut Draw, m: &manual::Manual, page: &str) {
             Node::new(
                 hit,
                 zone,
-                if hit == Hit::Companion(ZOOM) {
+                if hit == Hit::Companion(CompanionButton::Zoom) {
                     title
                 } else {
                     label
@@ -496,7 +508,7 @@ pub fn draw(d: &mut Draw, h: &Home, c: &mut Companion, modal: bool) {
     if c.blank {
         d.fill(screen, 0xff000000);
         d.node(Node::new(
-            Hit::Companion(BLANK),
+            Hit::Companion(CompanionButton::Blank),
             screen,
             "Wake lower screen",
         ));
@@ -564,6 +576,43 @@ mod tests {
     use super::*;
     use crate::testing::{home, render};
     #[test]
+    fn manual_retries_failed_pages_and_only_remembers_displayed_frames() {
+        struct Page(Result<Option<Size>, ()>);
+        impl Painter for Page {
+            fn draw(&mut self, _: Op) {}
+            fn measure(&mut self, _: &str, _: f32, _: Weight) -> f32 {
+                0.
+            }
+            fn request(&mut self, _: &Image) -> Option<Size> {
+                self.0.ok().flatten()
+            }
+            fn failed(&self, _: &Image) -> bool {
+                self.0.is_err()
+            }
+        }
+        let mut h = home(true);
+        let mut entry = crate::testing::example(1, 1, 0).games.remove(0);
+        entry.art.manual = Some("manual.pdf".into());
+        let mut c = Companion::default();
+        c.manual.open(&h.prefs, &entry.key, 2);
+        c.manual.step(1);
+        for (result, expected) in [
+            (Ok(None), ManualPageState::Loading),
+            (Err(()), ManualPageState::Error),
+            (Ok(Some(Size::new(512, 512))), ManualPageState::Displayed(1)),
+        ] {
+            let mut page = Page(result);
+            let mut d = Draw::new(&mut page, h.panel(), h.palette(), h.now, true);
+            manual(&mut d, &mut c, &entry);
+            assert_eq!(c.manual.state, expected);
+            assert_eq!(
+                c.manual.remember(&mut h.prefs, &entry.key).is_some(),
+                matches!(expected, ManualPageState::Displayed(_))
+            );
+        }
+    }
+
+    #[test]
     fn app_drawer_pans_without_publishing_controls_behind_it() {
         let mut h = home(true);
         let mut c = Companion {
@@ -588,7 +637,7 @@ mod tests {
         c.drawer
             .slide(false, panel.h * 0.8, -panel.h * 0.18, panel.h);
         assert_eq!(c.drawer.finish_pull(panel.h, Some(-1300.)), Some(true));
-        c.hit(&mut h, Hit::Companion(APPS), Gesture::Tap);
+        c.hit(&mut h, Hit::Companion(CompanionButton::Apps), Gesture::Tap);
         c.drawer.swipe.drag(panel.w, -0.6 * panel.w);
         let app = |h: &Home, c: &mut Companion| {
             frame(h, c)
@@ -657,7 +706,7 @@ mod tests {
         let frame = |h: &Home, c: &mut Companion| {
             render(h.panel(), h.palette(), h.now, |d| draw(d, h, c, false))
         };
-        let trophy = Hit::Companion(BADGES);
+        let trophy = Hit::Companion(CompanionButton::Badges);
         assert!(!frame(&h, &mut c).nodes.iter().any(|n| n.hit == trophy));
         h.info.account = "Player".into();
         h.book.sets.set(key, 42);
@@ -696,7 +745,11 @@ mod tests {
             );
         }
         use crate::launcher::panels::{Sheets, quick};
-        let Action::Quick(source) = c.hit(&mut h, Hit::Companion(BRIGHTNESS), Gesture::Tap) else {
+        let Action::Quick(source) = c.hit(
+            &mut h,
+            Hit::Companion(CompanionButton::Brightness),
+            Gesture::Tap,
+        ) else {
             panic!("Brightness must open Quick controls")
         };
         let mut sheets = Sheets::default();
@@ -709,19 +762,19 @@ mod tests {
         assert_eq!(t.nodes.iter().filter(|n| n.slider().is_some()).count(), 2);
         let moon = actions
             .iter()
-            .find(|n| n.hit == Hit::Companion(BLANK))
+            .find(|n| n.hit == Hit::Companion(CompanionButton::Blank))
             .unwrap()
             .rect;
         assert!(!matches!(t.hit(moon.x(), moon.y()), Hit::Slider(_)));
         assert_eq!(
             frame(&h, &mut c).hit(moon.x(), moon.y()),
-            Hit::Companion(BLANK)
+            Hit::Companion(CompanionButton::Blank)
         );
-        c.hit(&mut h, Hit::Companion(BLANK), Gesture::Tap);
+        c.hit(&mut h, Hit::Companion(CompanionButton::Blank), Gesture::Tap);
         let t = frame(&h, &mut c);
         assert_eq!(t.nodes.len(), 1);
         assert_eq!(t.nodes[0].label, "Wake lower screen");
-        c.hit(&mut h, Hit::Companion(BLANK), Gesture::Tap);
+        c.hit(&mut h, Hit::Companion(CompanionButton::Blank), Gesture::Tap);
         assert!(frame(&h, &mut c).nodes.iter().any(|n| n.label == "Apps"));
     }
 }

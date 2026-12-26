@@ -1,30 +1,60 @@
 //! Stable control identities for touch, controller and accessibility input.
+pub use crate::library::browser::{DockButton, HeaderTool, SurfaceFocus};
 use crate::{
     input::pager::{Pager, SwipeKind, should_commit_swipe},
     launcher::layout::wrap_step,
     library::browser::Browser,
 };
-pub mod status {
-    pub const HOME: usize = 0;
-    pub const PLAYING: usize = 1;
-    pub const QUICK: usize = 2;
-    pub const SETTINGS: usize = 3;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CompanionButton {
+    Home,
+    Apps,
+    Quick,
+    Info,
+    Brightness,
+    Blank,
+    Badges,
+    Close,
+    Zoom,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DockButton {
-    Apps,
-    Add,
+pub enum DockTarget {
+    Button(DockButton),
+    Tray(usize),
 }
-
+impl DockTarget {
+    pub fn from_surface(focus: SurfaceFocus) -> Option<Self> {
+        match focus {
+            SurfaceFocus::Dock(button) => Some(Self::Button(button)),
+            SurfaceFocus::Tray(i) => Some(Self::Tray(i)),
+            SurfaceFocus::Grid | SurfaceFocus::Tool(_) => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StatusButton {
+    Home,
+    Playing,
+    Quick,
+    Settings,
+}
+impl From<DockTarget> for Hit {
+    fn from(target: DockTarget) -> Self {
+        match target {
+            DockTarget::Button(b) => Self::Dock(b),
+            DockTarget::Tray(i) => Self::Tray(i),
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Hit {
     #[default]
     None,
     Tile(usize),
     Tray(usize),
-    Tool(usize),
-    Status(usize),
+    Tool(HeaderTool),
+    Status(StatusButton),
     Page(i32),
     Favorite,
     Empty,
@@ -45,7 +75,7 @@ pub enum Hit {
     Slider(usize),
     Keyboard(usize),
     Gallery(usize),
-    Companion(usize),
+    Companion(CompanionButton),
     App(usize),
     Tab(usize),
     Scroll,
@@ -83,11 +113,10 @@ impl TileDrag {
 
 #[derive(Default)]
 pub struct Focus {
-    pub tool: Option<usize>,
-    pub dock: Option<DockButton>,
     pub touch_at: Option<i64>,
-    pub status: Option<usize>,
-    pub targets: Vec<(usize, f32)>,
+    // Returning from the other display restores the browser's surface selection.
+    pub upper_status: Option<StatusButton>,
+    pub targets: Vec<(StatusButton, f32)>,
     pub pressed: Hit,
     pub(super) drag: Option<TileDrag>,
     pub(super) rows: super::layout::RowSlide,
@@ -100,18 +129,8 @@ pub struct Focus {
     pub settled_at: i64,
 }
 impl Focus {
-    pub fn dock_hit(&self, b: &Browser) -> Option<Hit> {
-        self.dock
-            .map(Hit::Dock)
-            .or_else(|| b.tray_index().map(Hit::Tray))
-    }
-    pub fn on_grid(&self, b: &Browser) -> bool {
-        self.status.is_none() && self.tool.is_none() && self.dock_hit(b).is_none()
-    }
     pub fn reset(&mut self, now: i64) {
-        self.tool = None;
-        self.dock = None;
-        self.status = None;
+        self.upper_status = None;
         self.selected_at = now;
         self.jump = None;
     }

@@ -1169,7 +1169,7 @@ impl Runtime {
             || self.touch.down
             || h.b.moving()
             // The video surface would cover the focused control's caption.
-            || h.focus.status.is_some()
+            || h.focus.upper_status.is_some()
             || self.pages.open()
             || self.sheets.open()
             || !h.prefs.flag("appearance.videoSnaps", false)

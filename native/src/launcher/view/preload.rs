@@ -184,7 +184,9 @@ mod tests {
             Plan::new(&h).unwrap().images(&h.b),
             [Image::File("0.jpg".into(), 1536)]
         );
-        h.focus.tool = Some(0);
+        h.b.focus_surface(crate::launcher::interaction::SurfaceFocus::Tool(
+            crate::launcher::interaction::HeaderTool::Primary,
+        ));
         assert!(Plan::new(&h).is_none());
     }
 }

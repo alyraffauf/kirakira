@@ -39,7 +39,7 @@ impl CaptionCache {
         let full = ClipRect::full(fg.width(), fg.height());
         let cache = &mut self.entries;
         const MAX_CAPTIONS: usize = 8;
-        if h.focus.status.is_some() || !row_top.is_finite() {
+        if h.focus.upper_status.is_some() || !row_top.is_finite() {
             return ClipRect::EMPTY;
         }
         let Some(item) = h.b.selected() else {

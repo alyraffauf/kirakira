@@ -23,6 +23,27 @@ use std::{
     sync::Arc,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HeaderTool {
+    Primary,
+    Grid,
+    Quick,
+    Sort,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DockButton {
+    Apps,
+    Add,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum SurfaceFocus {
+    #[default]
+    Grid,
+    Tool(HeaderTool),
+    Dock(DockButton),
+    Tray(usize),
+}
+
 pub const APPS: &str = ":apps";
 pub const ALL: &str = ":all";
 pub const FAVORITES: &str = ":favorites";
@@ -121,7 +142,7 @@ pub struct Browser {
     pub items: Vec<String>,
     pub tray: Vec<String>,
     pub tab: String,
-    quick: Option<usize>,
+    surface: SurfaceFocus,
     pub cursor: usize,
     pub grid: Grid,
     origin: Option<usize>,
@@ -153,7 +174,7 @@ impl Browser {
             items: vec![],
             tray: vec![],
             tab: HOME.into(),
-            quick: None,
+            surface: SurfaceFocus::Grid,
             cursor: 0,
             grid: Grid {
                 columns: 4,
@@ -362,11 +383,24 @@ impl Browser {
             self.items.get(i)
         }
     }
+    pub fn surface(&self) -> SurfaceFocus {
+        self.surface
+    }
+    pub fn focus_surface(&mut self, focus: SurfaceFocus) {
+        self.surface = match focus {
+            SurfaceFocus::Tray(i) if i >= self.tray.len() => SurfaceFocus::Grid,
+            _ => focus,
+        };
+    }
     pub fn tray_index(&self) -> Option<usize> {
-        self.quick
+        if let SurfaceFocus::Tray(i) = self.surface {
+            Some(i)
+        } else {
+            None
+        }
     }
     pub fn tray_focused(&self) -> bool {
-        self.quick.is_some()
+        self.tray_index().is_some()
     }
     pub fn items_count(&self) -> usize {
         self.items.len()
@@ -386,12 +420,12 @@ impl Browser {
     }
     pub fn resize(&mut self, grid: Grid) {
         self.grid = grid;
-        if self.quick.is_some_and(|i| i >= self.tray.len()) {
-            self.quick = None;
+        if self.tray_index().is_some_and(|i| i >= self.tray.len()) {
+            self.surface = SurfaceFocus::Grid;
         }
     }
     pub fn focus_tray(&mut self, index: Option<usize>) {
-        self.quick = index.filter(|&i| i < self.tray.len());
+        self.focus_surface(index.map_or(SurfaceFocus::Grid, SurfaceFocus::Tray));
     }
     pub fn select_order(&mut self, prefs: &mut Prefs, order: Order) {
         self.order = order;
@@ -448,7 +482,7 @@ impl Browser {
         self.selected().is_some_and(|e| !e.is_setup())
     }
     pub fn highlighted_row(&self) -> (&[String], usize) {
-        match self.quick {
+        match self.tray_index() {
             Some(i) => (&self.tray, i),
             None => (&self.items, self.cursor),
         }
@@ -660,19 +694,22 @@ impl Browser {
     }
     pub fn refresh_tray(&mut self) {
         let tray = self.resolve(TRAY);
-        self.quick = self
-            .quick
-            .and_then(|i| self.tray.get(i))
-            .and_then(|key| tray.iter().position(|candidate| candidate == key));
+        if let Some(i) = self.tray_index() {
+            self.surface = self
+                .tray
+                .get(i)
+                .and_then(|key| tray.iter().position(|candidate| candidate == key))
+                .map_or(SurfaceFocus::Grid, SurfaceFocus::Tray);
+        }
         self.tray = tray;
     }
     pub fn shift_tray(&mut self, delta: i32) {
-        if let Some(i) = self.quick
+        if let SurfaceFocus::Tray(i) = self.surface
             && i < self.tray.len()
         {
             let j = (i as i64 + delta as i64).rem_euclid(self.tray.len() as i64) as usize;
             self.tray.swap(i, j);
-            self.quick = Some(j);
+            self.surface = SurfaceFocus::Tray(j);
             self.shelf.reorder(TRAY, &self.tray);
         }
     }
@@ -804,13 +841,13 @@ impl Browser {
         )
     }
     pub fn refresh(&mut self) {
-        let quick = self.quick;
+        let surface = self.surface;
         let selected = self.items.get(self.cursor).cloned();
         self.open(&self.tab.clone());
         if let Some(key) = selected {
             self.focus(&key);
         }
-        self.quick = quick.filter(|i| *i < self.tray.len());
+        self.focus_surface(surface);
     }
     pub fn home_backdrop(&self, capacity: usize) -> &[String] {
         let keys = &self.home_backdrop;
@@ -823,7 +860,7 @@ impl Browser {
         &keys[start..keys.len().min(start + capacity)]
     }
     pub fn open(&mut self, target: &str) {
-        self.quick = None;
+        self.surface = SurfaceFocus::Grid;
         self.finish_move(false);
         self.positions.insert(self.tab.clone(), self.cursor);
         self.tab = target.into();
@@ -1372,7 +1409,7 @@ mod tests {
         b.finish_move(true);
         assert_eq!(b.tab, f);
         assert_eq!(b.shelf.row(&f), ["gba/Ace.bin", "gbc/Zoo.bin"]);
-        b.quick = Some(0);
+        b.focus_tray(Some(0));
         b.shift_tray(-1);
         b.refresh();
         assert_eq!(b.highlighted().unwrap().title, "Custom");

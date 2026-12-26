@@ -1,8 +1,7 @@
 //! Translate controller, touch and accessibility actions into launcher routes.
 use super::{
-    controls,
     home::{Cue, Home, Route},
-    interaction::{DockButton, Gesture, Hit, status},
+    interaction::{DockButton, Gesture, HeaderTool, Hit, StatusButton, SurfaceFocus},
 };
 use crate::{
     input::Key,
@@ -28,13 +27,13 @@ impl Home {
         Some(Route::Move)
     }
     pub fn launch(&mut self) -> Option<Route> {
-        if let Some(i) = self.focus.status {
+        if let Some(i) = self.focus.upper_status {
             return self.status(i);
         }
-        if let Some(i) = self.focus.tool {
+        if let SurfaceFocus::Tool(i) = self.b.surface() {
             return self.tool(i);
         }
-        if let Some(button) = self.focus.dock {
+        if let SurfaceFocus::Dock(button) = self.b.surface() {
             return self.dock_button(button);
         }
         if self.b.moving() {
@@ -73,46 +72,46 @@ impl Home {
             Some(Route::Launch(key))
         }
     }
-    fn tool(&mut self, i: usize) -> Option<Route> {
+    fn tool(&mut self, i: HeaderTool) -> Option<Route> {
         // Keep focus while cycling grid sizes or sort orders.
-        if i != controls::QUICK
-            && !(matches!(i, controls::GRID | controls::SORT) && self.focus.tool == Some(i))
+        if i != HeaderTool::Quick
+            && !(matches!(i, HeaderTool::Grid | HeaderTool::Sort)
+                && self.b.surface() == SurfaceFocus::Tool(i))
         {
             self.clear_focus();
         }
         self.sound(Cue::Confirm, 0);
         match i {
-            0 if self.b.home() => return Some(Route::Menu),
-            0 => return self.back(),
-            controls::GRID => {
+            HeaderTool::Primary if self.b.home() => return Some(Route::Menu),
+            HeaderTool::Primary => return self.back(),
+            HeaderTool::Grid => {
                 self.set_density(self.density.next(1));
                 return Some(Route::Density);
             }
-            controls::SORT if self.b.system() => {
+            HeaderTool::Sort if self.b.system() => {
                 let orders = browser::Order::ALL;
                 let order = orders[(self.b.order as usize + 1) % orders.len()];
                 self.b.select_order(&mut self.prefs, order);
                 self.refresh_layout();
             }
-            controls::QUICK => return Some(Route::Quick),
-            _ => {}
+            HeaderTool::Quick => return Some(Route::Quick),
+            HeaderTool::Sort => {}
         }
         None
     }
-    fn status(&mut self, i: usize) -> Option<Route> {
+    fn status(&mut self, i: StatusButton) -> Option<Route> {
         self.sound(Cue::Confirm, 0);
         match i {
-            status::HOME => {
+            StatusButton::Home => {
                 self.tab(shelf::HOME);
                 None
             }
-            status::PLAYING => Some(Route::Playing),
-            status::QUICK => Some(Route::Quick),
-            status::SETTINGS => {
+            StatusButton::Playing => Some(Route::Playing),
+            StatusButton::Quick => Some(Route::Quick),
+            StatusButton::Settings => {
                 self.open_folder(shelf::SETTINGS);
                 None
             }
-            _ => None,
         }
     }
     pub fn key(&mut self, k: Key, repeat: bool) -> Option<Route> {
@@ -127,11 +126,7 @@ impl Home {
                 self.page(k.delta())
             }
             _ if self.b.moving() => return None,
-            Key::Details | Key::Options
-                if self.focus.dock.is_none()
-                    && self.focus.status.is_none()
-                    && self.focus.tool.is_none() =>
-            {
+            Key::Details | Key::Options if self.item_focus() => {
                 return Some(if k == Key::Details {
                     Route::Details
                 } else {
@@ -191,11 +186,17 @@ impl Home {
             return None;
         }
         match hit {
-            Hit::Tool(0) if g == Gesture::Extra(1) || self.b.home() && g == Gesture::Extra(0) => {
+            Hit::Tool(HeaderTool::Primary)
+                if g == Gesture::Extra(1) || self.b.home() && g == Gesture::Extra(0) =>
+            {
                 Some(Route::Quick)
             }
-            Hit::Tool(0) | Hit::Status(0) if g == Gesture::Extra(0) => Some(Route::Menu),
-            Hit::Shade if self.b.game_folder() => self.tool(0),
+            Hit::Tool(HeaderTool::Primary) | Hit::Status(StatusButton::Home)
+                if g == Gesture::Extra(0) =>
+            {
+                Some(Route::Menu)
+            }
+            Hit::Shade if self.b.game_folder() => self.tool(HeaderTool::Primary),
             Hit::Tool(i) => self.tool(i),
             Hit::Status(i) => self.status(i),
             Hit::Tile(i) => self.activate_tile_or_tray(i, false, g, accessibility),

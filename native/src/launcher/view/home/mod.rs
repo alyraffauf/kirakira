@@ -2,7 +2,10 @@
 //! standalone widescreen use identical controls in different rectangles.
 use super::*;
 use crate::{
-    launcher::{home::Home, interaction::DockButton},
+    launcher::{
+        home::Home,
+        interaction::{DockButton, HeaderTool, SurfaceFocus},
+    },
     library::{
         browser::{self, Empty},
         search,
@@ -27,7 +30,7 @@ pub fn particles_area(h: &Home, slot: usize) -> Rect {
         panel.below_header()
     } else {
         let rects = Controls::library(h.layout()).rects;
-        Rect::new(0., rects[0].b, panel.w, panel.dock() - 2.)
+        Rect::new(0., rects[HeaderTool::Primary].b, panel.w, panel.dock() - 2.)
     }
 }
 
@@ -61,7 +64,7 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
     if b.items_count() == 0 && d.show_focus {
         empty(d, h, layout);
     } else if b.items_count() != 0 {
-        let row_top = draw_pages(d, h, layout, rects[0]);
+        let row_top = draw_pages(d, h, layout, rects[HeaderTool::Primary]);
         if !header::position_caption(h, &mut layout, row_top) {
             opacity = 0;
         }
@@ -173,10 +176,10 @@ pub fn library_foreground(d: &mut Draw, h: &mut Home, slot: usize) {
             }
         }
         if h.focus
-            .status
+            .upper_status
             .is_some_and(|k| !h.focus.targets.iter().any(|t| t.0 == k))
         {
-            h.focus.status = None;
+            h.focus.upper_status = None;
         }
     } else {
         let mut layout = h.layout();
@@ -198,7 +201,7 @@ mod tests {
     use super::*;
     use crate::{
         artwork::material::{Key, Surface},
-        launcher::interaction::status::QUICK,
+        launcher::interaction::StatusButton,
         testing::{Canvas, example, home, screen, tree},
     };
 
@@ -210,23 +213,25 @@ mod tests {
             for node in tree(&mut h, grid).nodes {
                 h.focus.reset(h.now);
                 match node.hit {
-                    Hit::Tool(i) => h.focus.tool = Some(i),
-                    Hit::Dock(button) => h.focus.dock = Some(button),
+                    Hit::Tool(i) => h.b.focus_surface(SurfaceFocus::Tool(i)),
+                    Hit::Dock(button) => h.b.focus_surface(SurfaceFocus::Dock(button)),
                     _ => continue,
                 }
                 assert_eq!(tree(&mut h, grid).active().unwrap().hit, node.hit);
             }
             if dual {
-                h.focus.status = Some(QUICK);
+                h.focus.upper_status = Some(StatusButton::Quick);
                 assert!(tree(&mut h, grid).active().is_none());
-                assert_eq!(tree(&mut h, 0).active().unwrap().hit, Hit::Status(QUICK));
+                assert_eq!(
+                    tree(&mut h, 0).active().unwrap().hit,
+                    Hit::Status(StatusButton::Quick)
+                );
             }
         }
     }
 
     #[test]
     fn now_playing_keeps_its_target_until_the_last_session_leaves() {
-        use crate::launcher::interaction::status::PLAYING;
         let mut h = home(true);
         h.tab(browser::APPS);
         h.running.suspended.insert(h.b.app_keys()[0].clone());
@@ -241,9 +246,9 @@ mod tests {
         let button = first
             .nodes
             .iter()
-            .find(|n| n.hit == Hit::Status(PLAYING))
+            .find(|n| n.hit == Hit::Status(StatusButton::Playing))
             .unwrap();
-        h.focus.status = Some(PLAYING);
+        h.focus.upper_status = Some(StatusButton::Playing);
         h.running.suspended.insert(h.b.app_keys()[1].clone());
         h.running.title = "Second app (+1)".into();
         let mut canvas = Canvas::default();
@@ -257,15 +262,14 @@ mod tests {
         assert!(canvas.labels.contains(&h.running.title));
 
         h.set_running(Default::default());
-        assert!(h.focus.status.is_none());
-        assert!(!h.focus.targets.iter().any(|t| t.0 == PLAYING));
+        assert!(h.focus.upper_status.is_none());
+        assert!(!h.focus.targets.iter().any(|t| t.0 == StatusButton::Playing));
         assert!(tree(&mut h, 1).active().is_some());
         assert!(!tree(&mut h, 0).nodes.iter().any(|n| n.hit == button.hit));
     }
 
     #[test]
     fn artwork_and_header_never_compete_for_the_same_press() {
-        use crate::launcher::interaction::status::{HOME, PLAYING, SETTINGS};
         let mut h = home(true);
         h.running.suspended.insert(h.b.app_keys()[0].clone());
         h.running.title = "An unusually long suspended game title ".repeat(3);
@@ -275,15 +279,20 @@ mod tests {
             for time in ["9:41", "11:59 PM"] {
                 h.hw.time = time.into();
                 let mut end = 0.;
-                for i in [HOME, PLAYING, QUICK, SETTINGS] {
-                    h.focus.status = Some(i);
+                for i in [
+                    StatusButton::Home,
+                    StatusButton::Playing,
+                    StatusButton::Quick,
+                    StatusButton::Settings,
+                ] {
+                    h.focus.upper_status = Some(i);
                     let t = tree(&mut h, 0);
                     let target = t.active().unwrap();
                     let r = target.rect;
                     assert_eq!(target.hit, Hit::Status(i));
                     assert_eq!(t.hit(r.x(), r.y()), target.hit);
                     assert!(r.l >= end && r.w() >= 100. && r.h() >= 100.);
-                    if i == PLAYING {
+                    if i == StatusButton::Playing {
                         assert!(r.w() >= 108. + 100., "no room for the session title");
                     }
                     end = r.r;

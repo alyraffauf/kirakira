@@ -272,14 +272,14 @@ impl Layout {
     fn focused_height(self) -> f32 {
         self.size.max(self.case_height) * (1. + Self::FOCUS_GROWTH)
     }
-    fn profile(panel: Panel, has_art: bool) -> i32 {
+    fn profile(panel: Panel, has_art: bool) -> grid::DisplayProfile {
         let art = panel.wide && panel.single && has_art;
         match (panel.wide, panel.docked, art) {
-            (false, _, _) => 0,
-            (_, false, false) => 1,
-            (_, true, false) => 2,
-            (_, false, true) => 3,
-            (_, true, true) => 4,
+            (false, _, _) => grid::DisplayProfile::Narrow,
+            (_, false, false) => grid::DisplayProfile::Wide,
+            (_, true, false) => grid::DisplayProfile::WideDocked,
+            (_, false, true) => grid::DisplayProfile::WideArt,
+            (_, true, true) => grid::DisplayProfile::WideArtDocked,
         }
     }
     pub fn folder_preview(panel: Panel, density: Density, has_art: bool) -> Self {
@@ -359,13 +359,16 @@ impl Layout {
         // the full space down to the page dots, even as focus moves.
         let profile = Self::profile(panel, has_art);
         let (columns, rows) = match profile {
-            0 => [(3, 2), (4, 2), (6, 3)],
-            1 => [(4, 2), (5, 2), (9, 4)],
-            2 => [(6, 2), (7, 3), (10, 5)],
-            3 => [(4, 2), (5, 2), (7, 3)],
-            _ => [(5, 3), (7, 4), (9, 5)],
+            grid::DisplayProfile::Narrow => [(3, 2), (4, 2), (6, 3)],
+            grid::DisplayProfile::Wide => [(4, 2), (5, 2), (9, 4)],
+            grid::DisplayProfile::WideDocked => [(6, 2), (7, 3), (10, 5)],
+            grid::DisplayProfile::WideArt => [(4, 2), (5, 2), (7, 3)],
+            grid::DisplayProfile::WideArtDocked => [(5, 3), (7, 4), (9, 5)],
         }[density as usize];
-        let side = profile >= 3;
+        let side = matches!(
+            profile,
+            grid::DisplayProfile::WideArt | grid::DisplayProfile::WideArtDocked
+        );
         let left = if side { panel.art_edge() } else { panel.inset };
         let margin = if side { 12. } else { 32. };
         let pitch = (panel.w - panel.inset - left - 2. * margin) / columns as f32;
@@ -376,8 +379,8 @@ impl Layout {
         let pitch = pitch.min(step * 1.15).min(Self::SLIDE_X);
         // Reserve space for the 8% focus bounce, border and shadow.
         let fill = match (profile, density) {
-            (1, Density::Medium) => 0.78,
-            (3, Density::Medium) => 0.92,
+            (grid::DisplayProfile::Wide, Density::Medium) => 0.78,
+            (grid::DisplayProfile::WideArt, Density::Medium) => 0.92,
             _ => 0.89,
         };
         let size = (pitch * fill).min(step * 0.90).floor();
@@ -402,12 +405,17 @@ impl Layout {
     }
     fn collection(panel: Panel, density: Density, has_art: bool) -> Self {
         let profile = Self::profile(panel, has_art);
-        let [columns, rows, size, pitch, step, top, shift] = grid::layout(profile, density as i32);
-        let grid = Grid {
-            columns: columns as i32,
-            rows: rows as i32,
-        };
-        let gap = panel.extra / (rows + 1.);
+        let grid::GridSpec {
+            columns,
+            rows,
+            tile_size: size,
+            pitch,
+            step,
+            top,
+            shift,
+        } = grid::layout(profile, density as i32);
+        let grid = Grid { columns, rows };
+        let gap = panel.extra / (rows as f32 + 1.);
         // Tools and dock items have no grid row to anchor their caption.
         let caption_y = (top + gap - size * 0.58 - 68.).clamp(
             if panel.single {

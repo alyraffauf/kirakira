@@ -675,8 +675,12 @@ impl Runtime {
                         motion: self.h.hw.motion,
                     });
             } else if let Some(open) = c.drawer.finish_pull(panel.h, velocity) {
-                use crate::launcher::companion::{APPS, CLOSE};
-                let hit = Hit::Companion(if open { APPS } else { CLOSE });
+                use crate::launcher::companion::CompanionButton;
+                let hit = Hit::Companion(if open {
+                    CompanionButton::Apps
+                } else {
+                    CompanionButton::Close
+                });
                 return self.companion_hit(env, hit, Gesture::Tap).map(|()| true);
             }
         } else if !cancel

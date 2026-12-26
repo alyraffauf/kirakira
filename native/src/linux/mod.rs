@@ -418,9 +418,9 @@ impl App {
                     self.route(Some(route));
                 }
                 ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
-                | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
-                | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_) | Options
-                | Gallery(_) => {
+                | Hide | Rename | CreateFolder | MoveToNewFolder | ConfirmDeleteFolder
+                | DeleteFolder | Remove | CustomArt | FolderArt | SetArt(_) | Emulator
+                | Player(_) | Mode | SetMode(_) | Options | Gallery(_) => {
                     let result = panels::items::edit(&mut self.sheets, &mut self.h, command, &key);
                     self.handle(result);
                 }

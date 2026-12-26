@@ -4,8 +4,8 @@
 use crate::{
     device::Hardware,
     launcher::{
-        controls::{self, Dock},
-        interaction::{Focus, Hit, status},
+        controls::Dock,
+        interaction::{DockTarget, Focus, HeaderTool, StatusButton, SurfaceFocus},
         layout::*,
         palette::Palette,
     },
@@ -163,10 +163,10 @@ impl Home {
         self.panels = metrics.map(|m| Panel::new(m, !dual));
         self.dual = dual;
         self.b.companion_available(&self.prefs, dual);
-        self.focus.status = None;
+        self.focus.upper_status = None;
         self.focus.targets.clear();
-        if self.focus.tool == Some(controls::QUICK) && dual {
-            self.focus.tool = None;
+        if self.b.surface() == SurfaceFocus::Tool(HeaderTool::Quick) && dual {
+            self.b.focus_surface(SurfaceFocus::Grid);
         }
         self.refresh_layout();
     }
@@ -186,9 +186,11 @@ impl Home {
         self.running = running;
         // The grid can redraw before the artwork display updates its targets.
         if self.running.suspended.is_empty() {
-            self.focus.targets.retain(|(id, _)| *id != status::PLAYING);
-            if self.focus.status == Some(status::PLAYING) {
-                self.focus.status = None;
+            self.focus
+                .targets
+                .retain(|(id, _)| *id != StatusButton::Playing);
+            if self.focus.upper_status == Some(StatusButton::Playing) {
+                self.focus.upper_status = None;
             }
         }
     }
@@ -220,21 +222,24 @@ impl Home {
     pub fn refresh_layout(&mut self) {
         // Moving or replacing a shortcut focuses its new tray slot on Home.
         if self.b.game_folder()
-            && let Some(i) = self.b.tray_index()
+            && let SurfaceFocus::Tray(i) = self.b.surface()
         {
             self.focus.reset(self.now);
             self.b.open(shelf::HOME);
             self.b.focus_tray(Some(i));
         }
         self.b.resize(self.layout().grid);
-        if self.focus.tool == Some(controls::SORT) && !self.b.system() {
-            self.focus.tool = None;
+        if self.b.surface() == SurfaceFocus::Tool(HeaderTool::Sort) && !self.b.system() {
+            self.b.focus_surface(SurfaceFocus::Grid);
         }
         self.focus.cancel_turn();
-        if let Some(button) = self.focus.dock
-            && !self.dock().items().any(|(hit, _)| hit == Hit::Dock(button))
+        if let SurfaceFocus::Dock(button) = self.b.surface()
+            && !self
+                .dock()
+                .items()
+                .any(|(hit, _)| hit == DockTarget::Button(button))
         {
-            self.focus.dock = None;
+            self.b.focus_surface(SurfaceFocus::Grid);
         }
         self.focus.sync(&self.b, self.page_width(), self.now);
     }
@@ -269,10 +274,14 @@ impl Home {
     }
     pub fn clear_focus(&mut self) {
         self.focus.reset(self.now);
-        self.b.focus_tray(None);
+        self.b.focus_surface(SurfaceFocus::Grid);
     }
     pub fn grid_focus(&self) -> bool {
-        self.focus.on_grid(&self.b)
+        self.focus.upper_status.is_none() && self.b.surface() == SurfaceFocus::Grid
+    }
+    pub fn item_focus(&self) -> bool {
+        self.focus.upper_status.is_none()
+            && matches!(self.b.surface(), SurfaceFocus::Grid | SurfaceFocus::Tray(_))
     }
     pub(super) fn dock(&self) -> Dock {
         Dock::new(self.layout(), &self.b)
@@ -337,7 +346,7 @@ mod tests {
     use super::*;
     use crate::{
         input::Key,
-        launcher::interaction::{DockButton, Gesture},
+        launcher::interaction::{DockButton, Gesture, Hit},
         library::browser,
         testing::*,
     };
@@ -425,7 +434,7 @@ mod tests {
             for (hit, g) in [
                 (Hit::Artwork, Gesture::Tap),
                 (Hit::Artwork, Gesture::Hold),
-                (Hit::Status(status::QUICK), Gesture::Tap),
+                (Hit::Status(StatusButton::Quick), Gesture::Tap),
                 (Hit::Tile(1), Gesture::Extra(0)),
                 (Hit::Tile(1), Gesture::Extra(1)),
                 (Hit::Tile(1), Gesture::Hold),
@@ -466,16 +475,16 @@ mod tests {
             let mut h = home(dual);
             let original = h.density;
             let tile = h.b.cursor;
-            h.focus.tool = Some(controls::GRID);
+            h.b.focus_surface(SurfaceFocus::Tool(HeaderTool::Grid));
             for _ in Density::ALL {
                 assert_eq!(h.key(Confirm, false), Some(Route::Density));
-                assert_eq!(h.focus.tool, Some(controls::GRID));
+                assert_eq!(h.b.surface(), SurfaceFocus::Tool(HeaderTool::Grid));
             }
             assert_eq!(h.density, original);
             h.key(Down, false);
             assert!(h.grid_focus());
             assert_eq!(h.b.cursor, tile);
-            h.activate(Hit::Tool(controls::GRID), Gesture::Tap, false);
+            h.activate(Hit::Tool(HeaderTool::Grid), Gesture::Tap, false);
             assert!(h.grid_focus());
         }
     }
@@ -493,7 +502,7 @@ mod tests {
             assert!(!has_heart(&mut h));
             h.key(Down, false);
             assert!(has_heart(&mut h));
-            h.focus.dock = Some(DockButton::Add);
+            h.b.focus_surface(SurfaceFocus::Dock(DockButton::Add));
             assert!(!has_heart(&mut h));
         }
     }
@@ -505,24 +514,25 @@ mod tests {
         tree(&mut h, 0);
         tree(&mut h, 1);
         h.key(Up, false);
-        let tool = h.focus.tool.unwrap();
+        let tool = h.b.surface();
+        assert!(matches!(tool, SurfaceFocus::Tool(_)));
         h.key(Up, true);
-        assert_eq!(h.focus.status, None);
+        assert_eq!(h.focus.upper_status, None);
         h.key(Up, false);
-        assert!(h.focus.status.is_some());
+        assert!(h.focus.upper_status.is_some());
         for _ in 0..4 {
-            if h.focus.status == Some(status::QUICK) {
+            if h.focus.upper_status == Some(StatusButton::Quick) {
                 break;
             }
             h.key(Right, false);
         }
         assert_eq!(h.key(Confirm, false), Some(Route::Quick));
         h.key(Right, false);
-        assert_eq!(h.focus.status, Some(status::SETTINGS));
+        assert_eq!(h.focus.upper_status, Some(StatusButton::Settings));
         h.key(Right, false);
-        assert_eq!(h.focus.status, Some(status::HOME));
+        assert_eq!(h.focus.upper_status, Some(StatusButton::Home));
         h.key(Down, false);
-        assert_eq!(h.focus.tool, Some(tool));
+        assert_eq!(h.b.surface(), tool);
         h.key(Up, false);
         h.key(Cancel, false);
         assert!(h.grid_focus());
@@ -533,15 +543,15 @@ mod tests {
         tree(&mut h, 0);
         for _ in 0..7 {
             h.key(Down, false);
-            if h.focus.dock.is_some() {
+            if matches!(h.b.surface(), SurfaceFocus::Dock(_)) {
                 break;
             }
         }
-        assert!(h.focus.dock.is_some());
+        assert!(matches!(h.b.surface(), SurfaceFocus::Dock(_)));
         h.key(Down, false);
-        assert!(h.focus.status.is_some());
+        assert!(h.focus.upper_status.is_some());
         h.key(Up, false);
-        assert!(h.focus.dock.is_some());
+        assert!(matches!(h.b.surface(), SurfaceFocus::Dock(_)));
         h.key(Down, false);
         h.key(Cancel, false);
         assert!(h.grid_focus());
@@ -614,7 +624,7 @@ mod tests {
                 let last = h.b.cursor;
                 h.key(Down, false);
                 for _ in 0..=count {
-                    if h.focus.dock_hit(&h.b) == Some(apps) {
+                    if DockTarget::from_surface(h.b.surface()).map(Hit::from) == Some(apps) {
                         break;
                     }
                     h.key(Left, false);
@@ -656,6 +666,7 @@ mod tests {
                     let p = h.panel();
                     let dock = h.dock();
                     let (hit, button) = dock.items().next().unwrap();
+                    let hit = Hit::from(hit);
                     assert_eq!(hit, Hit::Dock(DockButton::Apps));
                     assert_eq!(t.hit(button.x(), button.y()), hit);
                     assert!(button.l >= 2. * h.layout().shift && button.r < dock.tray.l);
@@ -699,7 +710,9 @@ mod tests {
                         );
                     }
                     assert_eq!(
-                        t.nodes.iter().any(|n| n.hit == Hit::Tool(controls::QUICK)),
+                        t.nodes
+                            .iter()
+                            .any(|n| n.hit == Hit::Tool(HeaderTool::Quick)),
                         !dual
                     );
                     assert!(
@@ -731,11 +744,11 @@ mod tests {
     #[test]
     fn quick_controls_return_to_the_header_before_back_leaves_the_grid() {
         let mut h = home(false);
-        h.focus.tool = Some(controls::QUICK);
+        h.b.focus_surface(SurfaceFocus::Tool(HeaderTool::Quick));
         assert_eq!(h.key(Confirm, false), Some(Route::Quick));
         assert_eq!(
             tree(&mut h, 0).active().unwrap().hit,
-            Hit::Tool(controls::QUICK)
+            Hit::Tool(HeaderTool::Quick)
         );
         assert_eq!(h.key(Cancel, false), None);
         assert!(h.grid_focus());
@@ -773,7 +786,7 @@ mod tests {
             );
             if dual {
                 let upper = tree(&mut h, 1 - slot);
-                let playing = Hit::Status(status::PLAYING);
+                let playing = Hit::Status(StatusButton::Playing);
                 assert!(upper.nodes.iter().any(|n| n.hit == playing));
                 assert_eq!(
                     h.activate(playing, Gesture::Tap, false),
@@ -809,7 +822,7 @@ mod tests {
         let sort = t
             .nodes
             .iter()
-            .find(|n| n.hit == Hit::Tool(controls::SORT))
+            .find(|n| n.hit == Hit::Tool(HeaderTool::Sort))
             .unwrap()
             .rect;
         h.activate(t.hit(sort.x(), sort.y()), Gesture::Tap, false);
@@ -834,7 +847,7 @@ mod tests {
             let mut h = home(dual);
             let slot = h.grid_slot();
             assert_eq!(
-                h.activate(Hit::Tool(0), Gesture::Tap, true),
+                h.activate(Hit::Tool(HeaderTool::Primary), Gesture::Tap, true),
                 Some(Route::Menu)
             );
             h.b.focus(SETTINGS);
@@ -873,7 +886,7 @@ mod tests {
                 h.activate(Hit::Tile(0), Gesture::Tap, false),
                 Some(Route::Preference(Setting::System))
             );
-            h.activate(Hit::Tool(0), Gesture::Tap, false);
+            h.activate(Hit::Tool(HeaderTool::Primary), Gesture::Tap, false);
             assert!(h.b.home());
             assert_eq!(h.b.cursor, i);
         }

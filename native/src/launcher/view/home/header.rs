@@ -1,79 +1,78 @@
 use super::*;
-const TOOL_NAMES: [&str; controls::COUNT] = ["Menu", "Grid size", "Quick controls", "Sort games"];
-
-fn tool_name(h: &Home, i: usize) -> String {
+fn tool_name(h: &Home, i: HeaderTool) -> String {
     match i {
-        0 if !h.b.home() => "Back to Home".into(),
-        controls::SORT => match h.b.order {
+        HeaderTool::Primary if !h.b.home() => "Back to Home".into(),
+        HeaderTool::Sort => match h.b.order {
             browser::Order::Title => "Sort by title",
             browser::Order::Recent => "Recently played",
             browser::Order::Playtime => "Most played",
         }
         .into(),
-        controls::GRID => format!("Grid size: {}", h.density.label()),
-        _ => TOOL_NAMES[i].into(),
+        HeaderTool::Grid => format!("Grid size: {}", h.density.label()),
+        HeaderTool::Primary => "Menu".into(),
+        HeaderTool::Quick => "Quick controls".into(),
     }
 }
 
-fn tool_focused(h: &Home, i: usize) -> bool {
-    h.focus.status.is_none() && h.focus.tool == Some(i)
+fn tool_focused(h: &Home, i: HeaderTool) -> bool {
+    h.focus.upper_status.is_none() && h.b.surface() == SurfaceFocus::Tool(i)
 }
 
-fn control(d: &mut Draw, h: &Home, i: usize, r: Rect) {
-    let name = tool_name(h, i);
+fn control(d: &mut Draw, h: &Home, i: HeaderTool, r: Rect) {
     let selected = tool_focused(h, i);
-    let mut node = Node::new(Hit::Tool(i), r, name).selected(selected);
-    if i == 0 {
-        node = node.key(&h.b.tab);
-        if !h.b.home() {
-            node = node.extra("Menu");
+    let node = || Node::new(Hit::Tool(i), r, tool_name(h, i)).selected(selected);
+    let size = d.panel.pick(66., 61.);
+    match i {
+        HeaderTool::Quick => d.quick_status(Hit::Tool(i), r, &h.hw, selected),
+        HeaderTool::Sort => {
+            let node = node();
+            let face = Rect::centered(r.x(), r.y(), r.w() - 6., 67.);
+            d.pearl_key(
+                face,
+                &node.label,
+                35.,
+                KeyState {
+                    pressed: h.focus.pressed == node.hit,
+                    selected,
+                },
+            );
+            d.node(node);
         }
-        node = node.extra("Quick controls");
-    }
-    if i == controls::SORT {
-        let face = Rect::centered(r.x(), r.y(), r.w() - 6., 67.);
-        d.pearl_key(
-            face,
-            &node.label,
-            35.,
-            KeyState {
-                pressed: h.focus.pressed == node.hit,
-                selected,
-            },
-        );
-        d.node(node);
-        return;
-    }
-    let ink = d.header_action(node, h.focus.pressed);
-    let panel = d.panel;
-    let size = panel.pick(66., 61.);
-    let (icon, size) = match i {
-        0 if h.b.home() => {
-            let width = size * 0.81;
-            for offset in [-0.268, 0., 0.268] {
-                d.round(
-                    Rect::centered(r.x(), r.y() + size * offset, width, size * 0.11),
-                    size * 0.055,
-                    ink,
-                );
+        HeaderTool::Grid => {
+            let ink = d.header_action(node(), h.focus.pressed);
+            d.glyph("arrows-out-simple-bold", r.x(), r.y(), size * 0.95, ink);
+        }
+        HeaderTool::Primary => {
+            let mut node = node().key(&h.b.tab);
+            if !h.b.home() {
+                node = node.extra("Menu");
             }
-            return;
+            let ink = d.header_action(node.extra("Quick controls"), h.focus.pressed);
+            if h.b.home() {
+                let width = size * 0.81;
+                for offset in [-0.268, 0., 0.268] {
+                    d.round(
+                        Rect::centered(r.x(), r.y() + size * offset, width, size * 0.11),
+                        size * 0.055,
+                        ink,
+                    );
+                }
+            } else {
+                d.glyph("arrow-left-bold", r.x(), r.y(), size, ink);
+            }
         }
-        0 => ("arrow-left-bold", size),
-        _ => ("arrows-out-simple-bold", size * 0.95),
-    };
-    d.glyph(icon, r.x(), r.y(), size, ink);
+    }
 }
 
 fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
     let panel = d.panel;
     if h.b.moving() {
         if h.dragging() && !h.b.home() {
-            let back = rects[0];
+            let back = rects[HeaderTool::Primary];
             if h.focus
                 .drag
                 .as_ref()
-                .is_some_and(|drag| matches!(drag.hover, Some((Hit::Tool(0), _))))
+                .is_some_and(|drag| matches!(drag.hover, Some((Hit::Tool(HeaderTool::Primary), _))))
             {
                 d.circle(back.x(), back.y(), back.h() * 0.46, d.p.selection);
                 d.ring(back.x(), back.y(), back.h() * 0.46, d.p.accent, 5.);
@@ -88,27 +87,27 @@ fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
         }
         return;
     }
-    control(d, h, 0, rects[0]);
-    control(d, h, controls::GRID, rects[controls::GRID]);
-    let right = if rects[controls::SORT].valid() {
-        control(d, h, controls::SORT, rects[controls::SORT]);
-        rects[controls::SORT].l
+    control(d, h, HeaderTool::Primary, rects[HeaderTool::Primary]);
+    control(d, h, HeaderTool::Grid, rects[HeaderTool::Grid]);
+    let right = if rects[HeaderTool::Sort].valid() {
+        control(d, h, HeaderTool::Sort, rects[HeaderTool::Sort]);
+        rects[HeaderTool::Sort].l
     } else {
-        rects[controls::GRID].l
+        rects[HeaderTool::Grid].l
     };
     if !h.b.home() && (panel.single || h.b.game_folder()) {
         d.heading(
             &h.b.title(),
-            Rect::new(rects[0].r, rects[0].t, right, rects[0].b),
+            Rect::new(
+                rects[HeaderTool::Primary].r,
+                rects[HeaderTool::Primary].t,
+                right,
+                rects[HeaderTool::Primary].b,
+            ),
         );
     }
     if panel.single {
-        d.quick_status(
-            Hit::Tool(controls::QUICK),
-            rects[controls::QUICK],
-            &h.hw,
-            tool_focused(h, controls::QUICK),
-        );
+        control(d, h, HeaderTool::Quick, rects[HeaderTool::Quick]);
     }
 }
 
@@ -125,7 +124,7 @@ pub(super) fn header(
         return;
     }
     if opacity == 0
-        || h.focus.status.is_some()
+        || h.focus.upper_status.is_some()
         || h.focus.jump.is_some_and(|(_, until)| until > d.now)
     {
         return;
@@ -155,9 +154,9 @@ pub(super) fn position_caption(h: &Home, layout: &mut Layout, row_top: Option<f3
 fn caption(d: &mut Draw, h: &Home, layout: Layout) {
     let area = Controls::caption_area(layout);
     let middle = (area.x(), layout.caption_y);
-    if let Some(i) = h.focus.tool {
+    if let SurfaceFocus::Tool(i) = h.b.surface() {
         d.bubble(&tool_name(h, i), None, middle, area, false);
-    } else if let Some(button) = h.focus.dock {
+    } else if let SurfaceFocus::Dock(button) = h.b.surface() {
         let label = match button {
             DockButton::Apps => "Apps".to_owned(),
             DockButton::Add => {
@@ -234,7 +233,7 @@ pub fn draw_grid_dock(d: &mut Draw, h: &Home, layout: Layout) {
 
 /// Paints only the floating caption bubble for a stationary grid page.
 pub fn draw_grid_caption(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f32) {
-    if h.focus.status.is_none()
+    if h.focus.upper_status.is_none()
         && position_caption(h, &mut layout, row_top.is_finite().then_some(row_top))
     {
         caption(d, h, layout);

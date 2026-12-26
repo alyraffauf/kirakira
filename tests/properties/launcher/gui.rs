@@ -444,10 +444,10 @@ proptest! {
     fn drawer_steps_from_the_page_on_screen(
         history in prop::collection::vec((0..3usize, any::<bool>(), any::<bool>()), 1..16),
     ) {
-        use crate::launcher::companion::{APPS, Companion};
+        use crate::launcher::companion::{CompanionButton, Companion};
         let mut h = home(false);
         let mut c = Companion { key: h.b.app_keys()[0].clone(), ..Default::default() };
-        c.hit(&mut h, Hit::Companion(APPS), Gesture::Tap);
+        c.hit(&mut h, Hit::Companion(CompanionButton::Apps), Gesture::Tap);
         let mut expected = 0;
         for (density, narrow, forward) in history {
             let display = if narrow { screen(640, 480) } else { screen(1920, 1080) };

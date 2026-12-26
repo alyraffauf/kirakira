@@ -2,16 +2,82 @@
 //! sheet leaves the browser's current folder and selection untouched.
 use super::*;
 pub(crate) const QUERY_LIMIT: usize = 64;
-pub const KEYS: [&str; 40] = [
-    "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Q", "W", "E", "R", "T", "Y", "U", "I", "O",
-    "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "-", "Z", "X", "C", "V", "B", "N", "M",
-    "Space", "⌫", ".",
-];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchSection {
+    Filters,
+    Keyboard,
+    Results,
+}
+use SearchSection::{Filters, Keyboard, Results};
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilterKind {
+    System,
+    Genre,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyCap {
+    Char(char),
+    Space,
+    Backspace,
+}
+impl KeyCap {
+    pub fn label(self, buf: &mut [u8; 4]) -> &str {
+        match self {
+            Self::Char(c) => c.encode_utf8(buf),
+            Self::Space => "Space",
+            Self::Backspace => "⌫",
+        }
+    }
+}
+pub const KEYS: [KeyCap; 40] = {
+    use KeyCap::*;
+    [
+        Char('1'),
+        Char('2'),
+        Char('3'),
+        Char('4'),
+        Char('5'),
+        Char('6'),
+        Char('7'),
+        Char('8'),
+        Char('9'),
+        Char('0'),
+        Char('Q'),
+        Char('W'),
+        Char('E'),
+        Char('R'),
+        Char('T'),
+        Char('Y'),
+        Char('U'),
+        Char('I'),
+        Char('O'),
+        Char('P'),
+        Char('A'),
+        Char('S'),
+        Char('D'),
+        Char('F'),
+        Char('G'),
+        Char('H'),
+        Char('J'),
+        Char('K'),
+        Char('L'),
+        Char('-'),
+        Char('Z'),
+        Char('X'),
+        Char('C'),
+        Char('V'),
+        Char('B'),
+        Char('N'),
+        Char('M'),
+        Space,
+        Backspace,
+        Char('.'),
+    ]
+};
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Action {
-    Pick(bool),
-    System(Option<String>),
-    Genre(Option<String>),
+    Pick(FilterKind),
+    Set(FilterKind, Option<String>),
     Apply(Option<String>),
 }
 #[derive(Debug, Clone)]
@@ -20,7 +86,7 @@ pub struct Search {
     pub field: Field,
     pub results: Vec<String>,
     revision: u64,
-    pub section: usize,
+    pub section: SearchSection,
     pub chip: usize,
     pub keyboard: bool,
     pub cursor: usize,
@@ -31,7 +97,7 @@ pub fn sheet(h: &Home) -> Sheet {
     let mut s = Search {
         field: Field::new("Search query", &filter.query),
         filter,
-        section: 1,
+        section: Keyboard,
         chip: 0,
         keyboard: true,
         cursor: 10,
@@ -62,7 +128,7 @@ impl Search {
         }
         self.results = results;
         self.revision = h.b.search_revision;
-        if self.section == 2 && self.results.is_empty() {
+        if self.section == Results && self.results.is_empty() {
             self.area(-1);
         }
     }
@@ -93,12 +159,13 @@ impl Search {
     }
     fn toggle(&mut self) {
         self.keyboard = !self.keyboard;
-        self.section = if self.keyboard { 1 } else { 0 };
+        self.section = if self.keyboard { Keyboard } else { Filters };
     }
     fn chip(&mut self, h: &mut Home) -> ResultAction {
         let f = &mut self.filter;
         match self.chip {
-            i @ 0..=1 => return run(Action::Pick(i == 0)),
+            0 => return run(Action::Pick(FilterKind::System)),
+            1 => return run(Action::Pick(FilterKind::Genre)),
             2 => f.favorites = !f.favorites,
             3 => f.unplayed = !f.unplayed,
             4 => f.multiplayer = !f.multiplayer,
@@ -117,13 +184,17 @@ impl Search {
     }
     fn select(&mut self, h: &mut Home) -> ResultAction {
         match self.section {
-            0 => return self.chip(h),
-            1 => match self.cursor {
-                38 => self.edit(h, Key::Backspace),
-                37 => self.edit(h, Key::Space),
-                i => self.edit(h, Key::Character(KEYS[i].chars().next().unwrap())),
-            },
-            _ => {
+            Filters => return self.chip(h),
+            Keyboard => self.edit(
+                h,
+                match KEYS.get(self.cursor).copied() {
+                    None => return ResultAction::Ignored,
+                    Some(KeyCap::Char(c)) => Key::Character(c),
+                    Some(KeyCap::Space) => Key::Space,
+                    Some(KeyCap::Backspace) => Key::Backspace,
+                },
+            ),
+            Results => {
                 if let Some(item) = self.results.get(self.list.index) {
                     return run(Action::Apply(Some(item.clone())));
                 }
@@ -140,19 +211,23 @@ impl Search {
     }
     pub fn scroll(&mut self, p: Panel, delta: isize) {
         if delta != 0 && !self.results.is_empty() {
-            self.section = 2;
+            self.section = Results;
         }
         let count = self.visible(p);
         let index = self.list.index.saturating_add_signed(delta);
         self.list.reveal(index, self.results.len(), count);
     }
     fn area(&mut self, delta: i32) {
-        let mut next = self.section;
-        for _ in 0..3 {
-            next = wrap_step(next, delta, 3);
-            if (next != 1 || self.keyboard) && (next != 2 || !self.results.is_empty()) {
-                self.section = next;
-                break;
+        loop {
+            self.section = match (self.section, delta > 0) {
+                (Filters, true) | (Results, false) => Keyboard,
+                (Keyboard, true) | (Filters, false) => Results,
+                (Results, true) | (Keyboard, false) => Filters,
+            };
+            match self.section {
+                Keyboard if !self.keyboard => continue,
+                Results if self.results.is_empty() => continue,
+                Filters | Keyboard | Results => break,
             }
         }
     }
@@ -174,27 +249,27 @@ pub fn key(sheet: &mut Sheet, h: &mut Home, k: Key) -> ResultAction {
         Key::Confirm => return s.select(h),
         Key::Character(_) | Key::Backspace | Key::Space => s.edit(h, k),
         Key::Left | Key::Right => match s.section {
-            0 => {
+            Filters => {
                 let columns = if h.panel().wide { 6 } else { 3 };
                 let first = s.chip / columns * columns;
                 s.chip = first + wrap_step(s.chip, d, columns);
             }
-            1 => s.cursor = s.cursor / 10 * 10 + wrap_step(s.cursor, d, 10),
-            _ if s.keyboard => s.section = 1,
-            _ => {}
+            Keyboard => s.cursor = s.cursor / 10 * 10 + wrap_step(s.cursor, d, 10),
+            Results if s.keyboard => s.section = Keyboard,
+            Results => {}
         },
         Key::Up | Key::Down => match s.section {
-            0 if !h.panel().wide && ((s.chip < 3 && d > 0) || (s.chip >= 3 && d < 0)) => {
+            Filters if !h.panel().wide && ((s.chip < 3 && d > 0) || (s.chip >= 3 && d < 0)) => {
                 s.chip = s.chip.saturating_add_signed(3 * d as isize)
             }
-            0 if d > 0 => s.area(1),
-            1 if d < 0 && s.cursor < 10 => s.section = 0,
-            1 if d > 0 && s.cursor >= 30 && !s.results.is_empty() => s.section = 2,
-            1 if d > 0 && s.cursor >= 30 => {}
-            1 => s.cursor = (s.cursor as i32 + 10 * d) as usize,
-            2 if s.list.index == 0 && d < 0 => s.area(-1),
-            2 => s.scroll(h.panel(), d as isize),
-            _ => {}
+            Filters if d > 0 => s.area(1),
+            Keyboard if d < 0 && s.cursor < 10 => s.section = Filters,
+            Keyboard if d > 0 && s.cursor >= 30 && !s.results.is_empty() => s.section = Results,
+            Keyboard if d > 0 && s.cursor >= 30 => {}
+            Keyboard => s.cursor = (s.cursor as i32 + 10 * d) as usize,
+            Results if s.list.index == 0 && d < 0 => s.area(-1),
+            Results => s.scroll(h.panel(), d as isize),
+            Filters => {}
         },
         _ => return ResultAction::Ignored,
     }
@@ -211,15 +286,15 @@ pub fn hit(sheet: &mut Sheet, h: &mut Home, hit: Hit, g: Gesture) -> ResultActio
         Hit::Field(_) => return ResultAction::Edit(0),
         Hit::Keyboard(i) if i < KEYS.len() => {
             s.cursor = i;
-            s.section = 1;
+            s.section = Keyboard;
         }
         Hit::Action(i) if i < 6 => {
             s.chip = i;
-            s.section = 0;
+            s.section = Filters;
         }
         Hit::Option(i) if i < s.results.len() => {
             s.list.index = i;
-            s.section = 2;
+            s.section = Results;
         }
         Hit::List => {
             if let Gesture::Page(d) = g {
@@ -240,7 +315,7 @@ pub fn hit(sheet: &mut Sheet, h: &mut Home, hit: Hit, g: Gesture) -> ResultActio
     }
 }
 pub fn apply(sheets: &mut Sheets, h: &mut Home, action: Action) -> ResultAction {
-    if matches!(action, Action::System(_) | Action::Genre(_)) {
+    if matches!(action, Action::Set(..)) {
         sheets.pop();
     }
     let Some(Sheet {
@@ -251,71 +326,46 @@ pub fn apply(sheets: &mut Sheets, h: &mut Home, action: Action) -> ResultAction 
         return ResultAction::Ignored;
     };
     match action {
-        Action::Pick(system) => {
-            let mut values: Vec<_> = if system {
-                h.b.systems()
-                    .map(|e| (e.key.clone(), e.title.clone()))
-                    .collect()
-            } else {
-                h.b.search_index()
-                    .genres
-                    .iter()
-                    .map(|g| (g.clone(), g.clone()))
-                    .collect()
-            };
-            let current = if system {
-                &s.filter.system
-            } else {
-                &s.filter.genre
-            };
-            values.insert(
-                0,
-                (
-                    String::new(),
-                    if system { "All systems" } else { "All genres" }.into(),
-                ),
-            );
-            let options = values
-                .into_iter()
-                .map(|(id, title)| {
-                    let id = (!id.is_empty()).then_some(id);
+        Action::Pick(kind) => {
+            let choice =
+                |id: Option<String>, name: String, icon: &'static str, current: &Option<String>| {
                     let active = *current == id;
                     Choice::new(
-                        if active {
-                            "check-fat-duotone"
-                        } else if system {
-                            "game-controller"
-                        } else {
-                            "squares-four"
-                        },
-                        title,
-                        Command::Search(if system {
-                            Action::System(id)
-                        } else {
-                            Action::Genre(id)
-                        }),
+                        if active { "check-fat-duotone" } else { icon },
+                        name,
+                        Command::Search(Action::Set(kind, id)),
                     )
                     .checked(active)
-                })
-                .collect();
-            sheets.push(
-                h,
-                Sheet::list(
-                    if system {
-                        "Filter by system"
-                    } else {
-                        "Filter by genre"
-                    },
-                    options,
-                ),
-            );
+                };
+            let sheet = match kind {
+                FilterKind::System => {
+                    let system = |id, name| choice(id, name, "game-controller", &s.filter.system);
+                    let mut options = vec![system(None, "All systems".into())];
+                    options.extend(
+                        h.b.systems()
+                            .map(|e| system(Some(e.key.clone()), e.title.clone())),
+                    );
+                    Sheet::list("Filter by system", options)
+                }
+                FilterKind::Genre => {
+                    let genre = |id, name| choice(id, name, "squares-four", &s.filter.genre);
+                    let mut options = vec![genre(None, "All genres".into())];
+                    options.extend(
+                        h.b.search_index()
+                            .genres
+                            .iter()
+                            .map(|g| genre(Some(g.clone()), g.clone())),
+                    );
+                    Sheet::list("Filter by genre", options)
+                }
+            };
+            sheets.push(h, sheet);
         }
-        Action::System(id) => {
-            s.filter.system = id;
-            s.refresh(h);
-        }
-        Action::Genre(id) => {
-            s.filter.genre = id;
+        Action::Set(kind, id) => {
+            match kind {
+                FilterKind::System => s.filter.system = id,
+                FilterKind::Genre => s.filter.genre = id,
+            }
             s.refresh(h);
         }
         Action::Apply(key) => {

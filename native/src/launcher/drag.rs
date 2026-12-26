@@ -4,6 +4,7 @@ use super::{
     home::{Cue, Home, Route},
     interaction::{Hit, TileDrag},
 };
+use crate::launcher::interaction::HeaderTool;
 
 const EDGE_WAIT: i64 = 450;
 
@@ -98,7 +99,7 @@ impl Home {
                 .back_button()
                 .contains(x, y)
         {
-            return Some(Hit::Tool(0));
+            return Some(Hit::Tool(HeaderTool::Primary));
         }
         if !self.b.sortable() || y < self.panel().header_height() {
             return None;
@@ -121,7 +122,7 @@ impl Home {
             return None;
         }
         let hover = self.drag_hover(x, y);
-        let mut target = if self.b.sortable() && hover != Some(Hit::Tool(0)) {
+        let mut target = if self.b.sortable() && hover != Some(Hit::Tool(HeaderTool::Primary)) {
             self.drag_target(x, y)
         } else {
             None
@@ -184,7 +185,7 @@ impl Home {
         drag.hover = None;
         drag.moved = true;
         match hit {
-            Hit::Tool(0) => {
+            Hit::Tool(HeaderTool::Primary) => {
                 self.b.preview_home();
                 self.refresh_layout();
                 self.sound(Cue::Folder, 0);
@@ -229,9 +230,9 @@ mod tests {
 
     #[test]
     fn upper_paging_transfers_focus_and_cannot_reorder_the_grid() {
-        use crate::launcher::interaction::status;
+        use crate::launcher::interaction::StatusButton;
         let mut h = home(true);
-        h.focus.status = Some(status::QUICK);
+        h.focus.upper_status = Some(StatusButton::Quick);
         h.step_artwork(1);
         assert_eq!(h.b.cursor, 1);
         assert!(h.grid_focus());
@@ -499,7 +500,7 @@ mod tests {
         assert_eq!(h.pull_grid(-67.), None);
         assert_eq!(h.pull_grid(-200.), Some(Route::Menu));
         assert_eq!(
-            h.activate(Hit::Tool(0), Gesture::Extra(1), true),
+            h.activate(Hit::Tool(HeaderTool::Primary), Gesture::Extra(1), true),
             Some(Route::Quick)
         );
         h.tab("sys0");

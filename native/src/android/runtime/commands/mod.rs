@@ -270,9 +270,10 @@ impl Runtime {
                     Management => return self.session_action(env, S::Management, &key),
                     CloseGame => return self.session_action(env, S::CloseGame, &key),
                     SessionMenu => return self.session_action(env, S::SessionMenu, &key),
-                    CloseAll { confirm, enhanced } => {
-                        return self.session_action(env, S::CloseAll { confirm, enhanced }, &key);
+                    ConfirmCloseAll(mode) => {
+                        return self.session_action(env, S::ConfirmCloseAll(mode), &key);
                     }
+                    CloseAll(mode) => return self.session_action(env, S::CloseAll(mode), &key),
                     Session(i) => return self.session_action(env, S::At(i, A::Resume), &key),
                     SessionInfo(i) => return self.session_action(env, S::At(i, A::Info), &key),
                     RemoveSession(i) => return self.session_action(env, S::At(i, A::Remove), &key),
@@ -296,9 +297,9 @@ impl Runtime {
                     }
                     Restore(backup) => return self.document_action(env, D::Restore(backup), &key),
                     ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
-                    | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
-                    | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_)
-                    | Options | Gallery(_) => {
+                    | Hide | Rename | CreateFolder | MoveToNewFolder | ConfirmDeleteFolder
+                    | DeleteFolder | Remove | CustomArt | FolderArt | SetArt(_) | Emulator
+                    | Player(_) | Mode | SetMode(_) | Options | Gallery(_) => {
                         let result =
                             panels::items::edit(&mut self.sheets, &mut self.h, command, &key);
                         return self.handle(env, result);
