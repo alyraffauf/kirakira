@@ -168,6 +168,25 @@ fn timestamp() -> impl Strategy<Value = i64> {
     prop_oneof![0i64..=2_000_000_000_000, Just(0), Just(i64::MAX)]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Set,
+    Restore,
+    AcceptSaved,
+    FailFlush,
+    Flush,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        2 => Just(Op::Set),
+        1 => Just(Op::Restore),
+        1 => Just(Op::AcceptSaved),
+        1 => Just(Op::FailFlush),
+        1 => Just(Op::Flush),
+    ]
+}
+
 proptest! {
     #![proptest_config(super::cases())]
 
@@ -213,7 +232,7 @@ proptest! {
     #[test]
     fn failed_flush_and_document_edits_preserve_pending_settings(
         steps in prop::collection::vec((
-            0u8..6,
+            operation(),
             prop::sample::select(vec!["romRoot", "homeFocus", "gridDensity"]),
             prop::sample::select(vec![None, Some(""), Some("a"), Some("新")]),
         ), 3..=8)
@@ -224,8 +243,8 @@ proptest! {
         for (op, key, value) in steps {
             let next = json!(value);
             match op {
-                0..=2 => {
-                    if op == 2 && value.is_some() {
+                Op::Set | Op::Restore => {
+                    if op == Op::Restore && value.is_some() {
                         let backup = json!({"prefs":{(key):{"type":"string","value":next}}});
                         prefs.restore(backup.to_string().as_bytes()).unwrap();
                     } else {
@@ -236,19 +255,19 @@ proptest! {
                         pending.insert(key.into(), next);
                     }
                 }
-                3 => {
+                Op::AcceptSaved => {
                     prefs.accept_saved(Map::from_iter([(key.into(), next.clone())]));
                     saved.insert(key.into(), next);
                 }
-                _ => {
+                Op::FailFlush | Op::Flush => {
                     let mut written = None;
                     let result = prefs.flush(|changes| {
                         let edits = changes.iter().map(|(k, v)| (k.to_string(), (*v).clone()));
                         written = Some(Map::from_iter(edits));
-                        if op == 4 { Err(()) } else { Ok(()) }
+                        if op == Op::FailFlush { Err(()) } else { Ok(()) }
                     });
                     prop_assert_eq!(written.as_ref(), (!pending.is_empty()).then_some(&pending));
-                    if op == 4 && !pending.is_empty() {
+                    if op == Op::FailFlush && !pending.is_empty() {
                         prop_assert_eq!(result, Err(()));
                     } else {
                         result.unwrap();

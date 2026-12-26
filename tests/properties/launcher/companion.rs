@@ -1,7 +1,10 @@
 use super::*;
 use crate::{
     launcher::{
-        companion::{APPS, Action, BLANK, CLOSE, Companion, HOME, Overlay, light::Light},
+        companion::{
+            APPS, Action, BLANK, CLOSE, Companion, HOME, Overlay,
+            light::{Light, ShadeInput},
+        },
         interaction::{Gesture, Hit},
     },
     testing::home,
@@ -11,10 +14,10 @@ use crate::{
 fn matching_system_level_still_releases_the_window_override() {
     let mut light = Light::new(0.5, Some(0.3), false);
     light.slide(50, 1);
-    assert_eq!(light.window(true), 0.5);
+    assert_eq!(light.window(true), Some(0.5));
     // Android only applies the window setting when follow reports a change.
     assert!(light.follow(0.5, Some(0.5), false));
-    assert_eq!(light.window(true), -1.);
+    assert_eq!(light.window(true), None);
 }
 
 #[derive(Clone, Debug)]
@@ -35,8 +38,8 @@ fn only_the_latest_linked_slide_requests_a_system_write() {
             let percent = value.max(2);
             assert_eq!(light.percent(), percent);
             let raw = 1 + (percent * 254 + 50) / 100;
-            assert_eq!(light.pending, linked.then_some(raw));
-            assert_eq!(light.window(false), -1.);
+            assert_eq!(light.pending_raw_level, linked.then_some(raw));
+            assert_eq!(light.window(false), None);
         }
     }
 }
@@ -58,7 +61,7 @@ proptest! {
     ) {
         let mut light = Light::new(0.5, None, false);
         let (mut top, mut lower, mut manual) = (50, None, None);
-        let mut applied = -1.;
+        let mut applied = None;
         let fraction = |level| level as f32 / 100.;
         for change in changes {
             match change {
@@ -79,9 +82,9 @@ proptest! {
                 }
             }
             prop_assert_eq!(light.percent(), manual.or(lower).unwrap_or(top));
-            prop_assert_eq!(applied, manual.map_or(-1., fraction));
-            prop_assert_eq!(light.window(false), -1.);
-            prop_assert_eq!(light.pending, None);
+            prop_assert_eq!(applied, manual.map(fraction));
+            prop_assert_eq!(light.window(false), None);
+            prop_assert_eq!(light.pending_raw_level, None);
         }
     }
 }
@@ -98,7 +101,17 @@ fn only_a_blank_screen_consumes_the_first_tap() {
         let tap = companion.hit(&mut home, Hit::Companion(HOME), Gesture::Tap);
         assert_eq!(tap, if blank { Action::None } else { Action::Home });
         assert!(!companion.blank);
-        assert_eq!(companion.light.shade(home.now, true, false, false), 0);
+        assert_eq!(
+            companion.light.shade(
+                home.now,
+                ShadeInput {
+                    dim: true,
+                    blank: false,
+                    reading: false
+                }
+            ),
+            0
+        );
         assert_eq!(
             companion.hit(&mut home, Hit::Companion(HOME), Gesture::Tap),
             Action::Home
@@ -114,7 +127,16 @@ fn the_drawer_stays_readable_beyond_the_idle_deadline() {
     companion.hit(&mut home, Hit::Companion(APPS), Gesture::Tap);
     assert_eq!(companion.overlay, Overlay::Drawer);
     home.now += 12_001;
-    let shade = |c: &Companion, now| c.light.shade(now, true, c.blank, c.reading(false));
+    let shade = |c: &Companion, now| {
+        c.light.shade(
+            now,
+            ShadeInput {
+                dim: true,
+                blank: c.blank,
+                reading: c.reading(false),
+            },
+        )
+    };
     assert_eq!(shade(&companion, home.now), 0);
     companion.hit(&mut home, Hit::Companion(CLOSE), Gesture::Tap);
     assert_eq!(companion.overlay, Overlay::Playing);

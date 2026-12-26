@@ -3,8 +3,8 @@ use crate::{
     input::grid::Grid,
     library::browser::Browser,
     library::{prefs::Prefs, shelf::HOME},
-    testing::example,
-    ui::{Density, Layout, Metrics, Panel},
+    testing::{example, screen},
+    ui::{Density, Layout, Panel},
 };
 
 fn horizontal(from: usize, count: usize, cols: usize, capacity: usize, direction: i32) -> usize {
@@ -33,7 +33,40 @@ fn vertical(from: usize, count: usize, cols: usize, direction: i32) -> usize {
     }
     (wanted * cols + from % cols).min(count - 1)
 }
-fn replay(count: usize, history: Vec<u8>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Left,
+    Right,
+    Up,
+    Down,
+    Previous,
+    Next,
+    Begin,
+    Commit,
+    Resize,
+    Density,
+    Cancel,
+    Reload,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        Just(Op::Left),
+        Just(Op::Right),
+        Just(Op::Up),
+        Just(Op::Down),
+        Just(Op::Previous),
+        Just(Op::Next),
+        Just(Op::Begin),
+        Just(Op::Commit),
+        Just(Op::Resize),
+        Just(Op::Density),
+        Just(Op::Cancel),
+        Just(Op::Reload),
+    ]
+}
+
+fn replay(count: usize, history: Vec<Op>) {
     let mut p = Prefs::default();
     let mut b = Browser::new(&mut p);
     let data = example(1, count, 0);
@@ -54,10 +87,10 @@ fn replay(count: usize, history: Vec<u8>) {
     let mut density = Density::Medium;
     let mut key = None;
     for op in history {
-        if op == 8 {
+        if op == Op::Resize {
             shape = (shape + 1) % 3;
         }
-        if op == 9 {
+        if op == Op::Density {
             density = density.next(1);
         }
         let (width, height) = match shape {
@@ -65,25 +98,25 @@ fn replay(count: usize, history: Vec<u8>) {
             1 => (1920, 1080),
             _ => (2560, 1440),
         };
-        let panel = Panel::new(
-            Metrics {
-                width,
-                height,
-                dpi: 400,
-                ..Default::default()
-            },
-            false,
-        );
+        let panel = Panel::new(screen(width, height), false);
         b.grid = Layout::library(panel, &b, density).grid;
         let cols = b.grid.columns as usize;
         let capacity = cols * b.grid.rows as usize;
-        let dir = if op % 2 == 0 { -1 } else { 1 };
+        let dir = if matches!(op, Op::Left | Op::Up | Op::Previous) {
+            -1
+        } else {
+            1
+        };
         match op {
-            0..=3 => {
-                let delta = if op < 2 { dir } else { dir * cols as i32 };
+            Op::Left | Op::Right | Op::Up | Op::Down => {
+                let delta = if matches!(op, Op::Left | Op::Right) {
+                    dir
+                } else {
+                    dir * cols as i32
+                };
                 let grid = b.grid;
                 let predicted = b.predict(delta, |_| grid).unwrap().key.clone();
-                cursor = if op < 2 {
+                cursor = if matches!(op, Op::Left | Op::Right) {
                     horizontal(cursor, count, cols, capacity, dir)
                 } else {
                     vertical(cursor, count, cols, dir)
@@ -91,7 +124,7 @@ fn replay(count: usize, history: Vec<u8>) {
                 b.step(delta, |_| grid);
                 assert_eq!(b.selected().unwrap().key, predicted);
             }
-            4 | 5 => {
+            Op::Previous | Op::Next => {
                 cursor = (((cursor / capacity) as i32 + dir)
                     .rem_euclid(count.div_ceil(capacity) as i32)
                     as usize
@@ -100,23 +133,23 @@ fn replay(count: usize, history: Vec<u8>) {
                     .min(count - 1);
                 b.page(dir);
             }
-            6 if origin.is_none() => {
+            Op::Begin if origin.is_none() => {
                 b.begin_move();
                 origin = Some(cursor);
                 key = Some(committed[cursor].clone());
             }
-            7 | 10 if origin.is_some() => {
+            Op::Commit | Op::Cancel if origin.is_some() => {
                 let from = origin.take().unwrap();
-                if op == 7 {
+                if op == Op::Commit {
                     let e = committed.remove(from);
                     committed.insert(cursor, e);
                 } else {
                     cursor = from;
                 }
-                b.finish_move(op == 7);
+                b.finish_move(op == Op::Commit);
                 key = None;
             }
-            11 if origin.is_none() => {
+            Op::Reload if origin.is_none() => {
                 p.save_shelf(&b.shelf);
                 b = Browser::new(&mut p);
                 b.install(example(1, count, 0), &mut p, false);
@@ -180,7 +213,7 @@ proptest! {
     #[test]
     fn focus_and_move_history(
         count in 1usize..82,
-        history in prop::collection::vec(0u8..12, 1..=55)
+        history in prop::collection::vec(operation(), 1..=55)
     ) {
         replay(count, history);
     }

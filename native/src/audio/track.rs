@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-pub const LIMIT: usize = 24 * 1024 * 1024;
+pub const LIMIT_BYTES: usize = 24 * 1024 * 1024;
 const TYPES: [&str; 9] = [
     "mp3", "ogg", "oga", "opus", "flac", "wav", "m4a", "aac", "mp4",
 ];
@@ -62,7 +62,7 @@ impl Track {
         validator: impl FnOnce(&Path) -> bool,
     ) -> Result<Self> {
         ensure!(!bytes.is_empty(), "Selected audio file is empty");
-        ensure!(bytes.len() <= LIMIT, "Audio file exceeds 24 MB limit");
+        ensure!(bytes.len() <= LIMIT_BYTES, "Audio file exceeds 24 MB limit");
         let path = external.and_then(Path::to_str).unwrap_or("");
         let ext = extension(name)
             .or_else(|| extension(path))
@@ -152,7 +152,7 @@ pub fn resolve(p: &Prefs, private: &Path) -> Option<PathBuf> {
         .ok()
         .filter(|s| s.trim().len() == 64)
         .or_else(|| {
-            files::read(&file, LIMIT)
+            files::read(&file, LIMIT_BYTES)
                 .ok()
                 .map(|data| format!("{:x}", Sha256::digest(&data)))
         })?;

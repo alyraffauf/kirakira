@@ -10,9 +10,22 @@ pub const START: i32 = 108;
 pub const SWAP: i32 = 109;
 pub const X: i32 = 99;
 pub const Y: i32 = 100;
+pub const L1: i32 = 102;
+pub const R1: i32 = 103;
+pub const R3: i32 = 107;
+const ACTION_DOWN: i32 = 0;
+const ACTION_UP: i32 = 1;
+const ACTION_MOVE: i32 = 2;
+const TOOL_TYPE_FINGER: i32 = 1;
 const JOYSTICK: i32 = 0x01000010;
 const TOUCH: i32 = 0x1002;
 const GAMEPAD: i32 = 0x401;
+
+struct Motion {
+    display: i32,
+    source: i32,
+    down_ms: i64,
+}
 
 fn inject(env: &mut Env, ui: &JObject, event: &JObject) -> Result<bool> {
     call!(
@@ -29,7 +42,7 @@ impl Driver<'_, '_> {
     pub fn key(&mut self, code: i32) -> Check<()> {
         self.env.with_local_frame(8, |env| -> Check<()> {
             let down = now(env)?;
-            for action in [0, 1] {
+            for action in [ACTION_DOWN, ACTION_UP] {
                 let time = now(env)?;
                 let key = new!(
                     env,
@@ -106,12 +119,16 @@ impl Driver<'_, '_> {
     }
     pub fn stick(&mut self, preferred: i32, x: f32, y: f32, hold: u64) -> Check<()> {
         let display = self.input_display(preferred)?;
-        let down = now(self.env)?;
+        let motion = Motion {
+            display,
+            source: JOYSTICK,
+            down_ms: now(self.env)?,
+        };
         for (dx, dy, wait) in [(x, y, 0), (0., 0., hold)] {
             if wait != 0 {
                 sleep(Duration::from_millis(wait));
             }
-            self.motion(display, JOYSTICK, down, 2, (dx, dy))?;
+            self.motion(&motion, ACTION_MOVE, (dx, dy))?;
         }
         Ok(())
     }
@@ -123,11 +140,15 @@ impl Driver<'_, '_> {
         let back = self.find("Back to Home")?.bounds;
         let b = game.bounds;
         let start = ((b.l + b.r) as f32 / 2., (b.t + b.b) as f32 / 2.);
-        let down = now(self.env)?;
-        self.motion(game.display, TOUCH, down, 0, start)?;
+        let motion = Motion {
+            display: game.display,
+            source: TOUCH,
+            down_ms: now(self.env)?,
+        };
+        self.motion(&motion, ACTION_DOWN, start)?;
         self.find("Cancel move")?;
         let hover = ((back.l + back.r) as f32 / 2., (back.t + back.b) as f32 / 2.);
-        self.motion(game.display, TOUCH, down, 2, hover)?;
+        self.motion(&motion, ACTION_MOVE, hover)?;
         self.wait_for("Home while holding the game", |n| {
             n.label.starts_with("Settings, folder,")
         })?;
@@ -135,8 +156,8 @@ impl Driver<'_, '_> {
             game.win_bounds.width() as f32 * 0.65,
             game.win_bounds.height() as f32 * 0.55,
         );
-        self.motion(game.display, TOUCH, down, 2, end)?;
-        self.motion(game.display, TOUCH, down, 1, end)?;
+        self.motion(&motion, ACTION_MOVE, end)?;
+        self.motion(&motion, ACTION_UP, end)?;
         self.find("Settings, folder, 6 sections")?;
         self.wait_for("game selected on Home", |n| {
             n.selected && n.label.starts_with("Example, ")
@@ -166,25 +187,31 @@ impl Driver<'_, '_> {
             "A display-targeted swipe requires Android 14"
         );
         let b = node.win_bounds;
-        let down = now(self.env)?;
+        let motion = Motion {
+            display: node.display,
+            source: TOUCH,
+            down_ms: now(self.env)?,
+        };
         let point = |t: f32| {
             (
                 b.l as f32 + (from.0 + (to.0 - from.0) * t) * b.width() as f32,
                 b.t as f32 + (from.1 + (to.1 - from.1) * t) * b.height() as f32,
             )
         };
-        self.motion(node.display, TOUCH, down, 0, point(0.))?;
+        self.motion(&motion, ACTION_DOWN, point(0.))?;
         for i in 1..=6 {
             sleep(Duration::from_millis(20));
-            self.motion(node.display, TOUCH, down, 2, point(i as f32 / 6.))?;
+            self.motion(&motion, ACTION_MOVE, point(i as f32 / 6.))?;
         }
-        self.motion(node.display, TOUCH, down, 1, point(1.))
+        self.motion(&motion, ACTION_UP, point(1.))
     }
     fn motion(
         &mut self,
-        display: i32,
-        source: i32,
-        down: i64,
+        &Motion {
+            display,
+            source,
+            down_ms: down,
+        }: &Motion,
         action: i32,
         point: (f32, f32),
     ) -> Check<()> {
@@ -199,7 +226,7 @@ impl Driver<'_, '_> {
                 set_field!(env, &axes, "x", "F", Float(x))?;
                 set_field!(env, &axes, "y", "F", Float(y))?;
                 if source == TOUCH {
-                    set_field!(env, &ptr, "toolType", "I", Int(1))?;
+                    set_field!(env, &ptr, "toolType", "I", Int(TOOL_TYPE_FINGER))?;
                     set_field!(env, &axes, "pressure", "F", Float(1.))?;
                 }
                 let properties = env.new_object_array(1,jni::jni_str!("android/view/MotionEvent$PointerProperties"),&ptr)?;

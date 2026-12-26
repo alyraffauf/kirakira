@@ -76,7 +76,8 @@ fn row(env: &mut Env, item: &JObject, user: i32) -> Result<Option<Task>> {
             .chars()
             .take(256)
             .collect(),
-        last_active: maybe(env, |env| field!(env, item, "lastActiveTime", "J")?.j()).unwrap_or(0),
+        last_active_ms: maybe(env, |env| field!(env, item, "lastActiveTime", "J")?.j())
+            .unwrap_or(0),
     }))
 }
 fn execute(env: &mut Env, args: JObject) -> Result<Option<String>> {
@@ -143,7 +144,7 @@ fn execute(env: &mut Env, args: JObject) -> Result<Option<String>> {
     }
     let count = call!(env, &list, "size", "()I")?.i()? as usize;
     let mut snapshot = Snapshot {
-        elapsed: elapsed(env)?,
+        elapsed_ms: elapsed(env)?,
         complete: count < LIMIT,
         tasks: Vec::new(),
     };

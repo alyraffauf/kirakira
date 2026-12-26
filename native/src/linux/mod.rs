@@ -462,9 +462,15 @@ impl App {
         self.pages.close();
         self.launches += 1;
         let started = self.now();
-        let session = self
-            .tracker
-            .begin(&mut self.h.prefs, &entry, started, wall(), 0);
+        let session = self.tracker.begin(
+            &mut self.h.prefs,
+            &entry,
+            crate::sessions::history::Clock {
+                uptime_ms: started,
+                wall_ms: wall(),
+                boot_count: 0,
+            },
+        );
         self.save_prefs();
         self.input.close();
         // The emulator needs the memory more than our textures or layer caches do.
@@ -489,8 +495,16 @@ impl App {
         }
         self.h.prefs.set(format!("play/{key}"), wall());
         let ended = self.now();
-        self.tracker
-            .finish(&mut self.h.prefs, Some(session), ended, wall(), false);
+        self.tracker.finish(
+            &mut self.h.prefs,
+            Some(session),
+            crate::sessions::history::Clock {
+                uptime_ms: ended,
+                wall_ms: wall(),
+                boot_count: 0,
+            },
+            false,
+        );
         if let Some(e) = self.h.b.entry_mut(key) {
             e.refresh_stats(&self.h.prefs);
             self.h.b.rebuild();

@@ -12,9 +12,10 @@ use crate::{
         browser::{ALL, APPS, FAVORITES},
         shelf::{HOME, SETTINGS, TRAY},
     },
-    testing::{Canvas, example, home, render, screen},
+    testing::{Canvas, example, home, render, screen, set_playing},
     ui::{Density, Draw, Gesture, Hit, Metrics, Tree, screen_id},
 };
+use std::collections::HashSet;
 
 #[derive(Debug, Clone)]
 enum Event {
@@ -49,6 +50,11 @@ fn event() -> impl Strategy<Value = Event> {
         1 => any::<bool>().prop_map(Event::Scroll),
         1 => any::<bool>().prop_map(Event::Jump),
     ]
+}
+
+enum Input {
+    Button(Key),
+    Touch(Hit, Gesture),
 }
 
 struct Gui {
@@ -125,11 +131,9 @@ impl Gui {
                     );
                 }
             }
-            for (i, n) in frame.nodes.iter().enumerate() {
-                assert!(
-                    !frame.nodes[..i].iter().any(|old| old.id == n.id),
-                    "duplicate {n:?}"
-                );
+            let mut ids = HashSet::with_capacity(frame.nodes.len());
+            for n in &frame.nodes {
+                assert!(ids.insert(n.id), "duplicate {n:?}");
                 if n.selected {
                     focus.push((slot, n.hit));
                 }
@@ -201,27 +205,16 @@ impl Gui {
         None
     }
     fn step(&mut self, event: Event) {
-        enum Input {
-            Button(Key),
-            Touch(Hit, Gesture),
+        if let Some(event) = self.apply_system_event(event)
+            && let Some(input) = self.to_input(event)
+        {
+            self.dispatch_input(input);
         }
-        use Input::*;
+    }
+
+    fn apply_system_event(&mut self, event: Event) -> Option<Event> {
         let h = &mut self.h;
-        let input = match event {
-            Event::Scroll(down) => Touch(Hit::List, Gesture::Page(if down { 1 } else { -1 })),
-            Event::Jump(down) => {
-                if self.sheets.open() {
-                    Button(if down { Key::Down } else { Key::Up })
-                } else {
-                    let delta = if down { 1 } else { -1 };
-                    if self.pages.open() {
-                        self.pages.scroll(h, delta);
-                    } else {
-                        h.jump(None, delta);
-                    }
-                    return;
-                }
-            }
+        match event {
             Event::Attach(i, dual) => {
                 let sizes = [
                     (1920, 1080),
@@ -238,16 +231,9 @@ impl Gui {
                 .map(|n| screen(sizes[n].0, sizes[n].1));
                 h.info.physical = dual;
                 h.attach(self.metrics, dual);
-                return;
             }
             Event::Session(active) => {
-                let mut running = crate::sessions::now::Status::default();
-                if active && let Some(key) = h.b.app_keys().first() {
-                    running.title = "Playing".into();
-                    running.suspended.insert(key.clone());
-                }
-                h.set_running(running);
-                return;
+                set_playing(h, active.then_some("Playing"));
             }
             Event::Rescan(i) => {
                 let (systems, games, apps) =
@@ -255,7 +241,6 @@ impl Gui {
                 h.install(example(systems, games, apps), Default::default());
                 self.sheets.close_missing_items(h);
                 h.b.update_matches(|_| false);
-                return;
             }
             Event::Uninstall(i) => {
                 let keys = h.b.app_keys();
@@ -266,18 +251,10 @@ impl Gui {
                     self.sheets.close_missing_items(h);
                     h.refresh_layout();
                 }
-                return;
-            }
-            Event::Point(x, y, top) => {
-                let slot = usize::from(h.dual && top);
-                let panel = h.panels[slot];
-                let target = self.frames[slot]
-                    .hit(panel.w * f32::from(x) / 256., panel.h * f32::from(y) / 256.);
-                Touch(target, Gesture::Tap)
             }
             Event::Swipe(x, cancel) => {
                 if self.sheets.open() || self.pages.open() || h.b.moving() {
-                    return;
+                    return None;
                 }
                 if h.dual && x % 2 == 0 {
                     let w = h.panels[1 - h.grid_slot()].w;
@@ -289,7 +266,32 @@ impl Gui {
                     h.focus.pager.drag(w, w * f32::from(x) / 128.);
                     h.swipe(f32::from(x) * 25., cancel);
                 }
-                return;
+            }
+            Event::Jump(down) if !self.sheets.open() => {
+                let delta = if down { 1 } else { -1 };
+                if self.pages.open() {
+                    self.pages.scroll(h, delta);
+                } else {
+                    h.jump(None, delta);
+                }
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    fn to_input(&self, event: Event) -> Option<Input> {
+        use Input::*;
+        let h = &self.h;
+        Some(match event {
+            Event::Scroll(down) => Touch(Hit::List, Gesture::Page(if down { 1 } else { -1 })),
+            Event::Jump(down) => Button(if down { Key::Down } else { Key::Up }),
+            Event::Point(x, y, top) => {
+                let slot = usize::from(h.dual && top);
+                let panel = h.panels[slot];
+                let target = self.frames[slot]
+                    .hit(panel.w * f32::from(x) / 256., panel.h * f32::from(y) / 256.);
+                Touch(target, Gesture::Tap)
             }
             Event::Tap(i) | Event::Hold(i) => {
                 let choices = self
@@ -303,7 +305,7 @@ impl Gui {
                     })
                     .collect::<Vec<_>>();
                 if choices.is_empty() {
-                    return;
+                    return None;
                 }
                 let (tree, n) = choices[usize::from(i) % choices.len()];
                 let hit = tree.hit(n.rect.x(), n.rect.y());
@@ -315,7 +317,17 @@ impl Gui {
                 Touch(hit, gesture)
             }
             Event::Key(k) => Button(k),
-        };
+            Event::Attach(..)
+            | Event::Uninstall(_)
+            | Event::Rescan(_)
+            | Event::Session(_)
+            | Event::Swipe(..) => unreachable!("system events already applied"),
+        })
+    }
+
+    fn dispatch_input(&mut self, input: Input) {
+        use Input::*;
+        let h = &mut self.h;
         let route = if self.sheets.open() {
             let action = match input {
                 Touch(target, g) => self.sheets.hit(h, target, g),

@@ -23,14 +23,24 @@ export ANDROID_AVD_HOME="$KIRAKIRA_OUT/avd"
 mkdir "$ANDROID_AVD_HOME"
 name="kirakira_${KIRAKIRA_OUT##*.}"
 pid=
+port_lock=
 trap '
+  trap "" INT TERM HUP
   if [[ -n $pid ]]; then
     kill "$pid" 2>/dev/null || true
-    wait "$pid" || true
+    for ((attempt=0; attempt<50; attempt++)); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if (( attempt == 50 )); then kill -9 "$pid" 2>/dev/null || true; fi
+    wait "$pid" 2>/dev/null || true
   fi
+  if [[ -n $port_lock ]]; then rmdir "$port_lock"; fi
   rm -rf "$ANDROID_AVD_HOME"
 ' EXIT
-trap 'exit 130' INT TERM HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 avd="$ANDROID_AVD_HOME/$name.avd"
 # Only a disposable, headless AVD is needed. Use the system image pinned
@@ -86,9 +96,14 @@ disk.dataPartition.size=3G
 EOF
 
 unset ANDROID_SERIAL
+# ADB ports are shared across worktrees on this host.
+locks="$HOME/.android/kirakira-ports"
+mkdir -p "$locks"
 devices=$(adb devices)
 for port in {5554..5584..2}; do
-  if ! grep -q "^emulator-${port}[[:space:]]" <<<"$devices"; then
+  if ! grep -q "^emulator-${port}[[:space:]]" <<<"$devices" &&
+    mkdir "$locks/port-$port.lock" 2>/dev/null; then
+    port_lock="$locks/port-$port.lock"
     export ANDROID_SERIAL="emulator-$port"
     break
   fi
@@ -103,15 +118,15 @@ pid=$!
 # necessarily has a capture surface. Wait for both IDs from the same boot.
 read_secondary_display() {
   SECONDARY_DISPLAY=$(adb shell -n cmd display get-displays |
-    sed -n 's/^Display id \([0-9]*\): .*FLAG_PRESENTATION.*/\1/p') || return 1
+    tr -d '\r' | sed -n 's/^Display id \([0-9]*\): .*FLAG_PRESENTATION.*/\1/p' | head -n 1) || return 1
   [[ $SECONDARY_DISPLAY =~ ^[0-9]+$ ]] || return 1
   SECONDARY_SURFACE=$(adb shell -n dumpsys SurfaceFlinger |
-    sed -n 's/^Display \([0-9]*\) (virtual, "Emulator 2D Display").*/\1/p') || return 1
+    tr -d '\r' | sed -n 's/^Display \([0-9]*\) (virtual, "Emulator 2D Display").*/\1/p' | head -n 1) || return 1
   [[ $SECONDARY_SURFACE =~ ^[0-9]+$ ]]
 }
 
 deadline=$((SECONDS + 180))
-until [[ $(adb shell -n getprop sys.boot_completed 2>/dev/null) == 1 ]] &&
+until [[ $(adb shell -n getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]] &&
   read_secondary_display; do
   if ! kill -0 "$pid" 2>/dev/null || (( SECONDS >= deadline )); then
     echo 'Dual-screen boot failed. Check acceleration and emulator.log.' >&2

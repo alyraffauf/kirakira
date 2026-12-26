@@ -319,10 +319,15 @@ impl Runtime {
         let timestamp = wall();
         let mut companion = false;
         if let Some(e) = &entry {
-            let id =
-                self.games
-                    .tracker
-                    .begin(&mut self.h.prefs, e, clock, timestamp, self.games.boot);
+            let id = self.games.tracker.begin(
+                &mut self.h.prefs,
+                e,
+                crate::sessions::history::Clock {
+                    uptime_ms: clock,
+                    wall_ms: timestamp,
+                    boot_count: self.games.boot,
+                },
+            );
             companion = self.start_companion(env, e, id);
         }
         if s.external
@@ -387,8 +392,8 @@ impl Runtime {
         }
         self.pages.close();
         self.sheets.clear();
-        s.started = timestamp;
-        s.suspended = timestamp;
+        s.started_ms = timestamp;
+        s.suspended_ms = timestamp;
         s.companion = companion;
         if fresh && s.rom {
             self.h.prefs.set(format!("play/{}", s.key), timestamp);
@@ -430,7 +435,14 @@ impl Runtime {
         let up = now(env)?;
         let time = wall();
         let quit = self.games.quit_on_return.take();
-        let Some(key) = self.games.tracker.return_home(&mut self.h.prefs, up, time) else {
+        let Some(key) = self.games.tracker.return_home(
+            &mut self.h.prefs,
+            crate::sessions::history::Clock {
+                uptime_ms: up,
+                wall_ms: time,
+                boot_count: self.games.boot,
+            },
+        ) else {
             return Ok(());
         };
         self.games.transition = Some(Transition::new(&key, up, true));
@@ -509,8 +521,10 @@ impl Runtime {
                 if !confirm {
                     let sheet = panels::sessions::close_all(
                         &self.games.snapshot,
-                        allowed,
-                        self.h.prefs.flag(CLOSE_APPS, true),
+                        panels::sessions::CloseOptions {
+                            enhanced: allowed,
+                            apps: self.h.prefs.flag(CLOSE_APPS, true),
+                        },
                     );
                     self.sheets.push(&mut self.h, sheet);
                 } else if !allowed {
@@ -551,9 +565,11 @@ impl Runtime {
                             let sheet = panels::sessions::options(
                                 &s,
                                 i,
-                                enhanced,
-                                self.h.b.entry(&s.key).is_some(),
-                                self.games.snapshot.len(),
+                                panels::sessions::SessionOptions {
+                                    enhanced,
+                                    live: self.h.b.entry(&s.key).is_some(),
+                                    count: self.games.snapshot.len(),
+                                },
                             );
                             self.sheets.push(&mut self.h, sheet);
                         }
@@ -595,7 +611,15 @@ mod tests {
             let mut h = home(true);
             let mut games = Games::default();
             let entry = h.b.games().next().unwrap();
-            games.tracker.begin(&mut h.prefs, entry, 200, 300, 3);
+            games.tracker.begin(
+                &mut h.prefs,
+                entry,
+                crate::sessions::history::Clock {
+                    uptime_ms: 200,
+                    wall_ms: 300,
+                    boot_count: 3,
+                },
+            );
             games.ticket.queue_focus();
             if dispatched {
                 assert!(games.ticket.claim_focus());
@@ -605,7 +629,16 @@ mod tests {
             assert!(!games.ticket.active());
             let mut restored = Tracker::restore(&mut h.prefs, 3);
             assert_eq!(
-                restored.return_home(&mut h.prefs, 12_000, 12_100).is_some(),
+                restored
+                    .return_home(
+                        &mut h.prefs,
+                        crate::sessions::history::Clock {
+                            uptime_ms: 12_000,
+                            wall_ms: 12_100,
+                            boot_count: 3
+                        }
+                    )
+                    .is_some(),
                 dispatched
             );
         }

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 pub const LIMIT: usize = 100;
-const AGE: i64 = 600_000;
+const AGE_MS: i64 = 600_000;
 const MAX_BYTES: usize = 256 * 1024;
 const USER_RANGE: u32 = 100000;
 
@@ -30,14 +30,16 @@ pub struct Task {
     pub action: String,
     pub data: String,
     pub label: String,
-    pub last_active: i64,
+    #[serde(rename = "lastActive")]
+    pub last_active_ms: i64,
 }
 fn unknown() -> i32 {
     -1
 }
 #[derive(Debug, Serialize, Default)]
 pub struct Snapshot {
-    pub elapsed: i64,
+    #[serde(rename = "elapsed")]
+    pub elapsed_ms: i64,
     pub complete: bool,
     pub tasks: Vec<Task>,
 }
@@ -72,12 +74,12 @@ impl Snapshot {
                     *v = v.trim().chars().take(256).collect();
                 }
                 t.data = t.data.trim().chars().take(4096).collect();
-                t.last_active = t.last_active.max(0);
+                t.last_active_ms = t.last_active_ms.max(0);
                 Some(t)
             })
             .collect();
         Some(Self {
-            elapsed: raw.elapsed.max(0),
+            elapsed_ms: raw.elapsed.max(0),
             complete: raw.complete && count == tasks.len(),
             tasks,
         })
@@ -97,10 +99,11 @@ impl Task {
     fn recent(&self, elapsed: i64) -> bool {
         self.visible
             || self.focused
-            || self.last_active > 0 && (0..=AGE).contains(&elapsed.saturating_sub(self.last_active))
+            || self.last_active_ms > 0
+                && (0..=AGE_MS).contains(&elapsed.saturating_sub(self.last_active_ms))
     }
     fn rank(&self) -> (bool, bool, i64) {
-        (self.focused, self.visible, self.last_active)
+        (self.focused, self.visible, self.last_active_ms)
     }
 }
 
@@ -261,7 +264,7 @@ impl Probe {
                 snapshot
                     .tasks
                     .iter()
-                    .filter(|task| task.recent(snapshot.elapsed))
+                    .filter(|task| task.recent(snapshot.elapsed_ms))
                     .map(|task| task.pkg.clone()),
             );
         }
@@ -283,14 +286,14 @@ impl Probe {
         if !report.complete {
             report.tasks.retain(|task| {
                 !self.tracked.iter().any(|session| {
-                    session.pkg == task.pkg && session.task_last_active > task.last_active
+                    session.pkg == task.pkg && session.task_last_active_ms > task.last_active_ms
                 })
             });
         }
         if !report
             .tasks
             .iter()
-            .any(|t| t.recent(report.elapsed) && alive.contains(&t.pkg))
+            .any(|t| t.recent(report.elapsed_ms) && alive.contains(&t.pkg))
         {
             return None;
         }
@@ -363,7 +366,7 @@ impl Library {
             .tasks
             .iter()
             .filter(|t| {
-                t.recent(snapshot.elapsed)
+                t.recent(snapshot.elapsed_ms)
                     && self.supported.contains(&t.pkg)
                     && alive.contains(&t.pkg)
                     && t.pkg != now::SELF
@@ -405,13 +408,13 @@ impl Library {
             } else {
                 task.top.clone()
             },
-            started: time,
-            suspended: time,
+            started_ms: time,
+            suspended_ms: time,
             external: true,
             rom: exact.is_some(),
             task_id: task.id,
             display_id: task.display,
-            task_last_active: task.last_active,
+            task_last_active_ms: task.last_active_ms,
             ..Default::default()
         }
     }

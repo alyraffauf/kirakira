@@ -120,12 +120,9 @@ impl Focus {
         self.artwork = Default::default();
     }
     pub fn sync(&mut self, b: &Browser, width: f32, now: i64) {
-        self.pager.animate(
-            width,
-            now.saturating_sub(self.settled_at)
-                .clamp(0, i32::MAX as i64) as i32,
-        );
-        if self.pager.duration == 0 {
+        self.pager
+            .animate(width, now.saturating_sub(self.settled_at));
+        if self.pager.duration_ms == 0 {
             self.pager.selected = b.page_index() as i32;
         }
     }
@@ -136,6 +133,14 @@ pub struct Drawer {
     pub page: usize,
     pub swipe: Swipe,
     pub pull: f32,
+}
+
+pub struct SwipeRelease {
+    pub width: f32,
+    pub count: usize,
+    pub velocity: Option<f32>,
+    pub now_ms: i64,
+    pub motion: bool,
 }
 
 impl Drawer {
@@ -155,16 +160,10 @@ impl Drawer {
         let change = should_commit_swipe(SwipeKind::Drawer, distance, height, speed);
         change.then_some(distance < 0.)
     }
-    pub fn finish_swipe(
-        &mut self,
-        n: usize,
-        width: f32,
-        velocity: Option<f32>,
-        now: i64,
-        motion: bool,
-    ) {
-        let step = self.swipe.release(width, n, velocity, now, motion);
-        self.page = wrap_step(self.page, step, n);
+    pub fn finish_swipe(&mut self, release: SwipeRelease) {
+        let count = release.count;
+        let step = self.swipe.release(release);
+        self.page = wrap_step(self.page, step, count);
     }
     pub fn reset_motion(&mut self) {
         self.pull = 0.;
@@ -181,23 +180,25 @@ pub struct Swipe {
 }
 impl Swipe {
     pub fn settled(&self) -> bool {
-        self.pager.offset == 0. && self.pager.crossed == 0 && self.pager.duration == 0
+        self.pager.offset == 0. && self.pager.crossed == 0 && self.pager.duration_ms == 0
     }
     pub fn drag(&mut self, width: f32, distance: f32) {
-        if self.pager.duration != 0 {
+        if self.pager.duration_ms != 0 {
             self.pager.grab(width);
         }
         self.pager.drag(width, distance);
     }
     pub fn release(
         &mut self,
-        width: f32,
-        count: usize,
-        velocity: Option<f32>,
-        now: i64,
-        motion: bool,
+        SwipeRelease {
+            width,
+            count,
+            velocity,
+            now_ms,
+            motion,
+        }: SwipeRelease,
     ) -> i32 {
-        self.released = now;
+        self.released = now_ms;
         let count = count.max(1) as i32;
         if let Some(speed) = velocity
             && count > 1
@@ -213,10 +214,7 @@ impl Swipe {
         step
     }
     pub fn tick(&mut self, width: f32, now: i64) -> bool {
-        self.pager.animate(
-            width,
-            now.saturating_sub(self.released).clamp(0, i32::MAX as i64) as i32,
-        )
+        self.pager.animate(width, now.saturating_sub(self.released))
     }
     pub fn visible(
         &self,

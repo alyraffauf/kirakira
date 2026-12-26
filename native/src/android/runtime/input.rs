@@ -490,13 +490,14 @@ impl Runtime {
                 && ((t.horizontal && c.overlay == Overlay::Drawer) || c.drawer.pull != 0.)
             {
                 if t.horizontal {
-                    c.drawer.finish_swipe(
-                        c.drawer_pages(&self.h),
-                        panel.w,
-                        velocity,
-                        self.h.now,
-                        self.h.hw.motion,
-                    );
+                    c.drawer
+                        .finish_swipe(crate::launcher::interaction::SwipeRelease {
+                            width: panel.w,
+                            count: c.drawer_pages(&self.h),
+                            velocity,
+                            now_ms: self.h.now,
+                            motion: self.h.hw.motion,
+                        });
                 } else if let Some(open) = c.drawer.finish_pull(panel.h, velocity) {
                     use crate::launcher::companion::{APPS, CLOSE};
                     let hit = Hit::Companion(if open { APPS } else { CLOSE });

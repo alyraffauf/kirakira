@@ -69,7 +69,21 @@ pub fn list(sessions: &[Session], selected: usize, wall: i64) -> Sheet {
     out.list.index = selected.min(sessions.len().saturating_sub(1));
     out
 }
-pub fn options(s: &Session, i: usize, enhanced: bool, live: bool, count: usize) -> Sheet {
+pub struct SessionOptions {
+    pub enhanced: bool,
+    pub live: bool,
+    pub count: usize,
+}
+
+pub fn options(
+    s: &Session,
+    i: usize,
+    SessionOptions {
+        enhanced,
+        live,
+        count,
+    }: SessionOptions,
+) -> Sheet {
     use Command::*;
     let mut choices = vec![Choice::new("game-controller", resume(s.rom), Session(i))];
     if live && s.rom {
@@ -97,7 +111,12 @@ pub fn options(s: &Session, i: usize, enhanced: bool, live: bool, count: usize) 
     }
     Sheet::list(&s.title, choices).key(&s.key)
 }
-pub fn close_all(snapshot: &[Session], enhanced: bool, apps: bool) -> Sheet {
+pub struct CloseOptions {
+    pub enhanced: bool,
+    pub apps: bool,
+}
+
+pub fn close_all(snapshot: &[Session], CloseOptions { enhanced, apps }: CloseOptions) -> Sheet {
     let action = if enhanced { "Close all" } else { "Clear all" };
     let mut warning = String::from(if enhanced {
         "Unsaved progress may be lost."
@@ -203,7 +222,15 @@ mod tests {
                 companion(&h, e).options.last().unwrap().command,
                 Command::PlayerInfo
             );
-            let menu = options(&session, 0, false, true, 1);
+            let menu = options(
+                &session,
+                0,
+                SessionOptions {
+                    enhanced: false,
+                    live: true,
+                    count: 1,
+                },
+            );
             assert!(
                 menu.options
                     .iter()
@@ -219,7 +246,15 @@ mod tests {
             h.info.access = Access::Ready;
             assert_eq!(item_action(&h, e).name, label);
             assert_eq!(companion(&h, e).options.last().unwrap().name, label);
-            let menu = options(&session, 0, true, true, 1);
+            let menu = options(
+                &session,
+                0,
+                SessionOptions {
+                    enhanced: true,
+                    live: true,
+                    count: 1,
+                },
+            );
             assert!(
                 menu.options
                     .iter()
@@ -245,7 +280,15 @@ mod tests {
         );
         sheets.push(
             &mut h,
-            options(&snapshot[2], 2, false, true, snapshot.len()),
+            options(
+                &snapshot[2],
+                2,
+                SessionOptions {
+                    enhanced: false,
+                    live: true,
+                    count: snapshot.len(),
+                },
+            ),
         );
         assert!(
             sheets

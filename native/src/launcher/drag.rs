@@ -13,7 +13,13 @@ impl Home {
         let step = self
             .focus
             .artwork
-            .release(width, count, velocity, self.now, self.hw.motion);
+            .release(crate::launcher::interaction::SwipeRelease {
+                width,
+                count,
+                velocity,
+                now_ms: self.now,
+                motion: self.hw.motion,
+            });
         self.step_artwork(step);
     }
     pub fn step_artwork(&mut self, step: i32) {

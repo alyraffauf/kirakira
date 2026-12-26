@@ -6,7 +6,7 @@ use crate::android::{
 impl Runtime {
     pub fn window_level(&mut self, env: &mut Env, level: Option<i32>) -> Result<()> {
         self.brightness_override = level;
-        let value = level.map_or(-1., |n| n as f32 / 100.);
+        let value = level.map(|n| n as f32 / 100.);
         for display in self.displays.iter().flatten() {
             let host = display.peer.as_deref().unwrap_or(&self.activity);
             set_window(env, host, value)?;

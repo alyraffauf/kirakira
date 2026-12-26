@@ -42,13 +42,17 @@ pub fn screen(width: i32, height: i32) -> Metrics {
         ..Default::default()
     }
 }
-pub fn home(dual: bool) -> Home {
-    let mut h = Home::new(
+pub fn empty_home() -> Home {
+    Home::new(
         "town.aly.kirakira".into(),
         Default::default(),
         Default::default(),
         Default::default(),
-    );
+    )
+}
+
+pub fn home(dual: bool) -> Home {
+    let mut h = empty_home();
     h.now = 15800;
     h.hw.time = "11:58 PM".into();
     h.hw.date = "Wed, Dec 23".into();
@@ -56,6 +60,17 @@ pub fn home(dual: bool) -> Home {
     h.install(example(7, 16, 31), Default::default());
     h
 }
+pub fn set_playing(h: &mut Home, title: Option<&str>) {
+    let mut running = crate::sessions::now::Status::default();
+    if let Some(title) = title
+        && let Some(key) = h.b.app_keys().first()
+    {
+        running.title = title.into();
+        running.suspended.insert(key.clone());
+    }
+    h.set_running(running);
+}
+
 #[derive(Default)]
 pub struct Canvas {
     depth: usize,

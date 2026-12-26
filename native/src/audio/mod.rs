@@ -6,11 +6,11 @@ pub mod track;
 
 use std::f64::consts::{PI, TAU};
 
-const FX: f64 = 44100.;
-const MUSIC: f64 = 24000.;
-const LOOP: usize = MUSIC as usize * 16;
+const FX_HZ: f64 = 44100.;
+const MUSIC_HZ: f64 = 24000.;
+const LOOP_FRAMES: usize = MUSIC_HZ as usize * 16;
 
-fn wav(samples: &[f32], rate: u32, channels: u16, gain: f32) -> Vec<u8> {
+fn wav(samples: &[f32], rate_hz: u32, channels: u16, gain: f32) -> Vec<u8> {
     let bytes = (samples.len() * 2) as u32;
     let mut output = Vec::with_capacity(bytes as usize + 44);
     output.extend(b"RIFF");
@@ -19,8 +19,8 @@ fn wav(samples: &[f32], rate: u32, channels: u16, gain: f32) -> Vec<u8> {
     output.extend(16_u32.to_le_bytes());
     output.extend(1_u16.to_le_bytes());
     output.extend(channels.to_le_bytes());
-    output.extend(rate.to_le_bytes());
-    output.extend((rate * u32::from(channels) * 2).to_le_bytes());
+    output.extend(rate_hz.to_le_bytes());
+    output.extend((rate_hz * u32::from(channels) * 2).to_le_bytes());
     output.extend((channels * 2).to_le_bytes());
     output.extend(16_u16.to_le_bytes());
     output.extend(b"data");
@@ -42,8 +42,8 @@ fn ramp(pos: usize, length: f64) -> f64 {
 }
 
 fn part(samples: &mut [f32], time: f64, duration: f64) -> &mut [f32] {
-    let start = ((time * FX) as usize).min(samples.len());
-    let end = (start + (duration * FX) as usize).min(samples.len());
+    let start = ((time * FX_HZ) as usize).min(samples.len());
+    let end = (start + (duration * FX_HZ) as usize).min(samples.len());
     &mut samples[start..end]
 }
 
@@ -63,13 +63,13 @@ impl Glide {
         } = self;
         let samples = part(mix, time, duration);
         let n = samples.len();
-        let tail = (n as f64 * 0.25).min(0.004 * FX);
+        let tail = (n as f64 * 0.25).min(0.004 * FX_HZ);
         let mut phase = 0.;
         for (i, sample) in samples.iter_mut().enumerate() {
             let k = i as f64;
-            let freq = start + (end - start) * (k / n as f64);
-            phase += TAU * freq / FX;
-            let env = ramp(i, attack * FX) * (-k / FX / decay).exp() * ramp(n - 1 - i, tail);
+            let freq_hz = start + (end - start) * (k / n as f64);
+            phase += TAU * freq_hz / FX_HZ;
+            let env = ramp(i, attack * FX_HZ) * (-k / FX_HZ / decay).exp() * ramp(n - 1 - i, tail);
             *sample += (phase.sin() * env * f64::from(gain)) as f32;
         }
     }
@@ -90,8 +90,8 @@ impl Sweep {
         let mut phase = 0.;
         for (i, sample) in samples.iter_mut().enumerate() {
             let u = i as f64 / n;
-            let freq = start + (end - start) * u;
-            phase += TAU * freq / FX;
+            let freq_hz = start + (end - start) * u;
+            phase += TAU * freq_hz / FX_HZ;
             let bell = (PI * u).sin();
             *sample += (phase.sin() * bell * bell * f64::from(gain)) as f32;
         }
@@ -108,7 +108,7 @@ struct Chime {
 impl Chime {
     fn add(self, mix: &mut [f32], time: f64, duration: f64) {
         let Self {
-            freq,
+            freq: freq_hz,
             attack,
             decay,
             body,
@@ -116,14 +116,14 @@ impl Chime {
         } = self;
         let samples = part(mix, time, duration);
         let n = samples.len();
-        let tail = (n as f64 * 0.25).min(0.005 * FX);
+        let tail = (n as f64 * 0.25).min(0.005 * FX_HZ);
         let mut phase = 0_f64;
         for (i, sample) in samples.iter_mut().enumerate() {
-            let t = i as f64 / FX;
+            let t = i as f64 / FX_HZ;
             let a = phase.sin() * (-t / decay).exp() * f64::from(body);
             let b = (2. * phase).sin() * (-t / (decay * 0.48)).exp() * f64::from(shimmer);
-            *sample += ((a + b) * ramp(i, attack * FX) * ramp(n - 1 - i, tail)) as f32;
-            phase += TAU * freq / FX;
+            *sample += ((a + b) * ramp(i, attack * FX_HZ) * ramp(n - 1 - i, tail)) as f32;
+            phase += TAU * freq_hz / FX_HZ;
         }
     }
 }
@@ -136,7 +136,7 @@ pub fn cue(id: &str, ms: i32) -> Vec<u8> {
     if !(1..=1000).contains(&ms) {
         return vec![];
     }
-    let frames = (ms as usize * FX as usize / 1000).max(64);
+    let frames = (ms as usize * FX_HZ as usize / 1000).max(64);
     let mut mix = vec![0.; frames];
     if !scores::play(id, &mut mix) {
         return vec![];
@@ -147,7 +147,7 @@ pub fn cue(id: &str, ms: i32) -> Vec<u8> {
         mix[i] *= taper;
         mix[frames - 1 - i] *= taper;
     }
-    wav(&mix, FX as u32, 1, 0.72 / peak(&mix).max(0.72))
+    wav(&mix, FX_HZ as u32, 1, 0.72 / peak(&mix).max(0.72))
 }
 
 struct Score {
@@ -174,8 +174,8 @@ struct Wave {
 }
 
 impl Wave {
-    fn new(freq: f64) -> Self {
-        let step = TAU * freq / MUSIC;
+    fn new(freq_hz: f64) -> Self {
+        let step = TAU * freq_hz / MUSIC_HZ;
         Self {
             step,
             phase: (0., 1.),
@@ -196,7 +196,7 @@ impl Wave {
 
 struct Voice {
     time: f64,
-    freq: f64,
+    freq_hz: f64,
     gain: f32,
     pan: f32,
     overtone: f32,
@@ -212,7 +212,7 @@ impl Voice {
     ) {
         let volume = |p: f32| self.gain * (0.5 * (1. + p)).clamp(min_gain, 1. - min_gain);
         let (l, r) = (volume(-self.pan), volume(self.pan));
-        let mut idx = ((self.time * MUSIC) as usize % LOOP) * 2;
+        let mut idx = ((self.time * MUSIC_HZ) as usize % LOOP_FRAMES) * 2;
         for i in 0..frames {
             let [a, b] = sample(i);
             mix[idx] += a * l;
@@ -225,12 +225,12 @@ impl Voice {
     }
 
     fn pad(&self, mix: &mut [f32]) {
-        let n = (5.8 * MUSIC) as usize;
-        let attack = 1.65 * MUSIC;
-        let tail = (2.15 * MUSIC) as usize;
-        let mut l = Wave::new(self.freq - 0.18);
-        let mut r = Wave::new(self.freq + 0.18);
-        let mut harmonic = Wave::new(self.freq * 2.);
+        let n = (5.8 * MUSIC_HZ) as usize;
+        let attack = 1.65 * MUSIC_HZ;
+        let tail = (2.15 * MUSIC_HZ) as usize;
+        let mut l = Wave::new(self.freq_hz - 0.18);
+        let mut r = Wave::new(self.freq_hz + 0.18);
+        let mut harmonic = Wave::new(self.freq_hz * 2.);
         self.add(mix, n, 0.10, |i| {
             let env = if i >= n - tail {
                 0.5 * (1. + (PI * (i - (n - tail)) as f64 / tail as f64).cos())
@@ -246,14 +246,14 @@ impl Voice {
     }
 
     fn bell(&self, mix: &mut [f32], night: bool) {
-        let n = (MUSIC * if night { 2.9 } else { 2.5 }) as usize;
-        let mut wave = Wave::new(self.freq);
+        let n = (MUSIC_HZ * if night { 2.9 } else { 2.5 }) as usize;
+        let mut wave = Wave::new(self.freq_hz);
         let mut env = [
             1.,
             f64::from(self.overtone),
             f64::from(self.overtone * 0.35),
         ];
-        let decay = [0.82, 0.32, 0.14].map(|t| (-1. / (MUSIC * t)).exp());
+        let decay = [0.82, 0.32, 0.14].map(|t| (-1. / (MUSIC_HZ * t)).exp());
         self.add(mix, n, 0.12, |i| {
             let (s, c) = wave.next(i);
             let s2 = 2. * s * c;
@@ -262,7 +262,8 @@ impl Voice {
             for (amount, rate) in env.iter_mut().zip(decay) {
                 *amount *= rate;
             }
-            let sample = (value * ramp(i, 0.014 * MUSIC) * ramp(n - 1 - i, 0.18 * MUSIC)) as f32;
+            let sample =
+                (value * ramp(i, 0.014 * MUSIC_HZ) * ramp(n - 1 - i, 0.18 * MUSIC_HZ)) as f32;
             [sample; 2]
         });
     }
@@ -272,12 +273,12 @@ pub fn theme(id: &str, night: bool) -> Vec<u8> {
     let Some(score) = scores::theme(id) else {
         return vec![];
     };
-    let mut mix = vec![0.; LOOP * 2];
+    let mut mix = vec![0.; LOOP_FRAMES * 2];
     for (bar, chord) in score.chords.into_iter().enumerate() {
         for (v, midi) in chord.into_iter().enumerate() {
             Voice {
                 time: bar as f64 * 4. + v as f64 * 0.06,
-                freq: hz(midi) * if night && v == 0 { 0.5 } else { 1. },
+                freq_hz: hz(midi) * if night && v == 0 { 0.5 } else { 1. },
                 gain: if v == 0 { 0.072 } else { 0.056 },
                 pan: -0.35 + 0.70 * (v as f32 / 3.),
                 overtone: if night { 0.10 } else { 0.20 },
@@ -288,14 +289,19 @@ pub fn theme(id: &str, night: bool) -> Vec<u8> {
     for note in score.notes {
         Voice {
             time: note.time,
-            freq: hz(note.midi) * if night { 0.5 } else { 1. },
+            freq_hz: hz(note.midi) * if night { 0.5 } else { 1. },
             gain: note.gain * if night { 0.88 } else { 1. },
             pan: note.pan,
             overtone: if night { 0.14 } else { 0.28 },
         }
         .bell(&mut mix, night);
     }
-    wav(&mix, MUSIC as u32, 2, 0.28 / peak(&mix).max(f32::EPSILON))
+    wav(
+        &mix,
+        MUSIC_HZ as u32,
+        2,
+        0.28 / peak(&mix).max(f32::EPSILON),
+    )
 }
 
 #[cfg(test)]

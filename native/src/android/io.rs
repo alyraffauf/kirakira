@@ -15,7 +15,7 @@ fn finish_stream<T>(result: IoResult<T>, closed: Result<()>) -> IoResult<T> {
     closed?;
     Ok(value)
 }
-fn use_stream<T>(
+pub(super) fn use_stream<T>(
     env: &mut Env,
     stream: &JObject,
     work: impl FnOnce(&mut Env) -> IoResult<T>,

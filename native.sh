@@ -10,7 +10,7 @@ staging=$1
 if [[ $staging != /* ]]; then staging="$PWD/$staging"; fi
 cd "$(dirname "$0")"
 . ./android.sh
-ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/28.2.13676358"}
+ndk=${ANDROID_NDK_HOME:-"$sdk/ndk/$ANDROID_NDK"}
 case "$(uname -s)" in
   Darwin) host=darwin-x86_64 ;;
   Linux) host=linux-x86_64 ;;
@@ -42,12 +42,12 @@ for abi in "${abis[@]}"; do
   esac
   # Rust spells the 32-bit ARM target armv7, the NDK spells it armv7a.
   prefix=${target/armv7-/armv7a-}
-  if [[ ! -x "$bin/${prefix}33-clang" ]]; then
-    echo "Missing NDK compiler for $abi: $bin/${prefix}33-clang" >&2
+  if [[ ! -x "$bin/${prefix}${ANDROID_MIN_SDK}-clang" ]]; then
+    echo "Missing NDK compiler for $abi: $bin/${prefix}${ANDROID_MIN_SDK}-clang" >&2
     exit 1
   fi
   key=$(tr '[:lower:]-' '[:upper:]_' <<<"$target")
-  export "CARGO_TARGET_${key}_LINKER=$bin/${prefix}33-clang"
+  export "CARGO_TARGET_${key}_LINKER=$bin/${prefix}${ANDROID_MIN_SDK}-clang"
   targets+=("$target")
   args+=(--target "$target")
 done

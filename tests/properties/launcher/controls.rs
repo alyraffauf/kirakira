@@ -7,7 +7,7 @@ use crate::{
         panels::{ResultAction, Sheets},
     },
     library::{browser::APPS, shelf::TRAY},
-    testing::{example, screen, tree},
+    testing::{empty_home, example, screen, set_playing, tree},
     ui::{Density, Tree},
 };
 
@@ -27,17 +27,12 @@ fn focused(frame: &Tree) -> Hit {
     node.hit
 }
 
-fn launcher(dual: bool, swapped: bool) -> Home {
-    let mut h = Home::new(
-        "town.aly.kirakira".into(),
-        Default::default(),
-        Default::default(),
-        Default::default(),
-    );
+fn launcher(displays: usize, swapped: bool) -> Home {
+    let mut h = empty_home();
     h.prefs.set("swap", swapped);
-    h.attach([screen(1920, 1080), screen(1280, 960)], dual);
+    h.attach([screen(1920, 1080), screen(1280, 960)], displays == 2);
     h.install(example(3, 1, 10), Default::default());
-    assert_eq!(h.grid_slot(), usize::from(dual && !swapped));
+    assert_eq!(h.grid_slot(), usize::from(h.dual && !swapped));
     h.hw.time = "11:58 PM".into();
     h.now = 1000;
     h
@@ -141,19 +136,15 @@ fn edge(h: &mut Home, toward: Key) {
 
 #[test]
 fn only_fresh_presses_cross_the_physical_edge_and_cancel_restores_the_tile() {
-    for (dual, swapped) in [(false, false), (true, false), (true, true)] {
-        let mut h = launcher(dual, swapped);
+    for (displays, swapped) in [(1, false), (2, false), (2, true)] {
+        let mut h = launcher(displays, swapped);
         for pins in 0..=8 {
             if pins > 0 {
                 let key = h.b.app_keys()[pins - 1].clone();
                 h.b.set_pin(&mut h.prefs, TRAY, &key, true);
             }
             for playing in [false, true] {
-                h.running = Default::default();
-                if playing {
-                    h.running.suspended.insert(h.b.app_keys()[0].clone());
-                    h.running.title = "App 0".into();
-                }
+                set_playing(&mut h, playing.then_some("App 0"));
                 for density in Density::ALL {
                     h.set_density(density);
                     edge(&mut h, Key::Up);
@@ -173,7 +164,7 @@ proptest! {
         selection in 0usize..10,
         history in prop::collection::vec(0usize..10, 3..=8),
     ) {
-        let mut h = launcher(true, swapped);
+        let mut h = launcher(2, swapped);
         h.tab(APPS);
         h.b.go(selection);
         let grid = h.grid_slot();

@@ -1,16 +1,21 @@
 # shellcheck shell=bash
 # Shared by the APK build, host checks, and device tests.
+export ANDROID_API=35
+export ANDROID_BUILD_TOOLS=35.0.0
+export ANDROID_NDK=28.2.13676358
+export ANDROID_MIN_SDK=33
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z $sdk ]]; then
   case $(uname -s) in
     Darwin) sdk="$HOME/Library/Android/sdk" ;;
     Linux) sdk="$HOME/Android/Sdk" ;;
-    *) echo 'Set ANDROID_HOME to the Android 35 SDK' >&2; exit 1 ;;
+    *) echo "Set ANDROID_HOME to the Android $ANDROID_API SDK" >&2; exit 1 ;;
   esac
 fi
-platform="$sdk/platforms/android-35/android.jar"
+export tools="$sdk/build-tools/$ANDROID_BUILD_TOOLS"
+platform="$sdk/platforms/android-$ANDROID_API/android.jar"
 if [[ ! -f $platform ]]; then
-  echo "Missing $platform. Run nix develop or set ANDROID_HOME to the Android 35 SDK." >&2
+  echo "Missing $platform. Run nix develop or set ANDROID_HOME to the Android $ANDROID_API SDK." >&2
   exit 1
 fi
 
@@ -67,12 +72,12 @@ kirakira_sign_local() {
   "$signer" sign --ks "$key" --ks-key-alias kirakira --ks-pass pass:android \
     --v4-signing-enabled false --out "$apk" "$source"
   "$signer" verify "$apk"
-  "$sdk/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+  "$tools/zipalign" -c -P 16 4 "$apk"
 }
 
 kirakira_align_and_sign() {
   local source=$1 output=$2 mode=${3:-}
-  local aligned="${source%/*}/aligned.apk" zipalign="$sdk/build-tools/35.0.0/zipalign"
+  local aligned="${source%/*}/aligned.apk" zipalign="$tools/zipalign"
   "$zipalign" -P 16 -f 4 "$source" "$aligned"
   "$zipalign" -c -P 16 4 "$aligned"
   if [[ $mode == --unsigned ]]; then

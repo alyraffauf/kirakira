@@ -12,14 +12,43 @@ struct Model {
 impl Model {
     fn elapsed(&self, uptime: i64, clock: i64) -> i64 {
         let delta = uptime - self.start;
-        if !(MIN..=DAY).contains(&delta) || clock - self.wall > 7 * DAY {
+        if !(MIN_MS..=DAY_MS).contains(&delta) || clock - self.wall > 7 * DAY_MS {
             0
         } else {
             delta
         }
     }
 }
-fn replay(steps: Vec<(u8, usize, i64)>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Begin,
+    Pause,
+    ResetUptime,
+    AdvanceWall,
+    Flush,
+    StaleFinish,
+    Restore,
+    Cancel,
+    ReturnHome,
+    Finish,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        3 => Just(Op::Begin),
+        1 => Just(Op::Pause),
+        1 => Just(Op::ResetUptime),
+        1 => Just(Op::AdvanceWall),
+        2 => Just(Op::Flush),
+        1 => Just(Op::StaleFinish),
+        1 => Just(Op::Restore),
+        1 => Just(Op::Cancel),
+        1 => Just(Op::ReturnHome),
+        3 => Just(Op::Finish),
+    ]
+}
+
+fn replay(steps: Vec<(Op, usize, i64)>) {
     let mut prefs = Prefs::default();
     let data = example(1, 4, 2);
     let entries: Vec<_> = data.games.into_iter().chain(data.apps).collect();
@@ -33,9 +62,14 @@ fn replay(steps: Vec<(u8, usize, i64)>) {
     for (op, index, advance) in steps {
         up += advance;
         clock += advance + 1;
+        let now = Clock {
+            uptime_ms: up,
+            wall_ms: clock,
+            boot_count: 10,
+        };
         match op {
-            0..=2 => {
-                let id = tracker.begin(&mut prefs, &entries[index], up, clock, 10);
+            Op::Begin => {
+                let id = tracker.begin(&mut prefs, &entries[index], now);
                 active = Some(Model {
                     id,
                     game: index,
@@ -45,60 +79,71 @@ fn replay(steps: Vec<(u8, usize, i64)>) {
                     flushed: 0,
                 });
             }
-            3 => {
+            Op::Pause => {
                 tracker.pause(&mut prefs);
                 if let Some(a) = &mut active {
                     a.paused = true;
                 }
             }
-            4 => {
+            Op::ResetUptime => {
                 up = 1;
             }
-            5 => {
-                clock += 8 * DAY;
+            Op::AdvanceWall => {
+                clock += 8 * DAY_MS;
             }
-            6 | 7 => {
+            Op::Flush => {
                 if let Some(a) = &mut active {
                     let current = a.elapsed(up, clock);
                     let delta = (current - a.flushed).max(0);
-                    assert_eq!(tracker.flush(&mut prefs, a.id, up, clock), delta);
+                    assert_eq!(tracker.flush(&mut prefs, a.id, now), delta);
                     ms[a.game] += delta;
                     a.flushed += delta;
-                    assert_eq!(tracker.flush(&mut prefs, a.id, up, clock), 0);
+                    assert_eq!(tracker.flush(&mut prefs, a.id, now), 0);
                 }
             }
-            8 => {
+            Op::StaleFinish => {
                 if let Some(a) = &active {
                     assert!(
                         tracker
-                            .finish(&mut prefs, Some(a.id + 1), up, clock, false)
+                            .finish(&mut prefs, Some(a.id + 1), now, false)
                             .is_none()
                     );
                 }
             }
-            9 => {
+            Op::Restore => {
                 // The last persisted pause can predate a companion flush.
                 let mut old = std::mem::replace(&mut tracker, Tracker::restore(&mut prefs, 10));
                 let mut discarded = prefs.clone();
                 old.cancel(&mut discarded);
                 if let Some(a) = &active {
-                    assert_eq!(old.flush(&mut discarded, a.id, up + 6000, clock + 6000), 0);
+                    assert_eq!(
+                        old.flush(
+                            &mut discarded,
+                            a.id,
+                            Clock {
+                                uptime_ms: up + 6000,
+                                wall_ms: clock + 6000,
+                                ..now
+                            }
+                        ),
+                        0
+                    );
                     if !a.paused {
                         active = None;
                     }
                 }
             }
-            10 => {
+            Op::Cancel => {
                 tracker.cancel(&mut prefs);
                 active = None;
             }
-            _ => {
-                let require_pause = op == 11;
+            Op::ReturnHome | Op::Finish => {
+                let require_pause = op == Op::ReturnHome;
                 let mut expected = None;
                 if active.as_ref().is_some_and(|a| a.paused || !require_pause) {
                     let a = active.take().unwrap();
                     let total = a.flushed.max(a.elapsed(up, clock));
-                    if total >= MIN {
+                    if total >= MIN_MS {
                         let game = &entries[a.game];
                         let row = Row {
                             key: game.key.clone(),
@@ -114,12 +159,12 @@ fn replay(steps: Vec<(u8, usize, i64)>) {
                     }
                 }
                 assert_eq!(
-                    tracker.finish(&mut prefs, None, up, clock, require_pause),
+                    tracker.finish(&mut prefs, None, now, require_pause),
                     expected
                 );
                 if let Some(row) = &expected {
                     assert!(!complete(&mut prefs, row, row.duration_ms));
-                    assert!(tracker.finish(&mut prefs, None, up, clock, false).is_none());
+                    assert!(tracker.finish(&mut prefs, None, now, false).is_none());
                 }
             }
         }
@@ -148,9 +193,9 @@ proptest! {
     fn partial_flush_restore_and_late_callbacks(
         history in prop::collection::vec(
             (
-                0u8..15,
+                operation(),
                 0usize..6,
-                prop_oneof![0i64..=18_000, Just(0), Just(MIN), Just(DAY + 1)],
+                prop_oneof![0i64..=18_000, Just(0), Just(MIN_MS), Just(DAY_MS + 1)],
             ),
             1..=70,
         )

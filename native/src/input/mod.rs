@@ -29,38 +29,73 @@ pub enum Key {
     Character(char),
     Other(i32),
 }
+const KEYCODE_BACK: i32 = 4;
+const KEYCODE_0: i32 = 7;
+const KEYCODE_9: i32 = 16;
+const KEYCODE_POUND: i32 = 18;
+const KEYCODE_DPAD_UP: i32 = 19;
+const KEYCODE_DPAD_DOWN: i32 = 20;
+const KEYCODE_DPAD_LEFT: i32 = 21;
+const KEYCODE_DPAD_RIGHT: i32 = 22;
+const KEYCODE_DPAD_CENTER: i32 = 23;
+const KEYCODE_A: i32 = 29;
+const KEYCODE_Z: i32 = 54;
+const KEYCODE_SPACE: i32 = 62;
+const KEYCODE_ENTER: i32 = 66;
+const KEYCODE_DEL: i32 = 67;
+const KEYCODE_MENU: i32 = 82;
+const KEYCODE_SEARCH: i32 = 84;
+const KEYCODE_PAGE_UP: i32 = 92;
+const KEYCODE_PAGE_DOWN: i32 = 93;
+const KEYCODE_BUTTON_A: i32 = 96;
+const KEYCODE_BUTTON_B: i32 = 97;
+const KEYCODE_BUTTON_X: i32 = 99;
+const KEYCODE_BUTTON_Y: i32 = 100;
+const KEYCODE_BUTTON_L1: i32 = 102;
+const KEYCODE_BUTTON_R1: i32 = 103;
+const KEYCODE_BUTTON_L2: i32 = 104;
+const KEYCODE_BUTTON_R2: i32 = 105;
+const KEYCODE_BUTTON_THUMBL: i32 = 106;
+const KEYCODE_BUTTON_THUMBR: i32 = 107;
+const KEYCODE_BUTTON_START: i32 = 108;
+const KEYCODE_BUTTON_SELECT: i32 = 109;
+const KEYCODE_ESCAPE: i32 = 111;
+const KEYCODE_NUMPAD_ENTER: i32 = 160;
+const KEYCODE_GUIDE: i32 = 172;
+const KEYCODE_SETTINGS: i32 = 176;
+
 impl Key {
     pub fn from_code(code: i32, swap: bool) -> Self {
         match code {
-            21 => Self::Left,
-            22 => Self::Right,
-            19 => Self::Up,
-            20 => Self::Down,
-            23 | 66 | 160 => Self::Confirm,
-            4 | 111 => Self::Cancel,
-            96 | 97 => {
-                if (code == 96) ^ swap {
+            KEYCODE_DPAD_LEFT => Self::Left,
+            KEYCODE_DPAD_RIGHT => Self::Right,
+            KEYCODE_DPAD_UP => Self::Up,
+            KEYCODE_DPAD_DOWN => Self::Down,
+            KEYCODE_DPAD_CENTER | KEYCODE_ENTER | KEYCODE_NUMPAD_ENTER => Self::Confirm,
+            KEYCODE_BACK | KEYCODE_ESCAPE => Self::Cancel,
+            KEYCODE_BUTTON_A | KEYCODE_BUTTON_B => {
+                if (code == KEYCODE_BUTTON_A) ^ swap {
                     Self::Confirm
                 } else {
                     Self::Cancel
                 }
             }
-            102 | 92 => Self::Previous,
-            103 | 93 => Self::Next,
-            104 => Self::LeftTrigger,
-            105 => Self::RightTrigger,
-            99 => Self::Details,
-            100 => Self::Options,
-            108 | 82 => Self::Menu,
-            109 => Self::Swap,
-            106 => Self::Apps,
-            107 | 84 => Self::Search,
-            176 | 172 => Self::Controls,
-            67 => Self::Backspace,
-            62 => Self::Space,
-            18 => Self::Character('#'),
-            29..=54 => Self::Character((b'a' + (code - 29) as u8) as char),
-            7..=16 => Self::Character((b'0' + (code - 7) as u8) as char),
+            KEYCODE_BUTTON_L1 | KEYCODE_PAGE_UP => Self::Previous,
+            KEYCODE_BUTTON_R1 | KEYCODE_PAGE_DOWN => Self::Next,
+            KEYCODE_BUTTON_L2 => Self::LeftTrigger,
+            KEYCODE_BUTTON_R2 => Self::RightTrigger,
+            KEYCODE_BUTTON_X => Self::Details,
+            KEYCODE_BUTTON_Y => Self::Options,
+            KEYCODE_BUTTON_START | KEYCODE_MENU => Self::Menu,
+            KEYCODE_BUTTON_SELECT => Self::Swap,
+            KEYCODE_BUTTON_THUMBL => Self::Apps,
+            KEYCODE_BUTTON_THUMBR | KEYCODE_SEARCH => Self::Search,
+            KEYCODE_SETTINGS | KEYCODE_GUIDE => Self::Controls,
+            KEYCODE_DEL => Self::Backspace,
+            KEYCODE_SPACE => Self::Space,
+            KEYCODE_POUND => Self::Character('#'),
+            KEYCODE_A..=KEYCODE_Z => Self::Character((b'a' + (code - KEYCODE_A) as u8) as char),
+            KEYCODE_0..=KEYCODE_9 => Self::Character((b'0' + (code - KEYCODE_0) as u8) as char),
             _ => Self::Other(code),
         }
     }
@@ -79,6 +114,13 @@ impl Key {
     }
 }
 
+const TRIGGER_ECHO_MS: u64 = 150;
+const KEY_REPEAT_MS: i64 = 90;
+const DIRECTION_DELAY_MS: i64 = 360;
+const JUMP_DELAY_MS: i64 = 320;
+const DIRECTION_REPEAT_MS: i64 = 115;
+const JUMP_REPEAT_MS: i64 = 125;
+
 #[derive(Default, Debug)]
 struct Trigger {
     pending: Option<(bool, i64)>,
@@ -87,7 +129,7 @@ impl Trigger {
     fn accept(&mut self, axis: bool, time: i64) -> bool {
         if let Some((prev, then)) = self.pending
             && axis != prev
-            && time.abs_diff(then) < 150
+            && time.abs_diff(then) < TRIGGER_ECHO_MS
         {
             self.pending = None;
             return false;
@@ -182,7 +224,9 @@ impl Pad {
         let controller = self.controllers.entry(device).or_default();
         if repeat
             && (!matches!(key, Key::Backspace) && !key.arrow()
-                || controller.last_key.is_some_and(|t| time - t < 90))
+                || controller
+                    .last_key
+                    .is_some_and(|t| time - t < KEY_REPEAT_MS))
         {
             return false;
         }
@@ -201,7 +245,7 @@ impl Pad {
             if let Some(k) = next {
                 steps.push(Step::Key(k, false));
                 self.direction_device = s.device;
-                self.repeat_at = s.time + 360;
+                self.repeat_at = s.time + DIRECTION_DELAY_MS;
             }
         }
         let next = right(s.right, controller.right != 0);
@@ -210,7 +254,7 @@ impl Pad {
             if next != 0 {
                 steps.push(Step::Jump(next, false));
                 self.jump_device = s.device;
-                self.jump_at = s.time + 320;
+                self.jump_at = s.time + JUMP_DELAY_MS;
             }
         }
         let next = trigger(s.triggers, controller.trigger);
@@ -241,10 +285,20 @@ impl Pad {
     pub fn dispatched(&mut self, step: Step, now: i64) {
         match step {
             Step::Key(k, repeat) if self.held() == Some(k) => {
-                self.repeat_at = now + if repeat { 115 } else { 360 };
+                self.repeat_at = now
+                    + if repeat {
+                        DIRECTION_REPEAT_MS
+                    } else {
+                        DIRECTION_DELAY_MS
+                    };
             }
             Step::Jump(dir, repeat) if self.jump() == Some(dir) => {
-                self.jump_at = now + if repeat { 125 } else { 320 };
+                self.jump_at = now
+                    + if repeat {
+                        JUMP_REPEAT_MS
+                    } else {
+                        JUMP_DELAY_MS
+                    };
             }
             _ => {}
         }
@@ -254,13 +308,13 @@ impl Pad {
             && now >= self.repeat_at
         {
             steps.push(Step::Key(k, true));
-            self.repeat_at = now + 115;
+            self.repeat_at = now + DIRECTION_REPEAT_MS;
         }
         if let Some(dir) = self.jump()
             && now >= self.jump_at
         {
             steps.push(Step::Jump(dir, true));
-            self.jump_at = now + 125;
+            self.jump_at = now + JUMP_REPEAT_MS;
         }
     }
     pub fn next(&self) -> Option<i64> {

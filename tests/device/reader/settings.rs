@@ -1,6 +1,11 @@
 use super::*;
 
 impl Driver<'_, '_> {
+    pub(super) fn in_settings(&mut self, section: &str) -> Check<()> {
+        self.open("Settings, folder, ")?;
+        self.click(section)
+    }
+
     fn hint(&mut self, action: &str) -> Check<Node> {
         let a = format!("A, {action}");
         let b = format!("B, {action}");
@@ -8,8 +13,7 @@ impl Driver<'_, '_> {
     }
     pub fn swap(&mut self) -> Check<()> {
         let settings = self.find("Menu")?;
-        self.open("Settings, folder, ")?;
-        self.click("System")?;
+        self.in_settings("System")?;
         let swap = self.hint("Swap screens")?;
         self.act(&swap, CLICK)?;
         self.wait_for("swap hint on other screen", |n| {
@@ -24,8 +28,7 @@ impl Driver<'_, '_> {
         Ok(())
     }
     pub(super) fn second_screen(&mut self, enabled: bool) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("System")?;
+        self.in_settings("System")?;
         let toggle = self.find("Use second screen")?;
         ensure!(toggle.checked != enabled);
         self.act(&toggle, CLICK)?;
@@ -75,14 +78,14 @@ impl Driver<'_, '_> {
         ensure!(self.find("Open settings")?.display == art);
         Ok(())
     }
-    fn wallpapers(&mut self, dual: bool, custom: bool) -> Check<()> {
+    fn wallpapers(&mut self, dual: bool, value: &str) -> Check<()> {
         self.click("Appearance")?;
         self.wait_for("theme picker", |n| {
             n.label.ends_with(", Open Light theme") || n.label.ends_with(", Open Dark theme")
         })?;
         self.scroll_to(
             "Appearance",
-            if custom {
+            if value == "Custom" {
                 "Reset wallpapers"
             } else if dual {
                 "Upper screen wallpaper"
@@ -90,7 +93,6 @@ impl Driver<'_, '_> {
                 "Home wallpaper"
             },
         )?;
-        let value = if custom { "Custom" } else { "Default" };
         if dual {
             self.find(&format!("Lower screen wallpaper, {value}"))?;
             self.find(&format!("Upper screen wallpaper, {value}"))?;
@@ -100,8 +102,7 @@ impl Driver<'_, '_> {
         Ok(())
     }
     pub fn library(&mut self) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("Library")?;
+        self.in_settings("Library")?;
         let first = self.selected("Rescan library")?;
         let last = self.find("Download artwork")?;
         ensure!(first.display == last.display && first.bounds.b < last.bounds.t);
@@ -158,7 +159,7 @@ impl Driver<'_, '_> {
         self.scroll_to("System", "Check for updates")?;
         self.hint("Check for updates")?;
         self.click("Back to Settings")?;
-        self.wallpapers(dual, custom)?;
+        self.wallpapers(dual, if custom { "Custom" } else { "Default" })?;
         if custom {
             let reset = self.hint("Reset wallpapers")?;
             self.act(&reset, CLICK)?;
@@ -167,7 +168,7 @@ impl Driver<'_, '_> {
             self.act(&cancel, CLICK)?;
             self.hint("Reset wallpapers")?;
             self.click("Back to Settings")?;
-            self.wallpapers(dual, true)?;
+            self.wallpapers(dual, "Custom")?;
             self.hint("Reset wallpapers")?;
         } else {
             ensure!(
@@ -181,8 +182,7 @@ impl Driver<'_, '_> {
         self.click("Back to Home")
     }
     pub fn achievements(&mut self) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("Achievements")?;
+        self.in_settings("Achievements")?;
         self.open("RetroAchievements")?;
         self.wait_for("Web API key", |n| n.label.contains("Web API key"))?;
         self.click("Connect")?;
@@ -192,8 +192,7 @@ impl Driver<'_, '_> {
         self.click("Back to Home")
     }
     pub fn scraper(&mut self) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("Library")?;
+        self.in_settings("Library")?;
         self.scroll_to("Library", "Download artwork")?;
         self.open("Download artwork")?;
         self.click("Find missing artwork")?;
@@ -216,8 +215,7 @@ impl Driver<'_, '_> {
         self.click("Back to Home")
     }
     pub fn video(&mut self) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("Appearance")?;
+        self.in_settings("Appearance")?;
         self.scroll_to("Appearance", "Video snaps")?;
         self.open("Video snaps")?;
         self.click("Back to Settings")?;
@@ -239,8 +237,7 @@ impl Driver<'_, '_> {
         Ok(())
     }
     pub fn update(&mut self) -> Check<()> {
-        self.open("Settings, folder, ")?;
-        self.click("System")?;
+        self.in_settings("System")?;
         self.scroll_to("System", "Check for updates")?;
         self.open("Check for updates")?;
         self.wait_with_timeout("update result", Duration::from_secs(11), |n, _| {

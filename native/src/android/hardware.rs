@@ -101,7 +101,13 @@ pub fn network(env: &mut Env, ctx: &JObject) -> Result<Network> {
         (0, call!(env, &caps, "getSignalStrength", "()I")?.i()?)
     };
     Ok(Network::connected(
-        transport, verified, captive, frequency, rssi,
+        transport,
+        crate::device::NetworkReading {
+            verified,
+            captive,
+            frequency_mhz: frequency,
+            rssi_dbm: rssi,
+        },
     ))
 }
 fn battery(env: &mut Env, ctx: &JObject) -> Result<(i32, bool)> {
@@ -123,7 +129,13 @@ fn battery(env: &mut Env, ctx: &JObject) -> Result<(i32, bool)> {
     let service = service(env, ctx, "batterymanager")?;
     let pct = call!(env, &service, "getIntProperty", "(I)I", Int(4))?.i()?;
     if intent.is_null() {
-        return Ok(Hardware::battery(-1, 0, 0, 0, pct));
+        return Ok(Hardware::battery(crate::device::BatteryReading {
+            level: -1,
+            scale: 0,
+            status: 0,
+            plugged: 0,
+            fallback: pct,
+        }));
     }
     let mut get = |key: &str, default: i32| -> Result<i32> {
         let name = env.new_string(key)?;
@@ -137,13 +149,13 @@ fn battery(env: &mut Env, ctx: &JObject) -> Result<(i32, bool)> {
         )?
         .i()
     };
-    Ok(Hardware::battery(
-        get("level", -1)?,
-        get("scale", 100)?,
-        get("status", 0)?,
-        get("plugged", 0)?,
-        pct,
-    ))
+    Ok(Hardware::battery(crate::device::BatteryReading {
+        level: get("level", -1)?,
+        scale: get("scale", 100)?,
+        status: get("status", 0)?,
+        plugged: get("plugged", 0)?,
+        fallback: pct,
+    }))
 }
 pub fn audio(env: &mut Env, ctx: &JObject, hw: &mut Hardware) -> Result<()> {
     let audio = service(env, ctx, "audio")?;
@@ -309,7 +321,7 @@ pub fn brightness_raw(env: &mut Env, ctx: &JObject, n: i32) -> Result<bool> {
     )?
     .z()
 }
-pub fn set_window(env: &mut Env, host: &JObject, level: f32) -> Result<()> {
+pub fn set_window(env: &mut Env, host: &JObject, level: Option<f32>) -> Result<()> {
     let win = window::window(env, host)?;
     let params = call!(
         env,
@@ -318,7 +330,13 @@ pub fn set_window(env: &mut Env, host: &JObject, level: f32) -> Result<()> {
         "()Landroid/view/WindowManager$LayoutParams;"
     )?
     .l()?;
-    set_field!(env, &params, "screenBrightness", "F", JValue::Float(level))?;
+    set_field!(
+        env,
+        &params,
+        "screenBrightness",
+        "F",
+        JValue::Float(level.unwrap_or(-1.))
+    )?;
     call!(
         env,
         &win,

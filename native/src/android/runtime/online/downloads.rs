@@ -208,8 +208,8 @@ struct Summary {
     problem: Option<String>,
 }
 impl Summary {
-    fn message(self, manual: bool, cancelled: bool, total: usize) -> String {
-        if cancelled {
+    fn message(self, manual: bool, ticket: &Cancel, total: usize) -> String {
+        if ticket.cancelled() {
             return format!(
                 "Cancelled  ·  {} of {} updated",
                 self.updated, self.processed
@@ -305,10 +305,12 @@ impl Runtime {
                 let changes = scraper::run(
                     &mut Http::new(env, &version, ticket.clone()),
                     &mut accounts,
-                    &root,
-                    &entry,
-                    manual,
-                    &ticket,
+                    scraper::Scrape {
+                        dir: &root,
+                        entry: &entry,
+                        manual,
+                        cancel: &ticket,
+                    },
                 );
                 if changes.updated() {
                     summary.updated += 1;
@@ -344,7 +346,7 @@ impl Runtime {
             if summary.problem.is_none() {
                 summary.problem = accounts.warning;
             }
-            let msg = summary.message(manual, ticket.cancelled(), total);
+            let msg = summary.message(manual, &ticket, total);
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     let jobs = &mut rt.online.downloads;

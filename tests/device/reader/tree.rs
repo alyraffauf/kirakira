@@ -200,62 +200,67 @@ impl Node {
         })
     }
 }
-fn collect(
-    env: &mut Env,
-    nodes: &mut Vec<Node>,
-    window: &Window,
+struct Hierarchy<'a> {
+    nodes: &'a mut Vec<Node>,
+    window: &'a Window,
     root: Bounds,
-    raw: &JObject,
-    parent: Option<usize>,
-    depth: usize,
-) -> Check<()> {
-    if raw.is_null() {
-        return Ok(());
-    }
-    ensure!(
-        depth < 80 && nodes.len() < 8192,
-        "Accessibility hierarchy is too deep or large"
-    );
-    let package = call!(env, raw, "getPackageName", "()Ljava/lang/CharSequence;")?.l()?;
-    if text(env, &package)? != PACKAGE {
-        return Ok(());
-    }
-    let mut parent = parent;
-    let count = call!(env, raw, "getChildCount", "()I")?.i()?;
-    if call!(env, raw, "isVisibleToUser", "()Z")?.z()? {
-        let node = Node::read(env, raw, window, parent)?;
-        if call!(env, raw, "isScreenReaderFocusable", "()Z")?.z()? {
-            ensure!(
-                node.bounds.valid() && root.contains(node.bounds),
-                "Control '{}' at {:?} outside {:?} on display {}",
-                node.label,
-                node.bounds,
-                root,
-                node.display
-            );
-            ensure!(
-                !node.label.trim().is_empty(),
-                "Missing control label at {:?}",
-                node.bounds
-            );
+}
+impl Hierarchy<'_> {
+    fn collect(
+        &mut self,
+        env: &mut Env,
+        raw: &JObject,
+        parent: Option<usize>,
+        depth: usize,
+    ) -> Check<()> {
+        if raw.is_null() {
+            return Ok(());
         }
-        parent = Some(nodes.len());
-        nodes.push(node);
+        ensure!(
+            depth < 80 && self.nodes.len() < 8192,
+            "Accessibility hierarchy is too deep or large"
+        );
+        let package = call!(env, raw, "getPackageName", "()Ljava/lang/CharSequence;")?.l()?;
+        if text(env, &package)? != PACKAGE {
+            return Ok(());
+        }
+        let mut parent = parent;
+        let count = call!(env, raw, "getChildCount", "()I")?.i()?;
+        if call!(env, raw, "isVisibleToUser", "()Z")?.z()? {
+            let node = Node::read(env, raw, self.window, parent)?;
+            if call!(env, raw, "isScreenReaderFocusable", "()Z")?.z()? {
+                ensure!(
+                    node.bounds.valid() && self.root.contains(node.bounds),
+                    "Control '{}' at {:?} outside {:?} on display {}",
+                    node.label,
+                    node.bounds,
+                    self.root,
+                    node.display
+                );
+                ensure!(
+                    !node.label.trim().is_empty(),
+                    "Missing control label at {:?}",
+                    node.bounds
+                );
+            }
+            parent = Some(self.nodes.len());
+            self.nodes.push(node);
+        }
+        for i in 0..count {
+            env.with_local_frame(48, |env| -> Check<()> {
+                let child = call!(
+                    env,
+                    raw,
+                    "getChild",
+                    "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
+                    Int(i)
+                )?
+                .l()?;
+                self.collect(env, &child, parent, depth + 1)
+            })?;
+        }
+        Ok(())
     }
-    for i in 0..count {
-        env.with_local_frame(48, |env| -> Check<()> {
-            let child = call!(
-                env,
-                raw,
-                "getChild",
-                "(I)Landroid/view/accessibility/AccessibilityNodeInfo;",
-                Int(i)
-            )?
-            .l()?;
-            collect(env, nodes, window, root, &child, parent, depth + 1)
-        })?;
-    }
-    Ok(())
 }
 impl Driver<'_, '_> {
     pub fn windows(&mut self) -> Check<Vec<Window>> {
@@ -284,7 +289,12 @@ impl Driver<'_, '_> {
                 // Use the hierarchy's screen bounds even if a display clips one pixel.
                 let root = Bounds::read(env, &w.root)?;
                 if root.valid() {
-                    collect(env, &mut self.nodes, &w, root, &w.root, None, 0)?;
+                    Hierarchy {
+                        nodes: &mut self.nodes,
+                        window: &w,
+                        root,
+                    }
+                    .collect(env, &w.root, None, 0)?;
                 }
                 Ok(())
             })?;

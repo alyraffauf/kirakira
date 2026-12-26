@@ -352,13 +352,22 @@ impl<C: Service> Work<'_, C> {
         Ok(())
     }
 }
+pub struct Scrape<'a> {
+    pub dir: &'a Path,
+    pub entry: &'a Entry,
+    pub manual: bool,
+    pub cancel: &'a Cancel,
+}
+
 pub fn run(
     service: &mut impl Service,
     accounts: &mut Accounts,
-    dir: &Path,
-    entry: &Entry,
-    manual: bool,
-    cancel: &Cancel,
+    Scrape {
+        dir,
+        entry,
+        manual,
+        cancel,
+    }: Scrape<'_>,
 ) -> Changes {
     let need = SLOTS
         .into_iter()
@@ -490,10 +499,12 @@ mod tests {
         let data = run(
             &mut api,
             &mut accounts,
-            root.path(),
-            &game,
-            false,
-            &Cancel::default(),
+            Scrape {
+                dir: root.path(),
+                entry: &game,
+                manual: false,
+                cancel: &Cancel::default(),
+            },
         );
         assert!(data.updated());
         assert_eq!(api.media, 2);
@@ -510,10 +521,12 @@ mod tests {
         let refresh = run(
             &mut api,
             &mut accounts,
-            root.path(),
-            &game,
-            true,
-            &Cancel::default(),
+            Scrape {
+                dir: root.path(),
+                entry: &game,
+                manual: true,
+                cancel: &Cancel::default(),
+            },
         );
         assert_eq!(api.media, 4);
         assert!(!stale.exists());
@@ -535,10 +548,12 @@ mod tests {
         let data = run(
             &mut api,
             &mut accounts,
-            root.path(),
-            &entry(),
-            false,
-            &Cancel::default(),
+            Scrape {
+                dir: root.path(),
+                entry: &entry(),
+                manual: false,
+                cancel: &Cancel::default(),
+            },
         );
         assert!(data.updated() && accounts.steam.is_none());
         assert_eq!(api.media, 3);
@@ -548,10 +563,12 @@ mod tests {
             !run(
                 &mut api,
                 &mut accounts,
-                root.path(),
-                &entry(),
-                true,
-                &cancel
+                Scrape {
+                    dir: root.path(),
+                    entry: &entry(),
+                    manual: true,
+                    cancel: &cancel
+                }
             )
             .updated()
         );
@@ -567,10 +584,12 @@ mod tests {
         let data = run(
             &mut api,
             &mut credentials(),
-            root.path(),
-            &entry(),
-            false,
-            &Cancel::default(),
+            Scrape {
+                dir: root.path(),
+                entry: &entry(),
+                manual: false,
+                cancel: &Cancel::default(),
+            },
         );
         assert!(data.images.is_empty());
         assert!(data.warning.unwrap().contains("incomplete"));

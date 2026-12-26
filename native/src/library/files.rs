@@ -6,19 +6,19 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-pub fn limited(input: impl Read, max: usize) -> Result<Vec<u8>> {
+pub fn limited(input: impl Read, max_bytes: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     input
-        .take((max as u64).saturating_add(1))
+        .take((max_bytes as u64).saturating_add(1))
         .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= max, "File too large");
+    ensure!(bytes.len() <= max_bytes, "File too large");
     Ok(bytes)
 }
-pub fn read(path: &Path, max: usize) -> Result<Vec<u8>> {
-    limited(File::open(path)?, max)
+pub fn read(path: &Path, max_bytes: usize) -> Result<Vec<u8>> {
+    limited(File::open(path)?, max_bytes)
 }
-pub fn text(path: &Path, max: usize) -> Result<String> {
-    Ok(String::from_utf8(read(path, max)?)?)
+pub fn text(path: &Path, max_bytes: usize) -> Result<String> {
+    Ok(String::from_utf8(read(path, max_bytes)?)?)
 }
 pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     atomic(path, |f| f.write_all(bytes))

@@ -1,4 +1,5 @@
 use super::*;
+use crate::launcher::companion::light::{IDLE_DIM_MS, ShadeInput};
 use crate::{
     launcher::{companion::*, home::Home},
     library::entry::Entry,
@@ -519,11 +520,18 @@ pub fn draw(d: &mut Draw, h: &Home, c: &mut Companion, modal: bool) {
     }
     let dim = h.prefs.flag("dimCompanion", true);
     let reading = c.reading(modal);
-    let shade = c.light.shade(d.now, dim, false, reading);
+    let shade = c.light.shade(
+        d.now,
+        ShadeInput {
+            dim,
+            blank: false,
+            reading,
+        },
+    );
     if shade > 0 {
         d.fill(screen, alpha(0xff000000, shade));
     } else if dim && !reading {
-        d.after((c.light.awake_until - d.now).clamp(1, 12000) as u32);
+        d.after((c.light.awake_until_ms - d.now).clamp(1, IDLE_DIM_MS) as u32);
     }
 }
 
@@ -566,7 +574,13 @@ mod tests {
         };
         assert!(app(&h, &mut c).is_none());
         c.drawer
-            .finish_swipe(c.drawer_pages(&h), panel.w, Some(0.), h.now, true);
+            .finish_swipe(crate::launcher::interaction::SwipeRelease {
+                width: panel.w,
+                count: c.drawer_pages(&h),
+                velocity: Some(0.),
+                now_ms: h.now,
+                motion: true,
+            });
         assert_eq!(c.drawer.page, 1);
         let capacity = h.drawer_layout().capacity();
         for _ in 0..4 {

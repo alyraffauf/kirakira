@@ -33,7 +33,36 @@ fn verify(playing: &Playing) {
         }
     }
 }
-fn replay(steps: Vec<(u8, usize, usize)>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Launch,
+    Resume,
+    App,
+    RecordApp,
+    Suspend,
+    Snapshot,
+    Prune,
+    Remove,
+    Reload,
+    Reboot,
+}
+
+fn operation() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        2 => Just(Op::Launch),
+        1 => Just(Op::Resume),
+        1 => Just(Op::App),
+        1 => Just(Op::RecordApp),
+        1 => Just(Op::Suspend),
+        1 => Just(Op::Snapshot),
+        1 => Just(Op::Prune),
+        1 => Just(Op::Remove),
+        1 => Just(Op::Reload),
+        1 => Just(Op::Reboot),
+    ]
+}
+
+fn replay(steps: Vec<(Op, usize, usize)>) {
     let mut p = Prefs::default();
     let mut live = Playing::load(&mut p, 12);
     let mut snapshot = Vec::new();
@@ -42,15 +71,15 @@ fn replay(steps: Vec<(u8, usize, usize)>) {
         let pkg = app(j);
         let time = t as i64 + 1;
         match op {
-            0..=3 => {
+            Op::Launch | Op::Resume | Op::App => {
                 let old = live.find(&key).filter(|s| s.pkg == pkg).cloned();
-                let fresh = op != 1;
+                let fresh = op != Op::Resume;
                 let item = Session {
                     key: key.clone(),
                     pkg,
                     title: format!("Game {i}"),
-                    started: time,
-                    rom: op != 2,
+                    started_ms: time,
+                    rom: op != Op::App,
                     ..Default::default()
                 };
                 assert_eq!(live.launch(item, fresh), j < 10);
@@ -58,7 +87,7 @@ fn replay(steps: Vec<(u8, usize, usize)>) {
                     let new = &live.list()[0];
                     assert_eq!(new.key, key);
                     if !fresh && let Some(old) = old {
-                        assert_eq!(new.started, old.started);
+                        assert_eq!(new.started_ms, old.started_ms);
                         assert_eq!(new.companion_pkgs, old.companion_pkgs);
                         assert!(!live.generation_matches(&old));
                     } else {
@@ -66,12 +95,12 @@ fn replay(steps: Vec<(u8, usize, usize)>) {
                     }
                 }
             }
-            4 => {
+            Op::RecordApp => {
                 live.record_app(&key, &pkg);
             }
-            5 => live.suspend(&key, time),
-            6 => snapshot = live.list().to_vec(),
-            7 => {
+            Op::Suspend => live.suspend(&key, time),
+            Op::Snapshot => snapshot = live.list().to_vec(),
+            Op::Prune => {
                 let alive = (0..10).filter(|n| (n + i + j) % 3 > 0).map(app).collect();
                 let before = live.list().to_vec();
                 let removed = live.prune(&snapshot, &alive);
@@ -96,7 +125,7 @@ fn replay(steps: Vec<(u8, usize, usize)>) {
                     }
                 }
             }
-            8 => {
+            Op::Remove => {
                 if let Some(old) = snapshot.iter().find(|s| s.key == key) {
                     let valid = live
                         .list()
@@ -105,7 +134,7 @@ fn replay(steps: Vec<(u8, usize, usize)>) {
                     assert_eq!(live.remove(old), valid);
                 }
             }
-            9 => {
+            Op::Reload => {
                 let before = live.list().to_vec();
                 live.save(&mut p);
                 live = Playing::load(&mut p, 12);
@@ -113,7 +142,7 @@ fn replay(steps: Vec<(u8, usize, usize)>) {
                 // A process restart invalidates all outstanding asynchronous probes.
                 snapshot.clear();
             }
-            _ => {
+            Op::Reboot => {
                 live.save(&mut p);
                 let reset = Playing::load(&mut p, 13);
                 assert!(reset.list().is_empty());
@@ -129,7 +158,7 @@ proptest! {
 
     #[test]
     fn stale_snapshot_can_never_close_a_relaunched_session(
-        steps in prop::collection::vec((0u8..11, 0usize..9, 0usize..12), 1..100)
+        steps in prop::collection::vec((operation(), 0usize..9, 0usize..12), 1..100)
     ) {
         replay(steps);
     }
@@ -166,8 +195,8 @@ proptest! {
         let mut playing = Playing::default();
         let mut report = Session {
             key: "sys/first".into(), title: "First".into(), pkg: "app.player".into(),
-            started: 1000, suspended: 1000, external: true,
-            task_last_active: 100, task_id: 1, display_id: 0, ..Default::default()
+            started_ms: 1000, suspended_ms: 1000, external: true,
+            task_last_active_ms: 100, task_id: 1, display_id: 0, ..Default::default()
         };
         prop_assert!(playing.adopt(report.clone()));
         prop_assert!(playing.record_app(&report.key, "app.guide"));
@@ -183,14 +212,14 @@ proptest! {
             let moved = (task, display) != (report.task_id, report.display_id);
             report.task_id = task;
             report.display_id = display;
-            report.task_last_active += 1;
-            report.started += 1;
-            report.suspended += 1;
+            report.task_last_active_ms += 1;
+            report.started_ms += 1;
+            report.suspended_ms += 1;
             prop_assert_eq!(playing.adopt(report.clone()), moved);
             let current = &mut expected[1];
             current.task_id = task;
             current.display_id = display;
-            current.task_last_active += 1;
+            current.task_last_active_ms += 1;
             let generation = playing.list()[1].generation;
             prop_assert_eq!(generation != current.generation, moved);
             current.generation = generation;
@@ -199,16 +228,16 @@ proptest! {
         report.key = "sys/second".into();
         report.title = "Second".into();
         prop_assert!(!playing.adopt(report.clone()));
-        report.task_last_active += 1;
+        report.task_last_active_ms += 1;
         prop_assert!(playing.adopt(report.clone()));
         prop_assert_eq!(playing.refresh_selection(&mut shown, 0), Some(1));
         prop_assert_eq!(shown[0].key.as_str(), "sys/second");
         prop_assert!(shown[0].companion_pkgs.is_empty());
         prop_assert_eq!(&shown[1], &expected[0]);
         prop_assert!(playing.dismiss(&shown[0], 200));
-        report.task_last_active = 200;
+        report.task_last_active_ms = 200;
         prop_assert!(!playing.adopt(report.clone()));
-        report.task_last_active = 201;
+        report.task_last_active_ms = 201;
         prop_assert!(playing.adopt(report));
 
         // Changing the emulator does not change which title the user selected.

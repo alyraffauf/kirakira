@@ -221,20 +221,23 @@ impl Runtime {
         let tracker = c.tracker;
         let time = now(env)?;
         self.post_home(env, move |env, home| {
+            let clock = crate::sessions::history::Clock {
+                uptime_ms: time,
+                wall_ms: wall(),
+                boot_count: home.games.boot,
+            };
             if finishing {
                 if let Some(row) =
                     home.games
                         .tracker
-                        .finish(&mut home.h.prefs, Some(tracker), time, wall(), false)
+                        .finish(&mut home.h.prefs, Some(tracker), clock, false)
                 {
                     home.refresh_stats(&row.key);
                     home.games.playing.suspend(&row.key, wall());
                     home.games.sync(&mut home.h);
                 }
             } else {
-                home.games
-                    .tracker
-                    .flush(&mut home.h.prefs, tracker, time, wall());
+                home.games.tracker.flush(&mut home.h.prefs, tracker, clock);
             }
             home.persist(env)
         })
@@ -493,7 +496,7 @@ impl Runtime {
         }
         if let Some(c) = &mut self.companion {
             let linked = !c.light.linked;
-            c.light.pending = None;
+            c.light.pending_raw_level = None;
             c.light.dragging = false;
             let (top, bottom) = levels(env, &self.activity);
             c.light.follow(top, bottom, linked);
@@ -507,11 +510,11 @@ impl Runtime {
         let Some(c) = self.companion.as_mut() else {
             return Ok(());
         };
-        let posted = c.light.pending.is_some();
+        let posted = c.light.pending_raw_level.is_some();
         c.light.slide(n, self.h.now);
         self.h.hw.brightness = c.light.percent();
         hardware::set_window(env, &self.activity, c.light.window(self.active))?;
-        if c.light.pending.is_some() && !posted {
+        if c.light.pending_raw_level.is_some() && !posted {
             let id = self.id;
             self.main.delay(env, 60, move |env| {
                 Runtime::with(env, id, (), |env, rt| rt.commit_light(env))
@@ -523,7 +526,7 @@ impl Runtime {
         let Some(c) = self.companion.as_mut() else {
             return Ok(());
         };
-        let Some(raw) = c.light.pending.take().filter(|_| c.light.linked) else {
+        let Some(raw) = c.light.pending_raw_level.take().filter(|_| c.light.linked) else {
             return Ok(());
         };
         if !maybe(env, |e| hardware::brightness_raw(e, &self.activity, raw)).unwrap_or(false) {

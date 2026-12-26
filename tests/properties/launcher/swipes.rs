@@ -40,7 +40,7 @@ proptest! {
         }
         let before = at_edges(&drawer, pages);
         let step = if cancelled {0} else {(-distance as f32 / WIDTH as f32).round() as i32};
-        drawer.finish_swipe(pages, WIDTH as f32, (!cancelled).then_some(0.), 1, motion);
+        drawer.finish_swipe(crate::launcher::interaction::SwipeRelease { width: WIDTH as f32, count: pages, velocity: (!cancelled).then_some(0.), now_ms: 1, motion });
         if motion {
             prop_assert_eq!(at_edges(&drawer, pages), before);
         }

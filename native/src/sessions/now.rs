@@ -28,8 +28,10 @@ pub struct Session {
     pub pkg: String,
     pub component: String,
     pub player: String,
-    pub started: i64,
-    pub suspended: i64,
+    #[serde(rename = "started")]
+    pub started_ms: i64,
+    #[serde(rename = "suspended")]
+    pub suspended_ms: i64,
     pub companion: bool,
     pub rom: bool,
     #[serde(rename = "gen")]
@@ -37,7 +39,8 @@ pub struct Session {
     pub external: bool,
     pub task_id: i32,
     pub display_id: i32,
-    pub task_last_active: i64,
+    #[serde(rename = "taskLastActive")]
+    pub task_last_active_ms: i64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub companion_pkgs: Vec<String>,
 }
@@ -50,15 +53,15 @@ impl Default for Session {
             pkg: String::new(),
             component: String::new(),
             player: String::new(),
-            started: 0,
-            suspended: 0,
+            started_ms: 0,
+            suspended_ms: 0,
             companion: false,
             rom: true,
             generation: 1,
             external: false,
             task_id: -1,
             display_id: -1,
-            task_last_active: 0,
+            task_last_active_ms: 0,
             companion_pkgs: vec![],
         }
     }
@@ -86,10 +89,10 @@ impl Session {
             .filter(|v| candidate(v) && v != &self.pkg && seen.insert(v.clone()))
             .take(MAX_APPS)
             .collect();
-        self.started = self.started.max(0);
-        self.suspended = self.suspended.max(0);
+        self.started_ms = self.started_ms.max(0);
+        self.suspended_ms = self.suspended_ms.max(0);
         self.generation = self.generation.max(1);
-        self.task_last_active = self.task_last_active.max(0);
+        self.task_last_active_ms = self.task_last_active_ms.max(0);
         Some(self)
     }
     pub fn subtitle(&self, now: i64) -> String {
@@ -105,8 +108,8 @@ impl Session {
             1 => parts.push("+1 app".into()),
             n => parts.push(format!("+{n} apps")),
         }
-        if self.suspended > 0 && now > 0 {
-            parts.push(age(self.suspended, now));
+        if self.suspended_ms > 0 && now > 0 {
+            parts.push(age(self.suspended_ms, now));
         }
         parts.join("  ·  ")
     }
@@ -255,8 +258,8 @@ impl Playing {
             return false;
         };
         if !fresh && let Some(old) = self.find(&s.key).filter(|old| old.pkg == s.pkg) {
-            if old.started > 0 {
-                s.started = old.started;
+            if old.started_ms > 0 {
+                s.started_ms = old.started_ms;
             }
             s.companion_pkgs = old.companion_pkgs.clone();
         } else {
@@ -271,7 +274,7 @@ impl Playing {
     pub fn suspend(&mut self, key: &str, now: i64) {
         if let Some(i) = self.list.iter().position(|s| s.key == key) {
             let mut s = self.list.remove(i);
-            s.suspended = now.max(0);
+            s.suspended_ms = now.max(0);
             self.list.insert(0, s);
         }
     }
@@ -319,7 +322,7 @@ impl Playing {
         if self
             .dismissed
             .get(&s.pkg)
-            .is_some_and(|t| s.task_last_active <= *t)
+            .is_some_and(|t| s.task_last_active_ms <= *t)
         {
             return false;
         }
@@ -342,16 +345,16 @@ impl Playing {
                     },
                 );
                 let changed = (task, display) != (current.task_id, current.display_id);
-                let timestamp = current.task_last_active.max(s.task_last_active);
+                let timestamp = current.task_last_active_ms.max(s.task_last_active_ms);
                 if changed {
                     self.list[i].generation = self.next();
                     self.list[i].task_id = task;
                     self.list[i].display_id = display;
                 }
-                self.list[i].task_last_active = timestamp;
+                self.list[i].task_last_active_ms = timestamp;
                 return changed;
             }
-            if s.task_last_active <= current.task_last_active {
+            if s.task_last_active_ms <= current.task_last_active_ms {
                 return false;
             }
         }
@@ -481,8 +484,8 @@ mod tests {
             title: key.into(),
             pkg: pkg.into(),
             component: format!("{pkg}/.Main"),
-            started: 150,
-            suspended: 300,
+            started_ms: 150,
+            suspended_ms: 300,
             ..Default::default()
         }
     }
@@ -524,10 +527,10 @@ mod tests {
     fn external_updates_respect_dismissal_and_never_replace_managed_games() {
         let mut a = Playing::default();
         let mut s = sample("title", "a.b");
-        s.task_last_active = 1000;
+        s.task_last_active_ms = 1000;
         assert!(a.adopt(s.clone()));
         let old = a.list()[0].clone();
-        s.task_last_active += 80;
+        s.task_last_active_ms += 80;
         assert!(!a.adopt(s.clone()));
         s.task_id = 8;
         assert!(a.adopt(s.clone()));
@@ -535,7 +538,7 @@ mod tests {
         let current = a.list()[0].clone();
         a.dismiss(&current, 1200);
         assert!(!a.adopt(s.clone()));
-        s.task_last_active = 1201;
+        s.task_last_active_ms = 1201;
         assert!(a.adopt(s.clone()));
         for i in 0..MAX {
             a.launch(sample(&i.to_string(), &format!("app.game{i}")), true);

@@ -733,9 +733,11 @@ impl Pages {
         Rows::choices(
             panel,
             self.items.len(),
-            panel.pick(1240., 1100.),
-            if self.caption(h).is_empty() { 0. } else { 60. },
-            self.page() != Some(Page::Library),
+            crate::launcher::layout::ChoiceLayout {
+                width: panel.pick(1240., 1100.),
+                extra: if self.caption(h).is_empty() { 0. } else { 60. },
+                fields: self.page() != Some(Page::Library),
+            },
         )
     }
     pub fn focus(&mut self, h: &Home, i: usize) {

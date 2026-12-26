@@ -1,5 +1,6 @@
 """Compare manifests in CI, or verify two APKs and print a tagged release's notes."""
 
+import argparse
 import re
 import subprocess
 import sys
@@ -13,6 +14,15 @@ def check_apks(universal: Path, arm64: Path):
     abis = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
     libs = {f"lib/{abi}/libkirakira.so" for abi in abis}
     with ZipFile(universal) as full, ZipFile(arm64) as slim:
+        for apk in (full, slim):
+            names = apk.namelist()
+            if len(names) != len(set(names)):
+                sys.exit(f"Duplicate entries in {apk.filename}")
+            for required in ("classes.dex", "resources.arsc"):
+                if required not in names:
+                    sys.exit(f"Missing {required} in {apk.filename}")
+            if not apk.getinfo("classes.dex").file_size:
+                sys.exit(f"Empty classes.dex in {apk.filename}")
         if {s for s in full.namelist() if s.startswith("lib/")} != libs:
             sys.exit("Unexpected native libraries in the universal APK")
         shared = {s for s in full.namelist() if not s.startswith(("lib/", "META-INF/"))}
@@ -22,8 +32,6 @@ def check_apks(universal: Path, arm64: Path):
         # Android loads these entries directly from the APK. zipalign
         # skips compressed entries, and byte comparisons decompress them.
         for apk in (full, slim):
-            if "resources.arsc" not in apk.namelist():
-                sys.exit(f"Missing resources.arsc in {apk.filename}")
             for entry in apk.infolist():
                 if entry.filename in libs or entry.filename == "resources.arsc":
                     if entry.compress_type != ZIP_STORED or not entry.file_size:
@@ -34,22 +42,28 @@ def check_apks(universal: Path, arm64: Path):
 
 
 def version(path: Path) -> tuple[str, int]:
-    if path.suffix == ".apk":
-        badging = subprocess.check_output(["aapt2", "dump", "badging", path], text=True)
-        fields = dict(re.findall(r"(\w+)='([^']*)'", badging.splitlines()[0]))
-        package, name, code = fields["name"], fields["versionName"], fields["versionCode"]
-    else:
-        attrs = ElementTree.parse(path).getroot().attrib
-        android = "{http://schemas.android.com/apk/res/android}"
-        package = attrs["package"]
-        name, code = attrs[android + "versionName"], attrs[android + "versionCode"]
-
+    try:
+        if path.suffix.lower() == ".apk":
+            badging = subprocess.check_output(["aapt2", "dump", "badging", path], text=True)
+            package_line = next((line for line in badging.splitlines() if line.startswith("package:")), "")
+            fields = dict(re.findall(r"(\w+)='([^']*)'", package_line))
+            package, name, code = fields["name"], fields["versionName"], fields["versionCode"]
+        else:
+            attrs = ElementTree.parse(path).getroot().attrib
+            android = "{http://schemas.android.com/apk/res/android}"
+            package = attrs["package"]
+            name, code = attrs[android + "versionName"], attrs[android + "versionCode"]
+        number = int(code)
+    except (KeyError, ValueError, ElementTree.ParseError) as error:
+        sys.exit(f"Invalid version metadata in {path}: {error}")
+    if number < 1:
+        sys.exit(f"Expected a positive versionCode in {path}")
     if package != "town.aly.kirakira":
         sys.exit(f"Unexpected package {package} in {path}")
     part = r"(?:0|[1-9][0-9]*)"
     if not re.fullmatch(rf"{part}\.{part}\.{part}", name):
         sys.exit(f"Expected a MAJOR.MINOR.PATCH version in {path}, got {name!r}")
-    return name, int(code)
+    return name, number
 
 
 def check(previous: tuple[str, int], candidate: tuple[str, int], tag: str | None = None):
@@ -67,9 +81,9 @@ def check(previous: tuple[str, int], candidate: tuple[str, int], tag: str | None
 
 def notes(name: str, changelog: str) -> str:
     entries = []
-    for section in re.split(r"^## ", changelog, flags=re.MULTILINE)[1:]:
+    for section in re.split(r"^(?=#{1,2} )", changelog, flags=re.MULTILINE):
         title, _, body = section.partition("\n")
-        if title.strip() == name:
+        if title.startswith("## ") and title[3:].strip() == name:
             entries.append(body.strip())
     if len(entries) != 1 or not entries[0]:
         sys.exit(f"Expected one nonempty '## {name}' entry in CHANGELOG.md")
@@ -77,15 +91,25 @@ def notes(name: str, changelog: str) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--check-apks":
-        check_apks(Path(sys.argv[2]), Path(sys.argv[3]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-apks", nargs=2, type=Path, metavar=("FULL", "ARM64"))
+    parser.add_argument("--changelog", type=Path,
+                        default=Path(__file__).resolve().parent.parent / "CHANGELOG.md")
+    parser.add_argument("old", nargs="?", type=Path)
+    parser.add_argument("new", nargs="?", type=Path)
+    parser.add_argument("tag", nargs="?")
+    parser.add_argument("arm64", nargs="?", type=Path)
+    args = parser.parse_args()
+    if args.check_apks:
+        if args.old:
+            parser.error("--check-apks takes exactly two APKs")
+        check_apks(*args.check_apks)
         sys.exit(0)
-    if len(sys.argv) not in (3, 4, 5):
-        sys.exit("Usage: release.py OLD.xml NEW.xml | OLD.apk NEW.apk TAG [ARM64.apk] | --check-apks FULL.apk ARM64.apk")
-    previous = version(Path(sys.argv[1]))
-    candidate = version(Path(sys.argv[2]))
-    tag = sys.argv[3] if len(sys.argv) >= 4 else None
-    if len(sys.argv) == 5:
-        check_apks(Path(sys.argv[2]), Path(sys.argv[4]))
-    check(previous, candidate, tag)
-    print(notes(candidate[0], Path("CHANGELOG.md").read_text(encoding="utf-8")))
+    if not args.new:
+        parser.error("expected OLD and NEW manifests or APKs")
+    previous = version(args.old)
+    candidate = version(args.new)
+    if args.arm64:
+        check_apks(args.new, args.arm64)
+    check(previous, candidate, args.tag)
+    print(notes(candidate[0], args.changelog.read_text(encoding="utf-8")))

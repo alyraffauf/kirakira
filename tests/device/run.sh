@@ -17,7 +17,7 @@ for screen in "$@"; do
   esac
 done
 . ./android.sh
-export PATH="$sdk/build-tools/35.0.0:$sdk/platform-tools:$PATH"
+export PATH="$tools:$sdk/platform-tools:$PATH"
 mkdir -p build
 work=$(mktemp -d build/reader.XXXXXX)
 trap 'rm -rf "$work"' EXIT
