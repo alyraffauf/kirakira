@@ -1,7 +1,7 @@
 use super::*;
 use crate::services::{
     achievements::{
-        Book, Plan, cache,
+        Book, SyncScope, cache,
         progress::{self, Score},
     },
     net::Error,
@@ -141,16 +141,16 @@ fn library_changes_do_not_refetch_fresh_progress() {
                 book.sets
                     .set("fingerprint", if same_games { "a" } else { "b" });
                 for manual in [false, true] {
-                    let sync = manual || stale;
-                    let library = sync || !same_games || !(1..=NOW).contains(&matched);
-                    assert_eq!(
-                        book.plan(manual, NOW, "a"),
-                        Plan {
-                            sync,
-                            library,
-                            manual
+                    let expected = if manual || stale {
+                        SyncScope::Full {
+                            force_rehash: manual,
                         }
-                    );
+                    } else if !same_games || !(1..=NOW).contains(&matched) {
+                        SyncScope::LibraryOnly
+                    } else {
+                        SyncScope::None
+                    };
+                    assert_eq!(book.plan(manual, NOW, "a"), expected);
                 }
             }
         }

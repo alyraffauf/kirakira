@@ -41,19 +41,19 @@ impl Book {
         }
         book
     }
-    pub fn plan(&self, manual: bool, now: i64, fingerprint: &str) -> Plan {
+    pub fn plan(&self, manual: bool, now: i64, fingerprint: &str) -> SyncScope {
         let prior = self.earned.number("time");
         let time = |p: &Prefs, k: &str| if p.has(k) { p.number(k) } else { prior };
         let progress = time(&self.earned, "progressTime");
         let matched = time(&self.sets, "matchTime");
-        let sync = manual || !(0..300_000).contains(&now.saturating_sub(progress)) || progress <= 0;
-        Plan {
-            sync,
-            library: sync
-                || self.sets.string("fingerprint") != fingerprint
-                || matched <= 0
-                || now < matched,
-            manual,
+        if manual || progress <= 0 || !(0..300_000).contains(&now.saturating_sub(progress)) {
+            SyncScope::Full {
+                force_rehash: manual,
+            }
+        } else if self.sets.string("fingerprint") != fingerprint || matched <= 0 || now < matched {
+            SyncScope::LibraryOnly
+        } else {
+            SyncScope::None
         }
     }
     pub fn count(&self) -> Option<i64> {
@@ -71,10 +71,10 @@ impl Book {
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Plan {
-    pub sync: bool,
-    pub library: bool,
-    pub manual: bool,
+pub enum SyncScope {
+    None,
+    LibraryOnly,
+    Full { force_rehash: bool },
 }
 
 struct Rom {
@@ -114,7 +114,7 @@ fn hash(
     game: &Rom,
     cache: &mut Prefs,
     active: &mut HashSet<String>,
-    manual: bool,
+    force_rehash: bool,
 ) -> Option<String> {
     let meta = game.file.metadata().ok()?;
     let stamp = cartridge::stamp(
@@ -125,7 +125,7 @@ fn hash(
     );
     active.insert(stamp.clone());
     let prior = cache.string(&stamp);
-    if !manual && prior.len() == 32 {
+    if !force_rehash && prior.len() == 32 {
         return Some(prior.to_ascii_lowercase());
     }
     if let Ok(hash) = cartridge::compute(&game.system, &game.file) {
@@ -149,7 +149,7 @@ pub struct Sync {
     pub book: Book,
     pub hashes: Prefs,
     pub library: Library,
-    pub plan: Plan,
+    pub scope: SyncScope,
     pub cancel: Cancel,
 }
 impl Sync {
@@ -161,17 +161,22 @@ impl Sync {
         now: i64,
     ) -> Result<String> {
         self.cancel.check()?;
-        if self.plan.sync {
-            let progress = progress::completion(|offset| {
-                self.cancel.check()?;
-                account.fetch(
-                    client,
-                    "GetUserCompletionProgress",
-                    &format!("c=500&o={offset}"),
-                )
-            })?;
-            progress.apply(&mut self.book.earned, now);
-        }
+        let force_rehash = match self.scope {
+            SyncScope::None => return Ok(String::new()),
+            SyncScope::LibraryOnly => false,
+            SyncScope::Full { force_rehash } => {
+                let progress = progress::completion(|offset| {
+                    self.cancel.check()?;
+                    account.fetch(
+                        client,
+                        "GetUserCompletionProgress",
+                        &format!("c=500&o={offset}"),
+                    )
+                })?;
+                progress.apply(&mut self.book.earned, now);
+                force_rehash
+            }
+        };
         let mut active = HashSet::new();
         let mut matches = HashMap::new();
         let mut totals = HashMap::new();
@@ -179,7 +184,7 @@ impl Sync {
             let mut local: HashMap<String, Vec<&str>> = HashMap::new();
             for game in games {
                 self.cancel.check()?;
-                if let Some(h) = hash(game, &mut self.hashes, &mut active, self.plan.manual) {
+                if let Some(h) = hash(game, &mut self.hashes, &mut active, force_rehash) {
                     local.entry(h).or_default().push(&game.key);
                 }
             }
@@ -218,7 +223,9 @@ impl Sync {
             .sets
             .set("fingerprint", self.library.fingerprint.as_str());
         self.book.sets.set("matchTime", now);
-        self.book.earned.set("time", now);
+        if matches!(self.scope, SyncScope::Full { .. }) {
+            self.book.earned.set("time", now);
+        }
         Ok(format!(
             "RetroAchievements  ·  {} matched  ·  {} played",
             matches.len(),
@@ -274,19 +281,52 @@ mod tests {
         let mut b = Book::default();
         b.sets.set("fingerprint", "a");
         b.earned.set("time", 1000);
-        assert!(!b.plan(false, 1050, "a").library);
+        assert_eq!(b.plan(false, 1050, "a"), SyncScope::None);
+        assert_eq!(b.plan(false, 1050, "b"), SyncScope::LibraryOnly);
         assert_eq!(
-            b.plan(false, 1050, "b"),
-            Plan {
-                sync: false,
-                library: true,
-                manual: false
+            b.plan(true, 1050, "a"),
+            SyncScope::Full { force_rehash: true }
+        );
+        for now in [301000, 5] {
+            assert_eq!(
+                b.plan(false, now, "a"),
+                SyncScope::Full {
+                    force_rehash: false
+                }
+            );
+        }
+    }
+    #[test]
+    fn fresh_sync_skips_uncached_rom_network_and_preference_writes() {
+        struct NoNetwork;
+        impl Client for NoNetwork {
+            fn get(&mut self, _: Request) -> Result<Vec<u8>> {
+                panic!("unexpected request");
+            }
+        }
+        let (mut job, account, dir) = sync_fixture(SyncScope::None);
+        job.run(&mut NoNetwork, &account, dir.path(), 1000).unwrap();
+        assert!(job.hashes.changes().is_empty());
+        assert!(job.book.sets.changes().is_empty());
+        assert!(job.book.earned.changes().is_empty());
+    }
+
+    #[test]
+    fn library_only_does_not_postpone_progress_for_legacy_books() {
+        let (mut job, account, dir) = sync_fixture(SyncScope::LibraryOnly);
+        job.book.earned.set("time", 1000);
+        job.run(&mut Mock(false), &account, dir.path(), 2000)
+            .unwrap();
+        assert_eq!(job.book.id("x"), Some(23));
+        assert_eq!(job.book.plan(false, 2000, "test"), SyncScope::None);
+        assert_eq!(
+            job.book.plan(false, 301000, "test"),
+            SyncScope::Full {
+                force_rehash: false
             }
         );
-        assert!(b.plan(true, 1050, "a").sync);
-        assert!(b.plan(false, 301000, "a").sync);
-        assert!(b.plan(false, 5, "a").sync);
     }
+
     struct Mock(bool);
     impl Client for Mock {
         fn get(&mut self, request: Request) -> Result<Vec<u8>> {
@@ -302,8 +342,7 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn matching_duplicates_cache_invalidation_and_partial_network_errors() {
+    fn sync_fixture(scope: SyncScope) -> (Sync, Retro, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("hello.gb");
         std::fs::write(&file, b"abc").unwrap();
@@ -316,27 +355,28 @@ mod tests {
                 file: file.clone(),
             })
             .collect();
-        let mut job = Sync {
+        let job = Sync {
             book: Book::default(),
             hashes: Prefs::default(),
             library: Library {
                 groups: IndexMap::from([(4, games)]),
                 fingerprint: "test".into(),
             },
-            plan: Plan {
-                sync: true,
-                library: true,
-                manual: true,
-            },
+            scope,
             cancel: Cancel::default(),
         };
-        job.book.sets.set("gone", 42);
-        job.book.sets.set("total/42", 12);
-        job.hashes.set("old", true);
         let account = Retro {
             user: "user".into(),
             key: "test".into(),
         };
+        (job, account, dir)
+    }
+    #[test]
+    fn matching_duplicates_cache_invalidation_and_partial_network_errors() {
+        let (mut job, account, dir) = sync_fixture(SyncScope::Full { force_rehash: true });
+        job.book.sets.set("gone", 42);
+        job.book.sets.set("total/42", 12);
+        job.hashes.set("old", true);
         assert!(
             job.run(&mut Mock(true), &account, dir.path(), 1000)
                 .is_err()

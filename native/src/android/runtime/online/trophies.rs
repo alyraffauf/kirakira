@@ -3,7 +3,7 @@ use crate::{
     library::prefs::Prefs,
     services::{
         account::{Account, Login, Retro},
-        achievements::{self, Book, Library, Sync, cache},
+        achievements::{self, Book, Library, Sync, SyncScope, cache},
         net::{self, Error},
     },
 };
@@ -117,7 +117,7 @@ impl Runtime {
         }
         let now = wall();
         let fingerprint = self.h.b.fingerprint.clone();
-        if !self.h.book.plan(manual, now, &fingerprint).library {
+        if self.h.book.plan(manual, now, &fingerprint) == SyncScope::None {
             return Ok(());
         }
         let library = Library::snapshot(&self.h.b);
@@ -133,8 +133,8 @@ impl Runtime {
             let mut next = None;
             let result = (|| -> net::Result<Option<String>> {
                 let book = book?;
-                let plan = book.plan(manual, now, &fingerprint);
-                if !plan.library {
+                let scope = book.plan(manual, now, &fingerprint);
+                if scope == SyncScope::None {
                     next = Some((book, Prefs::default()));
                     return Ok(None);
                 }
@@ -160,7 +160,7 @@ impl Runtime {
                     book,
                     hashes: Prefs::default(),
                     library,
-                    plan,
+                    scope,
                     cancel: ticket.clone(),
                 };
                 let result = (|| {
