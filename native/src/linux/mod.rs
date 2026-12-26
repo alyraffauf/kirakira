@@ -31,6 +31,7 @@ use crate::{
 use anyhow::{Context, Result};
 use std::{
     collections::HashMap,
+    os::fd::AsFd,
     path::PathBuf,
     process::ExitCode,
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -246,9 +247,18 @@ impl App {
             (next - now).clamp(0, STATUS_MS) as i32
         };
         let started = self.started;
-        let (events, woke) = self.input.wait(self.wake.read, timeout, move || {
+        let (events, woke) = match self.input.wait(self.wake.as_fd(), timeout, move || {
             started.elapsed().as_millis() as i64 + 1
-        });
+        }) {
+            Ok(result) => result,
+            Err(err) => {
+                eprintln!("KiraKira: Input poll failed: {err}");
+                std::thread::sleep(std::time::Duration::from_millis(
+                    i64::from(timeout).max(16) as u64
+                ));
+                (Vec::new(), false)
+            }
+        };
         if woke {
             self.wake.drain();
         }

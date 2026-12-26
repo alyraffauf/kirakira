@@ -55,6 +55,14 @@ struct FixInfo {
 const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
 const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
 
+const _: () = {
+    assert!(std::mem::size_of::<VarInfo>() == 160);
+    #[cfg(target_pointer_width = "64")]
+    assert!(std::mem::size_of::<FixInfo>() == 80);
+    #[cfg(target_pointer_width = "32")]
+    assert!(std::mem::size_of::<FixInfo>() == 68);
+};
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum PixelFormat {
     Rgba32,
@@ -102,9 +110,48 @@ fn rgba_to_bgra_row(dst: &mut [u8], src: &[u8]) {
     }
 }
 
+/// Pack one 8-bit color channel into a framebuffer bitfield without shifting
+/// past 31 bits or emitting bits when the field is disabled (`length == 0`).
+#[inline]
+fn pack_channel(value: u8, field: Bitfield) -> u32 {
+    if field.length == 0 {
+        return 0;
+    }
+    let scaled = u32::from(value) >> 8u32.saturating_sub(field.length);
+    scaled.checked_shl(field.offset).unwrap_or(0)
+}
+
+/// Convert a row of premultiplied pixels into an arbitrary 16- or 32-bit
+/// framebuffer bitfield layout with opaque alpha.
+fn pack_generic_row(
+    dst: &mut [u8],
+    pixels: &[tiny_skia::PremultipliedColorU8],
+    bytes: usize,
+    info: &VarInfo,
+) {
+    let VarInfo {
+        red,
+        green,
+        blue,
+        transp,
+        ..
+    } = *info;
+    let alpha_bits = pack_channel(255, transp);
+    for (p, out) in pixels.iter().zip(dst.chunks_exact_mut(bytes)) {
+        let packed = pack_channel(p.red(), red)
+            | pack_channel(p.green(), green)
+            | pack_channel(p.blue(), blue)
+            | alpha_bits;
+        out.copy_from_slice(&packed.to_ne_bytes()[..bytes]);
+    }
+}
+
 /// Validate framebuffer geometry with checked arithmetic so row slices stay
 /// inside both each scanline's stride and the mapped memory length.
 fn validate_geometry(info: &VarInfo, stride: usize, len: usize) -> Result<(usize, usize)> {
+    if len > isize::MAX as usize {
+        bail!("Framebuffer mapping ({len} bytes) exceeds addressable range");
+    }
     if !matches!(info.bits_per_pixel, 16 | 32) {
         bail!("Unsupported {} bit framebuffer", info.bits_per_pixel);
     }
@@ -150,13 +197,17 @@ impl Framebuffer {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
         let fd = file.as_raw_fd();
         let mut info = VarInfo::default();
-        // SAFETY: Both structs match the kernel's fb_var_screeninfo and
-        // fb_fix_screeninfo layouts, and the fd stays open for the calls.
+        // SAFETY: `FixInfo` is plain C data (`fb_fix_screeninfo`) where all-zero bytes are valid.
         let mut fix: FixInfo = unsafe { std::mem::zeroed() };
-        if unsafe { libc::ioctl(fd, FBIOGET_VSCREENINFO as _, &mut info) } != 0
-            || unsafe { libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &mut fix) } != 0
-        {
-            bail!("{} is not a framebuffer", path.display());
+        // SAFETY: `VarInfo` matches `fb_var_screeninfo` and `fd` stays open for the ioctl.
+        if unsafe { libc::ioctl(fd, FBIOGET_VSCREENINFO as _, &mut info) } != 0 {
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("{} is not a framebuffer", path.display()));
+        }
+        // SAFETY: `FixInfo` matches `fb_fix_screeninfo` and `fd` stays open for the ioctl.
+        if unsafe { libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &mut fix) } != 0 {
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("{} is not a framebuffer", path.display()));
         }
         let len = fix.smem_len as usize;
         let stride = fix.line_length as usize;
@@ -174,7 +225,8 @@ impl Framebuffer {
             )
         };
         if map == libc::MAP_FAILED {
-            bail!("Could not map {}", path.display());
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("Could not map {}", path.display()));
         }
         let format = PixelFormat::detect(&info);
         let staging = vec![0u8; info.xres as usize * bytes];
@@ -206,10 +258,14 @@ impl Framebuffer {
         if end > self.len || row_bytes > self.staging.len() {
             return false;
         }
-        // SAFETY: `off..end` was checked against `self.len` and `self.stride`
-        // (validated at open), and `&mut self` guarantees exclusive access.
-        let dst = unsafe { std::slice::from_raw_parts_mut(self.map.add(off), row_bytes) };
-        dst.copy_from_slice(&self.staging[..row_bytes]);
+        // SAFETY: `off..end` is within `self.len` (which `validate_geometry`
+        // ensures is `<= isize::MAX`), `row_bytes <= self.staging.len()`, and
+        // `self.staging` cannot overlap the `MAP_SHARED` framebuffer mapping.
+        // Using a raw copy avoids creating an exclusive `&mut [u8]` over
+        // display memory that fbcon or the scanout controller may also access.
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.staging.as_ptr(), self.map.add(off), row_bytes);
+        }
         true
     }
     fn present_rect(&mut self, frame: &Pixmap, rect: ClipRect) {
@@ -254,36 +310,12 @@ impl Framebuffer {
                 }
             }
             PixelFormat::Generic => {
-                let channel = |v: u8, field: Bitfield| {
-                    let v = u32::from(v) >> 8u32.saturating_sub(field.length);
-                    v << field.offset
-                };
-                let VarInfo {
-                    red,
-                    green,
-                    blue,
-                    transp,
-                    ..
-                } = self.info;
-                let alpha_bits = if transp.length > 0 {
-                    channel(255, transp)
-                } else {
-                    0
-                };
                 let bytes = self.bytes;
+                let info = self.info;
                 let pixels = frame.pixels();
                 for y in clip.t as usize..clip.b as usize {
                     let row_pixels = &pixels[y * frame.width() as usize + x0..][..count];
-                    for (p, out) in row_pixels
-                        .iter()
-                        .zip(self.staging[..row_bytes].chunks_exact_mut(bytes))
-                    {
-                        let v = channel(p.red(), red)
-                            | channel(p.green(), green)
-                            | channel(p.blue(), blue)
-                            | alpha_bits;
-                        out.copy_from_slice(&v.to_ne_bytes()[..bytes]);
-                    }
+                    pack_generic_row(&mut self.staging[..row_bytes], row_pixels, bytes, &info);
                     if !self.write_staged_row(y, x0, row_bytes) {
                         break;
                     }
@@ -389,5 +421,72 @@ mod tests {
         // Vertical offset * stride overflow is rejected instead of wrapping.
         info.yoffset = u32::MAX;
         assert!(validate_geometry(&info, usize::MAX / 2, usize::MAX).is_err());
+    }
+    #[test]
+    fn framebuffer_open_surfaces_os_errno_on_non_fb_device() {
+        let err = Framebuffer::open(Path::new("/dev/null"))
+            .err()
+            .expect("/dev/null should fail framebuffer ioctl");
+        let os_err = err
+            .downcast_ref::<std::io::Error>()
+            .expect("ioctl failure should preserve io::Error");
+        assert!(os_err.raw_os_error().is_some());
+    }
+    #[test]
+    fn generic_format_handles_large_offsets_and_zero_length_bitfields() {
+        let info = VarInfo {
+            bits_per_pixel: 32,
+            red: Bitfield {
+                offset: 32,
+                length: 8,
+                msb_right: 0,
+            },
+            green: Bitfield {
+                offset: 40,
+                length: 8,
+                msb_right: 0,
+            },
+            blue: Bitfield {
+                offset: 8,
+                length: 0,
+                msb_right: 0,
+            },
+            transp: Bitfield {
+                offset: 0,
+                length: 0,
+                msb_right: 0,
+            },
+            ..Default::default()
+        };
+        assert!(matches!(PixelFormat::detect(&info), PixelFormat::Generic));
+        let pixel = tiny_skia::PremultipliedColorU8::from_rgba(0xff, 0xaa, 0x55, 0xff).unwrap();
+        let mut out = [0xffu8; 4];
+        pack_generic_row(&mut out, &[pixel], 4, &info);
+        assert_eq!(out, [0, 0, 0, 0]);
+
+        // Valid RGB565 packs cleanly alongside a zero-length alpha field.
+        let rgb565 = VarInfo {
+            bits_per_pixel: 16,
+            red: Bitfield {
+                offset: 11,
+                length: 5,
+                msb_right: 0,
+            },
+            green: Bitfield {
+                offset: 5,
+                length: 6,
+                msb_right: 0,
+            },
+            blue: Bitfield {
+                offset: 0,
+                length: 5,
+                msb_right: 0,
+            },
+            ..Default::default()
+        };
+        let mut out16 = [0u8; 2];
+        pack_generic_row(&mut out16, &[pixel], 2, &rgb565);
+        let expected = ((0xffu16 >> 3) << 11) | ((0xaau16 >> 2) << 5) | (0x55u16 >> 3);
+        assert_eq!(out16, expected.to_ne_bytes());
     }
 }
