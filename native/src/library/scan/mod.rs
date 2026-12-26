@@ -1,20 +1,24 @@
 //! Library discovery runs off the UI thread. Each contributing volume can
 //! supply a different default emulator. The first root wins duplicate keys.
+mod gamelist;
+mod playlist;
 use crate::{
     library::storage::{self, Storage},
     library::{
         catalog::{Catalog, Platform, valid_id},
-        entry::{Component, Entry, Fields},
+        entry::{Component, Entry},
         media::{self, SystemMedia},
         screenshots,
     },
     library::{
         files::{self, extension, name},
         prefs::{Prefs, Snapshot},
-        xml,
     },
 };
-use indexmap::IndexMap;
+use gamelist::GameList;
+pub(crate) use playlist::unreferenced;
+
+use indexmap::{IndexMap, IndexSet};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -79,7 +83,7 @@ impl Scan {
         prefs: &Prefs,
         private: &Path,
     ) -> Self {
-        let mut warnings = catalog.warnings.clone();
+        let mut warnings: IndexSet<_> = catalog.warnings.iter().cloned().collect();
         let mut jobs = BTreeMap::<String, Vec<Job>>::new();
         for root in &roots {
             schedule(&files::normalize(root), &volumes, &catalog, &mut jobs);
@@ -125,18 +129,16 @@ impl Scan {
             for w in workers {
                 match w.join() {
                     Ok(batch) => results.extend(batch),
-                    Err(_) => warnings.push("A system could not be read".into()),
+                    Err(_) => {
+                        warnings.insert("A system could not be read".into());
+                    }
                 }
             }
             results
         });
         completed.sort_by(|a, b| a.system.id.cmp(&b.system.id));
         for result in completed {
-            for warning in result.warnings {
-                if !warnings.contains(&warning) {
-                    warnings.push(warning);
-                }
-            }
+            warnings.extend(result.warnings);
             if !result.games.is_empty() {
                 systems.push(result.system);
                 games.extend(result.games);
@@ -165,7 +167,7 @@ impl Scan {
             apps: Vec::new(),
             games,
             systems,
-            warnings,
+            warnings: warnings.into_iter().collect(),
             fingerprint,
             restored: prefs.snapshot(),
         }
@@ -277,69 +279,6 @@ fn schedule(
     }
 }
 
-#[derive(Default)]
-struct GameList {
-    records: IndexMap<PathBuf, Fields>,
-    preferred: Option<String>,
-}
-impl GameList {
-    fn parse(&mut self, file: &Path, base: &Path) -> Result<(), xml::XmlError> {
-        let mut has_root = false;
-        let mut fields = Fields::new();
-        let mut path = None;
-        xml::visit(File::open(file)?, xml::GAME_LIST, |parents, e| {
-            let v = e.text.trim();
-            match parents {
-                [] if matches!(e.name.as_str(), "gameList" | "alternativeEmulator") => {
-                    has_root = true
-                }
-                [section] if section.name == "alternativeEmulator" && e.name == "label" => {
-                    self.preferred = Some(v.into());
-                }
-                [section, game]
-                    if section.name == "gameList" && game.name == "game" && !v.is_empty() =>
-                {
-                    match e.name.as_str() {
-                        "path" if !v.contains('\0') => {
-                            let p = files::normalize(&base.join(v.replace('\\', "/")));
-                            if p.starts_with(base) {
-                                path = Some(p);
-                            }
-                        }
-                        "name" | "sortname" | "hidden" | "favorite" | "altemulator" | "genre"
-                        | "players" | "rating" | "desc" | "developer" | "publisher"
-                        | "releasedate" | "playcount" => {
-                            fields.insert(e.name, v.into());
-                        }
-                        _ => {}
-                    }
-                }
-                [section] if section.name == "gameList" && e.name == "game" => {
-                    if let Some(p) = path.take() {
-                        self.records.insert(p, std::mem::take(&mut fields));
-                    }
-                    fields.clear();
-                }
-                _ => {}
-            }
-        })?;
-        if !has_root {
-            return Err(xml::XmlError::Malformed);
-        }
-        Ok(())
-    }
-}
-fn cue_track(line: &str) -> Option<&str> {
-    if !line.get(..4)?.eq_ignore_ascii_case("file") || !line[4..].starts_with(char::is_whitespace) {
-        return None;
-    }
-    let s = line[4..].trim();
-    if let Some(q) = s.strip_prefix('"') {
-        q.split_once('"').map(|(track, _)| track.trim())
-    } else {
-        s.split_whitespace().next()
-    }
-}
 fn directory_game(path: &Path) -> bool {
     matches!(
         extension(path).to_ascii_lowercase().as_str(),
@@ -388,50 +327,6 @@ fn candidates(
     }
     unreferenced(candidates, &job.dir, warnings)
 }
-/// Drops the files that a playlist or cue sheet under `root` stands in for.
-pub(crate) fn unreferenced(
-    mut candidates: IndexMap<PathBuf, Metadata>,
-    root: &Path,
-    warnings: &mut Vec<String>,
-) -> IndexMap<PathBuf, Metadata> {
-    let mut hidden = HashSet::new();
-    for (owner, info) in &candidates {
-        let cue = extension(owner).eq_ignore_ascii_case("cue");
-        if (!cue && !extension(owner).eq_ignore_ascii_case("m3u"))
-            || !info.is_file()
-            || info.len() > 1_048_576
-        {
-            continue;
-        }
-        let Ok(bytes) = files::read(owner, 1_048_576) else {
-            warnings.push(format!("Could not read {}", name(owner)));
-            continue;
-        };
-        // Legacy comments can contain non-UTF-8 bytes even when all track paths are ASCII.
-        let text = String::from_utf8_lossy(&bytes);
-        for line in text.split(['\r', '\n']) {
-            let line = line.trim_start_matches('\u{feff}').trim();
-            let Some(target) = (if cue { cue_track(line) } else { Some(line) }) else {
-                continue;
-            };
-            if target.is_empty() || (!cue && target.starts_with('#')) || target.contains('\0') {
-                continue;
-            }
-            let path = files::normalize(&owner.with_file_name(target.replace('\\', "/")));
-            if !path.starts_with(root) {
-                continue;
-            }
-            if let Ok(other) = path.metadata()
-                && files::identity(info) != files::identity(&other)
-            {
-                hidden.insert(files::identity(&other));
-            }
-        }
-    }
-    candidates.retain(|_, meta| !hidden.contains(&files::identity(meta)));
-    candidates
-}
-
 fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Option<Scanned> {
     let mut system = jobs.first()?.system.clone();
     let mut games = Vec::new();
@@ -440,7 +335,9 @@ fn scan_system(jobs: &[Job], volumes: &[PathBuf], private: &Path) -> Option<Scan
     for job in jobs {
         let mut list = GameList::default();
         if let Some(file) = &job.list
-            && let Err(error) = list.parse(file, &job.dir)
+            && let Err(error) = File::open(file)
+                .map_err(crate::library::xml::XmlError::from)
+                .and_then(|reader| list.parse(reader, &job.dir))
         {
             warnings.push(error.warning(format_args!("the ES-DE game list for {}", system.title)));
             list = GameList::default();
@@ -639,7 +536,7 @@ mod tests {
             r#"<gameList><game><path>./Saga/Disc1.bin</path></game><game><path>./Saga/Disc1.cue</path></game></gameList>"#,
         );
         let mut catalog = Catalog::default();
-        catalog.layer(r#"<systemList><system><name>psx</name><fullname>PS</fullname><path>%ROMPATH%/psx</path><extension>.m3u .cue .bin</extension><command label="DuckStation">%EMULATOR_PLAYER%</command></system></systemList>"#.as_bytes(),Some(&p.join("ES-DE"))).unwrap();
+        catalog.parse_layer(r#"<systemList><system><name>psx</name><fullname>PS</fullname><path>%ROMPATH%/psx</path><extension>.m3u .cue .bin</extension><command label="DuckStation">%EMULATOR_PLAYER%</command></system></systemList>"#.as_bytes(),Some(&p.join("ES-DE")), |_|false).unwrap();
         let s = Scan::read(
             vec![p.join("roms")],
             vec![p.into()],

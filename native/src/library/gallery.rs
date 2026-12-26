@@ -36,6 +36,24 @@ pub fn select(folder: &Entry, entries: &[&Entry], shelf: &Shelf) -> Media {
     // The user can still explicitly choose a shortcut for the banner.
     let banner = find(shelf.banner(&folder.key));
     pool.retain(|e| !e.app_shortcut());
+    let Some(lead) = banner.or_else(|| select_lead(folder, &pool, &media)) else {
+        return media;
+    };
+    media.hero = lead.art.box_art().clone();
+    media.ambient = lead.art.wash().clone();
+    let candidates = spread_candidates(folder, pool, &media);
+    pick_previews(&mut media, lead, &candidates);
+    media
+}
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum BannerRank {
+    Played(Reverse<i64>),
+    Favorite,
+    Suggested,
+    Other,
+    Cover,
+}
+fn select_lead<'a>(folder: &Entry, pool: &[&'a Entry], media: &Media) -> Option<&'a Entry> {
     let hint = folder.system().map_or("", |s| &s.banner).to_lowercase();
     let ranked = |e: &&Entry| {
         let same = e.art.box_art().path == media.cover.path;
@@ -43,27 +61,20 @@ pub fn select(folder: &Entry, entries: &[&Entry], shelf: &Shelf) -> Media {
             && e.rom()
                 .is_some_and(|p| files::name(p).to_lowercase().contains(&hint));
         if e.last_played > 0 {
-            (0, Reverse(e.last_played))
+            BannerRank::Played(Reverse(e.last_played))
+        } else if e.favorite {
+            BannerRank::Favorite
+        } else if same {
+            BannerRank::Cover
+        } else if suggested {
+            BannerRank::Suggested
         } else {
-            (
-                if e.favorite {
-                    1
-                } else if same {
-                    4
-                } else if suggested {
-                    2
-                } else {
-                    3
-                },
-                Reverse(0),
-            )
+            BannerRank::Other
         }
     };
-    let Some(lead) = banner.or_else(|| pool.iter().copied().min_by_key(ranked)) else {
-        return media;
-    };
-    media.hero = lead.art.box_art().clone();
-    media.ambient = lead.art.wash().clone();
+    pool.iter().copied().min_by_key(ranked)
+}
+fn spread_candidates<'a>(folder: &Entry, pool: Vec<&'a Entry>, media: &Media) -> Vec<&'a Entry> {
     let mut top = vec![];
     let mut rest = vec![];
     for e in pool {
@@ -92,9 +103,12 @@ pub fn select(folder: &Entry, entries: &[&Entry], shelf: &Shelf) -> Media {
     } else {
         top.extend(rest);
     }
+    top
+}
+fn pick_previews(media: &mut Media, lead: &Entry, top: &[&Entry]) {
     let mut seen = HashSet::from([series(&lead.title)]);
     for unique in [true, false] {
-        for game in &top {
+        for game in top {
             let pic = game.art.box_art();
             if media.previews.iter().any(|p| p.path == pic.path) {
                 continue;
@@ -107,11 +121,10 @@ pub fn select(folder: &Entry, entries: &[&Entry], shelf: &Shelf) -> Media {
             }
             media.previews.push(pic.clone());
             if media.previews.len() == 4 {
-                return media;
+                return;
             }
         }
     }
-    media
 }
 
 #[cfg(test)]

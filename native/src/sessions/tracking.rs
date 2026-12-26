@@ -1,98 +1,27 @@
 //! Match a foreground or recently active emulator to a title. A weak match
 //! or an incomplete task report must never silently replace a tracked game.
-use super::now::{self, Playing, Session};
+use super::now::{self, Playing, Session, SessionOrigin};
 use crate::{
     library::files,
     library::{browser::Browser, entry::Entry, search::fold},
     players,
 };
 use indexmap::IndexMap;
-use serde::{Deserialize, Serialize};
+
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 pub const LIMIT: usize = 100;
 const AGE_MS: i64 = 600_000;
-const MAX_BYTES: usize = 256 * 1024;
-const USER_RANGE: u32 = 100000;
-
-#[derive(Clone, Default, Debug, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Task {
-    #[serde(default = "unknown")]
-    pub id: i32,
-    #[serde(default = "unknown")]
-    pub display: i32,
-    pub visible: bool,
-    pub focused: bool,
-    pub pkg: String,
-    pub top: String,
-    pub base: String,
-    pub action: String,
-    pub data: String,
-    pub label: String,
-    #[serde(rename = "lastActive")]
-    pub last_active_ms: i64,
-}
-fn unknown() -> i32 {
-    -1
-}
-#[derive(Debug, Serialize, Default)]
-pub struct Snapshot {
-    #[serde(rename = "elapsed")]
-    pub elapsed_ms: i64,
-    pub complete: bool,
-    pub tasks: Vec<Task>,
-}
+mod parse;
+pub use parse::{Snapshot, Task, running};
 impl Snapshot {
-    pub fn parse(text: &str) -> Option<Self> {
-        if text.len() > MAX_BYTES {
-            return None;
-        }
-        #[derive(Deserialize)]
-        struct Raw {
-            #[serde(default)]
-            elapsed: i64,
-            #[serde(default)]
-            complete: bool,
-            tasks: Vec<serde_json::Value>,
-        }
-        let raw: Raw = serde_json::from_str(text).ok()?;
-        let count = raw.tasks.len();
-        if count > 128 {
-            return None;
-        }
-        let tasks: Vec<Task> = raw
-            .tasks
-            .into_iter()
-            .filter_map(|v| {
-                let mut t: Task = serde_json::from_value(v).ok()?;
-                t.pkg = t.pkg.trim().into();
-                if !now::package(&t.pkg) {
-                    return None;
-                }
-                for v in [&mut t.top, &mut t.base, &mut t.label, &mut t.action] {
-                    *v = v.trim().chars().take(256).collect();
-                }
-                t.data = t.data.trim().chars().take(4096).collect();
-                t.last_active_ms = t.last_active_ms.max(0);
-                Some(t)
-            })
-            .collect();
-        Some(Self {
-            elapsed_ms: raw.elapsed.max(0),
-            complete: raw.complete && count == tasks.len(),
-            tasks,
-        })
-    }
     fn missing(&self, s: &Session, app: &str) -> bool {
+        let Some(id) = s.task_id() else {
+            return false;
+        };
         self.complete
-            && s.external
-            && s.task_id > 0
             && self.tasks.iter().any(|t| t.pkg == app)
-            && !self
-                .tasks
-                .iter()
-                .any(|t| t.id == s.task_id || t.pkg == s.pkg)
+            && !self.tasks.iter().any(|t| t.id == id || t.pkg == s.pkg)
     }
 }
 impl Task {
@@ -107,28 +36,6 @@ impl Task {
     }
 }
 
-pub fn running(ps: &str, user: u32, known: &HashSet<String>) -> Option<HashSet<String>> {
-    let mut alive = HashSet::new();
-    let mut parsed = false;
-    for line in ps.lines() {
-        let mut words = line.split_whitespace();
-        let Some(uid) = words.next().and_then(|s| s.parse::<u32>().ok()) else {
-            continue;
-        };
-        let Some(name) = words.next() else {
-            continue;
-        };
-        parsed = true;
-        if uid / USER_RANGE != user {
-            continue;
-        }
-        let pkg = name.split(':').next().unwrap_or("");
-        if known.contains(pkg) && now::package(pkg) {
-            alive.insert(pkg.to_owned());
-        }
-    }
-    parsed.then_some(alive)
-}
 fn norm(s: &str) -> String {
     fold(s)
         .chars()
@@ -286,7 +193,7 @@ impl Probe {
         if !report.complete {
             report.tasks.retain(|task| {
                 !self.tracked.iter().any(|session| {
-                    session.pkg == task.pkg && session.task_last_active_ms > task.last_active_ms
+                    session.pkg == task.pkg && session.last_active_ms() > task.last_active_ms
                 })
             });
         }
@@ -410,11 +317,9 @@ impl Library {
             },
             started_ms: time,
             suspended_ms: time,
-            external: true,
+
             rom: exact.is_some(),
-            task_id: task.id,
-            display_id: task.display,
-            task_last_active_ms: task.last_active_ms,
+            origin: SessionOrigin::external(task.id, task.display, task.last_active_ms),
             ..Default::default()
         }
     }
@@ -448,8 +353,8 @@ mod tests {
             pkg: "game.app".into(),
             key: "A".into(),
             title: "A".into(),
-            external: true,
-            task_id: 8,
+
+            origin: SessionOrigin::external(8, 0, 0),
             ..Default::default()
         };
         assert!(playing.launch(game.clone(), true));
@@ -499,7 +404,10 @@ mod tests {
             let [session] = playing.list() else {
                 panic!("expected one live session")
             };
-            assert_eq!((session.task_id, session.display_id), expected);
+            assert_eq!(
+                (session.task_id().unwrap(), session.display_id().unwrap()),
+                expected
+            );
         }
     }
     #[test]
@@ -523,8 +431,8 @@ mod tests {
     fn malformed_or_partial_snapshots_never_prove_that_a_task_is_gone() {
         let s = Session {
             pkg: "game.app".into(),
-            task_id: 12,
-            external: true,
+            origin: SessionOrigin::external(12, 0, 0),
+
             ..Default::default()
         };
         let invalid =
@@ -588,7 +496,7 @@ mod tests {
         assert!(lib.resolve(&snapshot, &HashSet::new(), 10).is_empty());
         let found = lib.resolve(&snapshot, &alive, 10);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].task_id, 2);
+        assert_eq!(found[0].task_id(), Some(2));
         assert!(!found[0].rom);
     }
 }

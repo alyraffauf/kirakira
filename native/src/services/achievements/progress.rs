@@ -30,30 +30,50 @@ pub struct Score {
     pub earned: i32,
     pub total: i32,
     pub hardcore: i32,
-    pub award: String,
+    pub award: Option<Award>,
 }
-fn normalize(award: &str) -> String {
-    let s = award.trim().to_ascii_lowercase();
-    match s.as_str() {
-        "mastered" | "completed" | "beaten-hardcore" | "beaten-softcore" => s,
-        _ => String::new(),
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Award {
+    Mastered,
+    Completed,
+    BeatenHardcore,
+    BeatenSoftcore,
 }
-impl Score {
-    fn prize(&self) -> &'static str {
-        match self.award.as_str() {
-            "mastered" => "Mastered",
-            "completed" => "Completed",
-            "beaten-hardcore" => "Beaten (Hardcore)",
-            "beaten-softcore" => "Beaten",
-            _ => "",
+impl Award {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Mastered => "mastered",
+            Self::Completed => "completed",
+            Self::BeatenHardcore => "beaten-hardcore",
+            Self::BeatenSoftcore => "beaten-softcore",
         }
     }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Mastered => "Mastered",
+            Self::Completed => "Completed",
+            Self::BeatenHardcore => "Beaten (Hardcore)",
+            Self::BeatenSoftcore => "Beaten",
+        }
+    }
+}
+fn normalize(award: &str) -> Option<Award> {
+    [
+        Award::Mastered,
+        Award::Completed,
+        Award::BeatenHardcore,
+        Award::BeatenSoftcore,
+    ]
+    .into_iter()
+    .find(|a| a.key().eq_ignore_ascii_case(award.trim()))
+}
+impl Score {
     pub fn label(&self) -> String {
         let mut label = format!("{} / {} earned", self.earned, self.total);
-        if !self.prize().is_empty() {
+        if let Some(award) = self.award {
             label.push_str("  ·  ");
-            label.push_str(self.prize());
+            label.push_str(award.label());
         } else if self.hardcore > 0 {
             label.push_str(&format!(" ({} HC)", self.hardcore));
         }
@@ -79,8 +99,8 @@ impl Score {
             earned.remove(&hc)
         }
         let award = format!("award/{id}");
-        if !self.award.is_empty() {
-            earned.set(award, self.award.as_str())
+        if let Some(kind) = self.award {
+            earned.set(award, kind.key())
         } else {
             earned.remove(&award)
         }
@@ -238,7 +258,7 @@ pub fn badges(data: &Value) -> Result<Badges> {
         award: normalize(text(&data["HighestAwardKind"])),
     };
     let mut lines = vec![];
-    if !score.prize().is_empty() {
+    if let Some(award) = score.award {
         let suffix = if hardcore > 0 {
             format!(" ({hardcore} hardcore)")
         } else {
@@ -246,7 +266,7 @@ pub fn badges(data: &Value) -> Result<Badges> {
         };
         lines.push(format!(
             "★ {}  ·  {earned} / {total} earned{suffix}",
-            score.prize()
+            award.label()
         ));
     } else if hardcore > 0 && !entries.is_empty() {
         lines.push(format!("{earned} / {total} earned  ·  {hardcore} hardcore"));

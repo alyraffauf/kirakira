@@ -1,11 +1,11 @@
 use super::*;
-use crate::sessions::{MODE_KEYS, mode};
+use crate::sessions::{DualMode, mode};
 use crate::{
     library::entry::Entry,
     library::shelf::{HOME, SETTINGS, TRAY},
     players,
 };
-const MODES: [&str; 3] = ["Auto", "Companion", "Both screens"];
+
 pub fn organize(h: &Home, e: &Entry) -> Sheet {
     use Command::*;
     let b = &h.b;
@@ -70,7 +70,7 @@ pub fn organize(h: &Home, e: &Entry) -> Sheet {
             if h.dual {
                 items.push(Choice::new(
                     "monitor-play-duotone",
-                    format!("Second screen: {}", MODES[mode(&h.prefs, e)]),
+                    format!("Second screen: {}", mode(&h.prefs, e).label()),
                     Mode,
                 ));
             }
@@ -315,10 +315,10 @@ fn custom(h: &Home, e: &Entry) -> Sheet {
 }
 fn screen_modes(h: &Home, e: &Entry) -> Sheet {
     let current = mode(&h.prefs, e);
-    let options = MODES
+    let options = DualMode::ALL
         .into_iter()
-        .enumerate()
-        .map(|(index, name)| {
+        .map(|index| {
+            let name = index.label();
             let icon = if current == index {
                 "check-fat-duotone"
             } else {
@@ -466,9 +466,9 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
             h.tab(HOME);
             h.b.focus(&id);
         }
-        SetMode(i) if i < MODES.len() => {
-            h.prefs.set(format!("dualMode/{key}"), MODE_KEYS[i]);
-            if i == 2 {
+        SetMode(i) => {
+            h.prefs.set(format!("dualMode/{key}"), i.key());
+            if i == DualMode::Both {
                 h.prefs.set(format!("dual/{key}"), true);
             } else {
                 h.prefs.remove(&format!("dual/{key}"));
@@ -476,7 +476,7 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
             if let Some(app) = e.app() {
                 h.prefs.remove(&format!("dual/{}", app.legacy()));
             }
-            result = ResultAction::Notice(format!("Second screen: {}", MODES[i]));
+            result = ResultAction::Notice(format!("Second screen: {}", i.label()));
         }
         Player(id) => {
             players::choose(&mut h.prefs, e, id.as_deref());

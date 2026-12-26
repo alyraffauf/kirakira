@@ -75,7 +75,16 @@ impl Names {
     }
 }
 
+struct Query<'a> {
+    system: &'a Names,
+    global: Option<&'a Names>,
+    sys: &'a str,
+    rel: &'a str,
+    folder: &'a str,
+    stem: &'a str,
+}
 struct Shot {
+    identity: (u64, u64),
     path: PathBuf,
     source: usize,
     name: String,
@@ -93,7 +102,14 @@ struct Index {
     nested: HashMap<String, Option<String>>,
 }
 impl Index {
-    fn add(&mut self, rel: &str, path: PathBuf, source: usize, scope: Option<&str>) {
+    fn add(
+        &mut self,
+        rel: &str,
+        path: PathBuf,
+        source: usize,
+        scope: Option<&str>,
+        identity: (u64, u64),
+    ) {
         let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
         let v = variant(name);
         let i = self.shots.len();
@@ -117,6 +133,7 @@ impl Index {
                 .push(i);
         }
         self.shots.push(Shot {
+            identity,
             name: key(files::name(&path)),
             stem: name.into(),
             source,
@@ -127,72 +144,96 @@ impl Index {
             path,
         });
     }
-    fn collect(&self, entry: &mut Entry, system: &Names, global: Option<&Names>) {
+    fn scan(&mut self, rel: &str, p: PathBuf, source: usize, scope: Option<&str>) {
+        if let Ok(info) = p.metadata() {
+            self.add(rel, p, source, scope, files::identity(&info));
+        }
+    }
+    fn consider(
+        &self,
+        q: &Query,
+        by_folder: Option<&str>,
+        i: usize,
+    ) -> Option<(usize, bool, bool, u64, usize)> {
+        let Query {
+            system,
+            global,
+            sys,
+            rel,
+            folder,
+            stem,
+        } = *q;
+        let shot = &self.shots[i];
+        if shot.scoped.as_deref().is_some_and(|s| s != sys) {
+            return None;
+        }
+        let names = if shot.scoped.is_some() {
+            system
+        } else {
+            global.unwrap_or(system)
+        };
+        let unique = names.stems.get(stem) == Some(&1);
+        let is_variant = shot.stem != stem || by_folder.is_some();
+        if let Some(dir) = by_folder {
+            if dir == stem {
+                if !unique {
+                    return None;
+                }
+            } else if dir == sys || names.parents.get(dir) != Some(&1) || names.contains(dir) {
+                return None;
+            }
+        } else if shot.dir == folder && (!folder.is_empty() || (global.is_none() && !is_variant)) {
+            if shot.scoped.is_none() && global.is_some() && names.rels.get(rel) != Some(&1) {
+                return None;
+            }
+        } else if !unique
+            || (global.is_none() && folder.is_empty() && !shot.dir.is_empty())
+            || (!shot.dir.is_empty() && self.nested.get(stem).is_some_and(Option::is_none))
+        {
+            return None;
+        }
+        if is_variant {
+            for k in std::iter::once(&shot.stem).chain(shot.base.as_ref()) {
+                if k != stem && k != rel && Some(k.as_str()) != by_folder && names.contains(k) {
+                    return None;
+                }
+            }
+            if !shot.dir.is_empty()
+                && shot.stem != stem
+                && names.contains(&format!("{}/{}", shot.dir, shot.stem))
+            {
+                return None;
+            }
+        }
+        let rank = shot
+            .rank
+            .unwrap_or(if by_folder.is_some() { u64::MAX } else { 0 });
+        Some((shot.source, shot.scoped.is_none(), is_variant, rank, i))
+    }
+    fn collect(&self, entry: &Entry, system: &Names, global: Option<&Names>) -> Vec<&Shot> {
         let rel = key(media::relative_stem(entry.relative()));
         let (folder, stem) = rel.rsplit_once('/').unwrap_or(("", &rel));
         let parent = folder.rsplit('/').next().unwrap_or_default();
         let sys = key(entry.system_id());
         let mut candidates = Vec::new();
-        let mut consider = |shot: &Shot, by_folder: Option<&str>, i: usize| {
-            if shot.scoped.as_deref().is_some_and(|s| s != sys) {
-                return;
-            }
-            let names = if shot.scoped.is_some() {
-                system
-            } else {
-                global.unwrap_or(system)
-            };
-            let unique = names.stems.get(stem) == Some(&1);
-            let is_variant = shot.stem != stem || by_folder.is_some();
-            if let Some(dir) = by_folder {
-                if dir == stem {
-                    if !unique {
-                        return;
-                    }
-                } else if dir == sys || names.parents.get(dir) != Some(&1) || names.contains(dir) {
-                    return;
-                }
-            } else if shot.dir == folder
-                && (!folder.is_empty() || (global.is_none() && !is_variant))
-            {
-                if shot.scoped.is_none() && global.is_some() && names.rels.get(&rel) != Some(&1) {
-                    return;
-                }
-            } else if !unique
-                || (global.is_none() && folder.is_empty() && !shot.dir.is_empty())
-                || (!shot.dir.is_empty() && self.nested.get(stem).is_some_and(Option::is_none))
-            {
-                return;
-            }
-            if is_variant {
-                for k in std::iter::once(&shot.stem).chain(shot.base.as_ref()) {
-                    if k != stem && k != &rel && Some(k.as_str()) != by_folder && names.contains(k)
-                    {
-                        return;
-                    }
-                }
-                if !shot.dir.is_empty()
-                    && shot.stem != stem
-                    && names.contains(&format!("{}/{}", shot.dir, shot.stem))
-                {
-                    return;
-                }
-            }
-            let rank = shot
-                .rank
-                .unwrap_or(if by_folder.is_some() { u64::MAX } else { 0 });
-            candidates.push((shot.source, shot.scoped.is_none(), is_variant, rank, i));
+        let q = Query {
+            system,
+            global,
+            sys: &sys,
+            rel: &rel,
+            folder,
+            stem,
         };
         if let Some(shots) = self.keys.get(stem) {
             for &i in shots {
-                consider(&self.shots[i], None, i);
+                candidates.extend(self.consider(&q, None, i));
             }
         }
         if global.is_some() {
             for dir in [stem, parent] {
                 if let Some(shots) = self.by_dir.get(dir) {
                     for &i in shots {
-                        consider(&self.shots[i], Some(dir), i);
+                        candidates.extend(self.consider(&q, Some(dir), i));
                     }
                 }
             }
@@ -204,7 +245,14 @@ impl Index {
                 .then(a.3.cmp(&b.3))
                 .then(self.shots[a.4].name.cmp(&self.shots[b.4].name))
         });
-        if candidates.is_empty() {
+        candidates
+            .into_iter()
+            .map(|(_, _, _, _, i)| &self.shots[i])
+            .collect()
+    }
+    fn apply(&self, entry: &mut Entry, system: &Names, global: Option<&Names>) {
+        let shots = self.collect(entry, system, global);
+        if shots.is_empty() {
             return;
         }
         let mut ids: HashSet<_> = entry
@@ -213,19 +261,21 @@ impl Index {
             .iter()
             .filter_map(|p| p.metadata().ok().map(|m| files::identity(&m)))
             .collect();
-        for (_, _, _, _, i) in candidates {
-            let p = &self.shots[i].path;
-            if p.metadata().is_ok_and(|m| ids.insert(files::identity(&m))) {
-                entry.art.screenshots.push(p.clone());
+        for shot in shots {
+            if ids.insert(shot.identity) {
+                entry.art.screenshots.push(shot.path.clone());
             }
         }
     }
 }
-
 pub fn local(system: &str, volumes: &[PathBuf], games: &mut [Entry]) {
     local_with_limit(system, volumes, games, media::MAX_SYSTEM_MEDIA_FILES);
 }
 fn local_with_limit(system: &str, volumes: &[PathBuf], games: &mut [Entry], limit: usize) {
+    let mut names = Names::default();
+    for g in games.iter() {
+        names.register(&key(media::relative_stem(g.relative())));
+    }
     let mut index = Index::default();
     for (order, (app, folder)) in [
         ("ES-DE", "screenshots"),
@@ -243,19 +293,22 @@ fn local_with_limit(system: &str, volumes: &[PathBuf], games: &mut [Entry], limi
                 .join(system)
                 .join(folder);
             media::images(&dir, 4, limit, |rel, p| {
-                index.add(&key(rel), p, order * volumes.len() + i, None);
+                let rel = key(rel);
+                let stem = rel.rsplit('/').next().unwrap_or_default();
+                // Local shots only match by stem. Skip metadata for unrelated files.
+                if names.stems.contains_key(stem)
+                    || variant(stem).is_some_and(|(base, _)| names.stems.contains_key(base))
+                {
+                    index.scan(&rel, p, order * volumes.len() + i, None);
+                }
             });
         }
     }
     if index.shots.is_empty() {
         return;
     }
-    let mut names = Names::default();
-    for g in games.iter() {
-        names.register(&key(media::relative_stem(g.relative())));
-    }
     for g in games {
-        index.collect(g, &names, None);
+        index.apply(g, &names, None);
     }
 }
 
@@ -270,9 +323,9 @@ pub fn user<'a>(path: &Path, systems: impl Iterator<Item = &'a String>, games: &
         if let Some((sys, tail)) = rel.split_once('/')
             && known.contains(sys)
         {
-            index.add(tail, p, 0, Some(sys));
+            index.scan(tail, p, 0, Some(sys));
         } else {
-            index.add(&rel, p, 0, None);
+            index.scan(&rel, p, 0, None);
         }
     });
     if index.shots.is_empty() {
@@ -289,7 +342,7 @@ pub fn user<'a>(path: &Path, systems: impl Iterator<Item = &'a String>, games: &
             .register(&rel);
     }
     for g in games {
-        index.collect(g, &scoped[g.system_id()], Some(&global));
+        index.apply(g, &scoped[g.system_id()], Some(&global));
         g.use_screenshot();
     }
 }
@@ -318,12 +371,21 @@ mod tests {
     }
     #[test]
     fn sibling_names_win_against_variants() {
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path().join("ES-DE/downloaded_media/gba/screenshots");
-        for n in [
+        let dir = Path::new("shots");
+        let mut index = Index::default();
+        for (i, n) in [
             "Act-1", "Act-1-2", "Act", "Act-12", "Act-3", "usa/Twin", "jpn/Twin", "Twin",
-        ] {
-            files::replace(&dir.join(format!("{n}.png")), b"shot").unwrap();
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            index.add(
+                &key(n),
+                dir.join(format!("{n}.png")),
+                0,
+                None,
+                (1, i as u64),
+            );
         }
         let mut games = [
             "Act.gba",
@@ -333,7 +395,17 @@ mod tests {
             "eur/Twin.gba",
         ]
         .map(|r| rom("gba", r));
-        local("gba", &[root.path().into()], &mut games);
+        let mut registered = Names::default();
+        for g in &games {
+            registered.register(&key(media::relative_stem(g.relative())));
+        }
+        for g in &mut games {
+            g.art.screenshots = index
+                .collect(g, &registered, None)
+                .into_iter()
+                .map(|shot| shot.path.clone())
+                .collect();
+        }
         let names = |g: &Entry| {
             g.art
                 .screenshots

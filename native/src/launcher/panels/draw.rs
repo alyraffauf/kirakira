@@ -542,8 +542,8 @@ fn controls(d: &mut Draw, h: &Home, q: &Controls) {
     );
     d.node(Node::new(Hit::Shade, close, "Back"));
     let mut status = format!("{}   {}", hw.date, hw.time);
-    if hw.battery >= 0 {
-        status.push_str(&format!("   {}%", hw.battery));
+    if let Some(percent) = hw.battery.and_then(|b| b.percent()) {
+        status.push_str(&format!("   {percent}%"));
     }
     let summary = Rect::new(r.l + 403., r.t + 15., r.r - 318., r.t + 98.);
     let shown = if d.width(&status, 34.) > summary.w() {
@@ -1282,11 +1282,19 @@ mod tests {
         s.key(&mut h, Key::Cancel);
         assert_eq!(overlay(&h, &mut s).active().unwrap().label, parent);
         items::edit(&mut s, &mut h, Command::Mode, &key);
-        items::edit(&mut s, &mut h, Command::SetMode(1), &key);
+        items::edit(
+            &mut s,
+            &mut h,
+            Command::SetMode(crate::sessions::DualMode::Companion),
+            &key,
+        );
         assert!(!s.open());
         let entry = h.b.highlighted().unwrap();
         assert_eq!(entry.key, key);
-        assert_eq!(crate::sessions::mode(&h.prefs, entry), 1);
+        assert_eq!(
+            crate::sessions::mode(&h.prefs, entry),
+            crate::sessions::DualMode::Companion
+        );
     }
 
     #[test]

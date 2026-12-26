@@ -45,7 +45,7 @@ pub fn offset_minutes(ms: i64) -> i32 {
 fn read(path: &Path) -> Option<String> {
     Some(std::fs::read_to_string(path).ok()?.trim().to_owned())
 }
-fn battery(sys: &Path) -> Option<(i32, bool)> {
+fn battery(sys: &Path) -> Option<crate::device::BatteryStatus> {
     for supply in std::fs::read_dir(sys.join("class/power_supply"))
         .ok()?
         .flatten()
@@ -58,7 +58,10 @@ fn battery(sys: &Path) -> Option<(i32, bool)> {
             continue;
         };
         let charging = read(&dir.join("status")).is_some_and(|s| s == "Charging" || s == "Full");
-        return Some((level.clamp(0, 100), charging));
+        return Some(crate::device::BatteryStatus::Known {
+            percent: level.clamp(0, 100),
+            charging,
+        });
     }
     None
 }
@@ -80,7 +83,7 @@ fn network(sys: &Path) -> Network {
 }
 pub fn refresh(hw: &mut Hardware, sys: &Path, seconds: i64) {
     (hw.time, hw.date, hw.month) = clock(seconds);
-    (hw.battery, hw.charging) = battery(sys).unwrap_or((-1, false));
+    hw.battery = battery(sys);
     hw.network = network(sys);
 }
 
@@ -103,7 +106,13 @@ mod tests {
         std::fs::create_dir_all(sys.path().join("class/net/wlan0/wireless")).unwrap();
         let mut hw = Hardware::default();
         refresh(&mut hw, sys.path(), 0);
-        assert_eq!((hw.battery, hw.charging), (87, true));
+        assert_eq!(
+            hw.battery,
+            Some(crate::device::BatteryStatus::Known {
+                percent: 87,
+                charging: true
+            })
+        );
         assert_eq!(hw.network.label(), "Wi-Fi");
         assert!(hw.time.ends_with('M') && hw.date.contains(", ") && (1..=12).contains(&hw.month));
     }

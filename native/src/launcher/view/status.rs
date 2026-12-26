@@ -13,13 +13,16 @@ impl Draw<'_> {
         self.round(body, 13., alpha(p.ink, 19));
         self.edge(body, 13., ink, 3.4);
         self.round(Rect::new(x + 72., y - 7., x + 79., y + 7.), 3., ink);
-        if (0..=100).contains(&hw.battery) {
-            let charge = (hw.battery as f32 * 0.53).max(6.);
-            let tint = if hw.charging {
+        let Some(b) = hw.battery else {
+            return;
+        };
+        if let Some(percent) = b.percent() {
+            let charge = (percent as f32 * 0.53).max(6.);
+            let tint = if b.charging() {
                 p.pick(0xff00b36b, 0xff36e89b)
-            } else if hw.battery < 15 {
+            } else if percent < 15 {
                 0xffff5a72
-            } else if hw.battery < 30 {
+            } else if percent < 30 {
                 p.star_gold
             } else {
                 p.pick(0xff0fc389, 0xff52dbad)
@@ -29,7 +32,7 @@ impl Draw<'_> {
                 7.,
                 tint,
             );
-            if charge > 14. && !hw.charging {
+            if charge > 14. && !b.charging() {
                 self.round(
                     Rect::new(x + 11., y - 9., x + charge + 2., y - 4.),
                     3.,
@@ -37,7 +40,7 @@ impl Draw<'_> {
                 );
             }
         }
-        if hw.charging {
+        if b.charging() {
             self.local(x + 33.5, y, 1.);
             let bolt = [
                 Move(5., -14.),

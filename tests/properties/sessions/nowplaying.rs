@@ -193,10 +193,10 @@ proptest! {
         reports in prop::collection::vec((1i32..=3, 0i32..=2), 3..=8)
     ) {
         let mut playing = Playing::default();
+        use crate::sessions::now::SessionOrigin;
         let mut report = Session {
             key: "sys/first".into(), title: "First".into(), pkg: "app.player".into(),
-            started_ms: 1000, suspended_ms: 1000, external: true,
-            task_last_active_ms: 100, task_id: 1, display_id: 0, ..Default::default()
+            started_ms: 1000, suspended_ms: 1000, origin: SessionOrigin::external(1, 0, 100), ..Default::default()
         };
         prop_assert!(playing.adopt(report.clone()));
         prop_assert!(playing.record_app(&report.key, "app.guide"));
@@ -209,17 +209,15 @@ proptest! {
         prop_assert_eq!(shown[1].companion_pkgs.as_slice(), ["app.guide"]);
         let mut expected = shown.clone();
         for (task, display) in reports {
-            let moved = (task, display) != (report.task_id, report.display_id);
-            report.task_id = task;
-            report.display_id = display;
-            report.task_last_active_ms += 1;
+            let moved = (task, display) != (report.task_id().unwrap(), report.display_id().unwrap());
+            report.origin = SessionOrigin::external(task, display, report.last_active_ms() + 1);
             report.started_ms += 1;
             report.suspended_ms += 1;
             prop_assert_eq!(playing.adopt(report.clone()), moved);
             let current = &mut expected[1];
-            current.task_id = task;
-            current.display_id = display;
-            current.task_last_active_ms += 1;
+            current.origin = SessionOrigin::External {
+                task_id: Some(task), display_id: Some(display), last_active_ms: current.last_active_ms() + 1,
+            };
             let generation = playing.list()[1].generation;
             prop_assert_eq!(generation != current.generation, moved);
             current.generation = generation;
@@ -228,16 +226,18 @@ proptest! {
         report.key = "sys/second".into();
         report.title = "Second".into();
         prop_assert!(!playing.adopt(report.clone()));
-        report.task_last_active_ms += 1;
+        let task = report.task_id().unwrap();
+        let display = report.display_id().unwrap();
+        report.origin = SessionOrigin::external(task, display, report.last_active_ms() + 1);
         prop_assert!(playing.adopt(report.clone()));
         prop_assert_eq!(playing.refresh_selection(&mut shown, 0), Some(1));
         prop_assert_eq!(shown[0].key.as_str(), "sys/second");
         prop_assert!(shown[0].companion_pkgs.is_empty());
         prop_assert_eq!(&shown[1], &expected[0]);
         prop_assert!(playing.dismiss(&shown[0], 200));
-        report.task_last_active_ms = 200;
+        report.origin = SessionOrigin::external(task, display, 200);
         prop_assert!(!playing.adopt(report.clone()));
-        report.task_last_active_ms = 201;
+        report.origin = SessionOrigin::external(task, display, 201);
         prop_assert!(playing.adopt(report));
 
         // Changing the emulator does not change which title the user selected.

@@ -95,10 +95,11 @@ impl Operation<'_> {
                     user,
                 ];
                 if let Self::Focus(s) = self {
-                    if !safe(&s.pkg) || s.task_id <= 0 || !s.external {
+                    let id = s.task_id()?;
+                    if !safe(&s.pkg) {
                         return None;
                     }
-                    helper.extend([s.task_id.to_string(), s.pkg.clone()]);
+                    helper.extend([id.to_string(), s.pkg.clone()]);
                 }
                 return Some(helper);
             }
@@ -248,11 +249,11 @@ mod tests {
         );
         let mut s = Session {
             pkg: "org.game".into(),
-            task_id: 42,
+
             ..Default::default()
         };
         assert!(Operation::Focus(&s).arguments(&app).is_none());
-        s.external = true;
+        s.origin = crate::sessions::now::SessionOrigin::external(42, 0, 0);
         assert_eq!(
             &Operation::Focus(&s).arguments(&app).unwrap()[4..],
             ["10", "42", "org.game"]

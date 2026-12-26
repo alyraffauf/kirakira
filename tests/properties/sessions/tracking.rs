@@ -35,8 +35,7 @@ fn only_confirmed_absence_removes_an_external_task_with_a_live_process() {
                 key: "system/game".into(),
                 title: "Game".into(),
                 pkg: "player.game".into(),
-                task_id: 8,
-                task_last_active_ms: 1000,
+                origin: crate::sessions::now::SessionOrigin::external(8, 0, 1000),
                 ..Default::default()
             }));
             let before = playing.snapshot();
@@ -80,7 +79,7 @@ fn resume_prefers_the_focused_task_then_a_visible_one_then_the_most_recent() {
             .unwrap()
             .resolve(500);
         assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].task_id, expected);
+        assert_eq!(tasks[0].task_id(), Some(expected));
     }
 }
 
