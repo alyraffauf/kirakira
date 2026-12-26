@@ -127,7 +127,7 @@ At the right edge of a row, press **Right** to continue on the same row of the n
 
 The symbols stay at the edges of the dock as you fill the tray. Press **X** for game details or Android app info and **Y** for options. The symbols fade on touch and return with controller input.
 
-Inside a folder, the back arrow returns to Home. Use the diagonal arrows to change **Grid size**. Press **L3** for Apps or **R3** for Search. Both are also in **Start → Browse**.
+System and personal folders open over Home. Tap outside the folder or select the back arrow to return to Home. In a system folder, select the sort button to cycle through title, recently played and most played. This changes the library sort order. Use the diagonal arrows to change **Grid size**. Press **L3** for Apps or **R3** for Search. Both are also in **Start → Browse**.
 
 Tap a tile to select it and tap again to open it. Drag sideways on the grid to turn pages or on the artwork to browse titles. Release past halfway or flick to advance. On the grid, pull up for the menu or down to go back. An empty search returns to All games. Tap the upper artwork for details or hold it to hide a duplicate game logo. Tap the house beside the network signal for **Home** or the gear beside the battery for **Settings**. In Details, use left and right for actions, up and down to scroll, and B to close.
 

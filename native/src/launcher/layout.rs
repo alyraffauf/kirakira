@@ -249,6 +249,8 @@ type RowLifts = [f32; grid::MAX_ROWS];
 pub struct Layout {
     pub panel: Panel,
     pub grid: Grid,
+    pub folder: Option<Rect>,
+    pub sort: bool,
     pub size: f32,
     pub pitch: f32,
     grid_center: f32,
@@ -281,7 +283,43 @@ impl Layout {
         }
     }
     pub fn folder_preview(panel: Panel, density: Density, has_art: bool) -> Self {
-        Self::collection(panel, density, has_art)
+        let side = panel.wide && panel.single && has_art;
+        let center = if side {
+            (panel.art_edge() + panel.w - panel.inset) * 0.5
+        } else {
+            panel.w * 0.5
+        };
+        let width = if side {
+            1170.
+        } else {
+            panel.pick(1370., 1126.)
+        };
+        let r = Rect::centered(center, panel.h * 0.5, width, panel.h - 188.);
+        let (columns, rows) = [(3, 2), (4, 2), (6, 3)][density as usize];
+        let gap = panel.caption_height() + panel.caption_gap() + 10.;
+        let height = r.h() - panel.header_height() - gap - 78.;
+        let step = (height / rows as f32).min(Self::SLIDE_Y);
+        let pitch = ((r.w() - 64.) / columns as f32)
+            .min(step * 1.15)
+            .min(Self::SLIDE_X);
+        let size = (pitch.min(step) * 0.89).floor();
+        Self {
+            panel,
+            folder: Some(r),
+            sort: false,
+            grid: Grid { columns, rows },
+            size,
+            pitch,
+            grid_center: r.x(),
+            step,
+            case_height: size,
+            top: r.t + panel.header_height() + gap + (height - step * (rows - 1) as f32) * 0.5,
+            raised: RowLifts::default(),
+            lift: gap,
+            header_caption: false,
+            caption_y: r.t + panel.header_height() + 48.,
+            shift: r.x() - panel.w * 0.5,
+        }
     }
     pub fn cover_pixels(self) -> u16 {
         // Size for the peak of the focus bounce, including taller fitted cases.
@@ -292,11 +330,21 @@ impl Layout {
             return Self::home(panel, density, b.has_art);
         }
         let len = b.items_count();
-        let mut layout = Self::collection(panel, density, b.has_art);
+        let mut layout = if b.game_folder() {
+            let mut folder = Self::folder_preview(panel, density, b.has_art);
+            folder.sort = b.system();
+            folder
+        } else {
+            Self::collection(panel, density, b.has_art)
+        };
         if len > 0 {
-            layout.place_rows();
+            if layout.folder.is_none() {
+                layout.place_rows();
+            }
             // Moving has no caption, so no row needs to make room for one.
-            if !b.moving() {
+            if b.moving() && layout.folder.is_some() {
+                layout.top -= layout.lift * 0.5;
+            } else if !b.moving() {
                 let row = (b.cursor % layout.capacity()) / layout.grid.columns as usize;
                 layout.raised[..row].fill(1.);
             }
@@ -306,7 +354,7 @@ impl Layout {
     pub fn apps(panel: Panel, density: Density) -> Self {
         Self::collection(panel, density, false)
     }
-    fn home(panel: Panel, density: Density, has_art: bool) -> Self {
+    pub(super) fn home(panel: Panel, density: Density, has_art: bool) -> Self {
         // Home labels share the header with the controls. Every row can use
         // the full space down to the page dots, even as focus moves.
         let profile = Self::profile(panel, has_art);
@@ -335,6 +383,8 @@ impl Layout {
         let size = (pitch * fill).min(step * 0.90).floor();
         Self {
             panel,
+            folder: None,
+            sort: false,
             grid: Grid { columns, rows },
             size,
             pitch,
@@ -369,6 +419,8 @@ impl Layout {
         );
         Self {
             panel,
+            folder: None,
+            sort: false,
             grid,
             size,
             pitch,
@@ -420,6 +472,12 @@ impl Layout {
         // Very wide artwork leaves empty space in the square touch target.
         let y = top - p.caption_gap() - p.caption_height() + p.caption_radius();
         self.caption_y = y.min(cell.t - 42.);
+    }
+    pub fn bounds(self) -> Rect {
+        self.folder.unwrap_or(self.panel.screen())
+    }
+    pub fn page_dots_y(self) -> f32 {
+        self.folder.map_or(self.panel.page_dots_y(), |r| r.b - 42.)
     }
     pub fn capacity(self) -> usize {
         (self.grid.columns * self.grid.rows) as usize
@@ -653,6 +711,15 @@ mod tests {
                 let mut b = Browser::new(&mut Prefs::default());
                 for d in Density::ALL {
                     for art in [true, false] {
+                        let folder = Layout::folder_preview(panel, d, art);
+                        for i in 0..folder.capacity() {
+                            let tile = folder.tile(i).enlarge(1. + Layout::FOCUS_GROWTH);
+                            let bounds = folder.bounds();
+                            assert!(
+                                bounds.contains(tile.l, tile.t) && bounds.contains(tile.r, tile.b),
+                                "{folder:?} {tile:?}"
+                            );
+                        }
                         for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
                             b.tab = tab.to_owned();
                             b.has_art = art;

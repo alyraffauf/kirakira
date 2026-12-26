@@ -506,6 +506,7 @@ impl Layers {
                 let mut d = Draw::new(&mut canvas, panel, palette, time, motion);
                 d.show_focus = true;
                 d.local(0., 0., panel.scale);
+                home::draw_folder_background(&mut d, h, layout);
                 home::draw_grid_header(&mut d, h, layout);
                 home::draw_grid_dock(&mut d, h, layout);
                 d.restore();
@@ -576,6 +577,12 @@ impl Layers {
                 fg.data_mut().fill(0);
             }
 
+            // Folder chrome includes the dimmed Home grid and the sheet behind the cases.
+            if layout.folder.is_some()
+                && let Some(chrome) = self.chrome.as_ref()
+            {
+                paint::composite_rect(fg, chrome, clear_box);
+            }
             let settled = !motion || FocusSlide::progress(time, h.focus.selected_at) >= 1.;
             // 1. Active tile + sliding focus backing (drawn beneath unselected tiles).
             let (active_top, active_next, slide) = {
@@ -607,7 +614,7 @@ impl Layers {
                 );
             }
 
-            // 2. Unselected tiles + header + dock on top of sliding backing.
+            // 2. Unselected tiles on top of sliding backing.
             // The floating caption sits above the tiles and never overlaps the bottom dock.
             let comp_area = if incremental { clear_box } else { full };
             for i in start..end {
@@ -618,7 +625,10 @@ impl Layers {
                     paint::composite_at(fg, &sprite.pixmap, sprite.x, sprite.y, comp_area);
                 }
             }
-            if let Some(chrome) = self.chrome.as_ref() {
+
+            if layout.folder.is_none()
+                && let Some(chrome) = self.chrome.as_ref()
+            {
                 paint::composite_rect(fg, chrome, comp_area);
             }
 

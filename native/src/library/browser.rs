@@ -125,6 +125,7 @@ pub struct Browser {
     pub cursor: usize,
     pub grid: Grid,
     origin: Option<usize>,
+    home_backdrop: Vec<String>,
     positions: HashMap<String, usize>,
     pub version: u64,
     pub has_art: bool,
@@ -159,6 +160,7 @@ impl Browser {
                 rows: 2,
             },
             origin: None,
+            home_backdrop: vec![],
             positions: HashMap::new(),
             version: 0,
             has_art: false,
@@ -467,6 +469,9 @@ impl Browser {
     }
     pub fn folder(&self) -> bool {
         self.index.get(&self.tab).is_some_and(Entry::folder)
+    }
+    pub fn game_folder(&self) -> bool {
+        self.tab != SETTINGS && self.folder()
     }
     pub fn home(&self) -> bool {
         self.tab == HOME
@@ -806,6 +811,15 @@ impl Browser {
         }
         self.quick = quick.filter(|i| *i < self.tray.len());
     }
+    pub fn home_backdrop(&self, capacity: usize) -> &[String] {
+        let keys = &self.home_backdrop;
+        let cursor = keys
+            .iter()
+            .position(|k| k == &self.tab)
+            .unwrap_or_else(|| self.position(HOME, keys.len()));
+        let start = cursor / capacity * capacity;
+        &keys[start..keys.len().min(start + capacity)]
+    }
     pub fn open(&mut self, target: &str) {
         self.quick = None;
         self.finish_move(false);
@@ -853,6 +867,9 @@ impl Browser {
         }
         if matches!(target, ALL | FAVORITES | SEARCH) {
             self.sort(&mut items);
+        }
+        if self.game_folder() {
+            self.home_backdrop = self.resolve(HOME);
         }
         self.items = items;
         self.cursor = self.position(&self.tab, self.items.len());

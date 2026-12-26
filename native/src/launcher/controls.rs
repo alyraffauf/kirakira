@@ -5,7 +5,8 @@ use crate::library::browser::{self, Browser};
 
 pub const GRID: usize = 1;
 pub const QUICK: usize = 2;
-pub const COUNT: usize = 3;
+pub const SORT: usize = 3;
+pub const COUNT: usize = 4;
 
 const DUAL: &[usize] = &[0, GRID];
 const SINGLE: &[usize] = &[0, GRID, QUICK];
@@ -18,6 +19,9 @@ pub struct Controls {
 impl Controls {
     pub fn caption_area(layout: Layout) -> Rect {
         let panel = layout.panel;
+        if let Some(r) = layout.folder {
+            return r;
+        }
         if layout.header_caption {
             let buttons = Self::library(layout).rects;
             Rect::new(buttons[0].r, 0., buttons[GRID].l, panel.header_height())
@@ -31,7 +35,29 @@ impl Controls {
     }
 
     pub fn library(layout: Layout) -> Self {
-        Self::new(layout.panel, layout.side())
+        let mut controls = Self::new(layout.panel, layout.side());
+        if let Some(r) = layout.folder {
+            let p = layout.panel;
+            let h = p.header_height();
+            let left = r.l + 10.;
+            let right = r.r - 10.;
+            let y = r.t + h * 0.5;
+            controls.rects[0] = Rect::square(left + h * 0.5, y, h);
+            if p.single {
+                controls.rects[QUICK].b = r.t;
+            }
+            controls.rects[GRID] = Rect::square(right - h * 0.5, y, h);
+            if layout.sort {
+                controls.header = if p.single {
+                    &[0, SORT, GRID, QUICK]
+                } else {
+                    &[0, SORT, GRID]
+                };
+                let width = 300.;
+                controls.rects[SORT] = Rect::centered(right - h - width * 0.5, y, width, h);
+            }
+        }
+        controls
     }
     pub fn new(panel: Panel, art: bool) -> Self {
         let Panel {
@@ -107,7 +133,7 @@ impl Dock {
         let height = p.pick(150., 132.);
         let button = p.pick(132., 118.);
         if count == 0 {
-            let add = b.has_options();
+            let add = b.game_folder() || b.has_options();
             let paired = show_apps && add;
             let half = if paired { p.pick(72., 64.) } else { 0. };
             let width = if paired {
