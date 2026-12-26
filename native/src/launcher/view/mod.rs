@@ -10,6 +10,8 @@ pub use crate::launcher::{
 };
 pub mod scene;
 pub use scene::*;
+pub mod backdrop;
+pub mod catalog_style;
 mod chrome;
 pub use chrome::KeyState;
 mod dock;
@@ -19,6 +21,7 @@ pub(crate) mod info;
 pub mod preload;
 mod status;
 pub mod tiles;
+use tiles::TileState;
 pub mod widgets;
 pub use widgets::{Button, ButtonStyle};
 pub mod companion;

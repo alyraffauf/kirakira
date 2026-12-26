@@ -100,7 +100,7 @@ impl Pages {
         let selected = i == self.index();
         let highlighted = d.row_highlighted(bounds, selected);
         let tint = match &item.action {
-            Action::Show(key) => h.b.entry(key).map_or(p.blue, tiles::tint),
+            Action::Show(key) => h.b.entry(key).map_or(p.blue, catalog_style::tint),
             Action::Section(Page::Scraper) => p.toolbar[5],
             _ => widgets::tone(p, item.icon),
         };

@@ -15,39 +15,52 @@ fn info_label(e: &Entry) -> &'static str {
         (false, false) => "App info",
     }
 }
-fn header_item(d: &mut Draw, id: usize, zone: Rect, icon: &str, label: &str, color: Color) {
-    d.glyph(
-        icon,
-        zone.x(),
-        zone.y(),
-        if id == BRIGHTNESS { 65. } else { 58. },
-        color,
-    );
-    let node = Node::new(Hit::Companion(id), zone, label);
-    d.node(if id == HOME {
-        node.hold("Session options")
-    } else {
-        node
-    });
+struct HeaderAction {
+    node: Node,
+    icon: &'static str,
+    size: f32,
+    color: Color,
+}
+fn header_item(d: &mut Draw, action: HeaderAction) {
+    let zone = action.node.rect;
+    d.glyph(action.icon, zone.x(), zone.y(), action.size, action.color);
+    d.node(action.node);
 }
 fn header(d: &mut Draw, h: &Home) {
     let p = d.p;
     let w = d.panel.w;
     let left = Rect::new(15., 0., 156., HEADER);
-    header_item(d, HOME, left, "house-simple", "Home", p.ink);
+    header_item(
+        d,
+        HeaderAction {
+            node: Node::new(Hit::Companion(HOME), left, "Home").hold("Session options"),
+            icon: "house-simple",
+            size: 58.,
+            color: p.ink,
+        },
+    );
     let right = w - 20.;
     let end = right - 388.;
     let sun = Rect::new(end - 256., 0., end - 128., HEADER);
     let moon = Rect::new(sun.r, 0., end, HEADER);
-    header_item(d, BRIGHTNESS, sun, "sun-duotone", "Brightness", p.star_gold);
+    header_item(
+        d,
+        HeaderAction {
+            node: Node::new(Hit::Companion(BRIGHTNESS), sun, "Brightness"),
+            icon: "sun-duotone",
+            size: 65.,
+            color: p.star_gold,
+        },
+    );
     d.divider(moon.l, moon.y(), 34.);
     header_item(
         d,
-        BLANK,
-        moon,
-        "moon-stars-duotone",
-        "Blank lower screen",
-        p.toolbar[5],
+        HeaderAction {
+            node: Node::new(Hit::Companion(BLANK), moon, "Blank lower screen"),
+            icon: "moon-stars-duotone",
+            size: 58.,
+            color: p.toolbar[5],
+        },
     );
     d.heading("Now playing", Rect::new(left.r, 0., sun.l, HEADER));
     let quick = Rect::new(end, 0., right, HEADER);
@@ -67,7 +80,15 @@ fn subheader(d: &mut Draw, h: &Home, e: &Entry, overlay: Overlay) {
         Overlay::Manual => "Close manual",
         _ => "Close game info",
     };
-    header_item(d, CLOSE, back, "arrow-left-bold", prompt, p.ink);
+    header_item(
+        d,
+        HeaderAction {
+            node: Node::new(Hit::Companion(CLOSE), back, prompt),
+            icon: "arrow-left-bold",
+            size: 58.,
+            color: p.ink,
+        },
+    );
     let tabs = overlay != Overlay::Drawer && e.art.manual.is_some();
     let title_zone = Rect::new(back.r, 0., w - if tabs { 488. } else { 430. }, HEADER);
     d.heading(title, title_zone);
@@ -152,37 +173,22 @@ fn tray(d: &mut Draw, h: &Home, e: &Entry, playing: bool) {
     }
     let step = ((end - 22.) / n as f32).min(147.);
     let start = (22. + end - step * n as f32) * 0.5;
-    for (i, key) in h.b.tray_keys().iter().enumerate() {
-        let Some(e) = h.b.entry(key) else {
-            continue;
-        };
+    for i in 0..n {
         let x = start + (i as f32 + 0.5) * step;
-        let hit = Hit::Tray(i);
         let rect = Rect::square(x, y, (step * 0.8).min(105.));
-        d.tile(e, rect, h.focus.pressed == hit, false);
-        let node = Node::new(
-            hit,
+        dock::draw_tray_pin(
+            d,
+            h,
+            i,
+            rect,
             Rect::centered(x, y, step, 126.),
-            format!("Tray, {}", tiles::entry_label(e)),
-        )
-        .key(key.clone());
-        d.node(if e.folder() {
-            node
-        } else {
-            node.hold("Favorite options")
-        });
+            dock::TrayPin::Companion,
+        );
     }
 }
-fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
-    let p = d.p;
-    let w = d.panel.w;
-    let bottom = d.panel.dock();
-    let area = Rect::new(0., HEADER, w, bottom);
-    let elapsed = c.elapsed(d.now);
-    let time = sessions::elapsed(elapsed);
-    let score = h.book.score(&e.key);
-    let score_w = if score.is_some() { 362. } else { 0. };
-    let (x, y) = if e.rom().is_some()
+fn playing_hero_banner(d: &mut Draw, e: &Entry, area: Rect, summary_width: f32) -> (f32, f32) {
+    let (p, w, bottom) = (d.p, area.r, area.b);
+    if e.rom().is_some()
         && let Some(img) = d.hero_image(e)
         && d.cover(&img, area, 0.)
     {
@@ -222,9 +228,55 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
             TextStyle::bold(60., p.ink, Align::Center),
             w - 115.,
         );
-        let width = d.width(&time, 38.) + 59. + score_w;
-        ((w - width) * 0.5, (y + edge * 0.5 + 161.).min(bottom - 38.))
+        (
+            (w - summary_width) * 0.5,
+            (y + edge * 0.5 + 161.).min(bottom - 38.),
+        )
+    }
+}
+fn playing_trophy_progress(
+    d: &mut Draw,
+    e: &Entry,
+    area: Rect,
+    score: crate::services::achievements::progress::Score,
+    start: f32,
+    y: f32,
+) {
+    let p = d.p;
+    d.glyph("trophy-fill", start, y, 47., p.star_gold);
+    d.fit(
+        &format!("{} / {}", score.earned, score.total),
+        (start + 39., y + 10.),
+        TextStyle::bold(34., p.ink, Align::Left),
+        240.,
+    );
+    let bar = Rect::new(start + 39., y + 23., start + 230., y + 29.);
+    let fraction = if score.total > 0 {
+        score.earned as f32 / score.total as f32
+    } else {
+        0.
     };
+    d.progress_bar(bar, bar.w() * fraction, p.hairline, p.star_gold, None);
+    d.node(
+        Node::new(
+            Hit::Companion(BADGES),
+            Rect::new(start - 42., y - 51., bar.r + 18., y + 51.).intersection(area),
+            format!("Achievements, {} of {} earned", score.earned, score.total),
+        )
+        .key(&e.key),
+    );
+}
+fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
+    let p = d.p;
+    let w = d.panel.w;
+    let bottom = d.panel.dock();
+    let area = Rect::new(0., HEADER, w, bottom);
+    let elapsed = c.elapsed(d.now);
+    let time = sessions::elapsed(elapsed);
+    let score = h.book.score(&e.key);
+    let score_w = if score.is_some() { 362. } else { 0. };
+    let time_width = d.width(&time, 38.);
+    let (x, y) = playing_hero_banner(d, e, area, time_width + 59. + score_w);
     d.glyph("timer-duotone", x + 22., y, 46., p.accent);
     d.fit(
         &time,
@@ -239,35 +291,7 @@ fn playing(d: &mut Draw, h: &Home, c: &Companion, e: &Entry) {
             .key("playing"),
     );
     if let Some(score) = score {
-        let start = x + 117. + d.width(&time, 38.);
-        d.glyph("trophy-fill", start, y, 47., p.star_gold);
-        d.fit(
-            &format!("{} / {}", score.earned, score.total),
-            (start + 39., y + 10.),
-            TextStyle::bold(34., p.ink, Align::Left),
-            240.,
-        );
-        let bar = Rect::new(start + 39., y + 23., start + 230., y + 29.);
-        d.round(bar, 3., p.hairline);
-        if score.earned > 0 && score.total > 0 {
-            let width = bar.w() * (score.earned as f32 / score.total as f32).min(1.);
-            d.round(
-                Rect {
-                    r: bar.l + width,
-                    ..bar
-                },
-                3.,
-                p.star_gold,
-            );
-        }
-        d.node(
-            Node::new(
-                Hit::Companion(BADGES),
-                Rect::new(start - 42., y - 51., bar.r + 18., y + 51.).intersection(area),
-                format!("Achievements, {} of {} earned", score.earned, score.total),
-            )
-            .key(&e.key),
-        );
+        playing_trophy_progress(d, e, area, score, x + 117. + time_width, y);
     }
     d.after((1000 - elapsed % 1000) as u32);
     header(d, h);
@@ -324,7 +348,7 @@ fn info(d: &mut Draw, h: &Home, c: &mut Companion, e: &Entry) {
         e,
         area.w(),
         info::facts(e).as_deref(),
-        Some((h, elapsed)),
+        info::InfoContext::Companion { home: h, elapsed },
     );
     let height = copy.height + 32.;
     c.info_max = (height - body.h()).max(0.);
@@ -383,20 +407,31 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
         Image::File(path.clone(), 3072)
     };
     let page = format!("Page {} / {}", m.page + 1, m.total);
-    if let Some(size) = d.request_image(&image) {
+    manual_page(d, m, &image);
+    d.node(
+        Node::new(Hit::Manual, r, &page)
+            .kind(NodeKind::Image)
+            .scroll(m.page > 0, m.page + 1 < m.total),
+    );
+    manual_toolbar(d, m, &page);
+}
+fn manual_page(d: &mut Draw, m: &mut manual::Manual, image: &Image) {
+    let r = m.viewport;
+    let p = d.p;
+    if let Some(size) = d.request_image(image) {
         m.displayed = Some(m.page);
         m.fitted = r.fit(size.w, size.h);
         m.bound();
         d.save();
         d.clip(r, 0.);
         d.image(
-            &image,
+            image,
             m.fitted.enlarge(m.zoom).offset(m.pan.0, m.pan.1),
             WHITE,
         );
         d.restore();
     } else {
-        let state = if d.painter.failed(&image) {
+        let state = if d.painter.failed(image) {
             "Couldn’t load this page"
         } else {
             "Loading page…"
@@ -407,17 +442,16 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
                 .kind(NodeKind::Text),
         );
     }
-    d.node(
-        Node::new(Hit::Manual, r, &page)
-            .kind(NodeKind::Image)
-            .scroll(m.page > 0, m.page + 1 < m.total),
-    );
+}
+fn manual_toolbar(d: &mut Draw, m: &manual::Manual, page: &str) {
+    let w = d.panel.w;
+    let p = d.p;
     d.shelf();
     let y = (d.panel.h + d.panel.dock()) * 0.5;
     let step = d.panel.pick(324., 279.);
     let mut x = w - 30. - step * 2.5;
     d.fit(
-        &page,
+        page,
         (48., y + 14.),
         TextStyle::bold(39., p.ink, Align::Left),
         x - step * 0.5 - 75.,
@@ -478,32 +512,34 @@ pub fn draw(d: &mut Draw, h: &Home, c: &mut Companion, modal: bool) {
     if c.drawer.swipe.tick(d.panel.w, d.now) {
         d.animate();
     }
-    let pulling = c.drawer.pull != 0.;
-    if c.overlay == Overlay::Playing || pulling {
+    if c.drawer.pull != 0. {
         playing(d, h, c, e);
-    }
-    if c.overlay == Overlay::Drawer || pulling {
-        if pulling {
-            let offset = if c.overlay == Overlay::Playing {
-                d.panel.h + c.drawer.pull
-            } else {
-                c.drawer.pull
-            };
-            d.local(0., offset, 1.);
-            d.background(h, false);
-        }
+        let offset = if c.overlay == Overlay::Playing {
+            d.panel.h + c.drawer.pull
+        } else {
+            c.drawer.pull
+        };
+        d.local(0., offset, 1.);
+        d.background(h, false);
         subheader(d, h, e, Overlay::Drawer);
         drawer(d, h, c, e);
-        if pulling {
-            d.restore();
-            d.tree = Tree::default();
-        }
-    } else if c.overlay != Overlay::Playing {
-        subheader(d, h, e, c.overlay);
-        if c.overlay == Overlay::Info {
-            info(d, h, c, e);
-        } else {
-            manual(d, c, e);
+        d.restore();
+        d.tree = Tree::default();
+    } else {
+        match c.overlay {
+            Overlay::Playing => playing(d, h, c, e),
+            Overlay::Drawer => {
+                subheader(d, h, e, c.overlay);
+                drawer(d, h, c, e);
+            }
+            Overlay::Info => {
+                subheader(d, h, e, c.overlay);
+                info(d, h, c, e);
+            }
+            Overlay::Manual => {
+                subheader(d, h, e, c.overlay);
+                manual(d, c, e);
+            }
         }
     }
     let dim = h.prefs.flag("dimCompanion", true);

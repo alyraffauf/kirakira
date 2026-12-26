@@ -179,6 +179,17 @@ pub enum Setting {
     System,
 }
 impl Setting {
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Self::Appearance => "Themes, layout & sound",
+            Self::Library => "Games, folders & artwork",
+            Self::Achievements => "RetroAchievements",
+            Self::Companion => "Controls & screen dimming",
+            Self::Controls => "Buttons & gestures",
+            Self::System => "Buttons, backups & updates",
+        }
+    }
+
     pub const ALL: [Self; 6] = [
         Self::Appearance,
         Self::Companion,
