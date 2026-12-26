@@ -17,7 +17,7 @@ impl Canvas<'_> {
             h: h as i32,
         })
     }
-    fn scaled(&mut self, source: &ImageSource<'_>, rect: &BlitRect) -> Option<Rc<Texture>> {
+    fn request_scaled(&mut self, source: &ImageSource<'_>, rect: &BlitRect) -> Option<Rc<Texture>> {
         let (w, h) = (rect.w as u32, rect.h as u32);
         if (w, h)
             == (
@@ -28,14 +28,14 @@ impl Canvas<'_> {
             Some(source.texture.clone())
         } else {
             self.textures
-                .scaled(source.image, w, h, self.cache_scaled_immediately)
+                .request_scaled(source.image, w, h, self.cache_scaled_immediately)
         }
     }
     pub(super) fn aligned(&mut self, source: ImageSource<'_>, r: Rect, tint: Color) -> bool {
         let Some(rect) = self.image_rect(r) else {
             return false;
         };
-        let Some(texture) = self.scaled(&source, &rect) else {
+        let Some(texture) = self.request_scaled(&source, &rect) else {
             if self.surface.state.clip_mask.is_some() {
                 return false;
             }
@@ -74,7 +74,7 @@ impl Canvas<'_> {
             b.r * t.sx + t.tx,
             b.b * t.sy + t.ty,
         );
-        let texture = self.scaled(&source, &rect);
+        let texture = self.request_scaled(&source, &rect);
         self.surface.blit_clipped(
             texture.as_deref().unwrap_or(source.texture),
             rect,

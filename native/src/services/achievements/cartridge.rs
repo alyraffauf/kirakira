@@ -3,7 +3,10 @@
 //! games against a console catalog. No ROM contents are sent to the API.
 use crate::{
     library::files,
-    library::{catalog::Platform, embedded},
+    library::{
+        catalog::{self, Platform},
+        embedded,
+    },
 };
 use anyhow::{Result, bail, ensure};
 use md5::{Digest, Md5};
@@ -16,12 +19,7 @@ use std::{
 const MAX_ROM: u64 = 64 * 1024 * 1024;
 const MAX_PROGRAMS: usize = 16 * 1024 * 1024;
 pub fn canonical(folder: &str) -> &str {
-    match folder {
-        "sfc" | "snesna" => "snes",
-        "famicom" => "nes",
-        "sgb" => "gb",
-        "megadrive" | "megadrivejp" => "genesis",
-        "sega32xjp" | "sega32xna" => "sega32x",
+    match catalog::hardware(folder) {
         "tg16" | "supergrafx" => "pcengine",
         "lynx" => "atarilynx",
         "ngpc" => "ngp",

@@ -7,6 +7,32 @@ use crate::{
 };
 use serde_json::Value;
 
+#[derive(Clone, Copy)]
+struct SecretKeys {
+    iv: &'static str,
+    ciphertext: &'static str,
+}
+
+pub(crate) const RETRO_USER: &str = "name";
+const RETRO_KEY: SecretKeys = SecretKeys {
+    iv: "iv",
+    ciphertext: "key",
+};
+const STEAM_KEY: SecretKeys = SecretKeys {
+    iv: "sgdb_iv",
+    ciphertext: "sgdb_key",
+};
+pub(crate) const SCREEN_USER: &str = "ss_user";
+const SCREEN_PASSWORD: SecretKeys = SecretKeys {
+    iv: "ss_pass_iv",
+    ciphertext: "ss_pass",
+};
+pub(crate) const DEVELOPER: &str = "ss_devid";
+const DEV_PASSWORD: SecretKeys = SecretKeys {
+    iv: "ss_devpass_iv",
+    ciphertext: "ss_devpass",
+};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Account {
     SteamGrid,
@@ -38,15 +64,15 @@ impl Account {
     }
     fn keys(self) -> &'static [&'static str] {
         match self {
-            Self::Retro => &["name", "iv", "key"],
-            Self::SteamGrid => &["sgdb_iv", "sgdb_key"],
+            Self::Retro => &[RETRO_USER, RETRO_KEY.iv, RETRO_KEY.ciphertext],
+            Self::SteamGrid => &[STEAM_KEY.iv, STEAM_KEY.ciphertext],
             Self::ScreenScraper => &[
-                "ss_user",
-                "ss_pass_iv",
-                "ss_pass",
-                "ss_devid",
-                "ss_devpass_iv",
-                "ss_devpass",
+                SCREEN_USER,
+                SCREEN_PASSWORD.iv,
+                SCREEN_PASSWORD.ciphertext,
+                DEVELOPER,
+                DEV_PASSWORD.iv,
+                DEV_PASSWORD.ciphertext,
             ],
         }
     }
@@ -63,25 +89,24 @@ impl Account {
         p: &Prefs,
         mut unlock: impl FnMut(&str, &str) -> Result<String>,
     ) -> Result<Option<Login>> {
-        let k = self.keys();
-        if k.iter().all(|name| p.string(name).is_empty()) {
+        if self.keys().iter().all(|name| p.string(name).is_empty()) {
             return Ok(None);
         }
         if !self.connected(p) {
             return Err(Error::Credentials);
         }
-        let v = |i: usize| p.string(k[i]);
+        let mut decrypt = |keys: SecretKeys| unlock(p.string(keys.iv), p.string(keys.ciphertext));
         let login = match self {
-            Self::SteamGrid => Login::Steam(unlock(v(0), v(1))?),
+            Self::SteamGrid => Login::Steam(decrypt(STEAM_KEY)?),
             Self::Retro => Login::Retro(Retro {
-                user: v(0).into(),
-                key: unlock(v(1), v(2))?,
+                user: p.string(RETRO_USER).into(),
+                key: decrypt(RETRO_KEY)?,
             }),
             Self::ScreenScraper => Login::Screen(Screen {
-                user: v(0).into(),
-                password: unlock(v(1), v(2))?,
-                developer: v(3).into(),
-                dev_password: unlock(v(4), v(5))?,
+                user: p.string(SCREEN_USER).into(),
+                password: decrypt(SCREEN_PASSWORD)?,
+                developer: p.string(DEVELOPER).into(),
+                dev_password: decrypt(DEV_PASSWORD)?,
             }),
         };
         Ok(Some(login))
@@ -215,24 +240,23 @@ impl Login {
     /// superseded validation cannot partly replace a working account.
     pub fn prepare(&self, mut lock: impl FnMut(&str) -> Result<(String, String)>) -> Result<Prefs> {
         let mut data = Prefs::default();
-        let k = self.account().keys();
-        let mut store = |i: usize, text: &str| -> Result<()> {
+        let mut store = |keys: SecretKeys, text: &str| -> Result<()> {
             let (iv, ciphertext) = lock(text)?;
-            data.set(k[i], iv);
-            data.set(k[i + 1], ciphertext);
+            data.set(keys.iv, iv);
+            data.set(keys.ciphertext, ciphertext);
             Ok(())
         };
         match self {
-            Self::Steam(key) => store(0, key)?,
+            Self::Steam(key) => store(STEAM_KEY, key)?,
             Self::Retro(r) => {
-                store(1, &r.key)?;
-                data.set(k[0], r.user.as_str());
+                store(RETRO_KEY, &r.key)?;
+                data.set(RETRO_USER, r.user.as_str());
             }
             Self::Screen(s) => {
-                store(1, &s.password)?;
-                store(4, &s.dev_password)?;
-                data.set(k[0], s.user.as_str());
-                data.set(k[3], s.developer.as_str());
+                store(SCREEN_PASSWORD, &s.password)?;
+                store(DEV_PASSWORD, &s.dev_password)?;
+                data.set(SCREEN_USER, s.user.as_str());
+                data.set(DEVELOPER, s.developer.as_str());
             }
         }
         Ok(data)
@@ -246,10 +270,23 @@ mod tests {
     #[test]
     fn scraper_fields_remain_independent() {
         let s = Login::from_fields(Account::ScreenScraper, &["A", "B", "C", "D"]).unwrap();
-        let mut p = s.prepare(|_| Ok(("iv".into(), "encoded".into()))).unwrap();
+        let mut p = s
+            .prepare(|value| Ok((format!("iv-{value}"), format!("encoded-{value}"))))
+            .unwrap();
         assert!(Account::ScreenScraper.connected(&p));
         assert_eq!(p.string("ss_user"), "A");
-        assert_eq!(p.string("ss_devpass"), "encoded");
+        assert_eq!(p.string("ss_pass_iv"), "iv-B");
+        assert_eq!(p.string("ss_pass"), "encoded-B");
+        assert_eq!(p.string("ss_devid"), "C");
+        assert_eq!(p.string("ss_devpass_iv"), "iv-D");
+        assert_eq!(p.string("ss_devpass"), "encoded-D");
+        let login = Account::ScreenScraper
+            .read(&p, |iv, ciphertext| Ok(format!("{iv}/{ciphertext}")))
+            .unwrap();
+        assert!(
+            matches!(login, Some(Login::Screen(s)) if s.user == "A" && s.developer == "C"
+            && s.password == "iv-B/encoded-B" && s.dev_password == "iv-D/encoded-D")
+        );
         p.set("sgdb_iv", "iv");
         p.set("sgdb_key", "encoded");
         Account::SteamGrid.clear(&mut p);

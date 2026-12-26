@@ -1,6 +1,38 @@
 //! Wrapping pager shared by the library, artwork and companion. A swipe can
 //! cross many pages before the user releases it. Both its drawing anchor and
 //! its committed page are kept so cancellation never leaves a blank frame.
+const FLICK_VELOCITY_PX_PER_S: f32 = 900.;
+const FLICK_MIN_DISTANCE_PX: f32 = 32.;
+
+pub(crate) enum SwipeKind {
+    Page,
+    Drawer,
+    Manual { slop: f32 },
+}
+
+pub(crate) fn should_commit_swipe(
+    kind: SwipeKind,
+    offset: f32,
+    extent: f32,
+    velocity: f32,
+) -> bool {
+    let distance = offset.abs();
+    let fast = velocity.abs() >= FLICK_VELOCITY_PX_PER_S;
+    let (flick, far) = match kind {
+        SwipeKind::Page => (distance >= FLICK_MIN_DISTANCE_PX, distance >= extent * 0.5),
+        SwipeKind::Drawer => (distance > FLICK_MIN_DISTANCE_PX, distance > extent * 0.5),
+        // Manuals use touch slop and accept a long drag regardless of release direction.
+        SwipeKind::Manual { slop } => {
+            return distance >= (slop * 2.).max(extent * 0.16) || fast && distance > slop * 1.5;
+        }
+    };
+    if fast && flick {
+        velocity * offset > 0.
+    } else {
+        far
+    }
+}
+
 #[derive(Default)]
 pub struct Pager {
     pub selected: i32,
@@ -41,12 +73,7 @@ impl Pager {
     }
 
     pub fn release(&mut self, pages: i32, width: f32, velocity: f32) {
-        let flick = velocity.abs() >= 900. && self.offset.abs() >= 32.;
-        let advance = if flick {
-            velocity * self.offset > 0.
-        } else {
-            self.offset.abs() >= width * 0.5
-        };
+        let advance = should_commit_swipe(SwipeKind::Page, self.offset, width, velocity);
         let step = if !advance {
             0
         } else if self.offset < 0. {

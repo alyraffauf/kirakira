@@ -3,7 +3,7 @@ use crate::{
     launcher::{home::Info, pages::Link, panels::accounts},
     library::prefs::Prefs,
     services::{
-        account::{Account, Login},
+        account::{Account, DEVELOPER, Login, RETRO_USER, SCREEN_USER},
         achievements,
         net::{self, Error},
     },
@@ -33,7 +33,7 @@ impl Online {
     }
     fn apply_profile(&mut self, info: &mut Info, account: Account, p: &Prefs) {
         if account == Account::Retro {
-            info.account = p.string("name").into();
+            info.account = p.string(RETRO_USER).into();
             info.achievement_status = if info.account.is_empty() {
                 "Connect RetroAchievements".into()
             } else {
@@ -41,8 +41,8 @@ impl Online {
             };
         } else {
             info.steam = Account::SteamGrid.connected(p);
-            info.scraper_user = p.string("ss_user").into();
-            self.developer = p.string("ss_devid").into();
+            info.scraper_user = p.string(SCREEN_USER).into();
+            self.developer = p.string(DEVELOPER).into();
         }
     }
 }
@@ -175,7 +175,7 @@ fn changing_scrapers_preserves_achievement_progress() {
     let mut online = Online::default();
     let mut info = Info::default();
     let mut account = Prefs::default();
-    account.set("name", "player");
+    account.set(RETRO_USER, "player");
     online.apply_profile(&mut info, Account::Retro, &account);
     info.achievement_status = "Syncing RetroAchievements…".into();
     for provider in [Account::SteamGrid, Account::ScreenScraper] {

@@ -1,5 +1,9 @@
 //! Stable control identities for touch, controller and accessibility input.
-use crate::{input::pager::Pager, library::browser::Browser};
+use crate::{
+    input::pager::{Pager, SwipeKind, should_commit_swipe},
+    launcher::layout::wrap_step,
+    library::browser::Browser,
+};
 pub mod status {
     pub const HOME: usize = 0;
     pub const PLAYING: usize = 1;
@@ -148,11 +152,7 @@ impl Drawer {
     pub fn finish_pull(&mut self, height: f32, velocity: Option<f32>) -> Option<bool> {
         let distance = std::mem::take(&mut self.pull);
         let speed = velocity?;
-        let change = if speed.abs() >= 900. && distance.abs() > 32. {
-            speed * distance > 0.
-        } else {
-            distance.abs() > height * 0.5
-        };
+        let change = should_commit_swipe(SwipeKind::Drawer, distance, height, speed);
         change.then_some(distance < 0.)
     }
     pub fn finish_swipe(
@@ -164,7 +164,7 @@ impl Drawer {
         motion: bool,
     ) {
         let step = self.swipe.release(width, n, velocity, now, motion);
-        self.page = (self.page as i64 + i64::from(step)).rem_euclid(n.max(1) as i64) as usize;
+        self.page = wrap_step(self.page, step, n);
     }
     pub fn reset_motion(&mut self) {
         self.pull = 0.;

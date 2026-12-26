@@ -625,7 +625,12 @@ pub fn library_foreground(d: &mut Draw, h: &mut Home, slot: usize) {
 /// Returns the settled page layout when the grid display is stationary (not
 /// swiping pages, lifting rows, dragging, entering, or showing quick-jump).
 /// Both active focus-slide frames and settled idle frames use this cached pipeline.
-pub fn grid_stationary(h: &mut Home, slot: usize, time: i64, motion: bool) -> Option<Layout> {
+pub fn prepare_stationary_grid(
+    h: &mut Home,
+    slot: usize,
+    time: i64,
+    motion: bool,
+) -> Option<Layout> {
     if slot != h.grid_slot()
         || h.b.items_count() == 0
         || h.b.moving()
@@ -1105,7 +1110,7 @@ mod tests {
 
             let expected = tree(&mut h, slot);
             let now = h.now;
-            let layout = grid_stationary(&mut h, slot, now, true).expect("stationary grid");
+            let layout = prepare_stationary_grid(&mut h, slot, now, true).expect("stationary grid");
             let panel = h.panels[slot];
             let start = h.b.page_index() * layout.capacity();
             let end = h.b.items_count().min(start + layout.capacity());

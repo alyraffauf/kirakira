@@ -233,6 +233,39 @@ impl Pool {
         Ok(())
     }
 }
+// Android VibrationEffect.Composition, VibrationEffect and HapticFeedbackConstants.
+impl Primitive {
+    fn android_id(self) -> i32 {
+        match self {
+            Self::Click => 1,
+            Self::Thud => 2,
+            Self::QuickRise => 4,
+            Self::Tick => 7,
+            Self::LowTick => 8,
+        }
+    }
+}
+impl PredefinedEffect {
+    fn android_id(self) -> i32 {
+        match self {
+            Self::Click => 0,
+            Self::DoubleClick => 1,
+            Self::Tick => 2,
+            Self::HeavyClick => 5,
+        }
+    }
+}
+impl Feedback {
+    fn android_id(self) -> i32 {
+        match self {
+            Self::LongPress => 0,
+            Self::ClockTick => 4,
+            Self::ContextClick => 6,
+            Self::Confirm => 16,
+            Self::Reject => 17,
+        }
+    }
+}
 pub(super) struct Rumble {
     motor: Owned,
     effects: HashMap<Pulse, Owned>,
@@ -253,7 +286,7 @@ fn make_effect<'a>(env: &mut Env<'a>, plan: Vibration) -> Result<JObject<'a>> {
                     &compose,
                     "addPrimitive",
                     "(IFI)Landroid/os/VibrationEffect$Composition;",
-                    Int(id),
+                    Int(id.android_id()),
                     Float(gain),
                     Int(delay)
                 )?;
@@ -274,7 +307,7 @@ fn make_effect<'a>(env: &mut Env<'a>, plan: Vibration) -> Result<JObject<'a>> {
             "android/os/VibrationEffect",
             "createPredefined",
             "(I)Landroid/os/VibrationEffect;",
-            Int(id)
+            Int(id.android_id())
         )?
         .l(),
     }
@@ -292,21 +325,30 @@ impl Rumble {
         if !call!(env, &v, "hasVibrator", "()Z")?.z()? {
             return Ok(None);
         }
-        let keys = env.new_int_array(5)?;
-        keys.set_region(env, 0, &[1, 7, 8, 2, 4])?;
+        let mut caps = Motor {
+            amplitude: call!(env, &v, "hasAmplitudeControl", "()Z")?.z()?,
+            ..Motor::default()
+        };
+        let probes = [
+            (Primitive::Click, &mut caps.click),
+            (Primitive::Tick, &mut caps.tick),
+            (Primitive::LowTick, &mut caps.low),
+            (Primitive::Thud, &mut caps.thud),
+            (Primitive::QuickRise, &mut caps.rise),
+        ];
+        let keys = env.new_int_array(probes.len())?;
+        keys.set_region(
+            env,
+            0,
+            &probes.each_ref().map(|(kind, _)| kind.android_id()),
+        )?;
         let supported = call!(env, &v, "arePrimitivesSupported", "([I)[Z", obj(&keys))?.l()?;
-        let mut flags = [false; 5];
+        let mut flags = probes.each_ref().map(|_| false);
         env.cast_local::<JBooleanArray>(supported)?
             .get_region(env, 0, &mut flags)?;
-        let [click, tick, low, thud, rise] = flags;
-        let caps = Motor {
-            click,
-            tick,
-            low,
-            thud,
-            rise,
-            amplitude: call!(env, &v, "hasAmplitudeControl", "()Z")?.z()?,
-        };
+        for ((_, supported), flag) in probes.into_iter().zip(flags) {
+            *supported = flag;
+        }
         let mut effects = HashMap::new();
         for p in PULSES {
             if let Some(effect) = maybe(env, |env| {
@@ -530,7 +572,7 @@ impl Sound {
                     host,
                     "performHapticFeedback",
                     "(I)Z",
-                    Int(kind.fallback())
+                    Int(kind.fallback().android_id())
                 )?
                 .z()
             });
@@ -553,13 +595,14 @@ impl Sound {
     ) -> Result<Music> {
         let enabled =
             foreground != Foreground::Hidden && h.prefs.flag("appearance.ambientMusic", true);
-        let target = Target::evaluate(
+        let target = Target::evaluate(MusicContext {
             enabled,
-            self.interactive && matches!(foreground, Foreground::Launching | Foreground::Browsing),
-            foreground == Foreground::Launching,
-            video || self.external || !self.normal,
-            self.focus,
-        );
+            foreground: self.interactive
+                && matches!(foreground, Foreground::Launching | Foreground::Browsing),
+            launching: foreground == Foreground::Launching,
+            suppressed: video || self.external || !self.normal,
+            focus: self.focus,
+        });
         let current = now(env)?;
         if target.volume == 0. && (target.fade == 0 || !self.playing) {
             if target.release && (self.key.is_some() || self.player.is_some()) {

@@ -90,7 +90,7 @@ proptest! {
                         prefs = Prefs::default();
                         prefs.restore(&bytes).unwrap();
                     }
-                    b.shelf = prefs.shelf();
+                    b.shelf = prefs.load_or_recover_shelf();
                     b.shelf
                         .reconcile(&[], &[], &["app:com.android.chrome/.Main".into()]);
                 }

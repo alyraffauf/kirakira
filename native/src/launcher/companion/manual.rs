@@ -1,4 +1,8 @@
-use crate::{launcher::layout::Rect, library::prefs::Prefs};
+use crate::{
+    input::pager::{SwipeKind, should_commit_swipe},
+    launcher::layout::Rect,
+    library::prefs::Prefs,
+};
 
 /// Pixel dimensions for PdfRenderer. Even badly shaped pages must fit the
 /// allocation budget after rounding both sides, including a 1-pixel edge.
@@ -136,8 +140,7 @@ impl Manual {
         if self.zoom > 1.05 || width <= 0. || distance <= slop || distance <= dy.abs() * 1.25 {
             return 0;
         }
-        if distance >= (slop * 2.).max(width * 0.16) || speed.abs() >= 900. && distance > slop * 1.5
-        {
+        if should_commit_swipe(SwipeKind::Manual { slop }, dx, width, speed) {
             if dx < 0. { 1 } else { -1 }
         } else {
             0

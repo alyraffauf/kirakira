@@ -38,7 +38,7 @@ impl Sheets {
                 "Fill out each field"
             }
             .into();
-            sheet.index = index;
+            sheet.list.index = index;
             return Submission::Invalid;
         }
         match form {
@@ -78,7 +78,7 @@ impl Sheets {
         }
         if !exists {
             sheet.error = "Folder not found".into();
-            sheet.index = 0;
+            sheet.list.index = 0;
             return false;
         }
         self.pop();
@@ -92,12 +92,36 @@ mod tests {
     use crate::testing::home;
 
     #[test]
+    fn field_limits_count_characters_and_only_search_collapses_spaces() {
+        use crate::{input::Key, launcher::panels::Field};
+        let mut field = Field::password("Password");
+        assert!(!field.apply_key(Key::Character('\n'), 3, false));
+        assert!(field.apply_key(Key::Space, 3, false));
+        assert!(field.apply_key(Key::Character(' '), 3, false));
+        assert!(field.apply_key(Key::Character('猫'), 3, false));
+        assert!(!field.apply_key(Key::Character('a'), 3, false));
+        assert_eq!(field.value, "  猫");
+        assert!(field.apply_key(Key::Backspace, 3, false));
+        assert_eq!(field.value, "  ");
+        assert!(!field.replace_text("secret\n".into(), 12));
+        assert!(!field.replace_text("abc猫".into(), 3));
+        assert_eq!(field.value, "  ");
+        assert!(field.replace_text("猫ab".into(), 3));
+        assert_eq!(field.value, "猫ab");
+
+        let mut query = Field::new("Search query", "");
+        assert!(!query.apply_key(Key::Space, 3, true));
+        assert!(query.apply_key(Key::Character('猫'), 3, true));
+        assert!(query.apply_key(Key::Space, 3, true));
+        assert!(!query.apply_key(Key::Character(' '), 3, true));
+    }
+    #[test]
     fn folder_rename_and_creation_share_validation_and_focus() {
         let mut h = home(false);
         let mut stack = Sheets::default();
         stack.prompt(&mut h, Prompt::NewFolder);
         assert!(matches!(stack.submit(&mut h), Submission::Invalid));
-        assert_eq!(stack.current().unwrap().index, 0);
+        assert_eq!(stack.current().unwrap().list.index, 0);
         stack.current_mut().unwrap().field_mut(0).unwrap().value = "  Adventure  ".into();
         assert!(matches!(
             stack.submit(&mut h),

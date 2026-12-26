@@ -177,25 +177,30 @@ impl Texture {
 
 pub trait Textures {
     /// Enqueue a decode on the first miss.
-    fn size(&mut self, image: &Image) -> Option<Size>;
-    fn get(&mut self, image: &Image) -> Option<Rc<Texture>>;
+    fn request_texture(&mut self, image: &Image) -> Option<&Rc<Texture>>;
+    fn request_size(&mut self, image: &Image) -> Option<Size> {
+        self.request_texture(image).map(|texture| texture.size)
+    }
     /// The texture resampled to exactly `w` by `h` device pixels.
     /// When `immediate` is true (static layers), resample on the first miss
     /// instead of waiting for two consecutive frames at the same size.
-    fn scaled(&mut self, image: &Image, w: u32, h: u32, immediate: bool) -> Option<Rc<Texture>>;
+    fn request_scaled(
+        &mut self,
+        image: &Image,
+        w: u32,
+        h: u32,
+        immediate: bool,
+    ) -> Option<Rc<Texture>>;
     fn failed(&self, image: &Image) -> bool;
 }
 
 /// Offscreen layers such as backdrops draw no artwork or text.
 pub struct NoTextures;
 impl Textures for NoTextures {
-    fn scaled(&mut self, _: &Image, _: u32, _: u32, _: bool) -> Option<Rc<Texture>> {
+    fn request_scaled(&mut self, _: &Image, _: u32, _: u32, _: bool) -> Option<Rc<Texture>> {
         None
     }
-    fn size(&mut self, _: &Image) -> Option<Size> {
-        None
-    }
-    fn get(&mut self, _: &Image) -> Option<Rc<Texture>> {
+    fn request_texture(&mut self, _: &Image) -> Option<&Rc<Texture>> {
         None
     }
     fn failed(&self, _: &Image) -> bool {

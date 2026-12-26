@@ -211,10 +211,10 @@ impl Images {
     }
 }
 impl Textures for Images {
-    fn size(&mut self, image: &Image) -> Option<Size> {
+    fn request_texture(&mut self, image: &Image) -> Option<&Rc<Texture>> {
         if let Some((t, used)) = self.ready.get_mut(image) {
             *used = self.frame;
-            return Some(t.size);
+            return Some(t);
         }
         if !self.failed.contains(image) && self.pending.insert(image.clone()) {
             let current = self.epoch.load(Ordering::Acquire);
@@ -222,11 +222,13 @@ impl Textures for Images {
         }
         None
     }
-    fn get(&mut self, image: &Image) -> Option<Rc<Texture>> {
-        self.size(image)?;
-        self.ready.get(image).map(|(t, _)| t.clone())
-    }
-    fn scaled(&mut self, image: &Image, w: u32, h: u32, immediate: bool) -> Option<Rc<Texture>> {
+    fn request_scaled(
+        &mut self,
+        image: &Image,
+        w: u32,
+        h: u32,
+        immediate: bool,
+    ) -> Option<Rc<Texture>> {
         let key = (image.clone(), w, h);
         if let Some((t, used)) = self.scaled.get_mut(&key) {
             *used = self.frame;
@@ -236,7 +238,7 @@ impl Textures for Images {
         if projected > MAX_SCALED_BYTES {
             return None;
         }
-        let source = self.get(image)?;
+        let source = self.request_texture(image)?.clone();
         if !immediate
             && self.asked.insert(key.clone(), self.frame) != Some(self.frame.wrapping_sub(1))
         {
@@ -436,18 +438,18 @@ mod tests {
     fn clear_rejects_stale_epoch_replies_and_caps_oversized_scaled_entries() {
         let mut imgs = Images::new(sources(), 1, || {});
         let img = Image::Glyph("heart-fill".into());
-        assert!(imgs.size(&img).is_none());
+        assert!(imgs.request_size(&img).is_none());
         imgs.drain_pending();
-        assert!(imgs.size(&img).is_some());
+        assert!(imgs.request_size(&img).is_some());
         // Oversized 4096x4096 scaled request (64 MiB) is rejected before allocation.
-        assert!(imgs.scaled(&img, 4096, 4096, true).is_none());
+        assert!(imgs.request_scaled(&img, 4096, 4096, true).is_none());
         assert_eq!(imgs.scaled_bytes, 0);
         // Stale epoch reply must not remove a fresh pending marker after clear().
         imgs.clear();
-        assert!(imgs.size(&img).is_none());
+        assert!(imgs.request_size(&img).is_none());
         assert!(!imgs.accept(0, img.clone(), None));
         assert!(imgs.pending.contains(&img));
         imgs.drain_pending();
-        assert!(imgs.size(&img).is_some());
+        assert!(imgs.request_size(&img).is_some());
     }
 }

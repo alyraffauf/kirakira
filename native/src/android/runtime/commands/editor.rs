@@ -18,6 +18,25 @@ pub struct Editor {
     bounds: (Rect, f32),
 }
 
+fn set_text(env: &mut Env, edit: &JObject, value: &str) -> Result<()> {
+    let text = env.new_string(value)?;
+    call!(
+        env,
+        edit,
+        "setText",
+        "(Ljava/lang/CharSequence;)V",
+        obj(&text)
+    )?;
+    call!(
+        env,
+        edit,
+        "setSelection",
+        "(I)V",
+        Int(value.encode_utf16().count() as i32)
+    )?;
+    Ok(())
+}
+
 fn editor_layout<'a>(
     env: &mut Env<'a>,
     edit: &JObject,
@@ -174,7 +193,7 @@ impl Runtime {
         };
         let scale = d.surface.scale;
         let r = n.rect.scale(scale);
-        sheet.index = index;
+        sheet.list.index = index;
         let Some(field) = sheet.field(index) else {
             return Ok(());
         };
@@ -211,14 +230,8 @@ impl Runtime {
         call!(env, &edit, "setBackgroundColor", "(I)V", Int(0))?;
         call!(env, &edit, "setTextColor", "(I)V", Int(WHITE as i32))?;
         call!(env, &edit, "setHintTextColor", "(I)V", Int(WHITE as i32))?;
-        call!(env, &edit, "setSingleLine", "(Z)V", Bool(!field.multiline))?;
-        let input = if field.secret {
-            0x80081
-        } else if field.multiline {
-            0xa0001
-        } else {
-            0x80001
-        };
+        call!(env, &edit, "setSingleLine", "(Z)V", Bool(true))?;
+        let input = if field.secret { 0x80081 } else { 0x80001 };
         call!(env, &edit, "setInputType", "(I)V", Int(input))?;
         call!(
             env,
@@ -237,21 +250,7 @@ impl Runtime {
             "(Ljava/lang/CharSequence;)V",
             obj(&label)
         )?;
-        let value = env.new_string(&field.value)?;
-        call!(
-            env,
-            &edit,
-            "setText",
-            "(Ljava/lang/CharSequence;)V",
-            obj(&value)
-        )?;
-        call!(
-            env,
-            &edit,
-            "setSelection",
-            "(I)V",
-            Int(field.value.encode_utf16().count() as i32)
-        )?;
+        set_text(env, &edit, &field.value)?;
         let params = editor_layout(env, &edit, r, scale)?;
         call!(
             env,
@@ -321,7 +320,7 @@ impl Runtime {
             if next < s.fields() {
                 return self.start_edit(env, next);
             }
-            s.index = s.fields();
+            s.list.index = s.fields();
             return self.handle(env, ResultAction::Command(Command::Submit, String::new()));
         }
         Ok(())
@@ -340,8 +339,16 @@ impl Runtime {
             return Ok(false);
         }
         if let Some(s) = self.sheets.current_mut() {
-            if let Some(field) = s.field_mut(edit.index) {
-                field.value = value;
+            let limit = if matches!(s.body, Body::Search(_)) {
+                crate::launcher::panels::search::QUERY_LIMIT
+            } else {
+                Field::FORM_LIMIT
+            };
+            if let Some(field) = s.field_mut(edit.index)
+                && !field.replace_text(value, limit)
+            {
+                set_text(env, editor, &field.value)?;
+                return Ok(true);
             }
             if let Body::Search(search) = &mut s.body {
                 search.refresh(&self.h);

@@ -68,8 +68,7 @@ impl Plan {
                         .iter()
                         .filter_map(|key| b.entry(key))
                     {
-                        if let Some(p) = e.art.cover.path.as_ref().or(e.art.cover.fallback.as_ref())
-                        {
+                        if let Some(p) = e.art.cover.primary() {
                             out.push(Image::Cover(p.clone(), layout.cover_pixels()));
                         }
                     }
@@ -79,7 +78,7 @@ impl Plan {
                 if let Some(e) = b.predict(stride, |art| {
                     Layout::folder_preview(panel, density, art).grid
                 }) {
-                    if let Some(p) = e.art.hero.path.as_ref().or(e.art.hero.fallback.as_ref()) {
+                    if let Some(p) = e.art.hero.primary() {
                         out.push(Image::File(
                             p.clone(),
                             super::hero::hero_pixels(artwork_panel),

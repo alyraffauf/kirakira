@@ -13,13 +13,7 @@ const SESSIONS: &str = "nowPlaying.sessions";
 const BOOT: &str = "nowPlaying.bootCount";
 
 pub fn package(name: &str) -> bool {
-    name.len() <= 255
-        && name.contains('.')
-        && name.split('.').all(|s| {
-            let mut bytes = s.bytes();
-            bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
-                && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        })
+    name.len() <= 255 && crate::library::entry::valid_package(name)
 }
 fn candidate(name: &str) -> bool {
     package(name) && name != SELF

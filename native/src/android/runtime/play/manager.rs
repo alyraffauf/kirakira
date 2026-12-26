@@ -184,7 +184,7 @@ impl Runtime {
         else {
             return;
         };
-        let old = self.sheets.stack[view].index;
+        let old = self.sheets.stack[view].list.index;
         let Some(next) = self
             .games
             .playing
@@ -196,7 +196,7 @@ impl Runtime {
         self.sheets.serial += 1;
         if !self.games.snapshot.is_empty() {
             let mut s = crate::launcher::panels::sessions::list(&self.games.snapshot, next, wall());
-            s.focus(self.h.panel(), s.index);
+            s.focus(self.h.panel(), s.list.index);
             self.sheets.stack.push(s);
         }
     }

@@ -43,7 +43,7 @@ impl Runtime {
             return Ok(false);
         }
         let motion = self.h.hw.motion;
-        let Some(layout) = home::grid_stationary(&mut self.h, slot, time, motion) else {
+        let Some(layout) = home::prepare_stationary_grid(&mut self.h, slot, time, motion) else {
             return Ok(false);
         };
         if layout.side() || !self.h.grid_focus() {
@@ -527,7 +527,7 @@ impl Runtime {
 
         // Layer 2: Cached foreground RenderNodes painted over backdrop & particles.
         let content_key = self.content_key(slot, w, h, screen);
-        if let Some(layout) = home::grid_stationary(&mut self.h, slot, time, motion) {
+        if let Some(layout) = home::prepare_stationary_grid(&mut self.h, slot, time, motion) {
             layers.discard_content(env);
             let grid_next = self.render_grid_stationary(
                 env,

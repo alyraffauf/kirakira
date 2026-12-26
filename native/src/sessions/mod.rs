@@ -1,4 +1,8 @@
 //! Launch history and running games. All persisted times are milliseconds.
+pub mod history;
+pub mod now;
+pub mod tracking;
+
 pub fn playtime(ms: i64) -> String {
     let total = ms.max(0) / 60000;
     let (h, m) = (total / 60, total % 60);
@@ -22,8 +26,6 @@ pub fn stats(ms: i64, count: i64) -> String {
     }
     text.join(" · ")
 }
-pub mod history;
-pub mod now;
 
 pub fn both(pkg: &str) -> bool {
     matches!(
@@ -91,4 +93,3 @@ pub fn elapsed(ms: i64) -> String {
         format!("{m}:{s:02}")
     }
 }
-pub mod tracking;

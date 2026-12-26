@@ -59,21 +59,35 @@ pub fn rate(cue: Cue, dir: i32) -> f32 {
     }
 }
 #[derive(Default)]
-pub struct Gate {
-    last: Option<(Cue, i64)>,
-    last_focus: Option<i64>,
-    last_pulse: Option<(Pulse, i64)>,
+struct Cooldown {
+    last: Option<(i32, i64)>,
 }
-impl Gate {
-    pub fn sound(&mut self, now: i64, cue: Cue, dir: i32, duck: bool) -> Option<(f32, f32)> {
+impl Cooldown {
+    fn accept(&mut self, now: i64, priority: i32, cooldown: i64, bump: bool) -> bool {
         if let Some((previous, at)) = self.last
             && now >= at
         {
             let ms = now - at;
-            let cooldown = if matches!(cue, Focus | Bump) { 30 } else { 18 };
-            if (cue == Bump && ms <= 4) || (ms < cooldown && priority(cue) <= priority(previous)) {
-                return None;
+            if (bump && ms <= 4) || (ms < cooldown && priority <= previous) {
+                return false;
             }
+        }
+        self.last = Some((priority, now));
+        true
+    }
+}
+
+#[derive(Default)]
+pub struct Gate {
+    sound: Cooldown,
+    last_focus: Option<i64>,
+    pulse: Cooldown,
+}
+impl Gate {
+    pub fn sound(&mut self, now: i64, cue: Cue, dir: i32, duck: bool) -> Option<(f32, f32)> {
+        let cooldown = if matches!(cue, Focus | Bump) { 30 } else { 18 };
+        if !self.sound.accept(now, priority(cue), cooldown, cue == Bump) {
+            return None;
         }
         let mut vol = gain(cue);
         if cue == Focus {
@@ -88,23 +102,12 @@ impl Gate {
         if duck {
             vol *= 0.42;
         }
-        self.last = Some((cue, now));
         Some((vol, rate(cue, dir)))
     }
     pub fn pulse(&mut self, now: i64, cue: Pulse) -> bool {
-        if let Some((previous, at)) = self.last_pulse
-            && now >= at
-        {
-            let ms = now - at;
-            if (cue == Pulse::Bump && ms <= 4)
-                || (ms < if cue == Pulse::Step { 26 } else { 18 }
-                    && cue.priority() <= previous.priority())
-            {
-                return false;
-            }
-        }
-        self.last_pulse = Some((cue, now));
-        true
+        let cooldown = if cue == Pulse::Step { 26 } else { 18 };
+        self.pulse
+            .accept(now, cue.priority(), cooldown, cue == Pulse::Bump)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,10 +132,33 @@ pub const PULSES: [Pulse; 8] = [
     Pulse::Hold,
 ];
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Primitive {
+    Click,
+    Thud,
+    QuickRise,
+    Tick,
+    LowTick,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PredefinedEffect {
+    Click,
+    DoubleClick,
+    Tick,
+    HeavyClick,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Feedback {
+    ClockTick,
+    ContextClick,
+    Confirm,
+    Reject,
+    LongPress,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Vibration {
-    Composition(&'static [(i32, f32, i32)]),
+    Composition(&'static [(Primitive, f32, i32)]),
     OneShot(i64, i32),
-    Predefined(i32),
+    Predefined(PredefinedEffect),
 }
 #[derive(Default, Clone, Copy)]
 pub struct Motor {
@@ -163,42 +189,42 @@ impl Pulse {
             _ => 2,
         }
     }
-    pub fn fallback(self) -> i32 {
+    pub fn fallback(self) -> Feedback {
         match self {
-            Self::Step | Self::Page => 4,
-            Self::Toggle | Self::Back => 6,
-            Self::Confirm | Self::Launch => 16,
-            Self::Bump => 17,
-            Self::Hold => 0,
+            Self::Step | Self::Page => Feedback::ClockTick,
+            Self::Toggle | Self::Back => Feedback::ContextClick,
+            Self::Confirm | Self::Launch => Feedback::Confirm,
+            Self::Bump => Feedback::Reject,
+            Self::Hold => Feedback::LongPress,
         }
     }
     pub fn effect(self, m: Motor) -> Vibration {
         use Vibration::*;
         let (duration, strength, effect) = match self {
-            Self::Step if m.low => return Composition(&[(8, 0.38, 0)]),
-            Self::Step if m.tick => return Composition(&[(7, 0.30, 0)]),
-            Self::Step => (7, 38, 2),
-            Self::Page if m.tick => return Composition(&[(7, 0.60, 0)]),
-            Self::Page if m.click => return Composition(&[(1, 0.38, 0)]),
-            Self::Page => (10, 66, 2),
-            Self::Toggle if m.click => return Composition(&[(1, 0.52, 0)]),
-            Self::Toggle if m.tick => return Composition(&[(7, 0.72, 0)]),
-            Self::Toggle => (11, 84, 0),
-            Self::Confirm if m.click => return Composition(&[(1, 0.66, 0)]),
-            Self::Confirm => (12, 98, 0),
-            Self::Back if m.tick => return Composition(&[(7, 0.48, 0)]),
-            Self::Back if m.low => return Composition(&[(8, 0.58, 0)]),
-            Self::Back => (9, 58, 2),
-            Self::Bump if m.thud => return Composition(&[(2, 0.60, 0)]),
-            Self::Bump if m.click => return Composition(&[(1, 0.82, 0)]),
-            Self::Bump => (16, 128, 5),
+            Self::Step if m.low => return Composition(&[(Primitive::LowTick, 0.38, 0)]),
+            Self::Step if m.tick => return Composition(&[(Primitive::Tick, 0.30, 0)]),
+            Self::Step => (7, 38, PredefinedEffect::Tick),
+            Self::Page if m.tick => return Composition(&[(Primitive::Tick, 0.60, 0)]),
+            Self::Page if m.click => return Composition(&[(Primitive::Click, 0.38, 0)]),
+            Self::Page => (10, 66, PredefinedEffect::Tick),
+            Self::Toggle if m.click => return Composition(&[(Primitive::Click, 0.52, 0)]),
+            Self::Toggle if m.tick => return Composition(&[(Primitive::Tick, 0.72, 0)]),
+            Self::Toggle => (11, 84, PredefinedEffect::Click),
+            Self::Confirm if m.click => return Composition(&[(Primitive::Click, 0.66, 0)]),
+            Self::Confirm => (12, 98, PredefinedEffect::Click),
+            Self::Back if m.tick => return Composition(&[(Primitive::Tick, 0.48, 0)]),
+            Self::Back if m.low => return Composition(&[(Primitive::LowTick, 0.58, 0)]),
+            Self::Back => (9, 58, PredefinedEffect::Tick),
+            Self::Bump if m.thud => return Composition(&[(Primitive::Thud, 0.60, 0)]),
+            Self::Bump if m.click => return Composition(&[(Primitive::Click, 0.82, 0)]),
+            Self::Bump => (16, 128, PredefinedEffect::HeavyClick),
             Self::Launch if m.tick && m.click => {
-                return Composition(&[(7, 0.44, 0), (1, 0.78, 24)]);
+                return Composition(&[(Primitive::Tick, 0.44, 0), (Primitive::Click, 0.78, 24)]);
             }
-            Self::Launch if m.rise => return Composition(&[(4, 0.64, 0)]),
-            Self::Launch => (18, 136, 1),
-            Self::Hold if m.click => return Composition(&[(1, 0.85, 0)]),
-            Self::Hold => (20, 148, 5),
+            Self::Launch if m.rise => return Composition(&[(Primitive::QuickRise, 0.64, 0)]),
+            Self::Launch => (18, 136, PredefinedEffect::DoubleClick),
+            Self::Hold if m.click => return Composition(&[(Primitive::Click, 0.85, 0)]),
+            Self::Hold => (20, 148, PredefinedEffect::HeavyClick),
         };
         if m.amplitude {
             OneShot(duration, strength)
@@ -216,6 +242,14 @@ pub enum FocusState {
     Transient,
     Ducked,
 }
+#[derive(Clone, Copy)]
+pub struct MusicContext {
+    pub enabled: bool,
+    pub foreground: bool,
+    pub launching: bool,
+    pub suppressed: bool,
+    pub focus: FocusState,
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Target {
     pub volume: f32,
@@ -231,13 +265,14 @@ impl Target {
             release: true,
         }
     }
-    pub fn evaluate(
-        enabled: bool,
-        foreground: bool,
-        launching: bool,
-        suppressed: bool,
-        focus: FocusState,
-    ) -> Self {
+    pub fn evaluate(context: MusicContext) -> Self {
+        let MusicContext {
+            enabled,
+            foreground,
+            launching,
+            suppressed,
+            focus,
+        } = context;
         if !enabled {
             return Self::silent(0);
         }
@@ -322,12 +357,11 @@ mod tests {
                     Vibration::Composition(steps) => {
                         for &(id, strength, delay) in steps {
                             assert!(match id {
-                                1 => m.click,
-                                2 => m.thud,
-                                4 => m.rise,
-                                7 => m.tick,
-                                8 => m.low,
-                                _ => false,
+                                Primitive::Click => m.click,
+                                Primitive::Thud => m.thud,
+                                Primitive::QuickRise => m.rise,
+                                Primitive::Tick => m.tick,
+                                Primitive::LowTick => m.low,
                             });
                             assert!(strength > 0. && strength <= 1. && delay >= 0);
                         }
@@ -338,12 +372,23 @@ mod tests {
     }
     #[test]
     fn music_releases_only_for_terminal_focus_loss() {
-        let target = |f| Target::evaluate(true, true, false, false, f);
+        let active = MusicContext {
+            enabled: true,
+            foreground: true,
+            launching: false,
+            suppressed: false,
+            focus: FocusState::Granted,
+        };
+        let target = |focus| Target::evaluate(MusicContext { focus, ..active });
         assert!(!target(FocusState::Transient).release);
         assert!(target(FocusState::Lost).release);
         assert_eq!(target(FocusState::Ducked).volume, 0.08);
         assert_eq!(
-            Target::evaluate(false, true, false, false, FocusState::Granted).step(0.32, 0),
+            Target::evaluate(MusicContext {
+                enabled: false,
+                ..active
+            })
+            .step(0.32, 0),
             0.
         );
         let mut v = f32::NAN;

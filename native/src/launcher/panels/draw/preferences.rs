@@ -1,8 +1,17 @@
 //! Preferences are choices over the current Home directory. They use
 //! the same list, focus, paging and command row as item and session menus.
 use super::*;
-use crate::launcher::pages::{self, Action, Item, Page, Pages};
+use crate::launcher::pages::{self, Action, Page, Pages};
 use crate::library::browser::Order;
+
+struct RowSlot<'a> {
+    home: &'a Home,
+    page: Page,
+    index: usize,
+    bounds: Rect,
+    area: Rect,
+    parent: usize,
+}
 
 impl Pages {
     pub(crate) fn choices(&self, h: &Home, d: &mut Draw, page: Page) {
@@ -58,29 +67,39 @@ impl Pages {
             title: page.title(),
             rows,
             len: self.items.len(),
-            first: self.first(),
-            index: self.index(),
+            list: ListCursor {
+                first: self.first(),
+                index: self.index(),
+            },
             sessions: false,
             action,
             spoken: &spoken,
             back: &back,
         }
         .draw(d, h, |d, i, bounds, parent| {
-            self.row(h, d, page, &self.items[i], i, bounds, area, parent)
+            self.row(
+                d,
+                RowSlot {
+                    home: h,
+                    page,
+                    index: i,
+                    bounds,
+                    area,
+                    parent,
+                },
+            )
         });
     }
-    #[allow(clippy::too_many_arguments)]
-    fn row(
-        &self,
-        h: &Home,
-        d: &mut Draw,
-        page: Page,
-        item: &Item,
-        i: usize,
-        bounds: Rect,
-        area: Rect,
-        parent: usize,
-    ) {
+    fn row(&self, d: &mut Draw, slot: RowSlot) {
+        let RowSlot {
+            home: h,
+            page,
+            index: i,
+            bounds,
+            area,
+            parent,
+        } = slot;
+        let item = &self.items[i];
         let r = bounds.inset(9.);
         let (left, right, y) = (r.l + 32., r.r - 32., r.y());
         let p = d.p;

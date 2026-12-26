@@ -389,7 +389,7 @@ fn manual(d: &mut Draw, c: &mut Companion, e: &Entry) {
         Image::File(path.clone(), 3072)
     };
     let page = format!("Page {} / {}", m.page + 1, m.total);
-    if let Some(size) = d.info(&image) {
+    if let Some(size) = d.request_image(&image) {
         m.displayed = Some(m.page);
         m.fitted = r.fit(size.w, size.h);
         m.bound();

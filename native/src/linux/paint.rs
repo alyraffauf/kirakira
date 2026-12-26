@@ -179,13 +179,16 @@ mod tests {
     fn fractional_square_clipped_image_paints_top_and_bottom_centers() {
         struct Single(Rc<Texture>);
         impl Textures for Single {
-            fn size(&mut self, _: &Image) -> Option<Size> {
-                Some(self.0.size)
+            fn request_texture(&mut self, _: &Image) -> Option<&Rc<Texture>> {
+                Some(&self.0)
             }
-            fn get(&mut self, _: &Image) -> Option<Rc<Texture>> {
-                Some(self.0.clone())
-            }
-            fn scaled(&mut self, _: &Image, _: u32, _: u32, _: bool) -> Option<Rc<Texture>> {
+            fn request_scaled(
+                &mut self,
+                _: &Image,
+                _: u32,
+                _: u32,
+                _: bool,
+            ) -> Option<Rc<Texture>> {
                 Some(self.0.clone())
             }
             fn failed(&self, _: &Image) -> bool {

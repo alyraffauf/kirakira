@@ -239,7 +239,7 @@ impl Density {
         prefs.set("dense", self == Self::Compact);
     }
     pub fn next(self, step: i32) -> Self {
-        Self::ALL[(self as i32 + step).rem_euclid(3) as usize]
+        Self::ALL[wrap_step(self as usize, step, Self::ALL.len())]
     }
 }
 
@@ -574,6 +574,35 @@ impl RowSlide {
     }
 }
 
+pub(crate) fn wrap_step(index: usize, delta: i32, len: usize) -> usize {
+    (index as i128 + i128::from(delta)).rem_euclid(len.max(1) as i128) as usize
+}
+
+#[derive(Clone, Copy, Default, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ListCursor {
+    pub index: usize,
+    pub first: usize,
+}
+
+impl ListCursor {
+    // Key navigation moves the cursor first. A drag moves the viewport
+    // first and leaves the cursor alone while the same row is visible.
+    pub fn reveal(&mut self, index: usize, len: usize, count: usize) {
+        self.index = index.min(len.saturating_sub(1));
+        self.first = self
+            .first
+            .min(len.saturating_sub(count))
+            .clamp((self.index + 1).saturating_sub(count), self.index);
+    }
+    pub fn pan(&mut self, len: usize, count: usize, delta: isize) {
+        if len <= count || delta == 0 {
+            return;
+        }
+        self.first = self.first.saturating_add_signed(delta).min(len - count);
+        self.index = self.index.clamp(self.first, self.first + count - 1);
+    }
+}
+
 pub struct Rows {
     pub rect: Rect,
     pub area: Rect,
@@ -581,21 +610,6 @@ pub struct Rows {
     pub count: usize,
 }
 impl Rows {
-    // Key navigation moves the cursor first. A drag moves the viewport
-    // first and leaves the cursor alone while the same row is visible.
-    pub fn reveal(first: &mut usize, index: &mut usize, len: usize, count: usize) {
-        *index = (*index).min(len.saturating_sub(1));
-        *first = (*first)
-            .min(len.saturating_sub(count))
-            .clamp((*index + 1).saturating_sub(count), *index);
-    }
-    pub fn pan(first: &mut usize, index: &mut usize, len: usize, count: usize, delta: isize) {
-        if len <= count || delta == 0 {
-            return;
-        }
-        *first = first.saturating_add_signed(delta).min(len - count);
-        *index = (*index).clamp(*first, *first + count - 1);
-    }
     pub fn choices(panel: Panel, len: usize, width: f32, extra: f32, fields: bool) -> Self {
         let height = if fields {
             panel.pick(124., 114.)

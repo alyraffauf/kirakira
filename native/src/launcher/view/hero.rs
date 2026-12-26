@@ -88,7 +88,7 @@ impl Stage {
         );
     }
     fn photo(&self, d: &mut Draw, image: &Image) {
-        let Some(size) = d.info(image) else {
+        let Some(size) = d.request_image(image) else {
             return;
         };
         let span = (size.h * self.area.w() / (self.area.h() * size.w)).min(1.);
@@ -404,7 +404,7 @@ impl Draw<'_> {
         let files = std::iter::once(hero)
             .chain(std::iter::once(&item.art.ambient).filter(|p| p.path != hero.path))
             .chain(&item.art.previews)
-            .flat_map(|picture| picture.path.iter().chain(&picture.fallback))
+            .flat_map(|picture| picture.candidates())
             .map(|p| Image::File(p.clone(), pixels));
         let embedded = item
             .rom()
@@ -418,7 +418,7 @@ impl Draw<'_> {
             return None;
         }
         let img = Image::File(item.art.logo.as_ref()?.clone(), logo_pixels(self.panel));
-        self.info(&img).map(|size| (img, size))
+        self.request_image(&img).map(|size| (img, size))
     }
 }
 

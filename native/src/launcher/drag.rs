@@ -307,7 +307,7 @@ mod tests {
             let mut after = before;
             after.swap(0, 1);
             assert_eq!(h.b.items, after);
-            assert_eq!(h.prefs.shelf().row(HOME), after);
+            assert_eq!(h.prefs.load_or_recover_shelf().row(HOME), after);
             assert!(!h.b.moving());
             assert!(!h.dragging());
         }
@@ -412,7 +412,7 @@ mod tests {
         h.end_drag(edge, y);
         assert!(h.b.home());
         assert_eq!(h.b.page_index(), 1);
-        assert_eq!(h.prefs.shelf().row(HOME)[h.b.cursor], key);
+        assert_eq!(h.prefs.load_or_recover_shelf().row(HOME)[h.b.cursor], key);
     }
 
     #[test]
@@ -447,7 +447,10 @@ mod tests {
         h.drag_turn(due);
         h.end_drag(edge, y);
         assert_eq!(h.b.page_index(), 1);
-        assert_eq!(h.prefs.shelf().row(HOME)[h.b.cursor], first[0]);
+        assert_eq!(
+            h.prefs.load_or_recover_shelf().row(HOME)[h.b.cursor],
+            first[0]
+        );
     }
     #[test]
     fn swiping_artwork_wraps_in_the_current_folder_and_cancel_preserves_selection() {

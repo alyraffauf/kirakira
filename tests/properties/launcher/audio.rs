@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    audio::policy::{FocusState, Gate, Pulse, Target},
+    audio::policy::{FocusState, Gate, MusicContext, Pulse, Target},
     launcher::home::Cue,
 };
 
@@ -19,7 +19,13 @@ fn only_transient_focus_loss_keeps_a_silent_track_loaded() {
             (Transient, 0.),
             (Lost, 0.),
         ] {
-            let target = Target::evaluate(enabled, foreground, launching, suppressed, state);
+            let target = Target::evaluate(MusicContext {
+                enabled,
+                foreground,
+                launching,
+                suppressed,
+                focus: state,
+            });
             let eligible = enabled && foreground && !launching && !suppressed;
             let goal = if eligible { volume } else { 0. };
             assert_eq!(target.volume, goal);

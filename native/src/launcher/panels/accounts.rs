@@ -18,7 +18,7 @@ pub fn login(a: Account, info: &Info, developer: &str) -> Sheet {
     };
     let i = fields.iter().position(|f| f.value.is_empty()).unwrap_or(0);
     let mut sheet = Sheet::form(a.name(), Form::Login(a), fields, "Connect");
-    sheet.index = i;
+    sheet.list.index = i;
     sheet
 }
 pub fn provider(a: Account) -> Sheet {
@@ -70,11 +70,11 @@ mod tests {
         for a in [Account::Retro, Account::SteamGrid, Account::ScreenScraper] {
             let mut s = login(a, &info, "dev");
             assert!(s.secure());
-            let f = s.field_mut(s.index).unwrap();
+            let f = s.field_mut(s.list.index).unwrap();
             assert!(f.secret && f.value.is_empty());
             f.value = "test-value".into();
             assert!(!format!("{s:?}").contains("test-value"));
-            assert_eq!(disconnect(a).index, 1);
+            assert_eq!(disconnect(a).list.index, 1);
         }
     }
 }

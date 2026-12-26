@@ -1,6 +1,7 @@
 //! Search uses a draft until the user opens the grid. Dismissing the
 //! sheet leaves the browser's current folder and selection untouched.
 use super::*;
+pub(crate) const QUERY_LIMIT: usize = 64;
 pub const KEYS: [&str; 40] = [
     "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Q", "W", "E", "R", "T", "Y", "U", "I", "O",
     "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "-", "Z", "X", "C", "V", "B", "N", "M",
@@ -23,8 +24,7 @@ pub struct Search {
     pub chip: usize,
     pub keyboard: bool,
     pub cursor: usize,
-    pub result: usize,
-    pub first: usize,
+    pub list: ListCursor,
 }
 pub fn sheet(h: &Home) -> Sheet {
     let filter = h.b.filter.clone();
@@ -35,8 +35,7 @@ pub fn sheet(h: &Home) -> Sheet {
         chip: 0,
         keyboard: true,
         cursor: 10,
-        result: 0,
-        first: 0,
+        list: ListCursor::default(),
         results: vec![],
         revision: 0,
     };
@@ -48,19 +47,18 @@ fn run(a: Action) -> ResultAction {
 }
 impl Search {
     pub fn refresh(&mut self, h: &Home) {
-        self.filter.query = self.field.value.chars().take(64).collect();
-        self.result = 0;
-        self.first = 0;
+        self.filter.query = self.field.value.chars().take(QUERY_LIMIT).collect();
+        self.list = ListCursor::default();
         self.results.clear();
         self.reload(h);
     }
     fn reload(&mut self, h: &Home) {
         let results = h.b.results(&self.filter);
         // An app install can reorder matches without changing the underlying Home grid.
-        if let Some(key) = self.results.get(self.result)
+        if let Some(key) = self.results.get(self.list.index)
             && let Some(i) = results.iter().position(|k| k == key)
         {
-            self.result = i;
+            self.list.index = i;
         }
         self.results = results;
         self.revision = h.b.search_revision;
@@ -112,19 +110,10 @@ impl Search {
         ResultAction::Changed
     }
     fn edit(&mut self, h: &mut Home, k: Key) {
-        let s = &mut self.field.value;
-        match k {
-            Key::Backspace => {
-                s.pop();
-            }
-            Key::Space if !s.is_empty() && !s.ends_with(' ') && s.chars().count() < 64 => {
-                s.push(' ')
-            }
-            Key::Character(c) if !c.is_control() && s.chars().count() < 64 => s.push(c),
-            _ => return,
+        if self.field.apply_key(k, QUERY_LIMIT, true) {
+            self.refresh(h);
+            h.sound(Cue::Confirm, 0);
         }
-        self.refresh(h);
-        h.sound(Cue::Confirm, 0);
     }
     fn select(&mut self, h: &mut Home) -> ResultAction {
         match self.section {
@@ -135,7 +124,7 @@ impl Search {
                 i => self.edit(h, Key::Character(KEYS[i].chars().next().unwrap())),
             },
             _ => {
-                if let Some(item) = self.results.get(self.result) {
+                if let Some(item) = self.results.get(self.list.index) {
                     return run(Action::Apply(Some(item.clone())));
                 }
             }
@@ -154,13 +143,13 @@ impl Search {
             self.section = 2;
         }
         let count = self.visible(p);
-        self.result = self.result.saturating_add_signed(delta);
-        Rows::reveal(&mut self.first, &mut self.result, self.results.len(), count);
+        let index = self.list.index.saturating_add_signed(delta);
+        self.list.reveal(index, self.results.len(), count);
     }
     fn area(&mut self, delta: i32) {
         let mut next = self.section;
         for _ in 0..3 {
-            next = (next as i32 + delta).rem_euclid(3) as usize;
+            next = wrap_step(next, delta, 3);
             if (next != 1 || self.keyboard) && (next != 2 || !self.results.is_empty()) {
                 self.section = next;
                 break;
@@ -188,9 +177,9 @@ pub fn key(sheet: &mut Sheet, h: &mut Home, k: Key) -> ResultAction {
             0 => {
                 let columns = if h.panel().wide { 6 } else { 3 };
                 let first = s.chip / columns * columns;
-                s.chip = first + (s.chip as i32 + d).rem_euclid(columns as i32) as usize;
+                s.chip = first + wrap_step(s.chip, d, columns);
             }
-            1 => s.cursor = s.cursor / 10 * 10 + (s.cursor as i32 % 10 + d).rem_euclid(10) as usize,
+            1 => s.cursor = s.cursor / 10 * 10 + wrap_step(s.cursor, d, 10),
             _ if s.keyboard => s.section = 1,
             _ => {}
         },
@@ -203,7 +192,7 @@ pub fn key(sheet: &mut Sheet, h: &mut Home, k: Key) -> ResultAction {
             1 if d > 0 && s.cursor >= 30 && !s.results.is_empty() => s.section = 2,
             1 if d > 0 && s.cursor >= 30 => {}
             1 => s.cursor = (s.cursor as i32 + 10 * d) as usize,
-            2 if s.result == 0 && d < 0 => s.area(-1),
+            2 if s.list.index == 0 && d < 0 => s.area(-1),
             2 => s.scroll(h.panel(), d as isize),
             _ => {}
         },
@@ -229,7 +218,7 @@ pub fn hit(sheet: &mut Sheet, h: &mut Home, hit: Hit, g: Gesture) -> ResultActio
             s.section = 0;
         }
         Hit::Option(i) if i < s.results.len() => {
-            s.result = i;
+            s.list.index = i;
             s.section = 2;
         }
         Hit::List => {

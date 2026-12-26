@@ -399,22 +399,22 @@ mod tests {
         let raw = r#"{"names":{},"rows":{"systems":["gb","tray","systems","gb","folder:one"],"tray":["tray"],"system:tray":["one"],"system:systems":["two"]}}"#;
         let mut p = Prefs::default();
         p.set(SHELF, raw);
-        let s = p.shelf();
+        let s = p.load_or_recover_shelf();
         assert_eq!(s.row(HOME), ["gb", "tray", "systems", "folder:one"]);
         assert_eq!(s.row(TRAY), ["tray"]);
         assert_eq!(s.row("systems"), ["two"]);
         assert_eq!(s.row("tray"), ["one"]);
         p.save_shelf(&s);
-        assert_eq!(p.shelf(), s);
+        assert_eq!(p.load_or_recover_shelf(), s);
         p.set(SHELF, "broken");
-        assert_eq!(p.shelf(), Shelf::default());
+        assert_eq!(p.load_or_recover_shelf(), Shelf::default());
         assert_eq!(p.string("shelf.v1.backup"), "broken");
         assert!(p.take_recovery_notice().is_some());
-        assert_eq!(p.shelf(), Shelf::default());
+        assert_eq!(p.load_or_recover_shelf(), Shelf::default());
         assert!(p.take_recovery_notice().is_none());
         p.save_shelf(&s);
         let mut restarted = Prefs::new(p.changes());
-        assert_eq!(restarted.shelf(), s);
+        assert_eq!(restarted.load_or_recover_shelf(), s);
         assert!(restarted.take_recovery_notice().is_none());
     }
     #[test]
