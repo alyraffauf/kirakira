@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-const TOOL_NAMES: [&str; controls::COUNT] = ["Menu", "Grid size", "Quick controls"];
+const TOOL_NAMES: [&str; controls::COUNT] = ["Menu", "Grid size", "Quick controls", "Sort games"];
 
 pub fn seasonal_effects(h: &Home) -> bool {
     h.prefs.flag("appearance.seasonalEffects", true)
@@ -28,6 +28,12 @@ pub fn particles_area(h: &Home, slot: usize) -> Rect {
 fn tool_name(h: &Home, i: usize) -> String {
     match i {
         0 if !h.b.home() => "Back to Home".into(),
+        controls::SORT => match h.b.order {
+            browser::Order::Title => "Sort by title",
+            browser::Order::Recent => "Recently played",
+            browser::Order::Playtime => "Most played",
+        }
+        .into(),
         controls::GRID => format!("Grid size: {}", h.density.label()),
         _ => TOOL_NAMES[i].into(),
     }
@@ -47,6 +53,20 @@ fn control(d: &mut Draw, h: &Home, i: usize, r: Rect) {
             node = node.extra("Menu");
         }
         node = node.extra("Quick controls");
+    }
+    if i == controls::SORT {
+        let face = Rect::centered(r.x(), r.y(), r.w() - 6., 67.);
+        d.pearl_key(
+            face,
+            &node.label,
+            35.,
+            KeyState {
+                pressed: h.focus.pressed == node.hit,
+                selected,
+            },
+        );
+        d.node(node);
+        return;
     }
     let ink = d.header_action(node, h.focus.pressed);
     let panel = d.panel;
@@ -104,17 +124,19 @@ fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
             }
             _ => "Move".into(),
         };
-        let left = if h.dragging() && !h.b.home() && h.layout().side() {
+        let folder = h.layout().folder;
+        let left = if h.dragging() && !h.b.home() {
             rects[0].r
         } else {
-            0.
+            folder.map_or(0., |r| r.l)
         };
+        let right = folder.map_or(panel.w, |r| r.r);
         d.fit(
             &label,
-            (left + panel.w) * 0.5,
-            88.,
+            (left + right) * 0.5,
+            folder.map_or(88., |_| rects[0].y() + 16.),
             46.,
-            panel.w - left - 80.,
+            right - left - 80.,
             d.p.ink,
             Align::Center,
         );
@@ -122,13 +144,19 @@ fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
     }
     control(d, h, 0, rects[0]);
     control(d, h, controls::GRID, rects[controls::GRID]);
+    let right = if rects[controls::SORT].valid() {
+        control(d, h, controls::SORT, rects[controls::SORT]);
+        rects[controls::SORT].l
+    } else {
+        rects[controls::GRID].l
+    };
+    if !h.b.home() && (panel.single || h.b.game_folder()) {
+        d.heading(
+            &h.b.title(),
+            Rect::new(rects[0].r, rects[0].t, right, rects[0].b),
+        );
+    }
     if panel.single {
-        if !h.b.home() {
-            d.heading(
-                &h.b.title(),
-                Rect::new(rects[0].r, 0., rects[controls::GRID].l, rects[0].b),
-            );
-        }
         d.quick_status(
             Hit::Tool(controls::QUICK),
             rects[controls::QUICK],
@@ -405,10 +433,26 @@ fn draw_page(
     (interactive && row_top.is_finite()).then_some(row_top)
 }
 
+/// Paint Home behind the sheet without exposing its controls to touch or TalkBack.
+pub fn draw_folder_background(d: &mut Draw, h: &Home, layout: Layout) {
+    let Some(r) = layout.folder else { return };
+    let home = Layout::home(d.panel, h.density, true);
+    for (i, key) in h.b.home_backdrop(home.capacity()).iter().enumerate() {
+        if let Some(item) = h.b.entry(key) {
+            d.tile(item, home.tile(i), false, h.running.suspended.contains(key));
+        }
+    }
+    super::dock::draw_tray(d, h, controls::Dock::new(home, &h.b));
+    d.tree.nodes.clear();
+    d.fill(d.panel.screen(), d.p.pick(0x66303a49, 0x99000000));
+    d.sheet(r);
+}
+
 fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
     let panel = d.panel;
     let b = &h.b;
     let rects = Controls::library(layout).rects;
+    draw_folder_background(d, h, layout);
     if layout.side()
         && let Some(item) = b.highlighted()
     {
@@ -443,6 +487,9 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
                 clip.t -= Layout::MAX_FOCUS_BORDER;
             } else if layout.side() {
                 clip.l = rects[0].l - 16.;
+            }
+            if let Some(r) = layout.folder {
+                clip = Rect::new(r.l + 3., rects[0].b, r.r - 3., r.b - 75.);
             }
             d.clip(clip, 0.);
             if turn.duration > 0 {
@@ -487,10 +534,12 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
         d.round(area, 51., alpha(d.p.panel, 243));
         d.edge(area, 51., d.p.accent, 5.);
         d.center(&letter, area.x(), area.y() + 41., 139., d.p.ink);
-        let step = ((panel.w - 130.) / jumps.buckets.len().max(1) as f32).min(60.);
+        let bounds = layout.bounds();
+        let y = layout.page_dots_y();
+        let step = ((bounds.w() - 130.) / jumps.buckets.len().max(1) as f32).min(60.);
         for (i, jump) in jumps.buckets.iter().enumerate() {
-            let x = panel.w * 0.5 + (i as f32 - (jumps.buckets.len() as f32 - 1.) * 0.5) * step;
-            let r = Rect::square(x, panel.dock() - 51., step);
+            let x = bounds.x() + (i as f32 - (jumps.buckets.len() as f32 - 1.) * 0.5) * step;
+            let r = Rect::square(x, y, step);
             d.round(
                 r,
                 step * 0.32,

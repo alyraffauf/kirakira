@@ -227,7 +227,18 @@ impl Home {
         self.panel().w - 2. * self.layout().shift
     }
     pub fn refresh_layout(&mut self) {
+        // Moving or replacing a shortcut focuses its new tray slot on Home.
+        if self.b.game_folder()
+            && let Some(i) = self.b.tray_index()
+        {
+            self.focus.reset(self.now);
+            self.b.open(shelf::HOME);
+            self.b.focus_tray(Some(i));
+        }
         self.b.resize(self.layout().grid);
+        if self.focus.tool == Some(controls::SORT) && !self.b.system() {
+            self.focus.tool = None;
+        }
         self.focus.cancel_turn();
         if let Some(button) = self.focus.dock
             && !self.dock().items().any(|(hit, _)| hit == Hit::Dock(button))
@@ -312,7 +323,7 @@ impl Home {
                 f.dock_hit(&self.b).is_some()
                     || (f.tool.is_none()
                         && self.b.bottom_row()
-                        && self.dock().items().next().is_none())
+                        && (self.b.game_folder() || self.dock().items().next().is_none()))
             } else {
                 f.tool.is_some()
             };
@@ -378,7 +389,9 @@ impl Home {
         {
             self.focus.tool = Some(self.controls().nearest(self.selected_x()));
         } else if !self.b.moving() && k == Key::Down && self.b.bottom_row() {
-            if let Some(hit) = self.dock().nearest(self.selected_x()) {
+            if !self.b.game_folder()
+                && let Some(hit) = self.dock().nearest(self.selected_x())
+            {
                 self.focus_dock(hit);
             } else {
                 cue = Cue::Bump;
@@ -652,8 +665,10 @@ impl Home {
         }
     }
     fn tool(&mut self, i: usize) -> Option<Route> {
-        // Repeated presses change density until the player leaves the tool.
-        if i != controls::QUICK && !(i == controls::GRID && self.focus.tool == Some(i)) {
+        // Keep focus while cycling grid sizes or sort orders.
+        if i != controls::QUICK
+            && !(matches!(i, controls::GRID | controls::SORT) && self.focus.tool == Some(i))
+        {
             self.clear_focus();
         }
         self.sound(Cue::Confirm, 0);
@@ -663,6 +678,12 @@ impl Home {
             controls::GRID => {
                 self.set_density(self.density.next(1));
                 return Some(Route::Density);
+            }
+            controls::SORT if self.b.system() => {
+                let orders = browser::Order::ALL;
+                let order = orders[(self.b.order as usize + 1) % orders.len()];
+                self.b.select_order(&mut self.prefs, order);
+                self.refresh_layout();
             }
             controls::QUICK => return Some(Route::Quick),
             _ => {}
@@ -738,6 +759,7 @@ impl Home {
                 Some(Route::Quick)
             }
             Hit::Tool(0) | Hit::Status(0) if g == Gesture::Extra(0) => Some(Route::Menu),
+            Hit::Shade if self.b.game_folder() => self.tool(0),
             Hit::Tool(i) => self.tool(i),
             Hit::Status(i) => self.status(i),
             Hit::Tile(i) | Hit::Tray(i) => {
@@ -1254,6 +1276,42 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn folder_keeps_home_inactive_until_dismissal_or_transfer_to_the_tray() {
+        let mut h = home(true);
+        let slot = h.grid_slot();
+        h.open_folder("sys0");
+        let t = tree(&mut h, slot);
+        assert_eq!(t.collection, Some((2, 4)));
+        assert!(
+            !t.nodes
+                .iter()
+                .any(|n| matches!(n.hit, Hit::Dock(_) | Hit::Tray(_)))
+        );
+        h.b.go(3);
+        let key = h.b.selected().unwrap().key.clone();
+        h.b.entry_mut(&key).unwrap().last_played = 1;
+        let sort = t
+            .nodes
+            .iter()
+            .find(|n| n.hit == Hit::Tool(controls::SORT))
+            .unwrap()
+            .rect;
+        h.activate(t.hit(sort.x(), sort.y()), Gesture::Tap, false);
+        assert_eq!(h.b.order, browser::Order::Recent);
+        assert_eq!(h.b.cursor, 0);
+        assert_eq!(h.b.selected().unwrap().key, key);
+        let outside = t.hit(10., 10.);
+        assert_eq!(outside, Hit::Shade);
+        h.activate(outside, Gesture::Tap, false);
+        assert!(h.b.home());
+        assert_eq!(h.b.selected().unwrap().key, "sys0");
+        h.launch();
+        h.transfer(&key, shelf::TRAY);
+        assert!(h.b.home());
+        assert_eq!(tree(&mut h, slot).active().unwrap().hit, Hit::Tray(0));
+    }
+
     #[test]
     fn settings_is_a_home_folder_across_rescans_and_display_changes() {
         use crate::library::{entry::Setting, shelf::SETTINGS};

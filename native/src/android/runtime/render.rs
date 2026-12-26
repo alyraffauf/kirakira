@@ -148,6 +148,7 @@ impl Runtime {
             let mut tree = Tree {
                 screen,
                 pages,
+                modal: layout.folder,
                 collection: Some((n.div_ceil(cols), cols)),
                 ..Default::default()
             };
@@ -794,6 +795,7 @@ impl Runtime {
                 };
                 let mut draw = Draw::new(&mut frame, panel, palette, time, motion);
                 draw.local(0., 0., scale);
+                home::draw_folder_background(&mut draw, &self.h, layout);
                 for i in start..end {
                     let base = layout.tile(i);
                     if base.r + layout.size * 0.25 < boundary
@@ -1094,6 +1096,7 @@ impl Runtime {
             let mut tree = Tree {
                 screen,
                 pages: layers.grid_page.pages,
+                modal: layout.folder,
                 collection: Some((n.div_ceil(cols), cols)),
                 ..Default::default()
             };

@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(h.b.tab, "sys0");
         assert!(h.layout().side());
         assert_eq!(h.b.page_index(), h.b.pages() - 1);
-        assert_eq!(h.b.cursor, 14);
+        assert_eq!(h.b.cursor, h.b.start() + h.b.grid.columns as usize - 1);
         assert_eq!(h.b.selected().unwrap().key, expected);
     }
     #[test]

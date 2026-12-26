@@ -402,6 +402,7 @@ impl Runtime {
             self.changed(env)?;
             return Ok(true);
         }
+        let grid = grid && self.touch.hit != Hit::Shade;
         let t = &mut self.touch;
         let (dx, dy) = (x - t.x, y - t.y);
         if action == 2 && !t.held {

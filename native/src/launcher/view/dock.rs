@@ -6,7 +6,11 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     let b = &h.b;
     let dock = Dock::new(layout, b);
     let mid = dock.frame.x();
-    let cy = dock.frame.y();
+    let cy = if b.game_folder() {
+        layout.bounds().b - 64.
+    } else {
+        dock.frame.y()
+    };
     if b.moving() {
         d.tree.pages = (b.pages() > 1).then_some((true, true));
         let style = ButtonStyle::read(h);
@@ -34,11 +38,17 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
         }
         return;
     }
-    let dots_y = d.panel.page_dots_y();
-    if b.pages() > 1 && h.grid_focus() {
-        d.page_dots(mid, dots_y, b.page_index(), b.pages());
+    if b.pages() > 1 && h.grid_focus() && h.focus.jump.is_none_or(|(_, until)| until <= d.now) {
+        d.page_dots(mid, layout.page_dots_y(), b.page_index(), b.pages());
+    }
+    if b.game_folder() {
+        return;
     }
     dock_cues(d, h, layout, cy);
+    draw_tray(d, h, dock);
+}
+pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
+    let b = &h.b;
     if !dock.frame.valid() {
         return;
     }
@@ -59,7 +69,11 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
                         Node::new(hit, r, "Apps"),
                     ),
                     DockButton::Add => {
-                        let Some(item) = b.selected() else {
+                        let Some(item) = (if b.game_folder() {
+                            b.entry(&b.tab)
+                        } else {
+                            b.selected()
+                        }) else {
                             continue;
                         };
                         (

@@ -534,8 +534,8 @@ mod tests {
         let mut home = home(false);
         let mut images = graphics::Cache::new(1024);
         let mut downloads = Downloads::default();
-        home.install(example(2, 15, 0), Default::default());
-        home.tab("sys0");
+        home.install(example(1, 15, 0), Default::default());
+        home.tab(crate::library::browser::ALL);
         let entry = home.b.selected().unwrap();
         let key = entry.key.clone();
         let hero = PathBuf::from("/artwork/game.png");
@@ -550,7 +550,7 @@ mod tests {
         home.reading = true;
         downloads.publish(&mut home, &mut images);
         assert_eq!(home.b.pages(), 1);
-        home.install(example(2, 15, 0), Default::default());
+        home.install(example(1, 15, 0), Default::default());
         downloads.publish(&mut home, &mut images);
         assert_eq!(home.b.selected().unwrap().art.hero.path, Some(hero));
         assert_eq!(home.b.capacity(), home.layout().capacity());
