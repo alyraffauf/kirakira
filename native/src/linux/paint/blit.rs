@@ -141,6 +141,34 @@ impl<'a> ScaledImage<'a> {
         let stride = self.texture.pixmap.width() as usize * 4;
         &self.texture.pixmap.data()[sy * stride..][..stride]
     }
+    fn blit_direct_row(&self, dst: &mut [u8], x: i32, y: i32, tint: Color) {
+        let sy = self.y.index(self.y.start(y));
+        let alpha = tint >> 24;
+        if self.texture.mask {
+            let tint_px = premul_u32(tint);
+            let row = &self.texture.alpha[sy * self.texture.pixmap.width() as usize..];
+            blit_row_scaled(dst, &self.x, x, |d, i| {
+                let a = row[i];
+                if a == 255 && alpha == 255 {
+                    write_px(d, tint_px)
+                } else if a != 0 {
+                    write_px(
+                        d,
+                        blend_over_u32(read_px(d), scale_u32(tint_px, u32::from(a))),
+                    );
+                }
+            });
+        } else {
+            self.blit_color(dst, self.row(sy), x, alpha)
+        }
+    }
+    fn padded_row(&self, y: i32) -> &[u8] {
+        self.row(self.y.padded(y))
+    }
+    fn padded_pixel(&self, row: &[u8], x: i32) -> u32 {
+        let sx = self.x.padded(x) * 4;
+        read_px(&row[sx..sx + 4])
+    }
     fn blit_color(&self, dst: &mut [u8], src: &[u8], x: i32, alpha: u32) {
         if self.exact && alpha == 255 {
             let src = &src[(x - self.x.origin) as usize * 4..][..dst.len()];
@@ -187,7 +215,7 @@ impl SurfaceState<'_> {
             return;
         }
         let image = ScaledImage::new(texture, &rect);
-        let tint_px = premul_u32(tint);
+
         self.note_dirty(clip);
         let (ox, oy) = self.origin();
         let Some(mut target) = self.target() else {
@@ -195,25 +223,9 @@ impl SurfaceState<'_> {
         };
         let tw = target.width() as i32;
         for y in clip.t..clip.b {
-            let sy = image.y.index(image.y.start(y));
             let offset = ((y - oy) * tw + clip.l - ox) as usize * 4;
             let dst = &mut target.data_mut()[offset..][..(clip.r - clip.l) as usize * 4];
-            if texture.mask {
-                let row = &texture.alpha[sy * texture.pixmap.width() as usize..];
-                blit_row_scaled(dst, &image.x, clip.l, |d, i| {
-                    let a = row[i];
-                    if a == 255 && alpha == 255 {
-                        write_px(d, tint_px)
-                    } else if a != 0 {
-                        write_px(
-                            d,
-                            blend_over_u32(read_px(d), scale_u32(tint_px, u32::from(a))),
-                        );
-                    }
-                });
-            } else {
-                image.blit_color(dst, image.row(sy), clip.l, alpha)
-            }
+            image.blit_direct_row(dst, clip.l, y, tint);
         }
     }
     fn blit_clipped(&mut self, texture: &Texture, rect: BlitRect, bounds: Rect, radius: f32) {
@@ -234,7 +246,7 @@ impl SurfaceState<'_> {
             let Some((xl, xr, left, right, v_cov)) = g.row_spans(py, clip) else {
                 continue;
             };
-            let src = image.row(image.y.padded(y));
+            let src = image.padded_row(y);
             let base = (y - oy) * tw - ox;
             let dst = target.data_mut();
             // Only copy fully covered pixels within the unpadded source.
@@ -256,8 +268,7 @@ impl SurfaceState<'_> {
                 if cov == 0 {
                     continue;
                 }
-                let sx = image.x.padded(x) * 4;
-                let px = read_px(&src[sx..sx + 4]);
+                let px = image.padded_pixel(src, x);
                 let d = &mut dst[(base + x) as usize * 4..][..4];
                 write_px(
                     d,

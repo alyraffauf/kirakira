@@ -106,19 +106,19 @@ impl Layers {
         } else {
             full
         };
-        let (next, slide) = if let Some(fg) = ensure_pixmap(&mut self.foreground.pixmap, w, h_px) {
-            if incremental {
-                paint::clear_rect(fg, area)
+        let (next, slide, overlay) =
+            if let Some(fg) = ensure_pixmap(&mut self.foreground.pixmap, w, h_px) {
+                if incremental {
+                    paint::clear_rect(fg, area)
+                } else {
+                    fg.data_mut().fill(0)
+                }
+                self.grid
+                    .draw_active_and_composite(ctx, fg, layout, tiles, area)
             } else {
-                fg.data_mut().fill(0)
-            }
-            self.grid
-                .draw_active_and_composite(ctx, fg, layout, tiles, area)
-        } else {
-            (None, None)
-        };
-        let dirty =
-            incremental.then(|| area.union(self.grid.overlay_box.unwrap_or(ClipRect::EMPTY)));
+                (None, None, ClipRect::EMPTY)
+            };
+        let dirty = incremental.then(|| area.union(overlay));
         self.finish_compose(frame, ctx.screen, particles, next, slide, dirty)
     }
 }
@@ -254,7 +254,7 @@ impl StationaryGridCache {
         layout: Layout,
         tiles: Range<usize>,
         clear_box: ClipRect,
-    ) -> (Option<u32>, Option<FocusSlide>) {
+    ) -> (Option<u32>, Option<FocusSlide>, ClipRect) {
         let previous_focus = ctx.previous_focus;
         let (h, glyphs, images, time) = (&mut *ctx.h, &mut *ctx.glyphs, &mut *ctx.images, ctx.time);
         let panel = h.panels[0];
@@ -309,6 +309,6 @@ impl StationaryGridCache {
         let new_overlay_box = bounds_of(&new_active_rects).union(caption_rect);
         self.overlay_box = (!new_overlay_box.empty()).then_some(new_overlay_box);
 
-        (active_next, slide)
+        (active_next, slide, new_overlay_box)
     }
 }

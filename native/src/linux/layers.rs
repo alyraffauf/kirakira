@@ -150,40 +150,43 @@ fn rect_to_clip(r: crate::ui::Rect, scale: f32, pad: i32) -> ClipRect {
     }
 }
 
-/// Composite `backdrop -> particles -> foreground` onto `frame`, either over
-/// specific dirty rectangles or across the entire screen.
-fn compose(
-    frame: &mut Pixmap,
-    bg: &Pixmap,
-    particles: Option<&Pixmap>,
-    particle_rects: &[ClipRect],
-    fg: &Pixmap,
-    dirty: Option<&[ClipRect]>,
-) {
-    match dirty {
-        Some(rects) => {
-            for &r in rects {
-                paint::copy_rect(frame, bg, r);
-                if let Some(pbuf) = particles {
-                    paint::composite_rect(frame, pbuf, r);
-                }
-                paint::composite_rect(frame, fg, r);
-            }
-        }
-        None => {
-            let full = ClipRect::full(frame.width(), frame.height());
-            frame.data_mut().copy_from_slice(bg.data());
-            if let Some(pbuf) = particles {
-                for &r in particle_rects {
-                    paint::composite_rect(frame, pbuf, r);
-                }
-            }
-            paint::composite_rect(frame, fg, full);
-        }
-    }
-}
-
 impl BackdropCache {
+    /// Composite `backdrop -> particles -> foreground` onto `frame`, either over
+    /// specific dirty rectangles or across the entire screen.
+    fn compose(
+        &self,
+        frame: &mut Pixmap,
+        particles: Option<&Pixmap>,
+        particle_rects: &[ClipRect],
+        fg: &Pixmap,
+        dirty: Option<&[ClipRect]>,
+    ) -> bool {
+        let Some(bg) = self.pixmap.as_ref() else {
+            return false;
+        };
+        match dirty {
+            Some(rects) => {
+                for &r in rects {
+                    paint::copy_rect(frame, bg, r);
+                    if let Some(pbuf) = particles {
+                        paint::composite_rect(frame, pbuf, r);
+                    }
+                    paint::composite_rect(frame, fg, r);
+                }
+            }
+            None => {
+                let full = ClipRect::full(frame.width(), frame.height());
+                frame.data_mut().copy_from_slice(bg.data());
+                if let Some(pbuf) = particles {
+                    for &r in particle_rects {
+                        paint::composite_rect(frame, pbuf, r);
+                    }
+                }
+                paint::composite_rect(frame, fg, full);
+            }
+        }
+        true
+    }
     fn refresh(&mut self, ctx: &mut FrameCtx<'_>, w: u32, h_px: u32) -> bool {
         let (h, glyphs, images, time) = (&mut *ctx.h, &mut *ctx.glyphs, &mut *ctx.images, ctx.time);
         let panel = h.panels[0];
@@ -366,20 +369,18 @@ impl Layers {
             merge_dirty(rects)
         });
         let present = dirty.as_ref().is_none_or(|r| !r.is_empty());
-        if let (Some(bg), Some(fg)) = (&self.backdrop.pixmap, &self.foreground.pixmap) {
-            if present {
-                compose(
-                    frame,
-                    bg,
-                    particles
-                        .visible
-                        .then_some(self.particles.pixmap.as_ref())
-                        .flatten(),
-                    &self.particles.rects,
-                    fg,
-                    dirty.as_deref(),
-                );
-            }
+        if let Some(fg) = &self.foreground.pixmap
+            && self.backdrop.compose(
+                frame,
+                particles
+                    .visible
+                    .then_some(self.particles.pixmap.as_ref())
+                    .flatten(),
+                &self.particles.rects,
+                fg,
+                dirty.as_deref(),
+            )
+        {
             self.foreground.state = ForegroundState::Ready {
                 screen,
                 animating: fg_next.is_some(),
