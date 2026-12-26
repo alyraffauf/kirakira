@@ -98,14 +98,17 @@ pub fn intent<'a>(env: &mut Env<'a>, ctx: &JObject, spec: &Intent) -> Result<JOb
         )?;
     }
     for category in &spec.categories {
-        let category = env.new_string(category)?;
-        call!(
-            env,
-            &intent,
-            "addCategory",
-            "(Ljava/lang/String;)Landroid/content/Intent;",
-            obj(&category)
-        )?;
+        env.with_local_frame(4, |env| -> Result<()> {
+            let category = env.new_string(category)?;
+            call!(
+                env,
+                &intent,
+                "addCategory",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                obj(&category)
+            )?;
+            Ok(())
+        })?;
     }
     if !spec.data.is_empty() || !spec.mime.is_empty() {
         let data = if spec.data.is_empty() {
@@ -128,41 +131,45 @@ pub fn intent<'a>(env: &mut Env<'a>, ctx: &JObject, spec: &Intent) -> Result<JOb
         )?;
     }
     for (i, path) in spec.clips.iter().enumerate() {
-        let src = uri(env, path)?;
-        if i == 0 {
-            let label = env.new_string("rom")?;
-            let clip = static_call!(
-                env,
-                "android/content/ClipData",
-                "newRawUri",
-                "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
-                obj(&label),
-                obj(&src)
-            )?
-            .l()?;
-            call!(
-                env,
-                &intent,
-                "setClipData",
-                "(Landroid/content/ClipData;)V",
-                obj(&clip)
-            )?;
-        } else {
-            let clip = call!(env, &intent, "getClipData", "()Landroid/content/ClipData;")?.l()?;
-            let item = new!(
-                env,
-                "android/content/ClipData$Item",
-                "(Landroid/net/Uri;)V",
-                obj(&src)
-            )?;
-            call!(
-                env,
-                &clip,
-                "addItem",
-                "(Landroid/content/ClipData$Item;)V",
-                obj(&item)
-            )?;
-        }
+        env.with_local_frame(8, |env| -> Result<()> {
+            let src = uri(env, path)?;
+            if i == 0 {
+                let label = env.new_string("rom")?;
+                let clip = static_call!(
+                    env,
+                    "android/content/ClipData",
+                    "newRawUri",
+                    "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
+                    obj(&label),
+                    obj(&src)
+                )?
+                .l()?;
+                call!(
+                    env,
+                    &intent,
+                    "setClipData",
+                    "(Landroid/content/ClipData;)V",
+                    obj(&clip)
+                )?;
+            } else {
+                let clip =
+                    call!(env, &intent, "getClipData", "()Landroid/content/ClipData;")?.l()?;
+                let item = new!(
+                    env,
+                    "android/content/ClipData$Item",
+                    "(Landroid/net/Uri;)V",
+                    obj(&src)
+                )?;
+                call!(
+                    env,
+                    &clip,
+                    "addItem",
+                    "(Landroid/content/ClipData$Item;)V",
+                    obj(&item)
+                )?;
+            }
+            Ok(())
+        })?;
     }
     for (name, value) in &spec.extras {
         env.with_local_frame(12, |env| -> Result<()> {

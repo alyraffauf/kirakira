@@ -116,6 +116,7 @@ impl Runtime {
             rt.games.cancel_launch();
             rt.online.close(env);
             rt.stop_companion(env, false)?;
+            rt.unbind_companion(env);
             rt.video.close(env);
             rt.sound.close(env);
             rt.observers.close(env, &rt.activity);

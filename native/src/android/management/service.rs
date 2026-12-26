@@ -101,7 +101,7 @@ pub fn active(env: &mut Env, target: &JObject) -> bool {
     maybe(env, |env| call!(env, target, "isBinderAlive", "()Z")?.z()).unwrap_or(false)
 }
 pub fn current(env: &mut Env) -> Option<Binder> {
-    let service = SHIZUKU.lock().ok()?.clone()?;
+    let service = SHIZUKU.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
     active(env, &service).then_some(service)
 }
 pub fn granted(env: &mut Env, target: &JObject) -> bool {
@@ -162,8 +162,8 @@ fn connect(env: &mut Env, ctx: &JObject, remote: Binder) -> Result<()> {
     let package = app_id(env, ctx)?;
     let pkg = env.new_string(package)?;
     let client = new!(env, "town/aly/kirakira/Grant", "()V")?;
-    for tx in [ATTACH_13, ATTACH_11] {
-        let attached = ipc(
+    let attached = [ATTACH_13, ATTACH_11].into_iter().any(|tx| {
+        ipc(
             env,
             &remote,
             SERVICE,
@@ -212,14 +212,17 @@ fn connect(env: &mut Env, ctx: &JObject, remote: Binder) -> Result<()> {
             },
             |_, _| Ok(()),
         )
-        .is_some();
-        if attached {
-            break;
-        }
+        .is_some()
+    });
+    if !attached {
+        return Ok(());
     }
-    if let Ok(mut state) = SHIZUKU.lock() {
-        *state = Some(remote);
+    let mut state = SHIZUKU.lock().unwrap_or_else(|e| e.into_inner());
+    if state.as_ref().is_some_and(|existing| active(env, existing)) || !active(env, &remote) {
+        return Ok(());
     }
+    *state = Some(remote);
+    drop(state);
     REVISION.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }

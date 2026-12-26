@@ -84,13 +84,30 @@ impl Runtime {
         started
     }
     pub fn stop_companion(&mut self, env: &mut Env, reattach: bool) -> Result<()> {
-        if let Some(other) = self.games.lower.take() {
+        if let Some((_, other)) = self.games.lower.take() {
             maybe(env, |e| finish(e, &other));
         }
         if std::mem::take(&mut self.games.lower_open) && reattach && self.visible {
             self.attach(env)?;
         }
         Ok(())
+    }
+    pub fn unbind_companion(&mut self, env: &mut Env) {
+        let Some(c) = self.companion.take() else {
+            return;
+        };
+        let id = self.id;
+        let _ = Runtime::with(env, c.owner, (), |_env, home| {
+            if home
+                .games
+                .lower
+                .as_ref()
+                .is_some_and(|(lower_id, _)| *lower_id == id)
+            {
+                home.games.lower = None;
+            }
+            Ok(())
+        });
     }
     pub fn bind_companion(&mut self, env: &mut Env) -> Result<bool> {
         if window::display_id(env, &self.activity)? == 0 {
@@ -131,6 +148,9 @@ impl Runtime {
             self.h.info.access = home.h.info.access;
             self.h.info.provider = home.h.info.provider;
             self.games.management.connection = home.games.management.connection.clone();
+            let lower = env.new_global_ref(&*self.activity)?;
+            let win = window::window(env, &self.activity)?;
+            call!(env, &win, "addFlags", "(I)V", Int(8))?;
             self.companion = Some(Companion {
                 owner,
                 tracker,
@@ -140,9 +160,7 @@ impl Runtime {
                 light: Light::new(top, bottom, self.h.linked_brightness()),
                 ..Default::default()
             });
-            home.games.lower = Some(env.new_global_ref(&*self.activity)?);
-            let win = window::window(env, &self.activity)?;
-            call!(env, &win, "addFlags", "(I)V", Int(8))?;
+            home.games.lower = Some((self.id, lower));
             Ok(true)
         })
     }
@@ -286,7 +304,7 @@ impl Runtime {
                     .games
                     .lower
                     .as_ref()
-                    .is_some_and(|lower| start(env, lower))
+                    .is_some_and(|(_, lower)| start(env, lower))
                 {
                     home.games.quit_on_return = Some(key);
                 } else {
