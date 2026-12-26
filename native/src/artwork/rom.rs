@@ -1,5 +1,6 @@
 //! Read only the directory sectors and artwork required for a preview.
 //! Offsets are 64-bit even on armeabi-v7a and x86 handsets.
+use super::image;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -9,13 +10,13 @@ const MAX_PNG_BYTES: u32 = 4 * 1024 * 1024;
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {
     Some(u16::from_le_bytes(
-        bytes.get(offset..offset + 2)?.try_into().ok()?,
+        bytes.get(offset..offset.checked_add(2)?)?.try_into().ok()?,
     ))
 }
 
 fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_le_bytes(
-        bytes.get(offset..offset + 4)?.try_into().ok()?,
+        bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?,
     ))
 }
 
@@ -46,6 +47,23 @@ impl Disc {
         }
         self.file.seek(SeekFrom::Start(offset)).ok()?;
         self.file.read_exact(buf).ok()
+    }
+
+    fn png(&mut self, art: Entry) -> Option<Vec<u8>> {
+        if !(57..=MAX_PNG_BYTES).contains(&art.size)
+            || u64::from(art.size) > self.len.checked_sub(art.offset)?
+        {
+            return None;
+        }
+        let mut signature = [0; 8];
+        self.read(art.offset, &mut signature)?;
+        if &signature != image::PNG_SIGNATURE {
+            return None;
+        }
+        let mut bytes = vec![0; art.size as usize];
+        bytes[..8].copy_from_slice(&signature);
+        self.file.read_exact(&mut bytes[8..]).ok()?;
+        image::complete_png(&bytes, 4096).then_some(bytes)
     }
 
     fn package(&mut self, hero: bool) -> Option<Entry> {
@@ -139,14 +157,7 @@ pub fn playstation(path: &std::path::Path, hero: bool) -> Option<Vec<u8>> {
     } else {
         disc.package(hero)?
     };
-    if !(57..=MAX_PNG_BYTES).contains(&art.size)
-        || u64::from(art.size) > len.checked_sub(art.offset)?
-    {
-        return None;
-    }
-    let mut bytes = vec![0; art.size as usize];
-    disc.read(art.offset, &mut bytes)?;
-    crate::artwork::image::complete_png(&bytes, 4096).then_some(bytes)
+    disc.png(art)
 }
 
 /// Inspect the bounded tail before Android opens the ZIP's directory. The
@@ -180,33 +191,40 @@ pub fn zip_directory(tail: &[u8], length: u64) -> Option<()> {
     Some(())
 }
 
+pub(crate) const MAX_DS_ROM_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Bound the entire decompressed prefix, including skipped bytes and any copier header.
+pub(crate) fn ds_read_limit(size: u64, compressed: Option<u64>) -> Option<u64> {
+    match compressed {
+        None => Some(size),
+        Some(0) => None,
+        Some(bytes) if size <= MAX_DS_ROM_BYTES => {
+            let budget = bytes
+                .saturating_mul(100)
+                .clamp(1024 * 1024, 128 * 1024 * 1024);
+            Some(size.min(budget))
+        }
+        Some(_) => None,
+    }
+}
+
 /// Both regular and archived cartridges may have a 512-byte copier header.
 /// Never ask the decompressor to skip beyond a reasonable expansion budget.
-pub fn banner_start(header: &[u8], size: i64, compressed: Option<i64>) -> Option<i32> {
-    const MAX_ROM_BYTES: i64 = 512 * 1024 * 1024;
+pub fn banner_start(header: &[u8], size: u64, compressed: Option<u64>) -> Option<i32> {
     let base = if u32_at(header, 0)? == 0xea00002e && u32_at(header, 0xb0)? == 0x00964644 {
         512
     } else {
         0
     };
-    let offset = i64::from(u32_at(header, base + 0x68)?);
-    if !(0x6c..=MAX_ROM_BYTES).contains(&offset) {
+    let offset = u64::from(u32_at(header, base + 0x68)?);
+    if !(0x6c..=MAX_DS_ROM_BYTES).contains(&offset) {
         return None;
     }
-    let start = base as i64 + offset;
-    let end = start + 0x240;
-    if size >= 0 && end > size {
+    let start = base as u64 + offset;
+    if start + 0x240 > ds_read_limit(size, compressed)? {
         return None;
     }
-    if let Some(bytes) = compressed {
-        if size > MAX_ROM_BYTES || end > 128 * 1024 * 1024 {
-            return None;
-        }
-        if bytes > 0 && end > bytes.saturating_mul(100).max(1024 * 1024) {
-            return None;
-        }
-    }
-    Some(start as i32)
+    i32::try_from(start).ok()
 }
 
 #[cfg(test)]
@@ -214,10 +232,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overflowing_word_offsets_are_rejected() {
+        assert_eq!(u16_at(&[], usize::MAX), None);
+        assert_eq!(u32_at(&[], usize::MAX), None);
+    }
+
+    #[test]
+    fn non_png_disc_art_stops_after_the_signature() {
+        let file = tempfile::tempfile().unwrap();
+        let len = u64::from(MAX_PNG_BYTES);
+        file.set_len(len).unwrap();
+        let mut disc = Disc { file, len };
+        let art = Entry {
+            offset: 0,
+            size: MAX_PNG_BYTES,
+        };
+        let largest = crate::testing::largest_allocation(|| {
+            assert!(disc.png(art).is_none());
+        });
+        assert!(largest < MAX_PNG_BYTES as usize);
+        assert_eq!(disc.file.stream_position().unwrap(), 8);
+    }
+
+    #[test]
     fn ordinary_and_compressed_cartridges_share_offsets() {
         let mut header = [0u8; 1024];
         header[0x68..0x6c].copy_from_slice(&0x6cu32.to_le_bytes());
         assert_eq!(banner_start(&header, 0x2ac, None), Some(0x6c));
+        assert_eq!(banner_start(&header, 0x2ac, Some(0)), None);
         assert_eq!(banner_start(&header, 0x2ab, Some(20)), None);
         header[0x68..0x6c].copy_from_slice(&0x200000u32.to_le_bytes());
         assert_eq!(banner_start(&header, 0x300000, None), Some(0x200000));

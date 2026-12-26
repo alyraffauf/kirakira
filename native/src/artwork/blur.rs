@@ -4,6 +4,9 @@ const RADIUS: usize = 6;
 const SPAN: i32 = 2 * RADIUS as i32 + 1;
 
 fn line(src: &[i32], dest: &mut [i32], length: usize, stride: usize, transparent: bool) {
+    if length == 0 {
+        return;
+    }
     let channels = |i: usize| {
         let [a, r, g, b] = src[i * stride].to_be_bytes().map(i32::from);
         let weight = if transparent { a } else { 255 };
@@ -55,7 +58,11 @@ fn wash(pixels: &mut [i32], width: usize, height: usize, peak: f32) {
 }
 
 pub fn backdrop(pixels: &mut [i32], w: usize, h: usize, transparent: bool, wash_peak: f32) {
-    if w == 0 || h == 0 || w.checked_mul(h) != Some(pixels.len()) {
+    if w == 0
+        || h == 0
+        || pixels.len() > super::image::PIXELS as usize
+        || w.checked_mul(h) != Some(pixels.len())
+    {
         return;
     }
     let mut tmp = vec![0; pixels.len()];
@@ -67,8 +74,8 @@ pub fn backdrop(pixels: &mut [i32], w: usize, h: usize, transparent: bool, wash_
             line(&tmp[x..], &mut pixels[x..], h, w, transparent);
         }
     }
-    if wash_peak > 0. {
-        wash(pixels, w, h, wash_peak);
+    if wash_peak.is_finite() && wash_peak > 0. {
+        wash(pixels, w, h, wash_peak.min(1.));
     }
 }
 
@@ -85,6 +92,28 @@ mod tests {
         let mut opaque = [0x00123456];
         backdrop(&mut opaque, 1, 1, false, 0.);
         assert_eq!(opaque[0] as u32, 0xff123456);
+    }
+
+    #[test]
+    fn empty_lines_and_oversized_backdrops_are_ignored() {
+        line(&[], &mut [], 0, 1, false);
+        let width = crate::artwork::image::PIXELS as usize + 1;
+        let mut pixels = vec![0; width];
+        backdrop(&mut pixels, width, 1, false, 0.);
+        assert_eq!(pixels[0], 0);
+    }
+
+    #[test]
+    fn wash_is_optional_and_capped_at_full_opacity() {
+        let sample = |peak| {
+            let mut pixels = [-1; 25];
+            backdrop(&mut pixels, 5, 5, false, peak);
+            pixels
+        };
+        for peak in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.] {
+            assert_eq!(sample(peak), sample(0.));
+        }
+        assert_eq!(sample(f32::MAX), sample(1.));
     }
 
     #[test]

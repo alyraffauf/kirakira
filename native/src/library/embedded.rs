@@ -76,8 +76,7 @@ fn banner<R: Read>(
     } else {
         0xb4
     };
-    let start =
-        rom::banner_start(&head, size.try_into().ok()?, compressed.map(|c| c as i64))? as usize;
+    let start = rom::banner_start(&head, size, compressed)? as usize;
     let mut block = [0u8; 0x240];
     let overlap = n.saturating_sub(start).min(block.len());
     if overlap > 0 {

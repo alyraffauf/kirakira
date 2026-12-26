@@ -68,6 +68,10 @@ pub fn focus_x(pixels: &[i32], w: usize, h: usize, aspect: f32) -> f32 {
         return 0.5;
     }
     let radius = ((h as f32 * aspect / 2.0).round() as usize).max(1);
+    let margin = radius.max(w / 5);
+    if margin > (w - 1) / 2 {
+        return 0.5;
+    }
     let score = |x: usize| {
         let mut sum = 0.0;
         for (i, weight) in detail[x - radius..=x + radius].iter().enumerate() {
@@ -78,7 +82,6 @@ pub fn focus_x(pixels: &[i32], w: usize, h: usize, aspect: f32) -> f32 {
     };
     let mut best = center;
     let mut peak = score(center) * 1.15;
-    let margin = radius.max(w / 5);
     for x in margin..w - margin {
         let value = score(x);
         if value > peak {

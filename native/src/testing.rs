@@ -158,3 +158,37 @@ pub fn tree(h: &mut Home, slot: usize) -> Tree {
         crate::ui::home::library_screen(d, h, slot)
     })
 }
+
+// Observe only the calling test thread, even when the harness runs tests in parallel.
+mod allocations {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static LARGEST: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Tracking = Tracking;
+    struct Tracking;
+
+    // SAFETY: The counter uses no heap storage. All requests go to System
+    // with the caller's original pointer and layout.
+    unsafe impl GlobalAlloc for Tracking {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let _ = LARGEST.try_with(|n| n.set(n.get().max(layout.size())));
+            unsafe { System.alloc(layout) }
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    pub fn largest_allocation(run: impl FnOnce()) -> usize {
+        LARGEST.set(0);
+        run();
+        LARGEST.get()
+    }
+}
+pub use allocations::largest_allocation;
