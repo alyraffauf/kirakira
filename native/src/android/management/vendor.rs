@@ -7,7 +7,10 @@ use std::{
     io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::Path,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Once,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 fn model(identity: &str) -> Option<&'static str> {
@@ -45,13 +48,53 @@ fn token(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"@%_+=:,./-~".contains(&b))
 }
+const FILES: [&str; 4] = ["request", "output", "error", "status"];
+
+fn remove_staging(dir: &Path) {
+    for name in FILES {
+        let _ = fs::remove_file(dir.join(name));
+    }
+    let _ = fs::remove_dir(dir);
+}
+
+fn is_staging_dir(name: &str) -> bool {
+    let mut parts = name.split('-');
+    let digits = |part: Option<&str>| {
+        part.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    digits(parts.next()) && digits(parts.next()) && digits(parts.next()) && parts.next().is_none()
+}
+
+pub(super) fn sweep_once(cache: &Path) {
+    static SWEPT: Once = Once::new();
+    // Runs in `management::status` before any vendor `Connection` can exist,
+    // so every staging directory found here is leftover from a prior process.
+    SWEPT.call_once(|| sweep(cache));
+}
+
+fn sweep(cache: &Path) {
+    let folder = cache.join("game-control");
+    if !fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir()) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(&folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let name = entry.file_name();
+        if name.to_str().is_some_and(is_staging_dir) {
+            remove_staging(&entry.path());
+        }
+    }
+}
+
 struct Files(PathBuf);
 impl Drop for Files {
     fn drop(&mut self) {
-        for name in ["request", "output", "error", "status"] {
-            let _ = fs::remove_file(self.0.join(name));
-        }
-        let _ = fs::remove_dir(&self.0);
+        remove_staging(&self.0);
     }
 }
 impl Files {
@@ -201,5 +244,41 @@ mod tests {
         drop(a);
         assert!(!folder.exists());
         assert!(b.0.is_dir());
+    }
+    #[test]
+    fn sweep_removes_only_stale_staging_directories() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let folder = root.join("game-control");
+        fs::create_dir(&folder).unwrap();
+
+        let stale = folder.join("99999-1700000000-0");
+        fs::create_dir(&stale).unwrap();
+        for name in FILES {
+            fs::write(stale.join(name), b"x").unwrap();
+        }
+        let unrelated = folder.join("keep-me");
+        fs::create_dir(&unrelated).unwrap();
+        let outside = temp.path().join("outside");
+        let outside_nested = outside.join("77777-1700000003-0");
+        fs::create_dir_all(&outside_nested).unwrap();
+        fs::write(outside.join("status"), b"keep").unwrap();
+        fs::write(outside_nested.join("status"), b"keep").unwrap();
+        let link = folder.join("88888-1700000002-0");
+        symlink(&outside, &link).unwrap();
+
+        sweep(&root);
+        assert!(!stale.exists());
+        assert!(unrelated.is_dir());
+        assert!(outside.join("status").is_file());
+        assert!(outside_nested.join("status").is_file());
+        assert!(fs::symlink_metadata(&link).is_ok());
+
+        let redirected = temp.path().join("redirected");
+        fs::create_dir(&redirected).unwrap();
+        symlink(&outside, redirected.join("game-control")).unwrap();
+        sweep(&redirected);
+        assert!(outside_nested.join("status").is_file());
     }
 }

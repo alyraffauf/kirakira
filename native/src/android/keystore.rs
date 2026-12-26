@@ -12,19 +12,20 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use jni::{JValue::Int, objects::JByteArray};
 use std::sync::Mutex;
 
-// Serialize the "get or create" pair for the shared scraper key.
+// Serialize key generation so concurrent creates do not overwrite a shared key.
 static KEY_LOCK: Mutex<()> = Mutex::new(());
 
-fn key<'a>(env: &mut Env<'a>, account: Account, create: bool) -> Result<JObject<'a>> {
-    let _lock = KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let provider = env.new_string("AndroidKeyStore")?;
-    let alias = env.new_string(account.alias())?;
+fn lookup_key<'a>(
+    env: &mut Env<'a>,
+    provider: &JString<'a>,
+    alias: &JString<'a>,
+) -> Result<JObject<'a>> {
     let store = static_call!(
         env,
         "java/security/KeyStore",
         "getInstance",
         "(Ljava/lang/String;)Ljava/security/KeyStore;",
-        obj(&provider)
+        obj(provider)
     )?
     .l()?;
     let null = JObject::null();
@@ -35,16 +36,27 @@ fn key<'a>(env: &mut Env<'a>, account: Account, create: bool) -> Result<JObject<
         "(Ljava/security/KeyStore$LoadStoreParameter;)V",
         obj(&null)
     )?;
-    let existing = call!(
+    call!(
         env,
         &store,
         "getKey",
         "(Ljava/lang/String;[C)Ljava/security/Key;",
-        obj(&alias),
+        obj(alias),
         obj(&null)
     )?
-    .l()?;
+    .l()
+}
+
+fn key<'a>(env: &mut Env<'a>, account: Account, create: bool) -> Result<JObject<'a>> {
+    let provider = env.new_string("AndroidKeyStore")?;
+    let alias = env.new_string(account.alias())?;
+    let existing = lookup_key(env, &provider, &alias)?;
     if !existing.is_null() || !create {
+        return Ok(existing);
+    }
+    let _lock = KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let existing = lookup_key(env, &provider, &alias)?;
+    if !existing.is_null() {
         return Ok(existing);
     }
     let name = env.new_string("AES")?;

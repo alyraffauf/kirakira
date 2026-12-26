@@ -256,18 +256,22 @@ pub fn storage(env: &mut Env, ctx: &JObject) -> Result<Storage> {
     let list = call!(env, &svc, "getStorageVolumes", "()Ljava/util/List;")?.l()?;
     let list = env.cast_local::<JList>(list)?;
     for i in 0..list.size(env)? {
-        let v = list.get(env, i)?;
-        let dir = call!(env, &v, "getDirectory", "()Ljava/io/File;")?.l()?;
-        if dir.is_null() {
-            continue;
+        if let Some(volume) = env.with_local_frame(8, |env| -> Result<Option<Volume>> {
+            let v = list.get(env, i)?;
+            let dir = call!(env, &v, "getDirectory", "()Ljava/io/File;")?.l()?;
+            if dir.is_null() {
+                return Ok(None);
+            }
+            let removable = !call!(env, &v, "isPrimary", "()Z")?.z()?;
+            let uuid = call!(env, &v, "getUuid", "()Ljava/lang/String;")?.l()?;
+            Ok(Some(Volume {
+                path: path(env, &dir)?,
+                removable,
+                id: string(env, uuid)?,
+            }))
+        })? {
+            storage.volumes.push(volume);
         }
-        let removable = !call!(env, &v, "isPrimary", "()Z")?.z()?;
-        let uuid = call!(env, &v, "getUuid", "()Ljava/lang/String;")?.l()?;
-        storage.volumes.push(Volume {
-            path: path(env, &dir)?,
-            removable,
-            id: string(env, uuid)?,
-        });
     }
     storage.volumes.sort_by_key(|v| !v.removable);
     storage.frontend = maybe(env, |env| {

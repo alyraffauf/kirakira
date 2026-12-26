@@ -64,7 +64,10 @@ impl Serial {
             Some(queue) => queue,
             None => {
                 let worker = Queue::worker(env, 1)?;
-                self.0.get_or_init(|| worker)
+                if let Err(loser) = self.0.set(worker) {
+                    loser.close(env);
+                }
+                self.0.get().expect("serial queue initialized")
             }
         };
         queue.post(env, task)

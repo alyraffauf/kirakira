@@ -161,11 +161,18 @@ pub fn audio(env: &mut Env, ctx: &JObject, hw: &mut Hardware) -> Result<()> {
     let devices = env.cast_local::<JObjectArray>(devices)?;
     hw.bluetooth = None;
     for i in 0..devices.len(env)? {
-        let device = devices.get_element(env, i)?;
-        let kind = call!(env, &device, "getType", "()I")?.i()?;
-        if matches!(kind, 7 | 8 | 23 | 26 | 27 | 30) {
-            let name = call!(env, &device, "getProductName", "()Ljava/lang/CharSequence;")?.l()?;
-            hw.bluetooth = Some(text(env, &name)?);
+        let bluetooth = env.with_local_frame(8, |env| -> Result<Option<String>> {
+            let device = devices.get_element(env, i)?;
+            let kind = call!(env, &device, "getType", "()I")?.i()?;
+            if matches!(kind, 7 | 8 | 23 | 26 | 27 | 30) {
+                let name =
+                    call!(env, &device, "getProductName", "()Ljava/lang/CharSequence;")?.l()?;
+                return Ok(Some(text(env, &name)?));
+            }
+            Ok(None)
+        })?;
+        if bluetooth.is_some() {
+            hw.bluetooth = bluetooth;
             break;
         }
     }
@@ -216,45 +223,48 @@ pub(super) fn input_device_ids(env: &mut Env) -> Result<Vec<i32>> {
 }
 fn controllers(env: &mut Env, hw: &mut Hardware) -> Result<()> {
     for id in input_device_ids(env)? {
-        let device = static_call!(
-            env,
-            "android/view/InputDevice",
-            "getDevice",
-            "(I)Landroid/view/InputDevice;",
-            Int(id)
-        )?
-        .l()?;
-        if device.is_null()
-            || !call!(env, &device, "isExternal", "()Z")?.z()?
-            || call!(env, &device, "isVirtual", "()Z")?.z()?
-            || !call!(env, &device, "isEnabled", "()Z")?.z()?
-        {
-            continue;
-        }
-        let sources = call!(env, &device, "getSources", "()I")?.i()?;
-        if sources & 0x401 != 0x401 && sources & 0x1000010 != 0x1000010 {
-            continue;
-        }
-        hw.controllers += 1;
-        let label = call!(env, &device, "getName", "()Ljava/lang/String;")?.l()?;
-        hw.controller_name = string(env, label)?;
-        let state = call!(
-            env,
-            &device,
-            "getBatteryState",
-            "()Landroid/hardware/BatteryState;"
-        )?
-        .l()?;
-        if !state.is_null() && call!(env, &state, "isPresent", "()Z")?.z()? {
-            let pct = call!(env, &state, "getCapacity", "()F")?.f()?;
-            if (0.0..=1.).contains(&pct) {
-                let battery = (pct * 100.).round() as i32;
-                if hw.controller_battery < 0 || battery < hw.controller_battery {
-                    hw.controller_battery = battery;
-                    hw.controller_charging = call!(env, &state, "getStatus", "()I")?.i()? == 2;
+        env.with_local_frame(12, |env| -> Result<()> {
+            let device = static_call!(
+                env,
+                "android/view/InputDevice",
+                "getDevice",
+                "(I)Landroid/view/InputDevice;",
+                Int(id)
+            )?
+            .l()?;
+            if device.is_null()
+                || !call!(env, &device, "isExternal", "()Z")?.z()?
+                || call!(env, &device, "isVirtual", "()Z")?.z()?
+                || !call!(env, &device, "isEnabled", "()Z")?.z()?
+            {
+                return Ok(());
+            }
+            let sources = call!(env, &device, "getSources", "()I")?.i()?;
+            if sources & 0x401 != 0x401 && sources & 0x1000010 != 0x1000010 {
+                return Ok(());
+            }
+            hw.controllers += 1;
+            let label = call!(env, &device, "getName", "()Ljava/lang/String;")?.l()?;
+            hw.controller_name = string(env, label)?;
+            let state = call!(
+                env,
+                &device,
+                "getBatteryState",
+                "()Landroid/hardware/BatteryState;"
+            )?
+            .l()?;
+            if !state.is_null() && call!(env, &state, "isPresent", "()Z")?.z()? {
+                let pct = call!(env, &state, "getCapacity", "()F")?.f()?;
+                if (0.0..=1.).contains(&pct) {
+                    let battery = (pct * 100.).round() as i32;
+                    if hw.controller_battery < 0 || battery < hw.controller_battery {
+                        hw.controller_battery = battery;
+                        hw.controller_charging = call!(env, &state, "getStatus", "()I")?.i()? == 2;
+                    }
                 }
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -333,9 +343,24 @@ fn system_touch(env: &mut Env, ctx: &JObject) -> Result<bool> {
     .i()?
         != 0)
 }
+fn screen_brightness(env: &mut Env, ctx: &JObject) -> Result<i32> {
+    let res = resolver(env, ctx)?;
+    let key = env.new_string("screen_brightness")?;
+    let level = static_call!(
+        env,
+        "android/provider/Settings$System",
+        "getInt",
+        "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
+        obj(&res),
+        obj(&key),
+        Int(128)
+    )?
+    .i()?;
+    Ok(((level as f32 * 100. / 255.).round() as i32).clamp(Hardware::MIN_BRIGHTNESS, 100))
+}
 /// Lightweight startup snapshot with only what first-frame layout and session
-/// restoration need. Full network, battery, audio, controller and role queries
-/// run asynchronously on resume.
+/// restoration need. Full network, battery, audio, controller and brightness
+/// queries run asynchronously on resume.
 pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
     let mut hw = Hardware {
         file_access: system::file_access(env),
@@ -347,14 +372,18 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
         hw.date = date;
         hw.month = month;
     }
-    maybe(env, |env| {
-        hw.motion = static_call!(
+    if let Some(motion) = maybe(env, |env| {
+        static_call!(
             env,
             "android/animation/ValueAnimator",
             "areAnimatorsEnabled",
             "()Z"
         )?
-        .z()?;
+        .z()
+    }) {
+        hw.motion = motion;
+    }
+    if let Some(night) = maybe(env, |env| {
         let config = call!(
             env,
             ctx,
@@ -369,10 +398,14 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
             "()Landroid/content/res/Configuration;"
         )?
         .l()?;
-        hw.night = field!(env, &cfg, "uiMode", "I")?.i()? & 0x30 == 0x20;
+        Ok(field!(env, &cfg, "uiMode", "I")?.i()? & 0x30 == 0x20)
+    }) {
+        hw.night = night;
+    }
+    if let Some(boot) = maybe(env, |env| {
         let res = resolver(env, ctx)?;
         let key = env.new_string("boot_count")?;
-        hw.boot = static_call!(
+        static_call!(
             env,
             "android/provider/Settings$Global",
             "getInt",
@@ -381,115 +414,50 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
             obj(&key),
             Int(-1)
         )?
-        .i()?;
-        hw.write_settings = static_call!(
+        .i()
+    }) {
+        hw.boot = boot;
+    }
+    if let Some(write_settings) = maybe(env, |env| {
+        static_call!(
             env,
             "android/provider/Settings$System",
             "canWrite",
             "(Landroid/content/Context;)Z",
             obj(ctx)
         )?
-        .z()?;
+        .z()
+    }) {
+        hw.write_settings = write_settings;
+    }
+    if let Some(home) = maybe(env, |env| {
         let role = service(env, ctx, "role")?;
         let name = env.new_string("android.app.role.HOME")?;
-        hw.home = call!(
+        call!(
             env,
             &role,
             "isRoleHeld",
             "(Ljava/lang/String;)Z",
             obj(&name)
         )?
-        .z()?;
-        Ok(())
-    });
+        .z()
+    }) {
+        hw.home = home;
+    }
     hw
 }
 
 pub fn snapshot(env: &mut Env, ctx: &JObject) -> Hardware {
-    let mut hw = Hardware {
-        file_access: system::file_access(env),
-        haptic_feedback_enabled: maybe(env, |env| system_touch(env, ctx)).unwrap_or(false),
-        ..Default::default()
-    };
+    let mut hw = snapshot_startup(env, ctx);
     hw.network = maybe(env, |env| network(env, ctx)).unwrap_or_default();
-    if let Some((time, date, month)) = maybe(env, |env| clock(env, ctx)) {
-        hw.time = time;
-        hw.date = date;
-        hw.month = month;
-    }
     if let Some((level, charging)) = maybe(env, |env| battery(env, ctx)) {
         hw.battery = level;
         hw.charging = charging;
     }
     maybe(env, |env| audio(env, ctx, &mut hw));
     maybe(env, |env| controllers(env, &mut hw));
-    maybe(env, |env| {
-        hw.motion = static_call!(
-            env,
-            "android/animation/ValueAnimator",
-            "areAnimatorsEnabled",
-            "()Z"
-        )?
-        .z()?;
-        let config = call!(
-            env,
-            ctx,
-            "getResources",
-            "()Landroid/content/res/Resources;"
-        )?
-        .l()?;
-        let cfg = call!(
-            env,
-            &config,
-            "getConfiguration",
-            "()Landroid/content/res/Configuration;"
-        )?
-        .l()?;
-        hw.night = field!(env, &cfg, "uiMode", "I")?.i()? & 0x30 == 0x20;
-        let res = resolver(env, ctx)?;
-        let key = env.new_string("boot_count")?;
-        hw.boot = static_call!(
-            env,
-            "android/provider/Settings$Global",
-            "getInt",
-            "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
-            obj(&res),
-            obj(&key),
-            Int(-1)
-        )?
-        .i()?;
-        let key = env.new_string("screen_brightness")?;
-        let level = static_call!(
-            env,
-            "android/provider/Settings$System",
-            "getInt",
-            "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
-            obj(&res),
-            obj(&key),
-            Int(128)
-        )?
-        .i()?;
-        hw.brightness =
-            ((level as f32 * 100. / 255.).round() as i32).clamp(Hardware::MIN_BRIGHTNESS, 100);
-        hw.write_settings = static_call!(
-            env,
-            "android/provider/Settings$System",
-            "canWrite",
-            "(Landroid/content/Context;)Z",
-            obj(ctx)
-        )?
-        .z()?;
-        let role = service(env, ctx, "role")?;
-        let name = env.new_string("android.app.role.HOME")?;
-        hw.home = call!(
-            env,
-            &role,
-            "isRoleHeld",
-            "(Ljava/lang/String;)Z",
-            obj(&name)
-        )?
-        .z()?;
-        Ok(())
-    });
+    if let Some(level) = maybe(env, |env| screen_brightness(env, ctx)) {
+        hw.brightness = level;
+    }
     hw
 }

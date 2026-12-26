@@ -94,7 +94,7 @@ pub struct Games {
     pub transition: Option<Transition>,
     pub generation: u64,
     pub lower_open: bool,
-    pub lower: Option<jni::objects::Global<JObject<'static>>>,
+    pub lower: Option<(i32, jni::objects::Global<JObject<'static>>)>,
     pub quit_on_return: Option<String>,
 }
 impl Games {

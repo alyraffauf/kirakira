@@ -110,8 +110,13 @@ impl Runtime {
     }
     fn save_media(dest: Destination, env: &mut Env, edit: Edit, fail: &'static str) -> Result<()> {
         DOCUMENTS.post(env, move |env| {
-            let saved = edit.save(env, &dest.context, &dest.private).ok();
-            clear(env);
+            let saved = match edit.save(env, &dest.context, &dest.private) {
+                Ok(saved) => Some(saved),
+                Err(error) => {
+                    report(env, &format!("Media save failed: {error}"));
+                    None
+                }
+            };
             dest.main.post(env, move |env| match saved {
                 Some(saved) => Runtime::media_saved(env, dest.id, saved),
                 None => Runtime::with(env, dest.id, (), |env, rt| rt.message(env, fail)),
@@ -343,8 +348,13 @@ impl Runtime {
                     Document::Import => "Could not read the backup. Your settings are unchanged.",
                     Document::Export => "Could not export backup.",
                 };
-                let result = transfer(env, &dest.context, doc, &uri, snapshot).ok();
-                clear(env);
+                let result = match transfer(env, &dest.context, doc, &uri, snapshot) {
+                    Ok(picked) => Some(picked),
+                    Err(error) => {
+                        report(env, &format!("Document transfer failed: {error}"));
+                        None
+                    }
+                };
                 main.post(env, move |env| {
                     if !TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket)) {
                         return Ok(());

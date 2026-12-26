@@ -178,6 +178,7 @@ pub fn status(env: &mut Env, ctx: &JObject) -> (Access, Option<Connection>) {
     let Some(app) = maybe(env, |e| App::read(e, ctx)) else {
         return (Access::NotInstalled, None);
     };
+    vendor::sweep_once(&app.cache);
     service::init_sui(env, ctx);
     let shizuku = service::current(env);
     let handheld = vendor::identify(env)

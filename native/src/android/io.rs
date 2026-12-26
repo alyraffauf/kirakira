@@ -10,6 +10,11 @@ pub fn close(env: &mut Env, stream: &JObject) -> Result<()> {
     }
     Ok(())
 }
+fn finish_stream<T>(result: IoResult<T>, closed: Result<()>) -> IoResult<T> {
+    let value = result?;
+    closed?;
+    Ok(value)
+}
 fn use_stream<T>(
     env: &mut Env,
     stream: &JObject,
@@ -17,11 +22,21 @@ fn use_stream<T>(
 ) -> IoResult<T> {
     ensure!(!stream.is_null(), "Unable to open stream");
     let result = work(env);
+    let thrown = if result.is_err() && env.exception_check() {
+        let thrown = env.exception_occurred();
+        env.exception_clear();
+        thrown
+    } else {
+        None
+    };
+    let closed = close(env, stream);
     if result.is_err() {
         clear(env);
+        if let Some(exception) = thrown {
+            let _ = env.throw(exception);
+        }
     }
-    close(env, stream)?;
-    result
+    finish_stream(result, closed)
 }
 pub fn read(env: &mut Env, stream: &JObject, limit: usize) -> IoResult<Vec<u8>> {
     use_stream(env, stream, |env| {
@@ -141,4 +156,26 @@ pub fn path(
     }
     .l()?;
     Ok(storage.document(&string(env, doc)?, folder))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finish_stream_preserves_primary_error_when_close_also_fails() {
+        let primary = finish_stream::<()>(
+            Err(anyhow::anyhow!("read failed")),
+            Err(jni::errors::Error::JavaException),
+        );
+        assert_eq!(primary.unwrap_err().to_string(), "read failed");
+
+        let close_only = finish_stream(Ok(42), Err(jni::errors::Error::JavaException));
+        assert!(matches!(
+            close_only.unwrap_err().downcast_ref::<jni::errors::Error>(),
+            Some(jni::errors::Error::JavaException)
+        ));
+
+        assert_eq!(finish_stream(Ok(42), Ok(())).unwrap(), 42);
+    }
 }
