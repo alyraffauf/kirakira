@@ -135,12 +135,12 @@ fn route_home(env: &mut Env, activity: &JObject, role: i32) -> Result<bool> {
     let mut home = launch::home(&app_id(env, activity)?);
     home.string(REDIRECTED, "1");
     if !maybe(env, |env| {
-        launch::start(env, activity, &home, Some(0), None)
+        launch::start(env, activity, &home, launch::LaunchOptions::on_display(0))
     })
     .unwrap_or(false)
         && role == 0
     {
-        launch::start(env, activity, &home, None, None)?;
+        launch::start(env, activity, &home, Default::default())?;
     }
     Ok(true)
 }
@@ -326,6 +326,7 @@ impl Opening {
             epoch: 0,
             hw_generation: 0,
             audio_generation: 0,
+            network_generation: 0,
             scan_generation: 0,
             scan_access: false,
             resume_at: 0,

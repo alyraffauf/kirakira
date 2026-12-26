@@ -175,6 +175,17 @@ impl TimedCalls {
 }
 
 impl Queue {
+    pub fn ensure_worker<'a>(
+        slot: &'a mut Option<Self>,
+        env: &mut Env,
+        count: i32,
+    ) -> Result<&'a Self> {
+        Ok(match slot {
+            Some(queue) => queue,
+            None => slot.insert(Self::worker(env, count)?),
+        })
+    }
+
     pub fn main(env: &mut Env) -> Result<Self> {
         let handler = main_handler(env)?;
         Ok(Self {

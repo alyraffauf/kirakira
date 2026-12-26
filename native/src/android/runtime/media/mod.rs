@@ -397,9 +397,7 @@ impl Runtime {
         )?
         .l()?;
         let listener = env.new_global_ref(listener)?;
-        if self.video.thread.is_none() {
-            self.video.thread = Some(Queue::worker(env, 1)?);
-        }
+        let thread = Queue::ensure_worker(&mut self.video.thread, env, 1)?;
         let surface = new!(
             env,
             "android/view/Surface",
@@ -410,7 +408,7 @@ impl Runtime {
         let (id, main, token) = (self.id, self.main.clone(), self.video.token);
         let decoder = Arc::new(Decoder::default());
         self.video.decoder = Some(decoder.clone());
-        self.video.thread.as_ref().unwrap().post(env, move |env| {
+        thread.post(env, move |env| {
             let ok =
                 maybe(env, |env| decoder.start(env, &surface, &listener, &file)).unwrap_or(false);
             release(env, &surface);

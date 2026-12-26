@@ -672,11 +672,16 @@ mod tests {
         let cap_after_first = input.pollfds.capacity();
         assert!(cap_after_first >= 1);
 
-        // Closing the write end causes POLLHUP on read_fd; wait must surface a
-        // terminal error instead of reporting a wake or silently spinning.
+        // Linux reports a bare POLLHUP. Darwin also marks EOF readable,
+        // and wait gives readable data precedence over a hangup.
         drop(write_fd);
-        let err = input.wait(read_fd.as_fd(), 0, || 0).unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe);
+        let result = input.wait(read_fd.as_fd(), 0, || 0);
+        if cfg!(target_os = "macos") && input.pollfds[0].revents & libc::POLLIN != 0 {
+            assert_ne!(input.pollfds[0].revents & libc::POLLHUP, 0);
+            assert!(result.unwrap().1);
+        } else {
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
+        }
         assert_eq!(input.pollfds.as_ptr(), ptr_after_first);
         assert_eq!(input.pollfds.capacity(), cap_after_first);
     }

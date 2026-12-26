@@ -234,6 +234,96 @@ impl Summary {
     }
 }
 
+fn scrape_worker(
+    env: &mut Env,
+    worker: WorkerContext,
+    ticket: Cancel,
+    items: Vec<Entry>,
+    manual: bool,
+) -> Result<()> {
+    let WorkerContext {
+        id,
+        main,
+        context,
+        root,
+        version,
+    } = worker;
+    let total = items.len();
+
+    let mut accounts = credentials(env, &context);
+    let mut summary = Summary::default();
+    if accounts.empty() && accounts.warning.is_none() {
+        summary.problem = Some("Reconnect your artwork accounts.".into());
+    }
+    for entry in items {
+        if ticket.cancelled() || accounts.empty() {
+            break;
+        }
+        let changes = scraper::run(
+            &mut Http::new(env, &version, ticket.clone()),
+            &mut accounts,
+            scraper::Scrape {
+                dir: &root,
+                entry: &entry,
+                manual,
+                cancel: &ticket,
+            },
+        );
+        if changes.updated() {
+            summary.updated += 1;
+        } else if changes.warning.is_some() {
+            summary.failed += 1;
+        }
+        if manual {
+            summary.problem = changes.warning.clone();
+        }
+        if !ticket.cancelled() || changes.updated() {
+            summary.processed += 1;
+        }
+        let label = format!(
+            "Checking {} / {total}  ·  {} updated",
+            summary.processed, summary.updated
+        );
+        let t = ticket.clone();
+        main.post(env, move |env| {
+            Runtime::with(env, id, (), |env, rt| {
+                let downloads = &mut rt.online.downloads;
+                downloads.record(manual, &t, entry, changes);
+                if !manual && !t.cancelled() && downloads.contains(manual, &t) {
+                    rt.h.info.scrape_status = label;
+                }
+                if downloads.ready(&rt.h) {
+                    rt.changed(env)
+                } else {
+                    rt.redraw(env)
+                }
+            })
+        })?;
+    }
+    if summary.problem.is_none() {
+        summary.problem = accounts.warning;
+    }
+    let msg = summary.message(manual, &ticket, total);
+    main.post(env, move |env| {
+        Runtime::with(env, id, (), |env, rt| {
+            let jobs = &mut rt.online.downloads;
+            if !jobs.contains(manual, &ticket) {
+                return Ok(());
+            }
+            if manual {
+                jobs.singles.retain(|t| !t.same(&ticket));
+            } else {
+                jobs.batch = None;
+                rt.h.info.scraping = false;
+                rt.h.info.scrape_status = msg.clone();
+            }
+            if rt.visible {
+                rt.message(env, &msg)?;
+            }
+            rt.changed(env)
+        })
+    })
+}
 impl Runtime {
     pub(in crate::android::runtime) fn publish_artwork(&mut self) {
         self.online.downloads.publish(&mut self.h, &mut self.images);
@@ -285,87 +375,11 @@ impl Runtime {
             return self.changed(env);
         }
         let title = manual.then(|| items[0].title.clone());
+        let worker = WorkerContext::new(self);
         let state = &mut self.online.downloads;
-        if state.queue.is_none() {
-            state.queue = Some(jobs::Queue::worker(env, 1)?);
-        }
-        let (id, main, context) = (self.id, self.main.clone(), self.context.clone());
-        let (root, version) = (self.h.storage.private.clone(), self.h.version.clone());
-        let queue = state.queue.as_ref().unwrap();
+        let queue = jobs::Queue::ensure_worker(&mut state.queue, env, 1)?;
         let ticket = request(queue, env, move |env, ticket| {
-            let mut accounts = credentials(env, &context);
-            let mut summary = Summary::default();
-            if accounts.empty() && accounts.warning.is_none() {
-                summary.problem = Some("Reconnect your artwork accounts.".into());
-            }
-            for entry in items {
-                if ticket.cancelled() || accounts.empty() {
-                    break;
-                }
-                let changes = scraper::run(
-                    &mut Http::new(env, &version, ticket.clone()),
-                    &mut accounts,
-                    scraper::Scrape {
-                        dir: &root,
-                        entry: &entry,
-                        manual,
-                        cancel: &ticket,
-                    },
-                );
-                if changes.updated() {
-                    summary.updated += 1;
-                } else if changes.warning.is_some() {
-                    summary.failed += 1;
-                }
-                if manual {
-                    summary.problem = changes.warning.clone();
-                }
-                if !ticket.cancelled() || changes.updated() {
-                    summary.processed += 1;
-                }
-                let label = format!(
-                    "Checking {} / {total}  ·  {} updated",
-                    summary.processed, summary.updated
-                );
-                let t = ticket.clone();
-                main.post(env, move |env| {
-                    Runtime::with(env, id, (), |env, rt| {
-                        let downloads = &mut rt.online.downloads;
-                        downloads.record(manual, &t, entry, changes);
-                        if !manual && !t.cancelled() && downloads.contains(manual, &t) {
-                            rt.h.info.scrape_status = label;
-                        }
-                        if downloads.ready(&rt.h) {
-                            rt.changed(env)
-                        } else {
-                            rt.redraw(env)
-                        }
-                    })
-                })?;
-            }
-            if summary.problem.is_none() {
-                summary.problem = accounts.warning;
-            }
-            let msg = summary.message(manual, &ticket, total);
-            main.post(env, move |env| {
-                Runtime::with(env, id, (), |env, rt| {
-                    let jobs = &mut rt.online.downloads;
-                    if !jobs.contains(manual, &ticket) {
-                        return Ok(());
-                    }
-                    if manual {
-                        jobs.singles.retain(|t| !t.same(&ticket));
-                    } else {
-                        jobs.batch = None;
-                        rt.h.info.scraping = false;
-                        rt.h.info.scrape_status = msg.clone();
-                    }
-                    if rt.visible {
-                        rt.message(env, &msg)?;
-                    }
-                    rt.changed(env)
-                })
-            })
+            scrape_worker(env, worker, ticket, items, manual)
         })?;
         if let Some(title) = title {
             state.singles.push(ticket);

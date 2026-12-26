@@ -50,7 +50,7 @@ fn editor_layout<'a>(
         Int(r.w().round() as i32),
         Int(r.h().round() as i32)
     )?;
-    set_field!(env, &params, "gravity", "I", Int(0x33))?;
+    set_field!(env, &params, "gravity", "I", Int(GRAVITY_TOP_LEFT))?;
     set_field!(env, &params, "leftMargin", "I", Int(r.l.round() as i32))?;
     set_field!(env, &params, "topMargin", "I", Int(r.t.round() as i32))?;
     let pad = (Field::PADDING * scale).round() as i32;
@@ -154,9 +154,9 @@ impl Runtime {
                 let Some(d) = d else { continue };
                 let w = window::window(env, d.peer.as_deref().unwrap_or(&self.activity))?;
                 if secure && i == slot {
-                    call!(env, &w, "addFlags", "(I)V", Int(0x2000))?;
+                    call!(env, &w, "addFlags", "(I)V", Int(FLAG_SECURE))?;
                 } else {
-                    call!(env, &w, "clearFlags", "(I)V", Int(0x2000))?;
+                    call!(env, &w, "clearFlags", "(I)V", Int(FLAG_SECURE))?;
                 }
                 if i == 1 {
                     if secure && slot == 0 {
@@ -203,55 +203,13 @@ impl Runtime {
         if parent.is_null() {
             return Ok(());
         }
-        let edit = new!(
+        let edit = build_editor_view(
             env,
-            "town/aly/kirakira/Editor",
-            "(Landroid/content/Context;I)V",
-            obj(&ctx),
-            Int(self.id)
-        )?;
-        call!(
-            env,
-            &edit,
-            "setOnEditorActionListener",
-            "(Landroid/widget/TextView$OnEditorActionListener;)V",
-            obj(&edit)
-        )?;
-        call!(env, &edit, "setSaveEnabled", "(Z)V", Bool(false))?;
-        call!(env, &edit, "setImportantForAutofill", "(I)V", Int(2))?;
-        // Keep the shared focus surface visible through the native editor.
-        call!(env, &edit, "setBackgroundColor", "(I)V", Int(0))?;
-        call!(env, &edit, "setTextColor", "(I)V", Int(WHITE as i32))?;
-        call!(env, &edit, "setHintTextColor", "(I)V", Int(WHITE as i32))?;
-        call!(env, &edit, "setSingleLine", "(Z)V", Bool(true))?;
-        let input = if field.secret { 0x80081 } else { 0x80001 };
-        call!(env, &edit, "setInputType", "(I)V", Int(input))?;
-        call!(
-            env,
-            &edit,
-            "setTypeface",
-            "(Landroid/graphics/Typeface;)V",
-            obj(self.pens.text.face(Weight::Bold))
-        )?;
-        let opts = 0x12000000 | if index + 1 < sheet.fields() { 5 } else { 6 };
-        call!(env, &edit, "setImeOptions", "(I)V", Int(opts))?;
-        let label = env.new_string(field.placeholder())?;
-        call!(
-            env,
-            &edit,
-            "setHint",
-            "(Ljava/lang/CharSequence;)V",
-            obj(&label)
-        )?;
-        set_text(env, &edit, &field.value)?;
-        // Register after initial text setup so setText does not synchronously
-        // re-enter Runtime::with while HOSTS is already borrowed.
-        call!(
-            env,
-            &edit,
-            "addTextChangedListener",
-            "(Landroid/text/TextWatcher;)V",
-            obj(&edit)
+            &ctx,
+            self.id,
+            field,
+            self.pens.text.face(Weight::Bold),
+            index + 1 < sheet.fields(),
         )?;
         let params = editor_layout(env, &edit, r, scale)?;
         call!(
@@ -262,18 +220,7 @@ impl Runtime {
             obj(&edit),
             obj(&params)
         )?;
-        call!(env, &edit, "requestFocus", "()Z")?;
-        let ime = service(env, &ctx, "input_method")?;
-        if !ime.is_null() {
-            call!(
-                env,
-                &ime,
-                "showSoftInput",
-                "(Landroid/view/View;I)Z",
-                obj(&edit),
-                Int(1)
-            )?;
-        }
+        show_ime(env, &ctx, &edit)?;
         self.editor = Some(Editor {
             view: env.new_global_ref(edit)?,
             index,
@@ -381,4 +328,97 @@ impl Runtime {
         }
         Ok(true)
     }
+}
+
+const FLAG_SECURE: i32 = 0x2000;
+const GRAVITY_TOP_LEFT: i32 = 0x33;
+fn build_editor_view<'a>(
+    env: &mut Env<'a>,
+    ctx: &JObject,
+    id: i32,
+    field: &Field,
+    face: &JObject,
+    next: bool,
+) -> Result<JObject<'a>> {
+    const TYPE_CLASS_TEXT: i32 = 1;
+    const NO_SUGGESTIONS: i32 = 0x80000;
+    const PASSWORD: i32 = 0x80;
+
+    const IME_NO_EXTRACT_UI: i32 = 0x10000000;
+    const IME_NO_FULLSCREEN: i32 = 0x02000000;
+    const ACTION_NEXT: i32 = 5;
+    const ACTION_DONE: i32 = 6;
+    const AUTOFILL_NO: i32 = 2;
+    let edit = new!(
+        env,
+        "town/aly/kirakira/Editor",
+        "(Landroid/content/Context;I)V",
+        obj(ctx),
+        Int(id)
+    )?;
+    call!(
+        env,
+        &edit,
+        "setOnEditorActionListener",
+        "(Landroid/widget/TextView$OnEditorActionListener;)V",
+        obj(&edit)
+    )?;
+    call!(env, &edit, "setSaveEnabled", "(Z)V", Bool(false))?;
+    call!(
+        env,
+        &edit,
+        "setImportantForAutofill",
+        "(I)V",
+        Int(AUTOFILL_NO)
+    )?;
+    // Keep the shared focus surface visible through the native editor.
+    call!(env, &edit, "setBackgroundColor", "(I)V", Int(0))?;
+    call!(env, &edit, "setTextColor", "(I)V", Int(WHITE as i32))?;
+    call!(env, &edit, "setHintTextColor", "(I)V", Int(WHITE as i32))?;
+    call!(env, &edit, "setSingleLine", "(Z)V", Bool(true))?;
+    let input = TYPE_CLASS_TEXT | NO_SUGGESTIONS | if field.secret { PASSWORD } else { 0 };
+    call!(env, &edit, "setInputType", "(I)V", Int(input))?;
+    call!(
+        env,
+        &edit,
+        "setTypeface",
+        "(Landroid/graphics/Typeface;)V",
+        obj(face)
+    )?;
+    let opts = IME_NO_EXTRACT_UI | IME_NO_FULLSCREEN | if next { ACTION_NEXT } else { ACTION_DONE };
+    call!(env, &edit, "setImeOptions", "(I)V", Int(opts))?;
+    let label = env.new_string(field.placeholder())?;
+    call!(
+        env,
+        &edit,
+        "setHint",
+        "(Ljava/lang/CharSequence;)V",
+        obj(&label)
+    )?;
+    set_text(env, &edit, &field.value)?;
+    // Register after setText to avoid re-entering Runtime::with while HOSTS is borrowed.
+    call!(
+        env,
+        &edit,
+        "addTextChangedListener",
+        "(Landroid/text/TextWatcher;)V",
+        obj(&edit)
+    )?;
+    Ok(edit)
+}
+fn show_ime(env: &mut Env, ctx: &JObject, edit: &JObject) -> Result<()> {
+    const SHOW_IMPLICIT: i32 = 1;
+    call!(env, edit, "requestFocus", "()Z")?;
+    let ime = service(env, ctx, "input_method")?;
+    if !ime.is_null() {
+        call!(
+            env,
+            &ime,
+            "showSoftInput",
+            "(Landroid/view/View;I)Z",
+            obj(edit),
+            Int(SHOW_IMPLICIT)
+        )?;
+    }
+    Ok(())
 }

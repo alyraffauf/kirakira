@@ -223,15 +223,6 @@ fn path(env: &mut Env, file: &JObject) -> Result<PathBuf> {
     let absolute = call!(env, file, "getAbsolutePath", "()Ljava/lang/String;")?.l()?;
     Ok(string(env, absolute)?.into())
 }
-fn manager<'a>(env: &mut Env<'a>, ctx: &JObject) -> Result<JObject<'a>> {
-    call!(
-        env,
-        ctx,
-        "getPackageManager",
-        "()Landroid/content/pm/PackageManager;"
-    )?
-    .l()
-}
 pub fn file_access(env: &mut Env) -> bool {
     maybe(env, |env| {
         static_call!(
@@ -276,7 +267,7 @@ pub fn storage(env: &mut Env, ctx: &JObject) -> Result<Storage> {
     storage.volumes.sort_by_key(|v| !v.removable);
     storage.frontend = maybe(env, |env| {
         let pkg = env.new_string("org.es_de.frontend")?;
-        let pm = manager(env, ctx)?;
+        let pm = package_manager(env, ctx)?;
         let info = call!(
             env,
             &pm,
@@ -293,7 +284,7 @@ pub fn storage(env: &mut Env, ctx: &JObject) -> Result<Storage> {
 }
 pub fn apps(env: &mut Env, ctx: &JObject, package: Option<&str>) -> Result<Vec<Launchable>> {
     let own = app_id(env, ctx)?;
-    let pm = manager(env, ctx)?;
+    let pm = package_manager(env, ctx)?;
     let mut query = crate::players::intent::Intent::action(crate::players::intent::MAIN);
     query
         .categories
@@ -381,7 +372,7 @@ fn installed_packages(env: &mut Env, pm: &JObject) -> Option<HashSet<String>> {
     })
 }
 pub fn installed(env: &mut Env, ctx: &JObject, catalog: &Catalog) -> Result<Installed> {
-    let pm = manager(env, ctx)?;
+    let pm = package_manager(env, ctx)?;
     let present = installed_packages(env, &pm);
     let mut found = Installed::default();
     let targets: HashSet<_> = catalog
@@ -420,43 +411,54 @@ pub fn installed(env: &mut Env, ctx: &JObject, catalog: &Catalog) -> Result<Inst
     }
     Ok(found)
 }
-pub fn rom<'a>(
+fn resolve_rom(env: &mut Env, context: &JObject, path: JString) -> Result<Option<PathBuf>> {
+    if path.is_null() {
+        return Ok(None);
+    }
+    let path = PathBuf::from(path.try_to_string(env)?);
+    let prefs = prefs(env, context, PREFS)?;
+    Ok(storage(env, context)?.game_file(&prefs, &path))
+}
+pub fn rom_open<'a>(
     env: &mut Env<'a>,
     context: &JObject,
     path: JString,
     mode: JString,
-    columns: JObject,
 ) -> Result<JObject<'a>> {
-    if path.is_null() {
+    const MODE_READ_ONLY: i32 = 0x10000000;
+    if mode.is_null() || mode.try_to_string(env)? != "r" {
         return Ok(JObject::null());
     }
-    let path = PathBuf::from(path.try_to_string(env)?);
-    let prefs = prefs(env, context, "kirakira")?;
-    let Some(rom) = storage(env, context)?.game_file(&prefs, &path) else {
+    let Some(rom) = resolve_rom(env, context, path)? else {
         return Ok(JObject::null());
     };
-    if !mode.is_null() {
-        if mode.try_to_string(env)? != "r" {
-            return Ok(JObject::null());
-        }
-        let path = env.new_string(rom.to_string_lossy())?;
-        let file = new!(env, "java/io/File", "(Ljava/lang/String;)V", obj(&path))?;
-        return static_call!(
-            env,
-            "android/os/ParcelFileDescriptor",
-            "open",
-            "(Ljava/io/File;I)Landroid/os/ParcelFileDescriptor;",
-            obj(&file),
-            Int(0x10000000)
-        )?
-        .l();
-    }
+    let path = env.new_string(rom.to_string_lossy())?;
+    let file = new!(env, "java/io/File", "(Ljava/lang/String;)V", obj(&path))?;
+    static_call!(
+        env,
+        "android/os/ParcelFileDescriptor",
+        "open",
+        "(Ljava/io/File;I)Landroid/os/ParcelFileDescriptor;",
+        obj(&file),
+        Int(MODE_READ_ONLY)
+    )?
+    .l()
+}
+
+pub fn rom_query<'a>(
+    env: &mut Env<'a>,
+    context: &JObject,
+    path: JString,
+    columns: JObjectArray<JString>,
+) -> Result<JObject<'a>> {
+    let Some(rom) = resolve_rom(env, context, path)? else {
+        return Ok(JObject::null());
+    };
     let mut keys = vec![];
     if !columns.is_null() {
-        let projection = env.cast_local::<JObjectArray>(columns)?;
-        for i in 0..projection.len(env)? {
-            let value = projection.get_element(env, i)?;
-            let key = string(env, value)?;
+        for i in 0..columns.len(env)? {
+            let value = columns.get_element(env, i)?;
+            let key = string(env, value.into())?;
             if matches!(key.as_str(), "_display_name" | "_size") {
                 keys.push(key);
             }

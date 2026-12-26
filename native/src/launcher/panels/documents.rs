@@ -6,6 +6,9 @@ use crate::{
 };
 use std::path::Path;
 impl Document {
+    pub fn takes_art_key(request: i32) -> bool {
+        matches!(request, 1006 | 1007)
+    }
     pub fn code(&self) -> i32 {
         match self {
             Self::Export => 1001,
@@ -151,7 +154,7 @@ pub fn screenshots(h: &Home) -> Sheet {
         options.push(Choice::new(
             "trash",
             "Clear screenshots folder",
-            Command::Clear(Document::Screenshots),
+            Command::Clear(ClearTarget::Screenshots),
         ));
     }
     let name = if key.is_empty() {
@@ -192,7 +195,7 @@ pub fn track(h: &Home) -> Sheet {
             Choice::new(
                 "music-notes-duotone",
                 "Use theme music",
-                Command::Clear(Document::Track),
+                Command::Clear(ClearTarget::Track),
             ),
         ],
     )
@@ -203,8 +206,12 @@ pub fn wallpaper(h: &Home, upper: bool) -> Sheet {
     Sheet::list(
         title,
         vec![
-            Choice::new("folder-open", "Choose image", Command::Pick(doc.clone())),
-            Choice::new("trash", "Clear wallpaper", Command::Clear(doc)),
+            Choice::new("folder-open", "Choose image", Command::Pick(doc)),
+            Choice::new(
+                "trash",
+                "Clear wallpaper",
+                Command::Clear(ClearTarget::Wallpaper { upper }),
+            ),
         ],
     )
 }

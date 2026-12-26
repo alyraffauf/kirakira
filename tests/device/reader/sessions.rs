@@ -168,7 +168,7 @@ impl Driver<'_, '_> {
             class: format!("{PACKAGE}.Home"),
         });
         intent.flags = crate::players::intent::NEW_TASK;
-        ensure!(launch::start(self.env, &ctx, &intent, None, None)?);
+        ensure!(launch::start(self.env, &ctx, &intent, Default::default())?);
         let tile = self.selected(&format!("Suspended, {name}, app"))?;
         if tile.display != 0 {
             // The stock app is in the first row of the disposable Apps grid.

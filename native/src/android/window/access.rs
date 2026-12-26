@@ -7,6 +7,16 @@ use jni::{
     objects::{Global, Reference},
 };
 
+const CLICK: i32 = 16;
+const LONG_CLICK: i32 = 32;
+const SELECT: i32 = 4;
+const WINDOW_CONTENT_CHANGED: i32 = 0x800;
+const ACCESSIBILITY_FOCUS_CLEARED: i32 = 0x10000;
+const ACCESSIBILITY_FOCUSED: i32 = 0x8000;
+const HOVER_ENTER: i32 = 128;
+const HOVER_EXIT: i32 = 256;
+const ACTION_HOVER_EXIT: i32 = 10;
+const VIEW_SELECTED: i32 = 4;
 const PREVIEW: i32 = 0x7f010002;
 const EXTRA: i32 = 0x7f010010;
 const GAIN: i32 = 64;
@@ -22,7 +32,7 @@ pub struct Surface {
     // The window manager transforms the entering activity between a root
     // query and its virtual children. Publish them when both use the same bounds.
     pub entering: bool,
-    pub view: Global<JObject<'static>>,
+    pub view: Global<View<'static>>,
     overlay: Option<Global<View<'static>>>,
     overlay_bounds: Option<[i32; 4]>,
     accessibility: Option<Global<AccessibilityManager<'static>>>,
@@ -126,7 +136,7 @@ impl Surface {
         });
         Ok(Self {
             entering: slot == 0,
-            view: env.new_global_ref(view)?,
+            view: env.new_cast_global_ref::<View>(&view)?,
             overlay,
             overlay_bounds: None,
             accessibility,
@@ -245,9 +255,7 @@ impl Surface {
         }
     }
     pub fn invalidate(&self, env: &mut Env) -> Result<()> {
-        let local = env.new_local_ref(&*self.view)?;
-        let view = env.cast_local::<View>(local)?;
-        view.post_invalidate_on_animation(env)?;
+        self.view.post_invalidate_on_animation(env)?;
         Ok(())
     }
     pub fn schedule(&mut self, env: &mut Env, delay: u32) -> Result<()> {
@@ -261,9 +269,7 @@ impl Surface {
         if self.wake_at > time && self.wake_at <= due {
             return Ok(());
         }
-        let local = env.new_local_ref(&*self.view)?;
-        let view = env.cast_local::<View>(local)?;
-        view.post_invalidate_delayed(env, i64::from(delay))?;
+        self.view.post_invalidate_delayed(env, i64::from(delay))?;
         self.wake_at = due;
         Ok(())
     }
@@ -284,7 +290,7 @@ impl Surface {
                 env,
                 "android/view/accessibility/AccessibilityEvent",
                 "(I)V",
-                Int(0x800)
+                Int(WINDOW_CONTENT_CHANGED)
             )?;
             call!(env, &event, "setContentChangeTypes", "(I)V", Int(1))?;
             call!(
@@ -294,7 +300,7 @@ impl Surface {
                 "(Landroid/view/accessibility/AccessibilityEvent;)V",
                 obj(&event)
             )?;
-            self.event(env, HOST, 0x800)?;
+            self.event(env, HOST, WINDOW_CONTENT_CHANGED)?;
         }
         Ok(())
     }
@@ -307,7 +313,7 @@ impl Surface {
         let announce =
             selected.map(|n| (n.id, &n.label)) != self.tree.active().map(|n| (n.id, &n.label));
         if self.focused != HOST && tree.find(self.focused).is_none() {
-            self.event(env, self.focused, 0x10000)?;
+            self.event(env, self.focused, ACCESSIBILITY_FOCUS_CLEARED)?;
             self.focused = HOST;
         }
         if tree.find(self.hovered).is_none() {
@@ -315,9 +321,9 @@ impl Surface {
         }
         self.tree = tree;
         self.scale = scale;
-        self.event(env, HOST, 0x800)?;
+        self.event(env, HOST, WINDOW_CONTENT_CHANGED)?;
         if announce && let Some(n) = self.tree.active() {
-            self.event(env, n.id, 4)?;
+            self.event(env, n.id, VIEW_SELECTED)?;
         }
         Ok(())
     }
@@ -462,41 +468,50 @@ impl Surface {
             return Ok(JObject::null());
         }
         if id == HOST {
-            let root = new!(
+            self.root_info(env)
+        } else {
+            self.node_info(env, id)
+        }
+    }
+    fn root_info<'a>(&self, env: &mut Env<'a>) -> Result<JObject<'a>> {
+        let view = &*self.view;
+        let root = new!(
+            env,
+            "android/view/accessibility/AccessibilityNodeInfo",
+            "(Landroid/view/View;)V",
+            obj(view)
+        )?;
+        call!(
+            env,
+            view,
+            "onInitializeAccessibilityNodeInfo",
+            "(Landroid/view/accessibility/AccessibilityNodeInfo;)V",
+            obj(&root)
+        )?;
+        self.children(env, &root, None)?;
+        scroll(env, &root, self.tree.pages)?;
+        if let Some((rows, cols)) = self.tree.collection {
+            let collection = new!(
                 env,
-                "android/view/accessibility/AccessibilityNodeInfo",
-                "(Landroid/view/View;)V",
-                obj(view)
+                "android/view/accessibility/AccessibilityNodeInfo$CollectionInfo",
+                "(IIZI)V",
+                Int(rows as i32),
+                Int(cols as i32),
+                Bool(false),
+                Int(1)
             )?;
             call!(
                 env,
-                view,
-                "onInitializeAccessibilityNodeInfo",
-                "(Landroid/view/accessibility/AccessibilityNodeInfo;)V",
-                obj(&root)
+                &root,
+                "setCollectionInfo",
+                "(Landroid/view/accessibility/AccessibilityNodeInfo$CollectionInfo;)V",
+                obj(&collection)
             )?;
-            self.children(env, &root, None)?;
-            scroll(env, &root, self.tree.pages)?;
-            if let Some((rows, cols)) = self.tree.collection {
-                let collection = new!(
-                    env,
-                    "android/view/accessibility/AccessibilityNodeInfo$CollectionInfo",
-                    "(IIZI)V",
-                    Int(rows as i32),
-                    Int(cols as i32),
-                    Bool(false),
-                    Int(1)
-                )?;
-                call!(
-                    env,
-                    &root,
-                    "setCollectionInfo",
-                    "(Landroid/view/accessibility/AccessibilityNodeInfo$CollectionInfo;)V",
-                    obj(&collection)
-                )?;
-            }
-            return Ok(root);
         }
+        Ok(root)
+    }
+    fn node_info<'a>(&self, env: &mut Env<'a>, id: i32) -> Result<JObject<'a>> {
+        let view = &*self.view;
         let Some((index, n)) = self.tree.nodes.iter().enumerate().find(|(_, n)| n.id == id) else {
             return Ok(JObject::null());
         };
@@ -547,6 +562,15 @@ impl Surface {
         flag!("setFocused", n.selected);
         flag!("setAccessibilityFocused", self.focused == id);
         simple(env, &info, if self.focused == id { LOSE } else { GAIN })?;
+        Self::collection_item(env, &info, n)?;
+        Self::range(env, &info, n)?;
+        self.place(env, &info, n)?;
+        self.children(env, &info, Some(index))?;
+        scroll(env, &info, n.scroll_actions())?;
+        Self::actions(env, &info, n)?;
+        Ok(info)
+    }
+    fn collection_item(env: &mut Env, info: &JObject, n: &Node) -> Result<()> {
         if let Some((row, col)) = n.cell {
             let cell = new!(
                 env,
@@ -561,12 +585,15 @@ impl Surface {
             )?;
             call!(
                 env,
-                &info,
+                info,
                 "setCollectionItemInfo",
                 "(Landroid/view/accessibility/AccessibilityNodeInfo$CollectionItemInfo;)V",
                 obj(&cell)
             )?;
         }
+        Ok(())
+    }
+    fn range(env: &mut Env, info: &JObject, n: &Node) -> Result<()> {
         if let Some(value) = n.slider() {
             let range = new!(
                 env,
@@ -579,34 +606,34 @@ impl Surface {
             )?;
             call!(
                 env,
-                &info,
+                info,
                 "setRangeInfo",
                 "(Landroid/view/accessibility/AccessibilityNodeInfo$RangeInfo;)V",
                 obj(&range)
             )?;
-            action(env, &info, SET_PROGRESS, "Set progress")?;
+            action(env, info, SET_PROGRESS, "Set progress")?;
         }
-        self.place(env, &info, n)?;
-        self.children(env, &info, Some(index))?;
-        scroll(env, &info, n.scroll_actions())?;
+        Ok(())
+    }
+    fn actions(env: &mut Env, info: &JObject, n: &Node) -> Result<()> {
         if n.enabled {
             if n.clickable() {
-                flag!("setClickable", true);
-                simple(env, &info, 16)?;
+                call!(env, info, "setClickable", "(Z)V", Bool(true))?;
+                simple(env, info, CLICK)?;
             }
             if let Some(label) = n.hold {
-                flag!("setLongClickable", true);
-                action(env, &info, 32, label)?;
+                call!(env, info, "setLongClickable", "(Z)V", Bool(true))?;
+                action(env, info, LONG_CLICK, label)?;
             }
             if n.preview {
-                simple(env, &info, 4)?;
-                action(env, &info, PREVIEW, "Preview")?;
+                simple(env, info, SELECT)?;
+                action(env, info, PREVIEW, "Preview")?;
             }
             for (i, label) in n.extra.iter().enumerate() {
-                action(env, &info, EXTRA + i as i32, label)?;
+                action(env, info, EXTRA + i as i32, label)?;
             }
         }
-        Ok(info)
+        Ok(())
     }
     pub fn focus(&self, which: i32) -> i32 {
         if which == 1 {
@@ -625,7 +652,7 @@ impl Surface {
         let action = call!(env, event, "getActionMasked", "()I")?.i()?;
         let x = call!(env, event, "getX", "()F")?.f()? / self.scale;
         let y = call!(env, event, "getY", "()F")?.f()? / self.scale;
-        let next = if action == 10 {
+        let next = if action == ACTION_HOVER_EXIT {
             HOST
         } else {
             self.tree
@@ -637,14 +664,14 @@ impl Surface {
         };
         if self.hovered != next {
             if next != HOST {
-                self.event(env, next, 128)?;
+                self.event(env, next, HOVER_ENTER)?;
             }
             if self.hovered != HOST {
-                self.event(env, self.hovered, 256)?;
+                self.event(env, self.hovered, HOVER_EXIT)?;
             }
             self.hovered = next;
         }
-        Ok(next != HOST || action == 10)
+        Ok(next != HOST || action == ACTION_HOVER_EXIT)
     }
     /// A None hit represents a focus change handled here.
     pub fn perform(
@@ -663,11 +690,11 @@ impl Surface {
                 return Ok(None);
             }
             if self.focused != HOST {
-                self.event(env, self.focused, 0x10000)?;
+                self.event(env, self.focused, ACCESSIBILITY_FOCUS_CLEARED)?;
             }
             self.focused = if code == GAIN { id } else { HOST };
             if self.focused != HOST {
-                self.event(env, self.focused, 0x8000)?;
+                self.event(env, self.focused, ACCESSIBILITY_FOCUSED)?;
             }
             return Ok(Some((Hit::None, Gesture::Tap)));
         }
@@ -699,9 +726,9 @@ impl Surface {
             return Ok(None);
         };
         let gesture = match code {
-            16 if n.clickable() => Gesture::Tap,
-            32 if n.hold.is_some() => Gesture::Hold,
-            4 | PREVIEW if n.preview => Gesture::Preview,
+            CLICK if n.clickable() => Gesture::Tap,
+            LONG_CLICK if n.hold.is_some() => Gesture::Hold,
+            SELECT | PREVIEW if n.preview => Gesture::Preview,
             SET_PROGRESS if n.slider().is_some() && !args.is_null() => {
                 let key =
                     env.new_string("android.view.accessibility.action.ARGUMENT_PROGRESS_VALUE")?;

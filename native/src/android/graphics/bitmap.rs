@@ -281,13 +281,7 @@ fn pixels(env: &mut Env, image: &Bitmap) -> Result<Vec<i32>> {
     Ok(v)
 }
 fn icon<'a>(env: &mut Env<'a>, ctx: &JObject, app: &Component, width: i32) -> Result<Bitmap<'a>> {
-    let pm = call!(
-        env,
-        ctx,
-        "getPackageManager",
-        "()Landroid/content/pm/PackageManager;"
-    )?
-    .l()?;
+    let pm = package_manager(env, ctx)?;
     let component = super::component(env, app)?;
     let drawable = call!(
         env,

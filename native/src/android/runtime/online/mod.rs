@@ -7,6 +7,24 @@ use crate::{
     services::{account::Account, net::Cancel, update},
 };
 
+struct WorkerContext {
+    id: i32,
+    main: jobs::Queue,
+    context: window::Context,
+    version: String,
+    root: std::path::PathBuf,
+}
+impl WorkerContext {
+    fn new(rt: &Runtime) -> Self {
+        Self {
+            id: rt.id,
+            main: rt.main.clone(),
+            context: rt.context.clone(),
+            version: rt.h.version.clone(),
+            root: rt.h.storage.private.clone(),
+        }
+    }
+}
 mod downloads;
 mod profiles;
 mod trophies;
@@ -36,10 +54,7 @@ fn request(
 
 impl Online {
     fn network(&mut self, env: &mut Env) -> Result<jobs::Queue> {
-        if self.network.is_none() {
-            self.network = Some(jobs::Queue::worker(env, 2)?);
-        }
-        Ok(self.network.as_ref().unwrap().clone())
+        jobs::Queue::ensure_worker(&mut self.network, env, 2).cloned()
     }
     pub fn close(&mut self, env: &mut Env) {
         self.downloads.close(env);

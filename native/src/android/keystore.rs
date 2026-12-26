@@ -178,7 +178,9 @@ pub fn read(env: &mut Env, ctx: &JObject, account: Account) -> net::Result<Optio
         maybe(env, |env| system::prefs(env, ctx, account.file())).ok_or(net::Error::Credentials)?;
     let mut current = None;
     account.read(&p, |iv, encrypted| {
-        if current.is_none() {
+        let key = if let Some(key) = &current {
+            key
+        } else {
             let key = key(env, account, false).map_err(|_| {
                 clear(env);
                 net::Error::Credentials
@@ -186,9 +188,9 @@ pub fn read(env: &mut Env, ctx: &JObject, account: Account) -> net::Result<Optio
             if key.is_null() {
                 return Err(net::Error::Credentials);
             }
-            current = Some(key);
-        }
-        decrypt(env, current.as_ref().unwrap(), iv, encrypted)
+            current.insert(key)
+        };
+        decrypt(env, key, iv, encrypted)
     })
 }
 pub fn clear_account(env: &mut Env, ctx: &JObject, account: Account) -> Result<()> {

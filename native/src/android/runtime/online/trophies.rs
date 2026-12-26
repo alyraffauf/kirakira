@@ -77,6 +77,147 @@ fn showing_badges_preserves_manual_sync_priority() {
         assert!(online.sync_again.is_none());
     }
 }
+fn sync_worker(
+    env: &mut Env,
+    worker: WorkerContext,
+    ticket: Cancel,
+    library: Library,
+    fingerprint: String,
+    manual: bool,
+    now: i64,
+) -> Result<()> {
+    let WorkerContext {
+        id,
+        main,
+        context,
+        root,
+        version,
+    } = worker;
+
+    let mut next = None;
+    let result = (|| -> net::Result<Option<String>> {
+        let book = Book {
+            sets: saved(env, &context, "sets")?,
+            earned: saved(env, &context, "earned")?,
+        };
+        let scope = book.plan(manual, now, &fingerprint);
+        if scope == SyncScope::None {
+            next = Some((book, Prefs::default()));
+            return Ok(None);
+        }
+        ticket.check()?;
+        // Publish previously saved matches before waiting on the network.
+        let previous = book.clone();
+        let valid = ticket.clone();
+        main.post(env, move |env| {
+            Runtime::with(env, id, (), |env, rt| {
+                if !valid.cancelled() {
+                    rt.h.book = previous;
+                    rt.update_matches();
+                    rt.changed(env)?;
+                }
+                Ok(())
+            })
+        })
+        .map_err(|_| {
+            clear(env);
+            Error::Storage
+        })?;
+        let mut job = Sync {
+            book,
+            hashes: Prefs::default(),
+            library,
+            scope,
+            cancel: ticket.clone(),
+        };
+        let result = (|| {
+            job.hashes = saved(env, &context, "hashes")?;
+            let account = account(env, &context)?;
+            job.run(
+                &mut Http::new(env, &version, ticket.clone()),
+                &account,
+                &root,
+                now,
+            )
+        })();
+        next = Some((job.book, job.hashes));
+        result.map(Some)
+    })();
+    let completion = SyncCompletion {
+        id,
+        context,
+        ticket,
+        fingerprint,
+        manual,
+        next,
+        result,
+    };
+    main.post(env, move |env| completion.publish(env))
+}
+struct SyncCompletion {
+    id: i32,
+    context: window::Context,
+    ticket: Cancel,
+    fingerprint: String,
+    manual: bool,
+    next: Option<(Book, Prefs)>,
+    result: net::Result<Option<String>>,
+}
+impl SyncCompletion {
+    fn publish(self, env: &mut Env) -> Result<()> {
+        let Self {
+            id,
+            context,
+            ticket,
+            fingerprint,
+            manual,
+            mut next,
+            result,
+        } = self;
+        // ROM stamps include file identity, size and modification time.
+        // These results are reusable even if the account or scan changed.
+        if ticket.cancelled() {
+            if let Some((_, mut hashes)) = next {
+                hashes.discard_removals();
+                system::write(env, &context, "hashes", &mut hashes)?;
+            }
+            return Ok(());
+        }
+        Runtime::with(env, id, (), |env, rt| {
+            rt.online.syncing = None;
+            let stale = fingerprint != rt.h.b.fingerprint;
+            if let Some((_, hashes)) = next.as_mut() {
+                if stale {
+                    hashes.discard_removals();
+                }
+                system::write(env, &rt.context, "hashes", hashes)?;
+            }
+            if stale {
+                let again = rt.online.sync_again.take().unwrap_or(false);
+                rt.h.info.achievement_status =
+                    format!("RetroAchievements  ·  {}", rt.h.info.account);
+                rt.sync_trophies(env, manual || again)?;
+                return rt.changed(env);
+            }
+            if let Some((mut book, _)) = next {
+                system::write(env, &rt.context, "sets", &mut book.sets)?;
+                system::write(env, &rt.context, "earned", &mut book.earned)?;
+                rt.h.book = book;
+                rt.update_matches();
+            }
+            let status = match result {
+                Err(e) => achievements::failure(e).into(),
+                Ok(None) => format!("RetroAchievements  ·  {}", rt.h.info.account),
+                Ok(Some(message)) => message,
+            };
+            if manual && rt.visible {
+                rt.message(env, &status)?;
+            }
+            rt.h.info.achievement_status = status;
+            rt.continue_sync(env)
+        })
+    }
+}
 impl Runtime {
     pub fn update_score(&mut self) {
         if self.role != 0 {
@@ -121,105 +262,9 @@ impl Runtime {
             return Ok(());
         }
         let library = Library::snapshot(&self.h.b);
-        let (main, id, context) = (self.main.clone(), self.id, self.context.clone());
-        let (version, root) = (self.h.version.clone(), self.h.storage.private.clone());
+        let worker = WorkerContext::new(self);
         let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
-            let book = (|| -> net::Result<Book> {
-                Ok(Book {
-                    sets: saved(env, &context, "sets")?,
-                    earned: saved(env, &context, "earned")?,
-                })
-            })();
-            let mut next = None;
-            let result = (|| -> net::Result<Option<String>> {
-                let book = book?;
-                let scope = book.plan(manual, now, &fingerprint);
-                if scope == SyncScope::None {
-                    next = Some((book, Prefs::default()));
-                    return Ok(None);
-                }
-                ticket.check()?;
-                // Publish previously saved matches before waiting on the network.
-                let previous = book.clone();
-                let valid = ticket.clone();
-                main.post(env, move |env| {
-                    Runtime::with(env, id, (), |env, rt| {
-                        if !valid.cancelled() {
-                            rt.h.book = previous;
-                            rt.update_matches();
-                            rt.changed(env)?;
-                        }
-                        Ok(())
-                    })
-                })
-                .map_err(|_| {
-                    clear(env);
-                    Error::Storage
-                })?;
-                let mut job = Sync {
-                    book,
-                    hashes: Prefs::default(),
-                    library,
-                    scope,
-                    cancel: ticket.clone(),
-                };
-                let result = (|| {
-                    job.hashes = saved(env, &context, "hashes")?;
-                    let account = account(env, &context)?;
-                    job.run(
-                        &mut Http::new(env, &version, ticket.clone()),
-                        &account,
-                        &root,
-                        now,
-                    )
-                })();
-                next = Some((job.book, job.hashes));
-                result.map(Some)
-            })();
-            main.post(env, move |env| {
-                // ROM stamps include file identity, size and modification time.
-                // These results are reusable even if the account or scan changed.
-                if ticket.cancelled() {
-                    if let Some((_, mut hashes)) = next {
-                        hashes.discard_removals();
-                        system::write(env, &context, "hashes", &mut hashes)?;
-                    }
-                    return Ok(());
-                }
-                Runtime::with(env, id, (), |env, rt| {
-                    rt.online.syncing = None;
-                    let stale = fingerprint != rt.h.b.fingerprint;
-                    if let Some((_, hashes)) = next.as_mut() {
-                        if stale {
-                            hashes.discard_removals();
-                        }
-                        system::write(env, &rt.context, "hashes", hashes)?;
-                    }
-                    if stale {
-                        let again = rt.online.sync_again.take().unwrap_or(false);
-                        rt.h.info.achievement_status =
-                            format!("RetroAchievements  ·  {}", rt.h.info.account);
-                        rt.sync_trophies(env, manual || again)?;
-                        return rt.changed(env);
-                    }
-                    if let Some((mut book, _)) = next {
-                        system::write(env, &rt.context, "sets", &mut book.sets)?;
-                        system::write(env, &rt.context, "earned", &mut book.earned)?;
-                        rt.h.book = book;
-                        rt.update_matches();
-                    }
-                    let status = match result {
-                        Err(e) => achievements::failure(e).into(),
-                        Ok(None) => format!("RetroAchievements  ·  {}", rt.h.info.account),
-                        Ok(Some(message)) => message,
-                    };
-                    if manual && rt.visible {
-                        rt.message(env, &status)?;
-                    }
-                    rt.h.info.achievement_status = status;
-                    rt.continue_sync(env)
-                })
-            })
+            sync_worker(env, worker, ticket, library, fingerprint, manual, now)
         })?;
         self.online.syncing = Some((ticket, manual));
         self.h.info.achievement_status = "Syncing RetroAchievements…".into();

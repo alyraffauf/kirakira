@@ -1,5 +1,5 @@
 //! Boundaries for Android's read-only ROM provider and the Shizuku
-//! Parcelable. Keep storage checks in system::rom for both entry points.
+//! Parcelable. Keep storage checks in system::resolve_rom for both entry points.
 use super::*;
 use jni::objects::JObjectArray;
 
@@ -27,7 +27,7 @@ pub(super) fn query<'a>(
 ) -> Result<JObject<'a>> {
     let ctx = context(env, &this)?;
     let path = path(env, &uri)?;
-    system::rom(env, &ctx, path, JString::null(), columns.into())
+    system::rom_query(env, &ctx, path, columns)
 }
 
 pub(super) fn open<'a>(
@@ -38,7 +38,7 @@ pub(super) fn open<'a>(
 ) -> Result<JObject<'a>> {
     let ctx = context(env, &this)?;
     let path = path(env, &uri)?;
-    let file = system::rom(env, &ctx, path, mode, JObject::null())?;
+    let file = system::rom_open(env, &ctx, path, mode)?;
     if file.is_null() {
         env.throw_new(
             jni::jni_str!("java/io/FileNotFoundException"),

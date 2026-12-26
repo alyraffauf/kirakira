@@ -5,6 +5,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+pub const NO_ANIMATION: i32 = 0x10000;
 pub const NEW_TASK: i32 = 0x10000000;
 pub const CLEAR_TOP: i32 = 0x04000000;
 pub const READ_URI: i32 = 1;

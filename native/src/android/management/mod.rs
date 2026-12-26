@@ -156,13 +156,7 @@ impl Connection {
     }
 }
 fn manager_installed(env: &mut Env, ctx: &JObject) -> Result<bool> {
-    let pm = call!(
-        env,
-        ctx,
-        "getPackageManager",
-        "()Landroid/content/pm/PackageManager;"
-    )?
-    .l()?;
+    let pm = package_manager(env, ctx)?;
     let name = env.new_string(service::MANAGER)?;
     let info = call!(
         env,

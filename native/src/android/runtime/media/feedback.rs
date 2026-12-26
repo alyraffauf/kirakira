@@ -69,7 +69,7 @@ impl Runtime {
         }
         let view = self.displays[self.h.grid_slot()]
             .as_ref()
-            .map(|d| &*d.surface.view);
+            .map(|d| &**d.surface.view);
         self.sound.pulse(env, view, self.h.now, kind);
     }
     pub fn sync_audio(&mut self, env: &mut Env) {

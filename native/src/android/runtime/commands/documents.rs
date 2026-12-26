@@ -7,7 +7,7 @@ use crate::android::{
 };
 use crate::{
     audio::track,
-    launcher::panels::{Command, Document, Sheet, documents},
+    launcher::panels::{ClearTarget, Command, Document, Sheet, documents},
     library::prefs::{self, Prefs},
     library::storage,
     library::{
@@ -93,6 +93,55 @@ impl Transfers {
     }
 }
 
+impl Runtime {
+    fn transfer_worker(
+        env: &mut Env,
+        dest: Destination,
+        ticket: u64,
+        doc: Document,
+        uri: jni::objects::Global<JObject<'static>>,
+        snapshot: Option<Prefs>,
+    ) -> Result<()> {
+        let id = dest.id;
+        let main = dest.main.clone();
+
+        let fail = match &doc {
+            Document::Root | Document::Extra => {
+                "Choose a local ROM folder on internal storage or an SD card."
+            }
+            Document::Screenshots => "Could not resolve that folder. Enter its path manually.",
+            Document::Image(_) => "Could not read that image.",
+            Document::Track => "Choose a playable audio file smaller than 24 MB.",
+            Document::Import => "Could not read the backup. Your settings are unchanged.",
+            Document::Export => "Could not export backup.",
+        };
+        let result = match transfer(env, &dest.context, doc, &uri, snapshot) {
+            Ok(picked) => Some(picked),
+            Err(error) => {
+                report(env, &format!("Document transfer failed: {error}"));
+                None
+            }
+        };
+        main.post(env, move |env| {
+            if !TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket)) {
+                return Ok(());
+            }
+            match result {
+                Some(Picked::Media(edit)) => Runtime::save_media(dest, env, edit, fail),
+                Some(Picked::Folder(doc, path)) => {
+                    Runtime::with(env, id, (), |env, rt| rt.folder_path(env, doc, &path))
+                }
+                Some(Picked::Backup(data)) => {
+                    Runtime::with(env, id, (), |env, rt| rt.confirm_backup(env, data))
+                }
+                Some(Picked::Exported) => {
+                    Runtime::with(env, id, (), |env, rt| rt.message(env, "Backup exported."))
+                }
+                None => Runtime::with(env, id, (), |env, rt| rt.message(env, fail)),
+            }
+        })
+    }
+}
 struct Destination {
     id: i32,
     main: jobs::Queue,
@@ -307,7 +356,7 @@ impl Runtime {
         self.changed(env)
     }
     pub fn result(&mut self, env: &mut Env, request: i32, code: i32, data: &JObject) -> Result<()> {
-        let key = matches!(request, 1006 | 1007)
+        let key = Document::takes_art_key(request)
             .then(|| self.pending_art.take())
             .flatten();
         let Some(doc) = Document::request(request, key) else {
@@ -322,7 +371,6 @@ impl Runtime {
         }
         let uri = env.new_global_ref(uri)?;
         let id = self.id;
-        let main = self.main.clone();
         let dest = self.destination();
         let snapshot = if doc == Document::Export {
             self.h.b.save_shelf(&mut self.h.prefs);
@@ -336,43 +384,7 @@ impl Runtime {
         let queued = (|| {
             let worker = jobs::Queue::worker(env, 1)?;
             let result = worker.post(env, move |env| {
-                let fail = match &doc {
-                    Document::Root | Document::Extra => {
-                        "Choose a local ROM folder on internal storage or an SD card."
-                    }
-                    Document::Screenshots => {
-                        "Could not resolve that folder. Enter its path manually."
-                    }
-                    Document::Image(_) => "Could not read that image.",
-                    Document::Track => "Choose a playable audio file smaller than 24 MB.",
-                    Document::Import => "Could not read the backup. Your settings are unchanged.",
-                    Document::Export => "Could not export backup.",
-                };
-                let result = match transfer(env, &dest.context, doc, &uri, snapshot) {
-                    Ok(picked) => Some(picked),
-                    Err(error) => {
-                        report(env, &format!("Document transfer failed: {error}"));
-                        None
-                    }
-                };
-                main.post(env, move |env| {
-                    if !TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket)) {
-                        return Ok(());
-                    }
-                    match result {
-                        Some(Picked::Media(edit)) => Self::save_media(dest, env, edit, fail),
-                        Some(Picked::Folder(doc, path)) => {
-                            Runtime::with(env, id, (), |env, rt| rt.folder_path(env, doc, &path))
-                        }
-                        Some(Picked::Backup(data)) => {
-                            Runtime::with(env, id, (), |env, rt| rt.confirm_backup(env, data))
-                        }
-                        Some(Picked::Exported) => Runtime::with(env, id, (), |env, rt| {
-                            rt.message(env, "Backup exported.")
-                        }),
-                        None => Runtime::with(env, id, (), |env, rt| rt.message(env, fail)),
-                    }
-                })
+                Self::transfer_worker(env, dest, ticket, doc, uri, snapshot)
             });
             finish_with(env, result, |env| {
                 worker.close(env);
@@ -545,8 +557,13 @@ impl Runtime {
         })?;
         self.changed(env)
     }
-    pub fn document_action(&mut self, env: &mut Env, c: Command, key: &str) -> Result<()> {
-        use Command::*;
+    pub(super) fn document_action(
+        &mut self,
+        env: &mut Env,
+        c: super::DocumentCommand,
+        key: &str,
+    ) -> Result<()> {
+        use super::DocumentCommand::*;
         self.sheets.complete();
         match c {
             GrantAccess => {
@@ -576,9 +593,11 @@ impl Runtime {
                     Some(Custom::Wallpaper { upper: true }),
                 ),
             )?,
-            Clear(Document::Image(art)) => self.clear_media(env, Edit::Remove(art, None))?,
-            Clear(Document::Track) => self.clear_media(env, Edit::Music(None))?,
-            Clear(Document::Screenshots) => {
+            Clear(ClearTarget::Wallpaper { upper }) => {
+                self.clear_media(env, Edit::Remove(Custom::Wallpaper { upper }, None))?
+            }
+            Clear(ClearTarget::Track) => self.clear_media(env, Edit::Music(None))?,
+            Clear(ClearTarget::Screenshots) => {
                 self.h.prefs.remove("screenshotDir");
                 self.message(env, "Screenshots folder cleared.")?;
                 self.scan(env)?;
@@ -619,7 +638,6 @@ impl Runtime {
                 self.scan(env)?;
                 self.message(env, "Backup imported.")?;
             }
-            _ => unreachable!(),
         }
         self.changed(env)
     }
