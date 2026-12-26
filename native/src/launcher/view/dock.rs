@@ -47,6 +47,50 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     dock_cues(d, h, layout, cy);
     draw_tray(d, h, dock);
 }
+pub(super) enum TrayPin {
+    Home { focused: bool },
+    Companion,
+}
+pub(super) fn draw_tray_pin(
+    d: &mut Draw,
+    h: &Home,
+    i: usize,
+    visual: Rect,
+    target: Rect,
+    pin: TrayPin,
+) {
+    let Some(item) = h.b.key_at(i, true).and_then(|key| h.b.entry(key)) else {
+        return;
+    };
+    let hit = Hit::Tray(i);
+    let node = match pin {
+        TrayPin::Home { focused } => {
+            let live = h.running.suspended.contains(&item.key);
+            d.tile(item, visual, focused, live);
+            Node::tile(
+                item,
+                hit,
+                target,
+                TileState {
+                    selected: focused,
+                    live,
+                    moving: false,
+                },
+            )
+        }
+        TrayPin::Companion => {
+            d.tile(item, visual, h.focus.pressed == hit, false);
+            let node = Node::tile_base(item, hit, target, false);
+            if item.folder() {
+                node
+            } else {
+                node.hold("Favorite options")
+            }
+        }
+    };
+    d.node(node);
+}
+
 pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
     let b = &h.b;
     if !dock.frame.valid() {
@@ -98,14 +142,9 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
                 d.node(node.selected(focused));
             }
             Hit::Tray(i) => {
-                let Some(item) = b.key_at(i, true).and_then(|key| b.entry(key)) else {
-                    continue;
-                };
                 let size = dock.pin_size * if pressed { 0.92 } else { 1. };
                 let visual = Rect::square(r.x(), face.y(), size);
-                let live = h.running.suspended.contains(&item.key);
-                d.tile(item, visual, focused, live);
-                d.node(Node::tile(item, hit, r, focused, live, false));
+                draw_tray_pin(d, h, i, visual, r, TrayPin::Home { focused });
             }
             _ => unreachable!("not a dock item"),
         }

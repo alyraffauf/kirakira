@@ -142,8 +142,17 @@ pub(super) fn draw_page(
         }
         if interactive {
             d.node(
-                Node::tile(item, Hit::Tile(i), base, active, live, b.moving())
-                    .cell((i - start) / cols, i % cols),
+                Node::tile(
+                    item,
+                    Hit::Tile(i),
+                    base,
+                    TileState {
+                        selected: active,
+                        live,
+                        moving: b.moving(),
+                    },
+                )
+                .cell((i - start) / cols, i % cols),
             );
         }
     }
@@ -217,8 +226,17 @@ pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: 
     let start = b.page_index() * layout.capacity();
     let cols = layout.grid.columns as usize;
     d.node(
-        Node::tile(item, Hit::Tile(i), base, active, live, false)
-            .cell((i - start) / cols, i % cols),
+        Node::tile(
+            item,
+            Hit::Tile(i),
+            base,
+            TileState {
+                selected: active,
+                live,
+                moving: false,
+            },
+        )
+        .cell((i - start) / cols, i % cols),
     );
     frame.t
 }
@@ -232,7 +250,16 @@ pub fn grid_tile_node(h: &Home, layout: Layout, i: usize, active: bool) -> Optio
     let cols = layout.grid.columns as usize;
     let live = h.running.suspended.contains(&item.key);
     Some(
-        Node::tile(item, Hit::Tile(i), base, active, live, false)
-            .cell((i - start) / cols, i % cols),
+        Node::tile(
+            item,
+            Hit::Tile(i),
+            base,
+            TileState {
+                selected: active,
+                live,
+                moving: false,
+            },
+        )
+        .cell((i - start) / cols, i % cols),
     )
 }

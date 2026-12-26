@@ -3,20 +3,14 @@
 //! the current shelf, highlighted item and user preferences.
 use crate::{
     device::Hardware,
-    input::Key,
     launcher::{
-        controls::{self, Controls, Dock},
-        interaction::{DockButton, Focus, Gesture, Hit, status},
+        controls::{self, Dock},
+        interaction::{Focus, Hit, status},
         layout::*,
         palette::Palette,
     },
     library::storage::Storage,
-    library::{
-        browser::{self, Browser, Empty},
-        media,
-        scan::Scan,
-        search,
-    },
+    library::{browser::Browser, media, scan::Scan},
     library::{prefs::Prefs, shelf},
     players::Installed,
 };
@@ -176,9 +170,6 @@ impl Home {
         }
         self.refresh_layout();
     }
-    fn controls(&self) -> Controls {
-        Controls::library(self.layout())
-    }
     pub fn grid_slot(&self) -> usize {
         usize::from(self.dual && !self.swapped())
     }
@@ -256,6 +247,17 @@ impl Home {
     pub fn sound(&mut self, c: Cue, dir: i32) {
         self.cue = Some((c, dir.signum()));
     }
+    pub fn favorite(&mut self, key: &str) {
+        let Some(e) = self.b.entry(key) else {
+            return;
+        };
+        if e.folder() || e.is_setup() {
+            return;
+        }
+        self.sound(Cue::Favorite(!e.favorite), 0);
+        self.b.favorite(&mut self.prefs, key);
+        self.refresh_layout();
+    }
     pub fn tab(&mut self, tab: &str) {
         if !self.b.loaded || self.b.moving() {
             return;
@@ -272,235 +274,8 @@ impl Home {
     pub fn grid_focus(&self) -> bool {
         self.focus.on_grid(&self.b)
     }
-    fn selected_x(&self) -> f32 {
-        if self.b.items_count() == 0 {
-            self.panel().w * 0.5
-        } else {
-            self.layout().center(self.b.cursor).0
-        }
-    }
-    fn dock(&self) -> Dock {
+    pub(super) fn dock(&self) -> Dock {
         Dock::new(self.layout(), &self.b)
-    }
-    fn focus_dock(&mut self, hit: Hit) {
-        self.clear_focus();
-        match hit {
-            Hit::Tray(i) => self.b.focus_tray(Some(i)),
-            Hit::Dock(button) => self.focus.dock = Some(button),
-            _ => unreachable!("not a dock item"),
-        }
-    }
-    fn cross_display(&mut self, k: Key, repeated: bool) -> bool {
-        if !self.dual || self.focus.targets.is_empty() {
-            return false;
-        }
-        let toward = if self.swapped() {
-            k == Key::Down
-        } else {
-            k == Key::Up
-        };
-        let f = &self.focus;
-        if let Some(current) = f.status {
-            if !k.vertical() {
-                let i = self
-                    .focus
-                    .targets
-                    .iter()
-                    .position(|t| t.0 == current)
-                    .unwrap_or(0);
-                let next = (i as i32 + k.delta()).rem_euclid(self.focus.targets.len() as i32);
-                self.focus.status = Some(self.focus.targets[next as usize].0);
-            } else if !toward {
-                self.focus.status = None;
-            } else {
-                if !repeated {
-                    self.sound(Cue::Bump, 0);
-                }
-                return true;
-            }
-        } else {
-            let edge = if self.swapped() {
-                f.dock_hit(&self.b).is_some()
-                    || (f.tool.is_none()
-                        && self.b.bottom_row()
-                        && (self.b.game_folder() || self.dock().items().next().is_none()))
-            } else {
-                f.tool.is_some()
-            };
-            if !toward || !edge || self.b.moving() {
-                return false;
-            }
-            if repeated {
-                return true;
-            }
-            let x = if let Some(i) = f.tool {
-                self.controls().center(i)
-            } else {
-                let current = f.dock_hit(&self.b);
-                self.dock()
-                    .items()
-                    .find(|(hit, _)| Some(*hit) == current)
-                    .map_or(self.selected_x(), |(_, r)| r.x())
-            };
-            let x = x / self.panel().w;
-            // Match Start's first choice while a session is available.
-            let targets = &self.focus.targets;
-            self.focus.status = targets
-                .iter()
-                .find(|t| t.0 == status::PLAYING)
-                .or_else(|| {
-                    targets
-                        .iter()
-                        .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
-                })
-                .map(|t| t.0);
-        }
-        self.sound(Cue::Focus, k.delta());
-        true
-    }
-    pub fn move_cursor(&mut self, k: Key, repeated: bool) {
-        if !k.arrow() || self.cross_display(k, repeated) {
-            return;
-        }
-        let delta = k.delta();
-        let mut cue = Cue::Focus;
-        if let Some(hit) = self.focus.dock_hit(&self.b) {
-            if k == Key::Up {
-                self.clear_focus();
-            } else if !k.vertical()
-                && let Some(next) = self.dock().step(hit, delta)
-                && next != hit
-            {
-                self.focus_dock(next);
-            } else {
-                cue = Cue::Bump;
-            }
-        } else if let Some(i) = self.focus.tool {
-            if !k.vertical() {
-                self.focus.tool = Some(self.controls().step(i, delta));
-            } else if k == Key::Down {
-                self.focus.tool = None;
-            } else {
-                cue = Cue::Bump;
-            }
-        } else if !self.b.moving()
-            && k == Key::Up
-            && self.b.cursor - self.b.start() < self.b.grid.columns as usize
-        {
-            self.focus.tool = Some(self.controls().nearest(self.selected_x()));
-        } else if !self.b.moving() && k == Key::Down && self.b.bottom_row() {
-            if !self.b.game_folder()
-                && let Some(hit) = self.dock().nearest(self.selected_x())
-            {
-                self.focus_dock(hit);
-            } else {
-                cue = Cue::Bump;
-            }
-        } else {
-            let page = self.b.page_index();
-            let cursor = self.b.cursor;
-            let tab = self.b.tab.clone();
-            self.focus.stride = if k.vertical() {
-                self.b.grid.columns * delta
-            } else {
-                delta
-            };
-            let panel = self.panel();
-            self.b.step(self.focus.stride, |art| {
-                Layout::folder_preview(panel, self.density, art).grid
-            });
-            if self.b.tab != tab {
-                self.refresh_layout();
-                self.focus.entered_at = self.now;
-                cue = Cue::Page;
-            } else if cursor == self.b.cursor {
-                cue = Cue::Bump;
-            } else if page != self.b.page_index() {
-                self.turn(page, delta);
-                cue = Cue::Page;
-            }
-        }
-        if cue != Cue::Bump {
-            self.focus.selected_at = self.now;
-        }
-        self.sound(cue, delta);
-    }
-    fn turn(&mut self, from: usize, delta: i32) {
-        let pages = self.b.pages() as i32;
-        let width = self.page_width();
-        let pager = &mut self.focus.pager;
-        pager.selected = from as i32;
-        let target = self.b.page_index() as i32;
-        let step = if delta < 0 {
-            -(pager.selected - target).rem_euclid(pages)
-        } else {
-            (target - pager.selected).rem_euclid(pages)
-        };
-        if self.hw.motion {
-            pager.settle(pages, width, step);
-        } else {
-            pager.jump(pages, step);
-        }
-        self.focus.settled_at = self.now;
-    }
-    pub fn page(&mut self, delta: i32) {
-        let from = self.b.page_index();
-        let unfocused = !self.grid_focus();
-        self.clear_focus();
-        if self.b.pages() > 1 {
-            self.b.page(delta);
-            self.turn(from, delta);
-            self.sound(Cue::Page, delta);
-        } else {
-            self.sound(if unfocused { Cue::Focus } else { Cue::Bump }, delta);
-        }
-    }
-    pub fn swipe(&mut self, velocity: f32, cancel: bool) {
-        let pages = self.b.pages() as i32;
-        let width = self.page_width();
-        let pager = &mut self.focus.pager;
-        pager.selected = self.b.page_index() as i32;
-        if cancel {
-            pager.settle(pages, width, 0);
-        } else {
-            pager.release(pages, width, velocity);
-        }
-        let step = pager.last_step;
-        if !self.hw.motion {
-            pager.jump(pages, 0);
-        }
-        self.focus.settled_at = self.now;
-        if step != 0 {
-            self.clear_focus();
-            self.b.page(step);
-            self.sound(Cue::Page, step);
-        }
-    }
-    pub fn jump(&mut self, bucket: Option<u8>, delta: i32) {
-        if !self.grid_focus() || self.b.moving() {
-            return;
-        }
-        let Some(jumps) = self.b.jumps() else {
-            return;
-        };
-        let current = self
-            .b
-            .selected()
-            .map_or(0, |e| search::bucket(e.sort_name()));
-        let target = if let Some(bucket) = bucket {
-            jumps.direct(bucket)
-        } else {
-            jumps.step(current, delta)
-        };
-        if let Some(j) = target {
-            self.b.go(j.index);
-            self.focus.cancel_turn();
-            self.focus.selected_at = self.now;
-            self.focus.jump = Some((j.bucket, self.now + 820));
-            self.sound(Cue::Focus, delta);
-        } else {
-            self.sound(Cue::Bump, 0);
-        }
     }
     pub fn dragging(&self) -> bool {
         self.focus.drag.is_some()
@@ -555,280 +330,17 @@ impl Home {
         }
         self.refresh_layout();
     }
-    pub fn favorite(&mut self, key: &str) {
-        let Some(e) = self.b.entry(key) else {
-            return;
-        };
-        if e.folder() || e.is_setup() {
-            return;
-        }
-        self.sound(Cue::Favorite(!e.favorite), 0);
-        self.b.favorite(&mut self.prefs, key);
-        self.refresh_layout();
-    }
-    pub fn back(&mut self) -> Option<Route> {
-        if !self.grid_focus() {
-            self.clear_focus();
-        } else if self.b.moving() {
-            self.drop_item(false);
-            return None;
-        } else if !self.b.loaded {
-            return None;
-        } else if !self.b.home() {
-            let previous = self.b.tab.clone();
-            self.tab(shelf::HOME);
-            self.b.focus(&previous);
-        } else {
-            return Some(Route::Finish);
-        }
-        self.sound(Cue::Back, 0);
-        None
-    }
-    pub fn select_shortcut(&mut self, key: &str) {
-        let Some(e) = self.b.entry(key) else {
-            return self.tab(shelf::HOME);
-        };
-        if e.folder() {
-            return self.tab(key);
-        }
-        self.tab(if e.setting().is_some() {
-            shelf::SETTINGS
-        } else if e.app().is_some() {
-            browser::APPS
-        } else {
-            browser::ALL
-        });
-        self.b.focus(key);
-    }
-    pub fn open_folder(&mut self, key: &str) {
-        self.sound(Cue::Folder, 0);
-        self.tab(key);
-    }
-    fn dock_button(&mut self, button: DockButton) -> Option<Route> {
-        if self.b.moving() {
-            return None;
-        }
-        if button == DockButton::Apps {
-            self.open_folder(browser::APPS);
-            return None;
-        }
-        if !self.b.tray_keys().is_empty() || !self.b.has_options() {
-            return None;
-        }
-        self.clear_focus();
-        Some(Route::Move)
-    }
-    pub fn launch(&mut self) -> Option<Route> {
-        if let Some(i) = self.focus.status {
-            return self.status(i);
-        }
-        if let Some(i) = self.focus.tool {
-            return self.tool(i);
-        }
-        if let Some(button) = self.focus.dock {
-            return self.dock_button(button);
-        }
-        if self.b.moving() {
-            self.drop_item(true);
-            return None;
-        }
-        let Some(e) = self.b.highlighted().filter(|e| !e.is_setup()) else {
-            return match self.b.empty(self.hw.file_access, self.reading) {
-                Some(Empty::Scanning) => {
-                    self.sound(Cue::Bump, 0);
-                    None
-                }
-                Some(Empty::Customize) => Some(Route::SystemFolders),
-                Some(Empty::Access) => Some(Route::Access),
-                Some(Empty::Choose) => Some(Route::Choose),
-                Some(Empty::Rescan) => Some(Route::Scan),
-                None if self.b.tab == browser::SEARCH => Some(Route::Search),
-                None => {
-                    self.tab(if self.b.tab == browser::APPS {
-                        shelf::HOME
-                    } else {
-                        browser::ALL
-                    });
-                    None
-                }
-            };
-        };
-        if let Some(section) = e.setting() {
-            return Some(Route::Preference(section));
-        }
-        let key = e.key.clone();
-        if e.folder() {
-            self.open_folder(&key);
-            None
-        } else {
-            Some(Route::Launch(key))
-        }
-    }
-    fn tool(&mut self, i: usize) -> Option<Route> {
-        // Keep focus while cycling grid sizes or sort orders.
-        if i != controls::QUICK
-            && !(matches!(i, controls::GRID | controls::SORT) && self.focus.tool == Some(i))
-        {
-            self.clear_focus();
-        }
-        self.sound(Cue::Confirm, 0);
-        match i {
-            0 if self.b.home() => return Some(Route::Menu),
-            0 => return self.back(),
-            controls::GRID => {
-                self.set_density(self.density.next(1));
-                return Some(Route::Density);
-            }
-            controls::SORT if self.b.system() => {
-                let orders = browser::Order::ALL;
-                let order = orders[(self.b.order as usize + 1) % orders.len()];
-                self.b.select_order(&mut self.prefs, order);
-                self.refresh_layout();
-            }
-            controls::QUICK => return Some(Route::Quick),
-            _ => {}
-        }
-        None
-    }
-    fn status(&mut self, i: usize) -> Option<Route> {
-        self.sound(Cue::Confirm, 0);
-        match i {
-            status::HOME => {
-                self.tab(shelf::HOME);
-                None
-            }
-            status::PLAYING => Some(Route::Playing),
-            status::QUICK => Some(Route::Quick),
-            status::SETTINGS => {
-                self.open_folder(shelf::SETTINGS);
-                None
-            }
-            _ => None,
-        }
-    }
-    pub fn key(&mut self, k: Key, repeat: bool) -> Option<Route> {
-        if !self.b.loaded && k != Key::Confirm {
-            return None;
-        }
-        match k {
-            k if k.arrow() => self.move_cursor(k, repeat),
-            Key::Confirm => return self.launch(),
-            Key::Cancel => return self.back(),
-            Key::Previous | Key::Next | Key::LeftTrigger | Key::RightTrigger => {
-                self.page(k.delta())
-            }
-            _ if self.b.moving() => return None,
-            Key::Details | Key::Options
-                if self.focus.dock.is_none()
-                    && self.focus.status.is_none()
-                    && self.focus.tool.is_none() =>
-            {
-                return Some(if k == Key::Details {
-                    Route::Details
-                } else {
-                    Route::Organize
-                });
-            }
-            Key::Menu => return Some(Route::Menu),
-            Key::Swap => return Some(Route::Swap),
-            Key::Controls => return Some(Route::Quick),
-            Key::Apps => return self.dock_button(DockButton::Apps),
-            Key::Search => {
-                self.clear_focus();
-                self.sound(Cue::Confirm, 0);
-                return Some(Route::Search);
-            }
-            Key::Character(c) => self.jump(Some(search::bucket(&c.to_string())), 0),
-            _ => {}
-        }
-        None
-    }
-    pub fn activate(&mut self, hit: Hit, g: Gesture, accessibility: bool) -> Option<Route> {
-        if let Gesture::Page(delta) = g {
-            self.page(delta);
-            return None;
-        }
-        if self.b.moving()
-            && !(g == Gesture::Tap
-                && matches!(hit, Hit::Tile(_) | Hit::Action(0 | 1) | Hit::Page(_)))
-        {
-            return None;
-        }
-        match hit {
-            Hit::Tool(0) if g == Gesture::Extra(1) || self.b.home() && g == Gesture::Extra(0) => {
-                Some(Route::Quick)
-            }
-            Hit::Tool(0) | Hit::Status(0) if g == Gesture::Extra(0) => Some(Route::Menu),
-            Hit::Shade if self.b.game_folder() => self.tool(0),
-            Hit::Tool(i) => self.tool(i),
-            Hit::Status(i) => self.status(i),
-            Hit::Tile(i) | Hit::Tray(i) => {
-                let tray = matches!(hit, Hit::Tray(_));
-                let key = if tray {
-                    self.b.key_at(i, true)
-                } else {
-                    self.b.key_at(i, false)
-                }?
-                .clone();
-                if g == Gesture::Extra(0) {
-                    self.favorite(&key);
-                    return None;
-                }
-                let picked = self.grid_focus() && self.b.cursor == i;
-                self.clear_focus();
-                if tray {
-                    self.b.focus_tray(Some(i));
-                } else {
-                    self.b.go(i);
-                }
-                self.sound(Cue::Focus, 0);
-                match g {
-                    Gesture::Hold => Some(Route::Organize),
-                    Gesture::Extra(_) => Some(Route::Details),
-                    Gesture::Tap if tray || picked || accessibility || self.b.moving() => {
-                        self.launch()
-                    }
-                    _ => None,
-                }
-            }
-            Hit::Artwork if g == Gesture::Hold => {
-                let key = self.b.highlighted()?.key.clone();
-                self.b.entry_mut(&key)?.toggle_logo(&mut self.prefs);
-                self.sound(Cue::Toggle, 0);
-                None
-            }
-            Hit::Artwork => Some(Route::Details),
-            Hit::Page(delta) => {
-                self.page(delta);
-                None
-            }
-            Hit::Favorite => {
-                let key = self.b.highlighted()?.key.clone();
-                self.favorite(&key);
-                None
-            }
-            Hit::Empty => {
-                self.clear_focus();
-                self.launch()
-            }
-            Hit::Dock(button) => self.dock_button(button),
-            Hit::Action(i) if self.b.moving() => {
-                self.drop_item(i == 1);
-                None
-            }
-            Hit::Jump(b) => {
-                self.jump(Some(b), 0);
-                None
-            }
-            _ => None,
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::*;
+    use crate::{
+        input::Key,
+        launcher::interaction::{DockButton, Gesture},
+        library::browser,
+        testing::*,
+    };
     use Key::*;
 
     #[test]
@@ -874,7 +386,7 @@ mod tests {
                         .any(|n| n.label.starts_with("Scanning library"))
                 );
             } else {
-                assert_eq!(button.unwrap().label, Empty::Access.label());
+                assert_eq!(button.unwrap().label, browser::Empty::Access.label());
                 assert_eq!(
                     h.activate(Hit::Empty, Gesture::Tap, false),
                     Some(Route::Access)

@@ -156,7 +156,13 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
     } else {
         1080.
     };
-    let copy = info::GameInfo::build(d, e, width - INSET * 2., facts.as_deref(), None);
+    let copy = info::GameInfo::build(
+        d,
+        e,
+        width - INSET * 2.,
+        facts.as_deref(),
+        info::InfoContext::Details,
+    );
     let (image, w, h_cover) = cover(d, e);
     let header = h_cover.max(244.);
     let content = 28. + header + copy.height + if shots { 156. } else { 0. } + 26.;

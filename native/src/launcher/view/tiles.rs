@@ -1,337 +1,13 @@
+use super::catalog_style::{setting_icon, system_glyph, tint};
 use super::*;
 use crate::artwork::material::{Key, Surface};
 use crate::library::{
     catalog::Platform,
     embedded,
-    entry::{Entry, Kind, Setting},
+    entry::{Entry, Kind},
     shelf::SETTINGS,
 };
-use Point::*;
-use std::{borrow::Cow, sync::LazyLock};
-
-const LIGHT_CARTRIDGES: [[Color; 2]; 5] = [
-    [0xff6bc8e8, 0xff539ee0],
-    [0xff59d6b8, 0xff3ab2a6],
-    [0xffa48ff4, 0xff7e72de],
-    [0xfff58ca9, 0xffe06b95],
-    [0xfff4b06b, 0xffe48b63],
-];
-const DARK_CARTRIDGES: [[Color; 2]; 5] = [
-    [0xff385778, 0xff283c59],
-    [0xff2b5e63, 0xff1f434c],
-    [0xff4c4378, 0xff342e59],
-    [0xff6b3e5a, 0xff4b2c43],
-    [0xff684e3b, 0xff48362a],
-];
-
-// Keep the original color even for titles containing non-BMP characters.
-fn cartridge_colors(title: &str, dark: bool) -> [Color; 2] {
-    let hash = title
-        .encode_utf16()
-        .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)));
-    let colors = if dark {
-        DARK_CARTRIDGES
-    } else {
-        LIGHT_CARTRIDGES
-    };
-    colors[hash.rem_euclid(colors.len() as i32) as usize]
-}
-pub(super) fn fallback_title(title: &str) -> Cow<'_, str> {
-    if !title.contains('_') {
-        return Cow::Borrowed(title);
-    }
-    let readable = title
-        .split(|ch: char| ch == '_' || ch.is_whitespace())
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    if readable.is_empty() {
-        Cow::Borrowed(title)
-    } else {
-        Cow::Owned(readable)
-    }
-}
-
-#[test]
-fn cartridge_matches_installed_title_style() {
-    assert_eq!(cartridge_colors("Example", false), [0xff59d6b8, 0xff3ab2a6]);
-    assert_eq!(cartridge_colors("Example", true), [0xff2b5e63, 0xff1f434c]);
-    assert_eq!(fallback_title("Test__Game_  2"), "Test Game 2");
-    assert_eq!(fallback_title("___"), "___");
-    assert_eq!(fallback_title("A   B"), "A   B");
-}
-
-fn season(id: &str) -> usize {
-    match id.split('_').nth(1) {
-        Some("HARU") => 0,
-        Some("NATSU") => 1,
-        Some("AKI") => 2,
-        Some("FUYU") => 3,
-        _ => 4,
-    }
-}
-#[test]
-fn seasonal_particles_follow_the_complete_season_name() {
-    for (i, p) in THEMES.iter().enumerate() {
-        assert_eq!(season(p.id), [4, 0, 1, 2, 3][i % 5], "{}", p.id);
-    }
-}
-pub fn setting_icon(section: Setting) -> &'static str {
-    match section {
-        Setting::Appearance => "sparkle-duotone",
-        Setting::Library => "folder-open-fill",
-        Setting::Achievements => "trophy-fill",
-        Setting::Companion => "monitor-play-duotone",
-        Setting::Controls => "game-controller-fill",
-        Setting::System => "gear-six-fill",
-    }
-}
-
-fn system_glyph(portrait: Option<&str>) -> Cow<'static, str> {
-    match portrait {
-        Some("steam") => "steam-logo".into(),
-        Some("snesna") => "systems/snes".into(),
-        Some("tg16") => "systems/pcengine".into(),
-        Some("model3" | "daphne" | "vpinball") => "systems/arcade".into(),
-        None | Some("ports" | "default") => "game-controller-fill".into(),
-        Some(name) => format!("systems/{name}").into(),
-    }
-}
-pub fn tint(item: &Entry) -> Color {
-    if item.key == SETTINGS {
-        return 0xff647a9a;
-    }
-    match item
-        .system()
-        .and_then(|s| s.portrait.as_deref())
-        .unwrap_or(item.system_id())
-    {
-        "gb" => 0xfff34083,
-        "gbc" => 0xffb054db,
-        "gba" => 0xff22c88b,
-        "n3ds" => 0xff249fee,
-        "nds" => 0xff11b5bc,
-        "gc" => 0xff7b60e9,
-        "n64" => 0xffef5c5c,
-        "steam" => 0xff357bcd,
-        "psp" => 0xff395994,
-        "snes" | "snesna" => 0xff8473c9,
-        "" => 0xffff8a24,
-        "nes" | "fds" | "switch" | "famicom" => 0xffd5495a,
-        "psx" | "ps2" | "ps3" | "psvita" => 0xff3e6dcc,
-        "xbox" | "xbox360" => 0xff388f66,
-        "genesis" | "megadrive" | "dreamcast" | "saturn" => 0xff4175b1,
-        _ => 0xff637bac,
-    }
-}
-
-pub fn squircle(r: f32) -> [Point; 10] {
-    let a = r * 0.8408964;
-    let b = r * 0.438;
-    let d = 2. * a - r;
-    [
-        Move(0., -r),
-        Curve(b, -r, d, -r, a, -a),
-        Curve(r, -d, r, -b, r, 0.),
-        Curve(r, b, r, d, a, a),
-        Curve(d, r, b, r, 0., r),
-        Curve(-b, r, -d, r, -a, a),
-        Curve(-r, d, -r, b, -r, 0.),
-        Curve(-r, -b, -r, -d, -a, -a),
-        Curve(-d, -r, -b, -r, 0., -r),
-        Close,
-    ]
-}
-
-pub fn backdrop_image(panel: Panel, theme: &'static str, top: bool) -> Image {
-    // Half-resolution RGB_565 backdrop cuts memory 8x and is baked once into the
-    // opaque scene RenderNode rather than upscaled every frame.
-    let scale = (960. / panel.w.max(panel.h))
-        .min(panel.scale * 0.5)
-        .max(0.1);
-    Image::Backdrop {
-        width: ((panel.w * scale).round() as i32).max(160),
-        height: ((panel.h * scale).round() as i32).max(120),
-        theme,
-        top,
-    }
-}
-
-// Exact intersection of the upper-left sheen circle (-70, -78, r=92) with squircle(122),
-// eliminating per-cartridge clipPath and GPU stencil attachment allocations.
-const CARTRIDGE_SHEEN: [Point; 7] = [
-    Move(-122.0, -2.11),
-    Curve(-122.0, -54.22, -121.74, -83.44, -102.59, -102.59),
-    Curve(-83.18, -122.0, -53.44, -122.0, 0.0, -122.0),
-    Curve(3.71, -122.0, 7.31, -122.0, 10.80, -121.99),
-    Curve(31.14, -84.64, 23.22, -38.21, -8.35, -9.71),
-    Curve(-39.92, 18.79, -86.91, 21.93, -122.0, -2.11),
-    Close,
-];
-
 impl Draw<'_> {
-    pub fn backdrop(&mut self, top: bool) {
-        let panel = self.panel;
-        let img = backdrop_image(panel, self.p.id, top);
-        if self.request_image(&img).is_some() {
-            self.image(&img, panel.screen(), WHITE);
-        } else {
-            self.gradient(panel.screen(), 0., &self.p.backdrop_ramp);
-        }
-    }
-    // Rasterize the static stipple and washes once per theme and display.
-    pub fn paint_backdrop(&mut self, top: bool) {
-        static DOTS: LazyLock<Vec<f32>> = LazyLock::new(|| {
-            let mut dots = vec![];
-            for row in -1..=57 {
-                for col in -1..=58 {
-                    dots.extend([
-                        col as f32 * 34. + if row % 2 == 0 { 0. } else { 17. },
-                        row as f32 * 19.,
-                    ]);
-                }
-            }
-            dots
-        });
-        let p = self.p;
-        let panel = self.panel;
-        self.gradient(panel.screen(), 0., &p.backdrop_ramp);
-        let s = (panel.w / 1920.).max(panel.h / 1080.);
-        self.local((panel.w - 1920. * s) * 0.5, (panel.h - 1080. * s) * 0.5, s);
-        let washes: &[(f32, f32, f32)] = if p.dark {
-            &[(960., 180., 1080.), (960., 920., 940.)]
-        } else {
-            &[
-                (160., 160., 920.),
-                (1750., 720., 920.),
-                (1620., 210., 740.),
-                (380., 1050., 760.),
-            ]
-        };
-        for (&(x, y, r), &tint) in washes.iter().zip(p.backdrop_washes.iter()) {
-            if tint != 0 {
-                self.glow(x, y, r, fade(tint, 0.5));
-            }
-        }
-        self.paint(
-            Shape::Dots(&DOTS),
-            Ink::Stroke(p.pick(0x196b5375, 0x13dfdae3), 4.2),
-        );
-        if top {
-            for (i, (x, y, r)) in [
-                (152., 201., 14.),
-                (1701., 170., 9.),
-                (250., 870., 11.),
-                (1610., 938., 17.),
-                (77., 609., 7.),
-                (1830., 672., 10.),
-                (1030., 904., 6.),
-                (1366., 240., 9.),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                self.star(x, y, r, p.top_stars[i % 4]);
-            }
-        }
-        self.restore();
-    }
-    /// Clip moving effects to the illustration area. The bottom controls
-    /// and status bars remain readable at every density.
-    pub fn particles(&mut self, area: Rect, count: usize) {
-        if !self.motion || !area.valid() {
-            return;
-        }
-        let p = self.p;
-        let kind = season(p.id);
-        let mut state = 0x51a7_u64 ^ (kind as u64).wrapping_mul(0x9e3779b97f4a7c15);
-        let mut rand = || {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (state >> 40) as f32 / 16777216.
-        };
-        let t = (self.now.rem_euclid(3600000) as f32) * 0.001;
-        self.save();
-        self.clip(area, 0.);
-        for i in 0..count {
-            let d = 0.45 + 0.55 * rand();
-            let x = rand() * area.w();
-            let y = rand() * area.h();
-            let phase = rand() * std::f32::consts::TAU;
-            let angle = rand() * 360.;
-            let (vx, vy, r, spin) = match kind {
-                0 => (
-                    14. + 22. * rand(),
-                    24. + 26. * rand(),
-                    9. + 7. * rand(),
-                    25. + 35. * rand(),
-                ),
-                1 => (
-                    -10. + 20. * rand(),
-                    -12. - 18. * rand(),
-                    5. + 6. * rand(),
-                    0.,
-                ),
-                2 => (
-                    18. + 26. * rand(),
-                    28. + 30. * rand(),
-                    11. + 8. * rand(),
-                    32. + 44. * rand(),
-                ),
-                3 => (
-                    -8. + 16. * rand(),
-                    22. + 26. * rand(),
-                    4.5 + 5.5 * rand(),
-                    0.,
-                ),
-                _ => (-4. + 8. * rand(), -5. + 10. * rand(), 7. + 8. * rand(), 10.),
-            };
-            let sway = (phase + t * 0.85).sin() * if kind == 4 { 5. } else { 17. };
-            let x = area.l - 25. + (x + t * vx * d + sway).rem_euclid(area.w() + 50.);
-            let y = area.t - 25. + (y + t * vy * d).rem_euclid(area.h() + 50.);
-            let a = (0.40 + 0.26 * (phase + t * 1.9).sin()) * d;
-            let r = r * d;
-            let tint = fade([p.accent, p.star_gold, p.accent_soft, WHITE][i % 4], a);
-            if kind == 1 {
-                self.glow(x, y, r * 2.65, fade(p.star_gold, a));
-                self.circle(x, y, r * 0.42, fade(WHITE, a));
-                continue;
-            }
-            if kind == 3 {
-                self.circle(x, y, r, fade(p.pick(0xff879dd5, WHITE), a));
-                continue;
-            }
-            self.local(x, y, r);
-            self.rotate(angle + spin * t * if i % 2 == 0 { 1. } else { -1. });
-            match kind {
-                0 | 2 => {
-                    let color = if kind == 0 {
-                        mix(p.accent, WHITE, d * 0.58)
-                    } else {
-                        mix(p.accent, p.star_gold, d)
-                    };
-                    self.path(
-                        &[
-                            Move(0., 1.),
-                            Quad(-1.4, -0.13, -0.22, -1.),
-                            Line(0., -0.65),
-                            Line(0.30, -1.),
-                            Quad(1.3, -0.2, 0., 1.),
-                            Close,
-                        ],
-                        Ink::Solid(fade(color, a)),
-                    );
-                }
-                _ => self.star(0., 0., 1., tint),
-            }
-            self.restore();
-        }
-        self.restore();
-        // Ambient motion can wait two to three refreshes. Interaction and row slides
-        // still ask for the next vsync and win over this delay.
-        self.after(if kind == 4 { 48 } else { 33 });
-    }
     pub fn glass(&mut self, r: Rect, active: bool) {
         self.plate(r, Key::Tile { active });
     }
@@ -392,37 +68,6 @@ impl Draw<'_> {
             .filter(|_| !e.folder())
             .map(|p| Image::File(p.clone(), pixels));
         self.first_image(covers.chain(embedded).chain(icon).chain(fallback))
-    }
-    pub(super) fn cartridge(&mut self, title: &str, rect: Rect, show_title: bool) {
-        let p = self.p;
-        self.local(rect.x(), rect.y(), rect.w() / 244.);
-        let shape = squircle(122.);
-        let palette = cartridge_colors(title, p.dark);
-        self.path(&shape, Ink::Linear(-122., -122., 122., 122., &palette));
-        self.path(&CARTRIDGE_SHEEN, Ink::Solid(p.pick(0x32ffffff, 0x16ffffff)));
-        for (x, y, r, angle, color) in [
-            (62., -60., 13., 12., p.pick(0xccffffff, 0x99ffffff)),
-            (-58., -52., 7.5, -8., p.pick(0x99ffffff, 0x70ffffff)),
-        ] {
-            self.save();
-            self.translate(x, y);
-            self.rotate(angle);
-            self.star(0., 0., r, color);
-            self.restore();
-        }
-        let ink = p.pick(0xff283241, 0xfff7fcff);
-        if show_title {
-            self.glyph("game-controller-fill", 0., -28., 82., ink);
-            self.fit(
-                &fallback_title(title),
-                (0., 52.),
-                TextStyle::bold(26., ink, Align::Center),
-                200.,
-            );
-        } else {
-            self.glyph("game-controller-fill", 0., 2., 108., ink);
-        }
-        self.restore();
     }
     fn folder_plate(&mut self, tint: Color) {
         let face = Image::Surface(Surface::Folder { tint });
@@ -618,15 +263,13 @@ impl Draw<'_> {
         r
     }
 }
+pub(super) struct TileState {
+    pub selected: bool,
+    pub live: bool,
+    pub moving: bool,
+}
 impl Node {
-    pub(super) fn tile(
-        item: &Entry,
-        hit: Hit,
-        rect: Rect,
-        selected: bool,
-        live: bool,
-        moving: bool,
-    ) -> Self {
+    pub(super) fn tile_base(item: &Entry, hit: Hit, rect: Rect, live: bool) -> Self {
         let prefix = if matches!(hit, Hit::Tray(_)) {
             "Tray, "
         } else {
@@ -634,9 +277,15 @@ impl Node {
         };
         let active = if live { "Suspended, " } else { "" };
         let label = format!("{prefix}{active}{}", entry_label(item));
-        let mut n = Node::new(hit, rect, label)
-            .key(item.key.clone())
-            .selected(selected);
+        Node::new(hit, rect, label).key(item.key.clone())
+    }
+    pub(super) fn tile(item: &Entry, hit: Hit, rect: Rect, state: TileState) -> Self {
+        let TileState {
+            selected,
+            live,
+            moving,
+        } = state;
+        let mut n = Self::tile_base(item, hit, rect, live).selected(selected);
         if moving {
             return n;
         }

@@ -174,7 +174,33 @@ pub fn tone(p: &Palette, glyph: &str) -> Color {
         _ => p.muted,
     }
 }
+pub(super) fn progress_spoken(progress: &str) -> String {
+    progress.replace(" / ", " of ")
+}
+
 impl Draw<'_> {
+    pub(super) fn progress_bar(
+        &mut self,
+        track: Rect,
+        width: f32,
+        base: Color,
+        color: Color,
+        glow: Option<Color>,
+    ) {
+        let radius = track.h() * 0.5;
+        self.round(track, radius, base);
+        if width > 0. {
+            let fill = Rect {
+                r: track.l + width.min(track.w()),
+                ..track
+            };
+            if let Some(glow) = glow {
+                self.round(fill.inset(-4.), radius + 4., glow);
+            }
+            self.round(fill, radius, color);
+        }
+    }
+
     pub fn page_dots(&mut self, x: f32, y: f32, page: usize, count: usize) {
         if count < 2 {
             return;
@@ -220,10 +246,7 @@ impl Draw<'_> {
         } else {
             self.p.hairline
         };
-        self.round(track, 8., base);
-        if x > zone.l {
-            self.round(Rect { r: x, ..track }, 8., color);
-        }
+        self.progress_bar(track, x - zone.l, base, color, None);
         let (radius, center) = thumb;
         self.circle(x, zone.y(), radius, color);
         self.circle(x, zone.y(), radius - 9., center);

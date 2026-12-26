@@ -108,7 +108,7 @@ pub(super) fn artwork(d: &mut Draw, h: &Home) {
             && h.progress.contains(" / ")
         {
             node.label.push_str(", ");
-            node.label.push_str(&h.progress.replace(" / ", " of "));
+            node.label.push_str(&widgets::progress_spoken(&h.progress));
         }
         if count > 1 {
             d.tree.pages = Some((true, true));

@@ -45,6 +45,11 @@ pub(super) fn hero_pixels(panel: Panel) -> u16 {
     let edge = panel.w.max(panel.h) * panel.scale;
     (((edge / 64.).ceil() as u16) * 64).clamp(1024, 1536)
 }
+struct ShortcutCopy<'a> {
+    title: &'a str,
+    detail: &'a str,
+    tint: Color,
+}
 impl Stage {
     fn new(panel: Panel) -> Self {
         let single = panel.single;
@@ -184,12 +189,15 @@ impl Stage {
     fn shortcut(
         &self,
         d: &mut Draw,
-        title: &str,
-        detail: &str,
-        tint: Color,
+        copy: ShortcutCopy<'_>,
         image: Option<&Image>,
         face: impl FnOnce(&mut Draw, Rect),
     ) {
+        let ShortcutCopy {
+            title,
+            detail,
+            tint,
+        } = copy;
         let p = d.p;
         if let Some(img) = image {
             self.photo(d, img);
@@ -262,13 +270,97 @@ impl Stage {
             );
         }
     }
+    fn selected_shortcut(&self, d: &mut Draw, item: &Entry, photo: Option<&Image>) {
+        let tint = if let Some(section) = item.setting() {
+            widgets::tone(d.p, catalog_style::setting_icon(section))
+        } else if item.folder() {
+            catalog_style::tint(item)
+        } else {
+            d.p.accent_soft
+        };
+        let detail = if item.is_setup() {
+            "Set up your library".into()
+        } else if let Some(section) = item.setting() {
+            section.subtitle().into()
+        } else if item.folder() {
+            item.count_label()
+        } else {
+            "Android app".into()
+        };
+        self.shortcut(
+            d,
+            ShortcutCopy {
+                title: &item.title,
+                detail: &detail,
+                tint,
+            },
+            photo,
+            |d, r| {
+                if item.folder()
+                    && let Some(portrait) = item.system().and_then(|s| s.portrait.as_ref())
+                {
+                    d.local(r.x(), r.y(), 1.);
+                    d.rotate(-9.);
+                    d.contain(
+                        &Image::Portrait(portrait.clone()),
+                        Rect::square(0., 0., r.w() * 1.05 / 0.74),
+                    );
+                    d.restore();
+                } else {
+                    d.face(item, r);
+                }
+            },
+        );
+    }
     fn game(&self, d: &mut Draw, item: &Entry, photo: Option<Image>, logo: Option<(Image, Size)>) {
+        match (self.single, photo, logo) {
+            (true, photo, logo) => self.game_single_screen(d, item, photo, logo),
+            (false, Some(photo), logo) => self.game_dual_with_photo(d, item, &photo, logo),
+            (false, None, Some((image, _))) => {
+                let (full, h) = (d.panel.w, self.h);
+                d.contain(
+                    &image,
+                    Rect::new(full * 0.12, h * 0.16, full * 0.88, h * 0.84),
+                );
+            }
+            (false, None, None) => self.game_dual_fallback_card(d, item),
+        }
+    }
+    fn game_dual_fallback_card(&self, d: &mut Draw, item: &Entry) {
         let p = d.p;
         let full = d.panel.w;
+        let stage = d.panel.pick(340., 286.);
+        let cy = d.panel.h * 0.42;
+        let rect = Rect::square(full * 0.5, cy, stage);
+        if let Some((image, dimensions)) = d.cover_art(item, d.panel.cover_pixels(stage)) {
+            d.game_case(&image, dimensions, rect, None);
+        } else {
+            d.glow_tile(rect);
+            d.glass(rect, true);
+            d.cartridge(&item.title, rect.enlarge(0.86), false);
+        }
+        let size = d.panel.pick(64., 54.);
+        let y = cy + stage * 0.78;
+        d.fit(
+            &catalog_style::fallback_title(&item.title),
+            (full * 0.5, y),
+            TextStyle::bold(size, p.ink, Align::Center),
+            full - 180.,
+        );
+        metadata(d, item, y + d.panel.pick(74., 66.));
+    }
+    fn game_single_screen(
+        &self,
+        d: &mut Draw,
+        item: &Entry,
+        photo: Option<Image>,
+        logo: Option<(Image, Size)>,
+    ) {
+        let p = d.p;
         let (h, w, x) = (self.h, self.w, self.cx);
         if let Some(img) = &photo {
             self.photo(d, img);
-        } else if self.single {
+        } else {
             if let Some(name) = item.system().and_then(|s| s.portrait.as_ref()) {
                 d.contain(
                     &Image::Portrait(name.clone()),
@@ -277,67 +369,45 @@ impl Stage {
             } else {
                 d.face(item, Rect::square(x, h * 0.4, 224.));
             }
-        } else if let Some((image, _)) = logo {
-            d.contain(
-                &image,
-                Rect::new(full * 0.12, h * 0.16, full * 0.88, h * 0.84),
+        }
+        let ink = if photo.is_some() { WHITE } else { p.ink };
+        let bottom = h * 0.875;
+        if let Some((img, size)) = logo {
+            let half = (w * 0.312).min(size.w * h * 0.126 / size.h);
+            d.image(
+                &img,
+                Rect::new(
+                    x - half,
+                    bottom - half * 2. * size.h / size.w,
+                    x + half,
+                    bottom,
+                ),
+                WHITE,
             );
-            return;
         } else {
-            let stage = d.panel.pick(340., 286.);
-            let cy = d.panel.h * 0.42;
-            let rect = Rect::square(full * 0.5, cy, stage);
-            if let Some((image, dimensions)) = d.cover_art(item, d.panel.cover_pixels(stage)) {
-                d.game_case(&image, dimensions, rect, None);
-            } else {
-                d.glow_tile(rect);
-                d.glass(rect, true);
-                d.cartridge(&item.title, rect.enlarge(0.86), false);
-            }
-            let size = d.panel.pick(64., 54.);
-            let y = cy + stage * 0.78;
             d.fit(
-                &tiles::fallback_title(&item.title),
-                (full * 0.5, y),
-                TextStyle::bold(size, p.ink, Align::Center),
-                full - 180.,
+                &item.title,
+                (x, bottom - 32.),
+                TextStyle::bold(58., ink, Align::Center),
+                w * 0.67,
             );
-            metadata(d, item, y + d.panel.pick(74., 66.));
-            return;
         }
-        if self.single {
-            let ink = if photo.is_some() { WHITE } else { p.ink };
-            let bottom = h * 0.875;
-            if let Some((img, size)) = logo {
-                let half = (w * 0.312).min(size.w * h * 0.126 / size.h);
-                d.image(
-                    &img,
-                    Rect::new(
-                        x - half,
-                        bottom - half * 2. * size.h / size.w,
-                        x + half,
-                        bottom,
-                    ),
-                    WHITE,
-                );
-            } else {
-                d.fit(
-                    &item.title,
-                    (x, bottom - 32.),
-                    TextStyle::bold(58., ink, Align::Center),
-                    w * 0.67,
-                );
-            }
-            self.platform(d, item, bottom + 51., 46., ink);
-            return;
-        }
+        self.platform(d, item, bottom + 51., 46., ink);
+    }
+    fn game_dual_with_photo(
+        &self,
+        d: &mut Draw,
+        item: &Entry,
+        photo: &Image,
+        logo: Option<(Image, Size)>,
+    ) {
+        self.photo(d, photo);
+        let (h, x) = (self.h, self.cx);
+        let p = d.p;
+        let full = d.panel.w;
         let max_w = full * 0.395;
         let size = (h * 0.095).min(full * 0.049);
-        let ink = if p.id == "KIRAKIRA_LIGHT" {
-            0xff2a305e
-        } else {
-            p.ink
-        };
+        let ink = p.hero_ink;
         let height = logo
             .as_ref()
             .map_or(size * 1.3, |(_, s)| (h * 0.45).min(max_w * s.h / s.w));
@@ -423,16 +493,25 @@ impl Draw<'_> {
 
 pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon: &str) {
     let stage = Stage::new(d.panel);
-    let tint = folder.map_or(d.p.accent_soft, tiles::tint);
+    let tint = folder.map_or(d.p.accent_soft, catalog_style::tint);
     let count = folder.map(Entry::count_label).unwrap_or_default();
-    stage.shortcut(d, title, &count, tint, None, |d, r| {
-        if let Some(item) = folder {
-            d.face(item, r);
-        } else {
-            d.glass(r, false);
-            d.glyph(icon, r.x(), r.y(), r.w() * 0.61, tint);
-        }
-    });
+    stage.shortcut(
+        d,
+        ShortcutCopy {
+            title,
+            detail: &count,
+            tint,
+        },
+        None,
+        |d, r| {
+            if let Some(item) = folder {
+                d.face(item, r);
+            } else {
+                d.glass(r, false);
+                d.glyph(icon, r.x(), r.y(), r.w() * 0.61, tint);
+            }
+        },
+    );
     d.node(Node::new(Hit::None, stage.target(d.panel), title).kind(NodeKind::Text));
 }
 
@@ -442,46 +521,7 @@ pub(crate) fn title_art(d: &mut Draw, item: &Entry) -> bool {
     let photo = d.hero_image(item);
     let over_photo = photo.is_some();
     if item.rom().is_none() {
-        let tint = if let Some(section) = item.setting() {
-            widgets::tone(d.p, tiles::setting_icon(section))
-        } else if item.folder() {
-            tiles::tint(item)
-        } else {
-            d.p.accent_soft
-        };
-        let detail = if item.is_setup() {
-            "Set up your library".into()
-        } else if let Some(section) = item.setting() {
-            use crate::library::entry::Setting::*;
-            match section {
-                Appearance => "Themes, layout & sound",
-                Library => "Games, folders & artwork",
-                Achievements => "RetroAchievements",
-                Companion => "Controls & screen dimming",
-                Controls => "Buttons & gestures",
-                System => "Buttons, backups & updates",
-            }
-            .into()
-        } else if item.folder() {
-            item.count_label()
-        } else {
-            "Android app".into()
-        };
-        stage.shortcut(d, &item.title, &detail, tint, photo.as_ref(), |d, r| {
-            if item.folder()
-                && let Some(portrait) = item.system().and_then(|s| s.portrait.as_ref())
-            {
-                d.local(r.x(), r.y(), 1.);
-                d.rotate(-9.);
-                d.contain(
-                    &Image::Portrait(portrait.clone()),
-                    Rect::square(0., 0., r.w() * 1.05 / 0.74),
-                );
-                d.restore();
-            } else {
-                d.face(item, r);
-            }
-        });
+        stage.selected_shortcut(d, item, photo.as_ref());
     } else {
         let logo = d.logo(item);
         stage.game(d, item, photo, logo);

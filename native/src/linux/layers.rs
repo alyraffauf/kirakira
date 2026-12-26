@@ -13,7 +13,7 @@ use super::{
 use crate::{
     device::Hardware,
     launcher::{home::Home, pages},
-    ui::{Density, Draw, FocusSlide, Hit, Image, Layout, Panel, ScreenId, home, tiles},
+    ui::{Density, Draw, FocusSlide, Hit, Image, Layout, Panel, ScreenId, backdrop, home},
 };
 use std::path::PathBuf;
 use tiny_skia::Pixmap;
@@ -192,7 +192,7 @@ impl BackdropCache {
         let panel = h.panels[0];
         let palette = h.palette();
         let motion = h.hw.motion;
-        let backdrop_img = tiles::backdrop_image(panel, palette.id, false);
+        let backdrop_img = backdrop::backdrop_image(panel, palette.id, false);
         let backdrop_ready = images.request_size(&backdrop_img).is_some();
         let wallpaper_ready = h.wallpapers[0]
             .as_ref()

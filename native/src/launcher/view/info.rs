@@ -43,13 +43,17 @@ pub(crate) struct GameInfo {
     lines: Vec<Paragraph>,
     pub height: f32,
 }
+pub(crate) enum InfoContext<'a> {
+    Details,
+    Companion { home: &'a Home, elapsed: i64 },
+}
 impl GameInfo {
     pub fn build(
         d: &mut Draw,
         e: &Entry,
         width: f32,
         facts: Option<&str>,
-        session: Option<(&Home, i64)>,
+        context: InfoContext<'_>,
     ) -> Self {
         let mut copy = Self::default();
         let p = d.p;
@@ -73,7 +77,7 @@ impl GameInfo {
                 y,
             });
         };
-        if let Some((h, elapsed)) = session {
+        if let InfoContext::Companion { home: h, elapsed } = context {
             let platform = if e.rom().is_some() {
                 let player = h.installed.name(&h.b.catalog(), &h.prefs, e);
                 format!("{}  ·  {player}", e.platform())
@@ -128,7 +132,7 @@ impl GameInfo {
                 p.muted,
             );
         }
-        if session.is_some() {
+        if matches!(context, InfoContext::Companion { .. }) {
             return copy;
         }
         let count = e.art.screenshots.len();

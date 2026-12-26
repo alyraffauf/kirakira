@@ -5,6 +5,72 @@ use Point::*;
 
 const NAMES: [&str; 4] = ["Home", "View sessions", "Quick controls", "Settings"];
 
+struct UpperStatusLayout {
+    left: Rect,
+    gear: Rect,
+    quick: Rect,
+    playing: Option<Rect>,
+    progress: Option<Rect>,
+    end: f32,
+    scale: f32,
+    signal: f32,
+    clock: Rect,
+    battery: f32,
+}
+impl UpperStatusLayout {
+    fn compute(
+        panel: Panel,
+        preview: bool,
+        time_width: f32,
+        score_width: Option<f32>,
+        title_width: Option<f32>,
+    ) -> Self {
+        let h = panel.header_height();
+        let y = h * 0.5;
+        let edge = panel.pick(92., 68.);
+        let left = Rect::square(edge, y, h);
+        let gear = Rect::square(panel.w - edge, y, h);
+        let scale = panel.pick(1.04, 0.92);
+        let signal = 50.;
+        let battery = 79.;
+        let gap = panel.pick(26., 18.);
+        let end = if preview {
+            gear.r - 12.
+        } else {
+            gear.x() - panel.pick(106., 88.)
+        };
+        // Keep the whole readout on the dotted side when the displays swap.
+        let fixed = signal + battery + 2. * gap;
+        let available = (end - panel.artwork_width() - 8.) / scale - fixed;
+        let width = time_width.min(available.max(120.));
+        let span = fixed + width;
+        let quick = Rect::new(end - span * scale - 24., 0., end + 24., h);
+        let progress = score_width.map(|w| w.min(210.) + 98.);
+        let playing = title_width.map(|title_width| {
+            // Reserve the trophy and clock before fitting the session title.
+            let end = (quick.l - 16. - progress.map_or(0., |w| w + 16.)).min(panel.w * 0.5);
+            let width = (title_width + 108.).min(end - left.r);
+            Rect::new(left.r, 0., left.r + width, h)
+        });
+        let progress = progress.map(|width| {
+            let x = playing.unwrap_or(left).r + 16.;
+            Rect::new(x, y - 33., x + width, y + 37.)
+        });
+        let clock = Rect::centered(-battery - gap - width * 0.5, 0., width + 2., 40.);
+        Self {
+            left,
+            gear,
+            quick,
+            playing,
+            progress,
+            end,
+            scale,
+            signal: -span + signal * 0.5,
+            clock,
+            battery: -battery,
+        }
+    }
+}
 impl Draw<'_> {
     fn battery(&mut self, x: f32, y: f32, hw: &Hardware, focused: bool) {
         let p = self.p;
@@ -163,43 +229,23 @@ impl Draw<'_> {
 
     /// Preview pages show the same readout but leave all input on the other screen.
     pub fn upper_status(&mut self, home: &Home, preview: Option<&str>, over_photo: bool) {
-        let p = self.panel;
-        let h = p.header_height();
-        let y = h * 0.5;
-        let edge = p.pick(92., 68.);
-        let left = Rect::square(edge, y, h);
-        let gear = Rect::square(p.w - edge, y, h);
-        let scale = p.pick(1.04, 0.92);
-        let signal = 50.;
-        let battery = 79.;
-        let gap = p.pick(26., 18.);
-        let end = if preview.is_some() {
-            gear.r - 12.
-        } else {
-            gear.x() - p.pick(106., 88.)
-        };
-        // Keep the whole readout on the dotted side when the displays swap.
-        let fixed = signal + battery + 2. * gap;
-        let available = (end - p.artwork_width() - 8.) / scale - fixed;
-        let width = self.width(&home.hw.time, 40.).min(available.max(120.));
-        let span = fixed + width;
-        let quick = Rect::new(end - span * scale - 24., 0., end + 24., h);
         let focus = home.focus.status.filter(|_| preview.is_none());
         let interactive = preview.is_none() && self.show_focus;
         let score = home
             .progress
             .strip_suffix(" earned")
             .unwrap_or(&home.progress);
-        let progress =
-            (interactive && !score.is_empty()).then(|| self.width(score, 36.).min(210.) + 98.);
-        let size = p.pick(40., 35.);
-        let playing = (interactive && !home.running.suspended.is_empty()).then(|| {
-            // Reserve the trophy and clock before fitting the session title.
-            let end = (quick.l - 16. - progress.map_or(0., |w| w + 16.)).min(p.w * 0.5);
-            let width = (self.width(&home.running.title, size) + 108.).min(end - left.r);
-            Rect::new(left.r, 0., left.r + width, h)
-        });
-        if over_photo && playing.is_none() {
+        let title_size = self.panel.pick(40., 35.);
+        let layout = UpperStatusLayout::compute(
+            self.panel,
+            preview.is_some(),
+            self.width(&home.hw.time, 40.),
+            (interactive && !score.is_empty()).then(|| self.width(score, 36.)),
+            (interactive && !home.running.suspended.is_empty())
+                .then(|| self.width(&home.running.title, title_size)),
+        );
+        let y = layout.left.y();
+        if over_photo && layout.playing.is_none() {
             let radius = preview.map_or(185., |title| self.width(title, 40.) + 90.);
             self.paint(
                 Shape::Box(Rect::new(0., 0., 56. + radius, 22. + radius), 0.),
@@ -209,83 +255,102 @@ impl Draw<'_> {
         if let Some(title) = preview {
             self.fit(
                 title,
-                (left.l + 20., y + 14.),
+                (layout.left.l + 20., y + 14.),
                 TextStyle::bold(
                     40.,
                     if over_photo { WHITE } else { self.p.ink },
                     Align::Left,
                 ),
-                quick.l - left.l - 72.,
+                layout.quick.l - layout.left.l - 72.,
             );
         } else if self.show_focus {
-            let pressed = home.focus.pressed;
-            let action =
-                |i, r, label| Node::new(Hit::Status(i), r, label).selected(focus == Some(i));
-            let ink = self.header_action(action(HOME, left, "Home".into()).extra("Menu"), pressed);
-            self.glyph(
-                "house-simple",
-                left.x(),
-                y,
-                p.pick(68., 61.),
-                if over_photo { WHITE } else { ink },
-            );
-            if let Some(r) = playing {
-                let label = format!("Now playing, {}", home.running.title);
-                let ink = self.header_action(action(PLAYING, r, label), pressed);
-                self.session_light(r.l + 43., y, p.pick(12., 10.));
-                self.fit(
-                    &home.running.title,
-                    (r.l + 72., y + size * 0.34),
-                    TextStyle::bold(
-                        size,
-                        if over_photo && pressed != Hit::Status(PLAYING) {
-                            WHITE
-                        } else {
-                            ink
-                        },
-                        Align::Left,
-                    ),
-                    r.w() - 108.,
-                );
-            }
-            if let Some(width) = progress {
-                let x = playing.unwrap_or(left).r + 16.;
-                let face = self.key_base(Rect::new(x, y - 33., x + width, y + 37.), false);
-                self.glyph("trophy-fill", x + 37., face.y(), 42., self.p.star_gold);
-                self.fit(
-                    score,
-                    (x + 70., face.y() + 12.),
-                    TextStyle::bold(36., self.p.ink, Align::Left),
-                    width - 98.,
-                );
-                self.node(
-                    Node::new(Hit::None, face, home.progress.replace(" / ", " of "))
-                        .kind(NodeKind::Text),
-                );
-            }
-            self.header_action(action(QUICK, quick, home.hw.quick_label()), pressed);
-            let ink = self.header_action(action(SETTINGS, gear, "Open settings".into()), pressed);
-            self.glyph("gear-six-fill", gear.x(), y, p.pick(61., 55.), ink);
-            if self.show_focus
-                && let Some(name) = focus.and_then(|i| NAMES.get(i))
-                && let Some(n) = self.tree.active()
-            {
-                let center = (n.center_x(), h + p.caption_radius() + 6.);
-                self.bubble(name, None, center, p.below_header(), false);
-            }
+            self.draw_upper_status_controls(home, &layout, over_photo, score, title_size);
         }
-        self.local(end, y, scale);
-        let clock = Rect::centered(-battery - gap - width * 0.5, 0., width + 2., 40.);
-        self.indicators(
-            &home.hw,
-            focus == Some(QUICK),
-            -span + signal * 0.5,
-            clock,
-            -battery,
-        );
+        self.draw_status_readout(&home.hw, &layout, focus == Some(QUICK));
+    }
+    fn draw_status_readout(&mut self, hw: &Hardware, layout: &UpperStatusLayout, focused: bool) {
+        self.local(layout.end, layout.left.y(), layout.scale);
+        self.indicators(hw, focused, layout.signal, layout.clock, layout.battery);
         self.restore();
     }
-
+    fn draw_upper_status_controls(
+        &mut self,
+        home: &Home,
+        layout: &UpperStatusLayout,
+        over_photo: bool,
+        score: &str,
+        title_size: f32,
+    ) {
+        let panel = self.panel;
+        let UpperStatusLayout {
+            left,
+            gear,
+            quick,
+            playing,
+            progress,
+            ..
+        } = *layout;
+        let y = left.y();
+        let focus = home.focus.status;
+        let pressed = home.focus.pressed;
+        let action = |i, r, label| Node::new(Hit::Status(i), r, label).selected(focus == Some(i));
+        let ink = self.header_action(action(HOME, left, "Home".into()).extra("Menu"), pressed);
+        self.glyph(
+            "house-simple",
+            left.x(),
+            y,
+            panel.pick(68., 61.),
+            if over_photo { WHITE } else { ink },
+        );
+        if let Some(r) = playing {
+            let label = format!("Now playing, {}", home.running.title);
+            let ink = self.header_action(action(PLAYING, r, label), pressed);
+            self.session_light(r.l + 43., y, panel.pick(12., 10.));
+            self.fit(
+                &home.running.title,
+                (r.l + 72., y + title_size * 0.34),
+                TextStyle::bold(
+                    title_size,
+                    if over_photo && pressed != Hit::Status(PLAYING) {
+                        WHITE
+                    } else {
+                        ink
+                    },
+                    Align::Left,
+                ),
+                r.w() - 108.,
+            );
+        }
+        if let Some(rect) = progress {
+            self.draw_progress_pill(rect, score, &home.progress);
+        }
+        self.header_action(action(QUICK, quick, home.hw.quick_label()), pressed);
+        let ink = self.header_action(action(SETTINGS, gear, "Open settings".into()), pressed);
+        self.glyph("gear-six-fill", gear.x(), y, panel.pick(61., 55.), ink);
+        if let Some(name) = focus.and_then(|i| NAMES.get(i))
+            && let Some(n) = self.tree.active()
+        {
+            let center = (
+                n.center_x(),
+                panel.header_height() + panel.caption_radius() + 6.,
+            );
+            self.bubble(name, None, center, panel.below_header(), false);
+        }
+    }
+    fn draw_progress_pill(&mut self, rect: Rect, score: &str, progress: &str) {
+        let face = self.key_base(rect, false);
+        let x = rect.l;
+        self.glyph("trophy-fill", x + 37., face.y(), 42., self.p.star_gold);
+        self.fit(
+            score,
+            (x + 70., face.y() + 12.),
+            TextStyle::bold(36., self.p.ink, Align::Left),
+            rect.w() - 98.,
+        );
+        self.node(
+            Node::new(Hit::None, face, widgets::progress_spoken(progress)).kind(NodeKind::Text),
+        );
+    }
     pub fn volume_hud(&mut self, hw: &Hardware) {
         let r = Rect::centered(self.panel.w / 2., self.panel.pick(186., 174.), 510., 99.);
         self.key_base(r, false);
@@ -296,18 +361,19 @@ impl Draw<'_> {
         };
         self.glyph("speaker-high-duotone", r.l + 54., r.y(), 54., accent);
         let track = Rect::new(r.l + 98., r.y() - 8., r.r - 152., r.y() + 8.);
-        self.round(track, 8., self.p.hairline);
         let percent = hw.volume_percent().clamp(0, 100);
-        if !hw.muted && percent > 0 {
-            let fill = Rect::new(
-                track.l,
-                track.t,
-                track.l + (percent as f32 * track.w() / 100.).max(16.),
-                track.b,
-            );
-            self.round(fill.inset(-4.), 12., self.p.accent_glow);
-            self.round(fill, 8., self.p.accent);
-        }
+        let width = if hw.muted || percent == 0 {
+            0.
+        } else {
+            (percent as f32 * track.w() / 100.).max(16.)
+        };
+        self.progress_bar(
+            track,
+            width,
+            self.p.hairline,
+            self.p.accent,
+            Some(self.p.accent_glow),
+        );
         let label = if hw.muted {
             "Muted".into()
         } else {
@@ -319,5 +385,30 @@ impl Draw<'_> {
             TextStyle::bold(34., self.p.ink, Align::Right),
             115.,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn long_session_reserves_room_for_progress_and_clock() {
+        for (width, height) in [(1280, 960), (1920, 1080)] {
+            let panel = Panel::new(
+                Metrics {
+                    width,
+                    height,
+                    ..Default::default()
+                },
+                false,
+            );
+            let layout = UpperStatusLayout::compute(panel, false, 400., Some(400.), Some(2000.));
+            let playing = layout.playing.unwrap();
+            let pill = layout.progress.unwrap();
+            assert!(playing.valid());
+            assert!(playing.r + 16. <= pill.l);
+            assert!(pill.r + 16. <= layout.quick.l);
+            assert!(layout.quick.r <= layout.gear.l);
+        }
     }
 }
