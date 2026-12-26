@@ -331,7 +331,7 @@ impl Runtime {
         let cap_r = panel.caption_radius();
         let cap_top = cap_y - cap_r - 32.;
         let cap_bottom = cap_y + cap_r + Panel::CAPTION_TIP + 36.;
-        let cap_start = if layout.side() { panel.art_edge() } else { 0. };
+        let area = crate::ui::Controls::caption_area(layout);
         let cap_half = if let Some(item) = self.h.b.selected() {
             let icon = if !item.folder() && !item.is_setup() {
                 50.
@@ -339,7 +339,7 @@ impl Runtime {
                 0.
             };
             let size = panel.pick(38., 35.);
-            let max = (panel.w - cap_start - 102. - icon).clamp(1., 810.);
+            let max = (area.w() - 102. - icon).clamp(1., 810.);
             let mut frame = Frame {
                 env,
                 canvas: None,
@@ -354,10 +354,14 @@ impl Runtime {
         } else {
             cap_r
         };
-        let anchor = layout.center(i).0;
+        let anchor = if layout.header_caption {
+            area.x()
+        } else {
+            layout.center(i).0
+        };
         let cap_x = anchor
-            .max(cap_start + 20. + cap_half)
-            .min(panel.w - cap_half - 20.);
+            .max(area.l + 20. + cap_half)
+            .min(area.r - cap_half - 20.);
         let cap_rect = Rect::new(
             cap_x - cap_half - 32.,
             cap_top,

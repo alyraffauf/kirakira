@@ -78,10 +78,12 @@ fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
     control(d, h, 0, rects[0]);
     control(d, h, controls::GRID, rects[controls::GRID]);
     if panel.single {
-        d.heading(
-            &h.b.title(),
-            Rect::new(rects[0].r, 0., rects[controls::GRID].l, rects[0].b),
-        );
+        if !h.b.home() {
+            d.heading(
+                &h.b.title(),
+                Rect::new(rects[0].r, 0., rects[controls::GRID].l, rects[0].b),
+            );
+        }
         d.quick_status(
             Hit::Tool(controls::QUICK),
             rects[controls::QUICK],
@@ -116,14 +118,10 @@ fn header(d: &mut Draw, h: &Home, layout: Layout, rects: &[Rect; controls::COUNT
 }
 
 fn caption(d: &mut Draw, h: &Home, layout: Layout) {
-    let middle = (d.panel.w * 0.5 + layout.shift, layout.caption_y);
-    let start = if layout.side() {
-        d.panel.art_edge()
-    } else {
-        0.
-    };
+    let area = Controls::caption_area(layout);
+    let middle = (area.x(), layout.caption_y);
     if let Some(i) = h.focus.tool {
-        d.bubble(&tool_name(h, i), None, middle, start, false);
+        d.bubble(&tool_name(h, i), None, middle, area, false);
     } else if let Some(button) = h.focus.dock {
         let label = match button {
             DockButton::Apps => "Apps".to_owned(),
@@ -134,10 +132,11 @@ fn caption(d: &mut Draw, h: &Home, layout: Layout) {
                 format!("Pin {} to tray", item.title)
             }
         };
-        d.bubble(&label, None, middle, start, false);
+        d.bubble(&label, None, middle, area, false);
     } else if let Some(item) = h.b.highlighted() {
         let in_grid = !h.b.tray_focused();
-        let anchor = if in_grid {
+        let pointed = in_grid && !layout.header_caption;
+        let anchor = if pointed {
             layout.center(h.b.cursor).0
         } else {
             middle.0
@@ -147,8 +146,8 @@ fn caption(d: &mut Draw, h: &Home, layout: Layout) {
             &item.title,
             favorite,
             (anchor, layout.caption_y),
-            start,
-            in_grid,
+            area,
+            pointed,
         );
     }
 }
@@ -267,6 +266,11 @@ fn draw_page(
     // Paint the sliding backing before its neighbours. Only a dragged item
     // needs to cover other tiles.
     let current = (start..end).contains(&b.cursor).then_some(b.cursor);
+    if let Some(i) = current {
+        d.previous_focus = d
+            .previous_focus
+            .filter(|slide| slide.on_page(i, layout.capacity()));
+    }
     let dragging = h.focus.drag.is_some();
     for i in current
         .filter(|_| !dragging)
@@ -373,15 +377,16 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
         d.tree.collection = Some((n.div_ceil(cols), cols));
         if move_page {
             d.save();
-            d.clip(
-                Rect::new(
-                    if layout.side() { rects[0].l - 16. } else { 0. },
-                    rects[0].b,
-                    panel.w,
-                    panel.dock(),
-                ),
-                0.,
-            );
+            // Home fills the page up to the header. Keep the focus outline
+            // visible as the first row and column slide into place.
+            let mut clip = Rect::new(0., rects[0].b, panel.w, panel.dock());
+            if b.home() {
+                clip.l = layout.shift * 2.;
+                clip.t -= Layout::MAX_FOCUS_BORDER;
+            } else if layout.side() {
+                clip.l = rects[0].l - 16.;
+            }
+            d.clip(clip, 0.);
             if turn.duration > 0 {
                 d.animate();
             }
@@ -616,6 +621,11 @@ pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: 
         d.animate();
     }
     let (base, slot) = grid_tile_slot(h, layout, i, active && d.show_focus, t);
+    if active {
+        d.previous_focus = d
+            .previous_focus
+            .filter(|slide| slide.on_page(i, layout.capacity()));
+    }
     let focus = active.then_some(Hit::Tile(i));
     let frame = d.tile_at(item, slot, focus, live, layout.cover_pixels());
     let start = b.page_index() * layout.capacity();
@@ -895,6 +905,21 @@ mod tests {
         let before = h.layout();
         h.b.focus(&game);
         assert_eq!(h.b.selected().unwrap().key, game);
+        let t = tree(&mut h, 0);
+        let heart = t
+            .nodes
+            .iter()
+            .find(|n| n.hit == Hit::Favorite)
+            .unwrap()
+            .rect;
+        assert!(heart.valid());
+        assert_eq!(t.hit(heart.x(), heart.y()), Hit::Favorite);
+        assert!(
+            Controls::library(before)
+                .rects
+                .iter()
+                .all(|r| !r.intersects(heart))
+        );
         for i in 0..h.b.items_count() {
             assert_eq!(before.tile(i), h.layout().tile(i));
         }

@@ -383,11 +383,15 @@ pub(crate) struct FocusSlide {
     source: Option<Hit>,
     from: Rect,
     shown: Rect,
+    destination: (f32, f32),
     since: i64,
 }
 impl FocusSlide {
     const MS: i64 = 120;
 
+    pub(crate) fn on_page(self, index: usize, capacity: usize) -> bool {
+        matches!(self.hit, Hit::Tile(previous) if previous / capacity == index / capacity)
+    }
     pub(crate) fn source(self) -> Option<Hit> {
         self.source
     }
@@ -411,15 +415,21 @@ impl FocusSlide {
             source: None,
             from: target,
             shown: target,
+            destination: (target.x(), target.y()),
             since: now.saturating_sub(Self::MS),
         };
         let Some(last) = previous else { return slide };
-        // Do not sweep across a page turn, an opening dialog or a jump to another section.
-        let delta = (target.x() - last.shown.x()).abs();
-        let rise = (target.y() - last.shown.y()).abs();
+        // A second key press can arrive before the outline reaches the first tile.
+        // Compare tile destinations, but resume the animation from the visible outline.
         let nearby = match (last.hit, hit) {
-            (Hit::Tile(_), Hit::Tile(_)) => delta <= 410. && rise <= 390.,
-            (Hit::Option(_), Hit::Option(_)) => delta < 1. && rise <= target.h() * 2.5,
+            (Hit::Tile(_), Hit::Tile(_)) => {
+                (target.x() - last.destination.0).abs() <= Layout::SLIDE_X
+                    && (target.y() - last.destination.1).abs() <= Layout::SLIDE_Y
+            }
+            (Hit::Option(_), Hit::Option(_)) => {
+                (target.x() - last.shown.x()).abs() < 1.
+                    && (target.y() - last.shown.y()).abs() <= target.h() * 2.5
+            }
             _ => false,
         };
         if !nearby {
@@ -909,6 +919,24 @@ mod tests {
         let (shown, state, frame) = draw(90, back, Hit::Tile(0), a, false);
         assert_eq!((shown, frame), (a, None));
         assert!(state.is_none());
+    }
+
+    #[test]
+    fn consecutive_tile_moves_continue_from_the_visible_outline() {
+        let first = Rect::square(200., 200., 320.);
+        let second = first.offset(Layout::SLIDE_X, 0.);
+        let third = second.offset(Layout::SLIDE_X, 0.);
+        let start = FocusSlide::next(None, Hit::Tile(0), first, 0);
+        let moving = FocusSlide::next(Some(start), Hit::Tile(1), second, 100);
+        let mid = FocusSlide::next(Some(moving), Hit::Tile(1), second, 190);
+        let next = FocusSlide::next(Some(mid), Hit::Tile(2), third, 190);
+        assert_eq!(next.shown, mid.shown);
+        assert!(next.on_page(3, 4));
+        assert!(!next.on_page(4, 4));
+        assert_eq!(
+            FocusSlide::next(Some(next), Hit::Tile(2), third, 310).shown,
+            third
+        );
     }
 
     #[test]

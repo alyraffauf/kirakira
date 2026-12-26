@@ -458,14 +458,14 @@ impl Draw<'_> {
             Some("steam" | "xbox") => 138.,
             _ => 152.,
         };
-        self.glyph(&system_glyph(mark), 0., -40., size, WHITE);
+        self.glyph(&system_glyph(mark), 0., -44., size * 1.1, WHITE);
         let weight = Weight::Heavy;
-        let size = 64. * (274. / self.measure(label, 64., weight)).clamp(0.72, 1.);
+        let size = (72. * 274. / self.measure(label, 72., weight)).clamp(46., 72.);
         let name = self.ellipsis(label, 274., size, weight);
         self.label(
             &name,
             0.,
-            76. + size * 0.34,
+            73. + size * 0.34,
             size,
             WHITE,
             weight,
@@ -576,7 +576,7 @@ impl Draw<'_> {
         frame
     }
     fn tile_focus(&mut self, hit: Hit, frame: Rect, radius: f32) {
-        let border = (frame.w().min(frame.h()) * 0.043).clamp(4., 8.);
+        let border = (frame.w().min(frame.h()) * 0.043).clamp(4., Layout::MAX_FOCUS_BORDER);
         let target = frame.inset(-border);
         let rect = if matches!(hit, Hit::Tile(_)) {
             self.slide_focus(hit, target)

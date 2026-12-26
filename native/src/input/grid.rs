@@ -69,47 +69,32 @@ pub const MAX_ROWS: usize = 5;
 /// Layouts are measured in panel design units, once per profile. Each tuple is
 /// columns, rows, face width, column pitch, row pitch, first row center, offset.
 /// Width/height changes outside these reference ratios add symmetric margins.
-pub fn layout(profile: i32, density: i32, home: bool) -> [f32; 7] {
+pub fn layout(profile: i32, density: i32) -> [f32; 7] {
     // Large, medium and compact. Page capacities never change when focus moves.
     let index = density.clamp(0, 2) as usize;
-    let profiles = match (profile, home) {
-        (0, true) => [
-            [3., 2., 230., 340., 272., 298., 0.],
-            [4., 2., 203., 282., 254., 306., 0.],
-            [6., 3., 146., 197., 179., 263., 0.],
-        ],
-        (0, false) => [
+    let profiles = match profile {
+        0 => [
             [4., 2., 236., 290., 283., 308., 0.],
             [5., 2., 209., 240., 275., 311., 0.],
             [6., 3., 152., 195., 181., 266., 0.],
         ],
-        (1, true) => [
-            [4., 2., 260., 377., 326., 330., 0.],
-            [5., 2., 233., 318., 291., 357., 0.],
-            [9., 4., 136., 194., 171., 250., 0.],
-        ],
-        (1, false) => [
+        1 => [
             [5., 2., 259., 338., 325., 337., 0.],
             [7., 3., 180., 249., 223., 280., 0.],
             [9., 4., 137., 195., 170., 251., 0.],
         ],
-        (2, true) => [
-            [6., 2., 230., 286., 309., 346., 0.],
-            [7., 3., 180., 248., 230., 273., 0.],
-            [10., 5., 107., 176., 134., 228., 0.],
-        ],
-        (2, false) => [
+        2 => [
             [6., 3., 181., 278., 223., 278., 0.],
             [8., 4., 138., 218., 170., 249., 0.],
             [10., 5., 107., 176., 134., 228., 0.],
         ],
         // The title illustration takes the left third of a single-screen library.
-        (3, _) => [
+        3 => [
             [4., 2., 265., 325., 315., 350., 277.],
             [5., 2., 232., 261., 319., 364., 277.],
             [7., 3., 157., 185., 213., 295., 277.],
         ],
-        (4, _) => [
+        4 => [
             [5., 3., 178., 256., 218., 288., 277.],
             [7., 4., 133., 186., 165., 261., 277.],
             [9., 5., 105., 143., 133., 237., 277.],
@@ -127,20 +112,18 @@ mod tests {
     fn no_tile_or_cursor_clips_the_adjacent_row_or_screen() {
         for profile in 0..=4 {
             for density in 0..3 {
-                for home in [true, false] {
-                    let [cols, rows, size, pitch, step, y, shift] = layout(profile, density, home);
-                    assert!(rows <= MAX_ROWS as f32);
-                    let (w, h) = if profile == 0 {
-                        (1280., 960.)
-                    } else {
-                        (1920., 1080.)
-                    };
-                    let radius = size * 0.59;
-                    assert!(shift + (cols - 1.) * pitch * 0.5 + radius < w * 0.5);
-                    assert!(size * 0.5 + radius < pitch.min(step));
-                    assert!(y - radius > 150.);
-                    assert!(y + step * (rows - 1.) + radius < h - 175.);
-                }
+                let [cols, rows, size, pitch, step, y, shift] = layout(profile, density);
+                assert!(rows <= MAX_ROWS as f32);
+                let (w, h) = if profile == 0 {
+                    (1280., 960.)
+                } else {
+                    (1920., 1080.)
+                };
+                let radius = size * 0.59;
+                assert!(shift + (cols - 1.) * pitch * 0.5 + radius < w * 0.5);
+                assert!(size * 0.5 + radius < pitch.min(step));
+                assert!(y - radius > 150.);
+                assert!(y + step * (rows - 1.) + radius < h - 175.);
             }
         }
     }
