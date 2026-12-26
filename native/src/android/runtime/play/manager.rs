@@ -12,26 +12,52 @@ use crate::{
     sessions::tracking::Probe,
 };
 use runtime::Runtime;
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock, atomic::Ordering};
 
 #[derive(Default)]
 pub struct State {
     pub connection: Option<Connection>,
-    pub closing: bool,
-    checking: bool,
+    closing: Option<Arc<OnceLock<now::Closed>>>,
+    checking: jobs::InFlight,
     revision: u64,
-    probing: bool,
+    probing: jobs::InFlight,
     again: bool,
 }
+impl State {
+    // The worker and its reply hold the second reference. If the reply is
+    // rejected, the next action can still consume the provider's result.
+    fn take_closed(&mut self, playing: &mut now::Playing) -> Option<now::Closed> {
+        let result = Arc::get_mut(self.closing.as_mut()?)?.take();
+        self.closing = None;
+        let result = result?;
+        for session in &result.games {
+            playing.remove(session);
+        }
+        Some(result)
+    }
+}
 impl Runtime {
+    pub(super) fn closing_sessions(&mut self) -> bool {
+        if self
+            .games
+            .management
+            .take_closed(&mut self.games.playing)
+            .is_some()
+        {
+            self.games.sync(&mut self.h);
+            self.update_session_list();
+        }
+        self.games.management.closing.is_some()
+    }
+
     pub fn access_changed(&self) -> bool {
         self.games.management.revision != service::REVISION.load(Ordering::Relaxed)
     }
     pub fn check_management(&mut self, env: &mut Env) -> Result<()> {
-        if self.role != 0 || self.games.management.checking {
+        if self.role != 0 || self.games.management.checking.active() {
             return Ok(());
         }
-        self.games.management.checking = true;
+        let checking = self.games.management.checking.start();
         let (main, ctx, id) = (self.main.clone(), self.context.clone(), self.id);
         self.worker.post(env, move |env| {
             let (access, connection) = status(env, &ctx);
@@ -39,7 +65,7 @@ impl Runtime {
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     let state = &mut rt.games.management;
-                    state.checking = false;
+                    drop(checking);
                     state.revision = revision;
                     rt.h.info.access = access;
                     rt.h.info.provider = connection.as_ref().map_or("Shizuku", Connection::name);
@@ -124,7 +150,7 @@ impl Runtime {
         requested: Vec<Session>,
         index: usize,
     ) -> Result<()> {
-        if self.games.management.closing || self.games.launching {
+        if self.closing_sessions() || self.games.launching {
             return Ok(());
         }
         let Some(provider) = self.games.management.connection.clone() else {
@@ -132,19 +158,22 @@ impl Runtime {
         };
         let all = self.games.playing.snapshot();
         let close_apps = self.h.prefs.flag(now::CLOSE_APPS, true);
-        self.games.management.closing = true;
-        self.games.generation += 1;
+        let closing = Arc::new(OnceLock::new());
+        let reply = closing.clone();
         let (id, main, serial) = (self.id, self.main.clone(), self.sheets.serial);
         super::LAUNCHES.post(env, move |env| {
-            let result = now::close(&requested, &all, close_apps, &[], |pkg| {
-                provider.stop(env, pkg)
+            reply.get_or_init(|| {
+                now::close(&requested, &all, close_apps, &[], |pkg| {
+                    provider.stop(env, pkg)
+                })
             });
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    rt.games.management.closing = false;
-                    for s in &result.games {
-                        rt.games.playing.remove(s);
-                    }
+                    drop(reply);
+                    let Some(result) = rt.games.management.take_closed(&mut rt.games.playing)
+                    else {
+                        return Ok(());
+                    };
                     rt.games.sync(&mut rt.h);
                     if rt.sheets.serial == serial {
                         rt.sessions_changed(env, index)?;
@@ -173,7 +202,10 @@ impl Runtime {
                     rt.changed(env)
                 })
             })
-        })
+        })?;
+        self.games.management.closing = Some(closing);
+        self.games.generation += 1;
+        Ok(())
     }
     pub(super) fn update_session_list(&mut self) {
         let Some(view) = self
@@ -200,15 +232,14 @@ impl Runtime {
             self.sheets.stack.push(s);
         }
     }
-    fn probing(&self, generation: u64) -> bool {
+    fn probing(&mut self, generation: u64) -> bool {
         self.active
             && self.visible
             && self.games.generation == generation
             && !self.games.launching
-            && !self.games.management.closing
+            && !self.closing_sessions()
     }
     fn probe_done(&mut self, env: &mut Env) -> Result<()> {
-        self.games.management.probing = false;
         if std::mem::take(&mut self.games.management.again) {
             self.probe_games(env)?;
         }
@@ -222,11 +253,12 @@ impl Runtime {
         let Some(provider) = self.games.management.connection.clone() else {
             return Ok(());
         };
-        if self.games.management.probing {
+        if self.games.management.probing.active() {
             self.games.management.again = true;
             return Ok(());
         }
-        self.games.management.probing = true;
+        self.games.management.again = false;
+        let probing = self.games.management.probing.start();
         let tracked = self.games.playing.snapshot();
         let (id, main, app) = (self.id, self.main.clone(), self.h.application.clone());
         self.worker.post(env, move |env| {
@@ -235,9 +267,11 @@ impl Runtime {
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     if !rt.probing(gen_id) {
+                        drop(probing);
                         return rt.probe_done(env);
                     }
                     let Some(alive) = alive else {
+                        drop(probing);
                         return rt.probe_done(env);
                     };
                     let discovery = probe.reconcile(&mut rt.games.playing, &rt.h.b, alive);
@@ -245,10 +279,11 @@ impl Runtime {
                     rt.update_session_list();
                     rt.changed(env)?;
                     let Some(discovery) = discovery else {
+                        drop(probing);
                         return rt.probe_done(env);
                     };
                     let main = rt.main.clone();
-                    rt.worker.post(env, move |env| {
+                    let posted = rt.worker.post(env, move |env| {
                         let results = discovery.resolve(wall());
                         main.post(env, move |env| {
                             Runtime::with(env, id, (), |env, rt| {
@@ -260,12 +295,58 @@ impl Runtime {
                                     rt.update_session_list();
                                     rt.changed(env)?;
                                 }
+                                drop(probing);
                                 rt.probe_done(env)
                             })
                         })
-                    })
+                    });
+                    if posted.is_err() {
+                        if rt.games.management.again {
+                            clear(env);
+                        }
+                        if let Err(error) = rt.probe_done(env) {
+                            report(env, &format!("Game probe retry failed: {error}"));
+                        }
+                    }
+                    posted
                 })
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejected_close_reply_invalidates_the_stopped_session_before_retry() {
+        let mut playing = now::Playing::default();
+        assert!(playing.launch(
+            Session {
+                key: "app:net.example.game".into(),
+                pkg: "net.example.game".into(),
+                title: "Game".into(),
+                ..Default::default()
+            },
+            true
+        ));
+        let requested = playing.snapshot();
+        let reply = Arc::new(OnceLock::new());
+        let mut state = State {
+            closing: Some(reply.clone()),
+            ..Default::default()
+        };
+        reply
+            .set(now::close(&requested, &requested, false, &[], |_| true))
+            .unwrap();
+        assert!(state.take_closed(&mut playing).is_none());
+        drop(reply);
+        assert!(state.take_closed(&mut playing).is_some());
+        assert!(state.closing.is_none());
+        assert!(playing.is_empty());
+        now::close(&requested, &playing.snapshot(), false, &[], |_| {
+            panic!("stale close")
+        });
     }
 }

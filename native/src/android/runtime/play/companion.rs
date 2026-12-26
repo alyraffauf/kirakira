@@ -263,10 +263,10 @@ impl Runtime {
         let Some(file) = self.h.b.entry(&c.key).and_then(|e| e.art.manual.clone()) else {
             return Ok(());
         };
-        if c.manual.loading || c.manual.total > 0 {
+        if self.games.manual_loading.active() || c.manual.total > 0 {
             return Ok(());
         }
-        c.manual.loading = true;
+        let loading = self.games.manual_loading.start();
         let id = self.id;
         let main = self.main.clone();
         self.images_worker.post(env, move |env| {
@@ -283,6 +283,7 @@ impl Runtime {
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     if let Some(c) = &mut rt.companion {
+                        drop(loading);
                         c.manual.open(&rt.h.prefs, &c.key, count);
                     }
                     rt.redraw(env)

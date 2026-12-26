@@ -39,7 +39,6 @@ pub struct Manual {
     pub viewport: Rect,
     pub fitted: Rect,
     pub error: bool,
-    pub loading: bool,
     pub pinch: f32,
     pub last_tap: i64,
 }
@@ -54,7 +53,6 @@ impl Default for Manual {
             viewport: Rect::default(),
             fitted: Rect::default(),
             error: false,
-            loading: false,
             pinch: 0.,
             last_tap: 0,
         }
@@ -64,7 +62,6 @@ impl Manual {
     pub fn open(&mut self, p: &Prefs, key: &str, pages: usize) {
         self.displayed = None;
         self.total = pages;
-        self.loading = false;
         self.error = pages == 0;
         self.page =
             (p.number(&format!("manualPage/{key}")).max(0) as usize).min(pages.saturating_sub(1));

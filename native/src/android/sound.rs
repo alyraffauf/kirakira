@@ -17,6 +17,7 @@ use jni::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 type Owned = Global<JObject<'static>>;
 
@@ -167,7 +168,7 @@ fn cached(path: &Path, make: impl FnOnce() -> Vec<u8>) -> bool {
     content.len() > 44 && files::replace(path, &content).is_ok()
 }
 impl Pool {
-    pub(super) fn close(self, env: &mut Env) {
+    pub(super) fn close(&self, env: &mut Env) {
         release(env, &self.pool);
     }
     pub(super) fn prepare(env: &mut Env, dir: &Path) -> Result<Self> {
@@ -437,8 +438,8 @@ pub(super) fn open(env: &mut Env, file: &Path) -> Result<Option<Owned>> {
 pub struct Sound {
     gate: Gate,
     listener: Option<Listener>,
-    pool: Option<Pool>,
-    loading: bool,
+    pool: Option<Arc<Pool>>,
+    loading: jobs::InFlight,
     effects_epoch: u64,
     prepared: bool,
     motor: Option<Rumble>,
@@ -489,7 +490,7 @@ impl Sound {
         }
         self.motor = None;
         self.effects_epoch = self.effects_epoch.wrapping_add(1);
-        self.loading = false;
+        self.loading = jobs::InFlight::default();
         self.prepared = false;
         self.focus = FocusState::Free;
         self.gate = Gate::default();
@@ -528,22 +529,21 @@ impl Sound {
         true
     }
 
-    pub fn prepare(&mut self, env: &mut Env, effects: bool) -> Option<u64> {
+    pub fn prepare(&mut self, env: &mut Env, effects: bool) -> Option<(u64, Arc<()>)> {
         if !effects && let Some(pool) = self.pool.take() {
             pool.close(env);
         }
-        if self.loading || self.prepared && (!effects || self.pool.is_some()) {
+        if self.loading.active() || self.prepared && (!effects || self.pool.is_some()) {
             return None;
         }
-        self.loading = true;
         self.effects_epoch = self.effects_epoch.wrapping_add(1);
-        Some(self.effects_epoch)
+        Some((self.effects_epoch, self.loading.start()))
     }
     pub fn ready(
         &mut self,
         epoch: u64,
         motor: Option<Rumble>,
-        pool: &mut Option<Pool>,
+        pool: &mut Option<Arc<Pool>>,
         effects: bool,
     ) {
         if epoch != self.effects_epoch {
@@ -551,7 +551,6 @@ impl Sound {
         }
         self.motor = motor;
         self.prepared = true;
-        self.loading = false;
         if self.pool.is_none() && effects {
             self.pool = pool.take();
         }
