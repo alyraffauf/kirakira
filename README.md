@@ -37,7 +37,7 @@ Browse your library on the lower display while the upper display shows the selec
 
 ## Organize Home
 
-Game folders open over Home. Press **B** to close a folder and return to its tile. To move a game, press **Y → Move** and choose Home, the tray or another folder. With touch, drag it over the **Back** arrow until Home appears, then drop it into place.
+Game folders open over Home. To close a folder and return to its tile, press **B** (**A** if you swapped the buttons). To move a game, press **Y → Move** and choose Home, the tray or another folder. With touch, drag it over the **Back** arrow until Home appears, then drop it into place.
 
 <p align="center">
   <a href="docs/screenshots/library.webp"><img src="docs/screenshots/library.webp" width="48%" alt="Chrono Trigger selected in the Nintendo DS folder over Home."></a>
