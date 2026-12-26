@@ -59,7 +59,10 @@ proptest! {
         let app = data.apps[0].key.as_str();
         let optional = data.apps[1].key.as_str();
         let shortcuts = [first, second, app, SETTINGS];
-        let mut home = vec!["sys0", "sys1", "sys2", SETTINGS, removable, optional];
+        // Keep a permanent tile alongside Settings so hiding every system
+        // does not introduce the temporary setup action into this layout.
+        let appearance = crate::library::entry::Setting::Appearance.key();
+        let mut home = vec!["sys0", "sys1", "sys2", SETTINGS, removable, optional, appearance];
         let mut tray = vec![removable, optional, first, app, second, "sys1", "sys2", SETTINGS];
         let mut card = true;
         let mut package = true;
@@ -67,7 +70,7 @@ proptest! {
         let mut prefs = Prefs::default();
         let mut browser = Browser::new(&mut prefs);
         browser.install(scan(card, package), &mut prefs, false);
-        for key in [removable, optional] {
+        for key in [removable, optional, appearance] {
             browser.shelf.add(HOME, key);
         }
         for key in &tray {
@@ -116,10 +119,16 @@ proptest! {
                 }
                 Edit::Replace(index) if tray.len() == TRAY_SIZE && !tray.contains(&"sys0") => {
                     let old = index.index(tray.len());
-                    prop_assert!(browser.shelf.replace_pin(tray[old], "sys0"));
+                    let outgoing = tray[old];
+                    browser.replace_tray(&mut prefs, outgoing, "sys0");
+                    if !home.contains(&outgoing) {
+                        home.push(outgoing);
+                    }
+                    if outgoing == "sys1" {
+                        hidden = false;
+                    }
                     tray[old] = "sys0";
-                    browser.save_shelf(&mut prefs);
-                    browser.rebuild();
+                    quick = Some("sys0");
                 }
                 Edit::Replace(_) => {}
                 Edit::Shift(index, right) => {
@@ -169,7 +178,7 @@ proptest! {
             let live = |key: &&str| {
                 (card || !["sys2", removable].contains(key)) && (package || *key != optional)
             };
-            grid = home.iter().copied().filter(live).filter(|&key| !hidden || key != "sys1").collect();
+            grid = home.iter().copied().filter(live).filter(|&key| (!hidden || key != "sys1") && (key != "sys0" || !tray.contains(&"sys0"))).collect();
             dock = tray.iter().copied().filter(live).collect();
             cursor = grid.iter().position(|&key| key == selected).unwrap_or(cursor.min(grid.len() - 1));
             quick = quick.filter(|key| dock.contains(key));

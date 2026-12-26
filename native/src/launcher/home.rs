@@ -503,8 +503,8 @@ impl Home {
             .drag
             .as_ref()
             .is_some_and(|d| d.source != self.b.tab)
+            && let Some(key) = self.b.selected().map(|e| e.key.clone())
         {
-            let key = self.b.selected().unwrap().key.clone();
             if save {
                 self.transfer(&key, shelf::HOME);
                 self.sound(Cue::Confirm, 0);

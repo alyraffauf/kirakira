@@ -930,7 +930,9 @@ impl Browser {
         !item.is_setup() && (!item.folder() || (self.sortable() && self.items_count() > 1))
     }
     pub fn destination_folder(&self, id: &str) -> bool {
-        id != SETTINGS && self.entry(id).is_some_and(Entry::folder)
+        id != SETTINGS
+            && (self.shelf.visible(id) || self.shelf.contains(TRAY, id))
+            && self.entry(id).is_some_and(Entry::folder)
     }
     pub fn lift(&mut self) {
         self.origin = Some(self.cursor);

@@ -200,7 +200,12 @@ impl Home {
             self.sound(Cue::Folder, 0);
             return None;
         }
-        let save = self.b.sortable() && !still && self.drag_target(x, y).is_some();
+        let at_edge = drag.moved
+            && drag.source == self.b.tab
+            && self.layout().page_edge(x) != 0
+            && y >= self.panel().header_height()
+            && y < self.panel().dock();
+        let save = self.b.sortable() && !still && (at_edge || self.drag_target(x, y).is_some());
         self.drop_item(save);
         still.then_some(Route::Organize)
     }
@@ -414,6 +419,14 @@ mod tests {
         assert!(h.drag_turn(scheduled + 450).is_none());
         assert_eq!(h.b.items, first);
         assert_eq!(h.b.page_index(), 0);
+
+        assert!(h.begin_drag(0, x, y));
+        let due = h.drag_to(edge, y).unwrap();
+        h.now = due;
+        h.drag_turn(due);
+        h.end_drag(edge, y);
+        assert_eq!(h.b.page_index(), 1);
+        assert_eq!(h.prefs.shelf().row(HOME)[h.b.cursor], first[0]);
     }
     #[test]
     fn swiping_artwork_wraps_in_the_current_folder_and_cancel_preserves_selection() {

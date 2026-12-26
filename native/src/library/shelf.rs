@@ -205,21 +205,6 @@ impl Shelf {
         self.covers.shift_remove(id);
         self.banners.shift_remove(id);
     }
-    #[cfg(test)]
-    pub fn replace_pin(&mut self, old: &str, key: &str) -> bool {
-        if self.contains(TRAY, key) {
-            return false;
-        }
-        let Some(pin) = self
-            .rows
-            .get_mut(TRAY)
-            .and_then(|v| v.iter_mut().find(|id| id.as_str() == old))
-        else {
-            return false;
-        };
-        *pin = key.into();
-        true
-    }
     pub fn add(&mut self, folder: &str, key: &str) -> bool {
         let keys = self.rows.entry(folder.into()).or_default();
         if (folder == TRAY && keys.len() >= TRAY_SIZE) || keys.iter().any(|x| x == key) {
@@ -249,19 +234,22 @@ impl Shelf {
             self.add(to, key);
         }
         if !system.is_empty() && key != system {
-            if to == system {
-                if let Some(games) = self.relocated.get_mut(system) {
-                    games.shift_remove(key);
-                    if games.is_empty() {
-                        self.relocated.shift_remove(system);
-                    }
+            self.record_destination(system, key, to);
+        }
+    }
+    fn record_destination(&mut self, system: &str, key: &str, to: &str) {
+        if to == system {
+            if let Some(games) = self.relocated.get_mut(system) {
+                games.shift_remove(key);
+                if games.is_empty() {
+                    self.relocated.shift_remove(system);
                 }
-            } else {
-                self.relocated
-                    .entry(system.into())
-                    .or_default()
-                    .insert(key.into(), to.into());
             }
+        } else {
+            self.relocated
+                .entry(system.into())
+                .or_default()
+                .insert(key.into(), to.into());
         }
     }
     pub fn remove(&mut self, folder: &str, key: &str) -> bool {
