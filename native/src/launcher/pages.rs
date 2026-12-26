@@ -1,5 +1,8 @@
 //! Start menu, settings and inline controls. Each screen owns a cursor and
 //! scroll position. Returning from a child always restores the parent row.
+use crate::library::browser::Edit;
+#[cfg(test)]
+use crate::library::browser::Navigate;
 use crate::{
     input::Key,
     launcher::home::{Cue, Home, Route},
@@ -303,12 +306,12 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
                     "Add new systems to Home",
                     Action::AddSystems,
                 )
-                .checked(h.b.auto_add())
+                .checked(h.b.shelf().show_new())
                 .hint("Applies to systems discovered on the next scan"),
             ];
             items.extend(h.b.systems().map(|s| {
                 Item::new("folder-open-fill", &s.title, Action::Show(s.key.clone()))
-                    .checked(h.b.visible(&s.key))
+                    .checked(h.b.shelf().visible(&s.key))
             }));
             items
         }
@@ -370,7 +373,12 @@ fn menu_items(h: &Home) -> Vec<Item> {
             )
             .hint("Settings folder"),
         );
-        if !h.b.pinned(HOME, &folder.key) && !h.b.pinned(crate::library::shelf::TRAY, &folder.key) {
+        if !h.b.shelf().contains(HOME, &folder.key)
+            && !h
+                .b
+                .shelf()
+                .contains(crate::library::shelf::TRAY, &folder.key)
+        {
             items.push(
                 Item::new(
                     "house-simple",
@@ -521,7 +529,7 @@ fn library_items(h: &Home) -> Vec<Item> {
         .verb("Rescan")
         .hint("Look for new games and ES-DE artwork"),
         Item::new("clock-counter-clockwise-bold", "Sort games", Action::Sort)
-            .detail(h.b.order_label())
+            .detail(h.b.order().label())
             .verb("Change")
             .hint("Use left or right to change the order within systems"),
         Item::section("house-simple", Folders),
@@ -918,10 +926,10 @@ impl Pages {
                 return None;
             }
             Action::AddSystems => {
-                h.b.toggle_auto_add(&mut h.prefs);
+                h.b.edit(&mut h.prefs, Edit::ToggleAutoAdd);
             }
             Action::Show(id) => {
-                h.b.show_system(&mut h.prefs, &id, !item.checked?);
+                h.b.edit(&mut h.prefs, Edit::ShowSystem(&id, !item.checked?));
                 h.refresh_layout();
             }
 
@@ -940,9 +948,9 @@ impl Pages {
                 h.set_density(Density::ALL[step.index(h.density as usize, Density::ALL.len())])
             }
             Action::Sort => {
-                h.b.select_order(
+                h.b.edit(
                     &mut h.prefs,
-                    Order::ALL[step.index(h.b.order as usize, Order::ALL.len())],
+                    Edit::Sort(Order::ALL[step.index(h.b.order() as usize, Order::ALL.len())]),
                 );
             }
             Action::Buttons => h
@@ -1093,12 +1101,12 @@ mod tests {
         use crate::{library::entry::Setting, testing::example};
         let mut h = home(false);
         let key = Setting::Appearance.key();
-        assert!(h.b.shelf.add(HOME, key));
-        assert!(h.b.shelf.remove(HOME, SETTINGS));
+        assert!(h.b.edit_shelf(|s| s.add(HOME, key)));
+        assert!(h.b.edit_shelf(|s| s.remove(HOME, SETTINGS)));
         h.b.save_shelf(&mut h.prefs);
         h.install(example(7, 16, 31), Default::default());
-        assert!(!h.b.items.iter().any(|s| s == SETTINGS));
-        h.b.focus(key);
+        assert!(!h.b.items().iter().any(|s| s == SETTINGS));
+        h.b.navigate(Navigate::Key(key));
         assert_eq!(h.launch(), Some(Route::Preference(Setting::Appearance)));
         let mut pages = Pages::default();
         pages.enter(&mut h, Page::Menu);
@@ -1113,7 +1121,10 @@ mod tests {
         assert!(h.prefs.load_or_recover_shelf().contains(HOME, SETTINGS));
         h.install(example(7, 16, 31), Default::default());
         assert_eq!(
-            h.b.items.iter().filter(|s| s.as_str() == SETTINGS).count(),
+            h.b.items()
+                .iter()
+                .filter(|s| s.as_str() == SETTINGS)
+                .count(),
             1
         );
     }
@@ -1145,7 +1156,7 @@ mod tests {
             } else {
                 assert!(!pages.open());
                 assert_eq!(action, None);
-                assert_eq!(h.b.tab, target);
+                assert_eq!(h.b.tab().as_key(), target);
             }
             h.tab(HOME);
         }
@@ -1189,7 +1200,7 @@ mod tests {
             None
         );
         assert!(!pages.open());
-        assert_eq!(h.b.tab, SETTINGS);
+        assert_eq!(h.b.tab().as_key(), SETTINGS);
         let Some(Route::Preference(target)) = h.launch() else {
             panic!("Settings tile did not open")
         };
@@ -1216,13 +1227,13 @@ mod tests {
         let mut h = home(true);
         let mut pages = Pages::default();
         pages.enter(&mut h, Page::Folders);
-        let sys = h.b.systems[0].clone();
+        let sys = h.b.systems().next().unwrap().key.clone();
         pages.hit(&mut h, Hit::Settings(1), Gesture::Tap);
-        assert!(!h.b.items.contains(&sys));
+        assert!(!h.b.items().contains(&sys));
         h.tab(browser::ALL);
-        assert!(!h.b.items.is_empty());
+        assert!(!h.b.items().is_empty());
         pages.hit(&mut h, Hit::Settings(1), Gesture::Tap);
         h.tab(crate::library::shelf::HOME);
-        assert!(h.b.items.contains(&sys));
+        assert!(h.b.items().contains(&sys));
     }
 }

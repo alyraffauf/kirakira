@@ -1,6 +1,8 @@
 //! Per-title artwork and cancellable library scans share a file writer.
 //! Only user-initiated requests consult the stored provider accounts.
 use super::*;
+#[cfg(test)]
+use crate::library::browser::Navigate;
 use crate::{
     library::{entry::Entry, media::relative_stem},
     services::{
@@ -107,22 +109,36 @@ impl Downloads {
         }
         // Different ROM extensions share one artwork file. Apply writes in
         // completion order, keeping metadata specific to the original game.
-        let mut changed = Vec::new();
-        for entry in home.b.games_mut() {
-            let updates = shared.get(relative_stem(&entry.key));
+        let replacement = |path: &PathBuf| {
+            let new = *replacements.get(relative_stem(path.to_str()?))?;
+            (new != path).then_some(new)
+        };
+        let changed = home.b.update_metadata(|entry| {
+            let key = &entry.key;
+            let updates = shared.get(relative_stem(key));
+            let original = &entry.art;
+            if updates.is_none()
+                && !original
+                    .cover
+                    .candidates()
+                    .chain(original.hero.candidates())
+                    .chain(&original.logo)
+                    .any(|p| replacement(p).is_some())
+            {
+                return None;
+            }
+            let mut art = original.clone();
+            let mut fields = crate::library::entry::Fields::new();
             if let Some(updates) = updates {
                 for update in updates {
-                    if update.key == entry.key {
-                        update.changes.apply(entry, &home.storage.private);
-                    } else {
-                        update.changes.apply_images(entry, &home.storage.private);
+                    update.changes.apply_images(&mut art, &home.storage.private);
+                    if &update.key == key {
+                        fields.extend(update.changes.fields.clone());
                     }
                 }
             }
             // A nested ROM can borrow an existing file from a different folder.
             // Follow that exact path when save() replaces its image format.
-            let mut refresh = updates.is_some();
-            let art = &mut entry.art;
             for current in [
                 &mut art.cover.path,
                 &mut art.cover.fallback,
@@ -133,22 +149,15 @@ impl Downloads {
             .into_iter()
             .flatten()
             {
-                if let Some(file) = current.to_str()
-                    && let Some(&new) = replacements.get(relative_stem(file))
-                    && new != current
-                {
+                if let Some(new) = replacement(current) {
                     current.clone_from(new);
-                    refresh = true;
                 }
             }
-            if refresh {
-                changed.push(entry.key.clone());
-            }
-        }
+            Some((art, fields))
+        });
         self.pending.clear();
         self.flush = false;
-        if !changed.is_empty() {
-            home.b.metadata_changed(&changed);
+        if changed {
             home.refresh_layout();
         }
     }
@@ -536,12 +545,9 @@ mod tests {
         }
         home.install(games, Default::default());
         let custom = dir.path().join("custom-art/favorite.png");
-        home.b
-            .entry_mut("sys0/EU/A game 000.bin")
-            .unwrap()
-            .art
-            .cover
-            .override_with(Some(custom.clone()));
+        home.b.edit_art("sys0/EU/A game 000.bin", |art| {
+            art.cover.override_with(Some(custom.clone()))
+        });
         let new = old.with_extension("png");
         std::fs::rename(&old, &new).unwrap();
         let mut downloads = Downloads::default();
@@ -603,7 +609,7 @@ mod tests {
         assert_eq!(home.b.capacity(), home.layout().capacity());
         assert_eq!(home.b.pages(), 2);
         home.tab(crate::library::shelf::HOME);
-        home.b.begin_move();
+        home.b.navigate(Navigate::Reorder);
         downloads.pending.push(Download {
             key: key.clone(),
             rom: "/other/library".into(),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::library::browser::{Edit, Navigate};
 use crate::sessions::{DualMode, mode};
 use crate::{
     library::entry::Entry,
@@ -63,7 +64,7 @@ fn add_launch_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
 fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
     use Command::*;
     let b = &h.b;
-    let shelf = &b.shelf;
+    let shelf = b.shelf();
     let player = || {
         Choice::new(
             "game-controller",
@@ -181,18 +182,17 @@ pub fn folder(h: &mut Home, form: Form, value: &str) -> ResultAction {
         if !h.b.entry(&id).is_some_and(Entry::folder) {
             return ResultAction::Notice("This folder is no longer available.".into());
         }
-        h.b.shelf.rename(&id, title);
+        h.b.edit_shelf(|s| s.rename(&id, title));
         id
     } else {
-        h.b.shelf.create(title)
+        h.b.edit_shelf(|s| s.create(title))
     };
     if let Some(key) = first {
         h.transfer(&key, &id);
         return ResultAction::Changed;
     }
-    h.b.rebuild();
     h.tab(HOME);
-    h.b.focus(&id);
+    h.b.navigate(Navigate::Key(&id));
     h.b.save_shelf(&mut h.prefs);
     h.refresh_layout();
     ResultAction::Changed
@@ -225,7 +225,11 @@ fn emulator(h: &Home, e: &Entry) -> Sheet {
 }
 pub(super) fn move_options(h: &Home, e: &Entry) -> Sheet {
     let b = &h.b;
-    let from = if b.tray_focused() { TRAY } else { &b.tab };
+    let from = if b.tray_focused() {
+        TRAY
+    } else {
+        b.tab().as_key()
+    };
     let mut choices = vec![];
     if from != HOME {
         choices.push(Choice::new(
@@ -254,7 +258,7 @@ pub(super) fn move_options(h: &Home, e: &Entry) -> Sheet {
         ]);
     }
     if !e.folder() {
-        if e.rom().is_none() && from != SETTINGS && b.shelf.contains(from, &e.key) {
+        if e.rom().is_none() && from != SETTINGS && b.shelf().contains(from, &e.key) {
             choices.push(Choice::new(
                 "minus-circle",
                 "Remove shortcut",
@@ -288,7 +292,9 @@ fn choose_art(h: &Home, e: &Entry) -> Sheet {
             Command::SetArt(Some(true)),
         ),
     ];
-    if h.b.shelf.cover(&h.b.tab).is_some() || h.b.shelf.banner(&h.b.tab).is_some() {
+    if h.b.shelf().cover(h.b.tab().as_key()).is_some()
+        || h.b.shelf().banner(h.b.tab().as_key()).is_some()
+    {
         options.push(Choice::new(
             "arrows-clockwise",
             "Restore original artwork",
@@ -364,7 +370,7 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
     }
     if cmd == Command::Reorder {
         s.clear();
-        h.b.begin_move();
+        h.b.navigate(Navigate::Reorder);
         return ResultAction::Changed;
     }
     let result = apply_edit(h, cmd, key);
@@ -403,9 +409,9 @@ fn open_subsheet(h: &Home, e: &Entry, cmd: &Command) -> Option<Sheet> {
         Rename => Some(name(Some(e), None).key(key)),
         NewFolder(add) => Some(name(None, add.then(|| key.into())).key(key)),
         DeleteFolder(false) => Some(confirm_delete(e)),
-        MoveTo(id) if id == TRAY && !h.b.pinned(TRAY, key) && h.b.tray_full() => {
+        MoveTo(id) if id == TRAY && !h.b.shelf().contains(TRAY, key) && h.b.tray_full() => {
             let options =
-                h.b.shelf
+                h.b.shelf()
                     .row(TRAY)
                     .iter()
                     .map(|id| {
@@ -456,7 +462,6 @@ fn open_subsheet(h: &Home, e: &Entry, cmd: &Command) -> Option<Sheet> {
 }
 fn save_and_refresh(h: &mut Home) {
     h.b.save_shelf(&mut h.prefs);
-    h.b.rebuild();
     h.refresh_layout();
 }
 fn apply_edit(h: &mut Home, cmd: Command, key: &str) -> ResultAction {
@@ -471,44 +476,49 @@ fn apply_edit(h: &mut Home, cmd: Command, key: &str) -> ResultAction {
         }
         ToggleFavorite => h.favorite(key),
         MoveTray(delta) => {
-            h.b.shift_tray(delta);
+            h.b.navigate(Navigate::ShiftTray(delta));
             save_and_refresh(h);
         }
         ReplaceTray(old) => {
-            h.b.replace_tray(&mut h.prefs, &old, key);
+            h.b.edit(&mut h.prefs, Edit::ReplaceTray(&old, key));
             h.refresh_layout();
         }
         Hide => {
-            h.b.shelf.show(key, false);
+            h.b.edit_shelf(|s| s.show(key, false));
             save_and_refresh(h);
             return ResultAction::Notice(
                 "Hidden from Home. Restore in Settings → Library → System folders.".into(),
             );
         }
         Remove => {
-            let from = if h.b.tray_focused() { TRAY } else { &h.b.tab };
-            if h.b.shelf.remove(from, key) {
+            let from = if h.b.tray_focused() {
+                TRAY
+            } else {
+                h.b.tab().as_key()
+            }
+            .to_owned();
+            if h.b.edit_shelf(|s| s.remove(&from, key)) {
                 save_and_refresh(h);
             }
         }
         DeleteFolder(true) => {
-            if h.b.shelf.delete(key) {
+            if h.b.edit_shelf(|s| s.delete(key)) {
                 save_and_refresh(h);
             }
         }
         SetArt(banner) => {
-            let id = h.b.tab.clone();
+            let id = h.b.tab().as_key().to_owned();
             match banner {
                 Some(true) => {
-                    h.b.shelf.set_banner(&id, key);
+                    h.b.edit_shelf(|s| s.set_banner(&id, key));
                 }
                 Some(false) => {
-                    h.b.shelf.set_cover(&id, key);
+                    h.b.edit_shelf(|s| s.set_cover(&id, key));
                 }
-                None => h.b.shelf.clear_art(&id),
+                None => h.b.edit_shelf(|s| s.clear_art(&id)),
             }
             h.tab(HOME);
-            h.b.focus(&id);
+            h.b.navigate(Navigate::Key(&id));
             save_and_refresh(h);
         }
         SetMode(i) => {
@@ -541,8 +551,8 @@ mod tests {
     #[test]
     fn hiding_a_system_saves_the_shelf_and_closes_its_menu() {
         let mut h = crate::testing::home(false);
-        let key = h.b.systems[0].clone();
-        h.b.focus(&key);
+        let key = h.b.systems().next().unwrap().key.clone();
+        h.b.navigate(Navigate::Key(&key));
         let mut sheets = Sheets::default();
         sheets.route(&mut h, Route::Organize);
         assert!(
@@ -555,7 +565,7 @@ mod tests {
         );
         edit(&mut sheets, &mut h, Command::Hide, &key);
         assert!(!sheets.open());
-        assert!(!h.b.items.contains(&key));
+        assert!(!h.b.items().contains(&key));
         assert!(!h.prefs.load_or_recover_shelf().visible(&key));
     }
 }

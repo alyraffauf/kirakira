@@ -1,4 +1,5 @@
 use super::*;
+use crate::library::browser::Edit;
 use crate::{
     device::{Access, Hardware, Network, Transport},
     input::Key,
@@ -280,7 +281,7 @@ fn cache_invalidates_on_late_caption_glyph_favorite_toggle_and_static_row_jump()
     assert!(max <= 5, "after late glyph decode: max={max} bad={bad}");
 
     // Pressing A on the active tile stays incremental (no page rebuild).
-    h.focus.pressed = Hit::Tile(h.b.cursor);
+    h.focus.pressed = Hit::Tile(h.b.cursor());
     layers.mark_foreground_dirty();
     let t2 = 22_000;
     h.now = t2;
@@ -327,7 +328,7 @@ fn cache_invalidates_on_late_caption_glyph_favorite_toggle_and_static_row_jump()
 
     // Toggling favorite updates the caption bubble heart.
     let key = h.b.selected().unwrap().key.clone();
-    h.b.favorite(&mut h.prefs, &key);
+    h.b.edit(&mut h.prefs, Edit::Favorite(&key));
     layers.mark_foreground_dirty();
     let t4 = 24_000;
     h.now = t4;

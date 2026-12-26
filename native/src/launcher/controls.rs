@@ -129,7 +129,7 @@ impl Dock {
         let center = p.w * 0.5 + layout.shift;
         let y = p.h - p.pick(94., 87.);
         let count = b.tray_keys().len();
-        let show_apps = b.tab != browser::APPS;
+        let show_apps = b.tab() != &browser::Tab::Apps;
         let height = p.pick(150., 132.);
         let button = p.pick(132., 118.);
         if count == 0 {

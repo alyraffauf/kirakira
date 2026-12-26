@@ -129,7 +129,7 @@ impl StationaryGridCache {
         let panel = h.panels[0];
         let palette = h.palette();
         let motion = h.hw.motion;
-        let active_idx = h.b.cursor;
+        let active_idx = h.b.cursor();
         let page_key = PageKey {
             size: (w, h_px),
             signature: home::GridPageSignature::new(h, layout),
@@ -213,7 +213,7 @@ impl StationaryGridCache {
         let panel = h.panels[0];
         let palette = h.palette();
         let motion = h.hw.motion;
-        let active_idx = h.b.cursor;
+        let active_idx = h.b.cursor();
 
         let new_active_rects;
         // Folder chrome includes the dimmed Home grid and the sheet behind the cases.

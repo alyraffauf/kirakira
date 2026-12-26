@@ -4,6 +4,7 @@ use super::{
     home::{Cue, Home, Route},
     interaction::{DockButton, Gesture, Hit, status},
 };
+use crate::library::browser::{Edit, Navigate};
 use crate::{
     input::Key,
     library::{
@@ -51,9 +52,9 @@ impl Home {
                 Some(Empty::Access) => Some(Route::Access),
                 Some(Empty::Choose) => Some(Route::Choose),
                 Some(Empty::Rescan) => Some(Route::Scan),
-                None if self.b.tab == browser::SEARCH => Some(Route::Search),
+                None if self.b.tab() == &browser::Tab::Search => Some(Route::Search),
                 None => {
-                    self.tab(if self.b.tab == browser::APPS {
+                    self.tab(if self.b.tab() == &browser::Tab::Apps {
                         shelf::HOME
                     } else {
                         browser::ALL
@@ -90,8 +91,8 @@ impl Home {
             }
             controls::SORT if self.b.system() => {
                 let orders = browser::Order::ALL;
-                let order = orders[(self.b.order as usize + 1) % orders.len()];
-                self.b.select_order(&mut self.prefs, order);
+                let order = orders[(self.b.order() as usize + 1) % orders.len()];
+                self.b.edit(&mut self.prefs, Edit::Sort(order));
                 self.refresh_layout();
             }
             controls::QUICK => return Some(Route::Quick),
@@ -116,7 +117,7 @@ impl Home {
         }
     }
     pub fn key(&mut self, k: Key, repeat: bool) -> Option<Route> {
-        if !self.b.loaded && k != Key::Confirm {
+        if !self.b.loaded() && k != Key::Confirm {
             return None;
         }
         match k {
@@ -159,17 +160,23 @@ impl Home {
         g: Gesture,
         accessibility: bool,
     ) -> Option<Route> {
-        let key = self.b.key_at(i, tray)?.clone();
+        let key = if tray {
+            self.b.tray_keys()
+        } else {
+            self.b.items()
+        }
+        .get(i)?
+        .clone();
         if g == Gesture::Extra(0) {
             self.favorite(&key);
             return None;
         }
-        let picked = self.grid_focus() && self.b.cursor == i;
+        let picked = self.grid_focus() && self.b.cursor() == i;
         self.clear_focus();
         if tray {
-            self.b.focus_tray(Some(i));
+            self.b.navigate(Navigate::Tray(Some(i)));
         } else {
-            self.b.go(i);
+            self.b.navigate(Navigate::Tile(i));
         }
         self.sound(Cue::Focus, 0);
         match g {
@@ -202,7 +209,7 @@ impl Home {
             Hit::Tray(i) => self.activate_tile_or_tray(i, true, g, accessibility),
             Hit::Artwork if g == Gesture::Hold => {
                 let key = self.b.highlighted()?.key.clone();
-                self.b.entry_mut(&key)?.toggle_logo(&mut self.prefs);
+                self.b.toggle_logo(&key, &mut self.prefs)?;
                 self.sound(Cue::Toggle, 0);
                 None
             }

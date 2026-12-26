@@ -158,7 +158,7 @@ impl Companion {
                     }
                     h.b.app_keys().get(i)
                 } else {
-                    h.b.key_at(i, true)
+                    h.b.tray_keys().get(i)
                 };
                 if let Some(key) = key {
                     if matches!(gesture, Gesture::Hold | Gesture::Extra(0)) {

@@ -176,14 +176,14 @@ impl Node {
 
     fn matches_browser(&self, browser: &crate::library::browser::Browser) -> bool {
         match self.hit {
-            Hit::Tool(0) => browser.tab == self.key,
-            Hit::Empty => browser.tab == self.key && browser.items_count() == 0,
+            Hit::Tool(0) => browser.tab().as_key() == self.key,
+            Hit::Empty => browser.tab().as_key() == self.key && browser.items_count() == 0,
             Hit::Dock(DockButton::Add) => {
                 browser.tray_keys().is_empty()
                     && browser.selected().is_some_and(|e| e.key == self.key)
             }
-            Hit::Tile(i) => browser.key_at(i, false) == Some(&self.key),
-            Hit::Tray(i) => browser.key_at(i, true) == Some(&self.key),
+            Hit::Tile(i) => browser.items().get(i) == Some(&self.key),
+            Hit::Tray(i) => browser.tray_keys().get(i) == Some(&self.key),
             Hit::App(i) => browser.app_keys().get(i) == Some(&self.key),
             Hit::Artwork | Hit::Favorite => {
                 browser.highlighted().is_some_and(|e| e.key == self.key)
@@ -321,6 +321,7 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::browser::Navigate;
 
     #[test]
     fn slider_bounds_always_leave_a_finite_range() {
@@ -335,7 +336,7 @@ mod tests {
     #[test]
     fn a_press_keeps_the_topmost_identity_and_cannot_follow_a_reordered_tile() {
         let mut home = crate::testing::home(true);
-        let key = home.b.key_at(0, false).unwrap().clone();
+        let key = home.b.items().first().unwrap().clone();
         let bounds = Rect::square(100., 100., 60.);
         let mut tree = Tree::default();
         tree.nodes
@@ -347,9 +348,9 @@ mod tests {
         assert_eq!(hit, Hit::Tile(0));
         let id = node.unwrap().id;
         assert!(tree.accepts(id, &home.b, tree.screen));
-        home.b.begin_move();
-        home.b.go(1);
-        assert_ne!(home.b.key_at(0, false), Some(&key));
+        home.b.navigate(Navigate::Reorder);
+        home.b.navigate(Navigate::Tile(1));
+        assert_ne!(home.b.items().first(), Some(&key));
         assert!(!tree.accepts(id, &home.b, tree.screen));
     }
     #[test]

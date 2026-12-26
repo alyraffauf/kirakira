@@ -198,6 +198,7 @@ pub fn library_foreground(d: &mut Draw, h: &mut Home, slot: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::browser::Navigate;
     use crate::{
         artwork::material::{Key, Surface},
         launcher::interaction::status::QUICK,
@@ -233,7 +234,7 @@ mod tests {
         h.tab(browser::APPS);
         h.running.suspended.insert(h.b.app_keys()[0].clone());
         h.running.title = "App 0".into();
-        h.b.go(1);
+        h.b.navigate(Navigate::Tile(1));
         let mut idle = Canvas::default();
         let mut d = Draw::new(&mut idle, h.panels[0], h.palette(), h.now, false);
         library_screen(&mut d, &mut h, 0);
@@ -316,7 +317,7 @@ mod tests {
                 for density in Density::ALL {
                     h.set_density(density);
                     for i in 0..h.b.items_count() {
-                        h.b.go(i);
+                        h.b.navigate(Navigate::Tile(i));
                         h.refresh_layout();
                         h.now += 1000;
                         let t = tree(&mut h, slot);
@@ -359,7 +360,7 @@ mod tests {
                     h.set_density(density);
                     let cols = h.layout().grid.columns as usize;
                     for i in (0..count).step_by(cols).chain([count - 1]) {
-                        h.b.go(i);
+                        h.b.navigate(Navigate::Tile(i));
                         for (w, height) in [(398, 680), (1000, 696), (1600, 900)] {
                             check_game_caption(&mut h, w, height);
                         }
@@ -419,10 +420,10 @@ mod tests {
         h.install(example(1, 1, 0), Default::default());
         let game = h.b.games().next().unwrap().key.clone();
         h.b.set_pin(&mut h.prefs, crate::library::shelf::HOME, &game, true);
-        h.b.go(0);
+        h.b.navigate(Navigate::Tile(0));
         assert!(h.b.selected().unwrap().folder());
         let before = h.layout();
-        h.b.focus(&game);
+        h.b.navigate(Navigate::Key(&game));
         assert_eq!(h.b.selected().unwrap().key, game);
         let t = tree(&mut h, 0);
         let heart = t
@@ -462,7 +463,7 @@ mod tests {
             })
         };
         let at_rest = positions(tree(&mut h, slot));
-        h.b.go(13);
+        h.b.navigate(Navigate::Tile(13));
         let start = h.now;
         let mut last = 0.;
         for ms in [0, 16, 64, 96, 128, 174, 190] {
@@ -483,7 +484,7 @@ mod tests {
         assert!(last > 70.);
         let settled = positions(tree(&mut h, slot));
         h.key(crate::input::Key::Right, false);
-        assert_eq!(h.b.cursor, 14);
+        assert_eq!(h.b.cursor(), 14);
         assert_eq!(positions(tree(&mut h, slot)), settled);
     }
 
@@ -516,7 +517,7 @@ mod tests {
         let slot = h.grid_slot();
         let top = |t: &Tree| t.nodes.iter().find(|n| n.hit == Hit::Tile(0)).unwrap().rect;
         let at_rest = top(&tree(&mut h, slot));
-        h.b.go(13);
+        h.b.navigate(Navigate::Tile(13));
         assert_eq!(top(&tree(&mut h, slot)), at_rest);
         h.now += 60;
         let moving = tree(&mut h, slot);
@@ -526,7 +527,7 @@ mod tests {
         let hit = moving.hit(raised.x(), raised.y());
         assert_eq!(hit, Hit::Tile(0));
         assert_eq!(h.activate(hit, Gesture::Tap, false), None);
-        assert_eq!(h.b.cursor, 0);
+        assert_eq!(h.b.cursor(), 0);
         assert_eq!(top(&tree(&mut h, slot)), raised);
         h.now += 160;
         let settled = tree(&mut h, slot);
@@ -544,7 +545,7 @@ mod tests {
             scan.games[2].art.cover.path = Some("wide.png".into());
             h.install(scan, Default::default());
             h.tab("sys0");
-            h.b.go(2);
+            h.b.navigate(Navigate::Tile(2));
             h.refresh_layout();
             h.now += 1000;
             let slot = h.grid_slot();
@@ -559,7 +560,7 @@ mod tests {
             let panel = h.panels[slot];
             let start = h.b.page_index() * layout.capacity();
             let end = h.b.items_count().min(start + layout.capacity());
-            let active = h.b.cursor;
+            let active = h.b.cursor();
 
             let mut d = Draw::new(&mut canvas, panel, h.palette(), h.now, true);
             draw_grid_side_hero(&mut d, &h, layout);

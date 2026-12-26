@@ -63,10 +63,10 @@ impl Runtime {
         }
         let start = self.h.b.page_index() * layout.capacity();
         let end = self.h.b.items_count().min(start + layout.capacity());
-        if !(start..end).contains(&self.h.b.cursor) {
+        if !(start..end).contains(&self.h.b.cursor()) {
             return Ok(false);
         }
-        let active_idx = self.h.b.cursor;
+        let active_idx = self.h.b.cursor();
         let page_key = self.grid_page_key(w, h, layout);
         let page_matches = {
             let Some(layers) = self.displays[slot].as_ref().and_then(|d| d.layers.as_ref()) else {
@@ -295,9 +295,9 @@ impl Runtime {
             screen,
             theme: self.h.palette().id,
             wallpaper: self.h.wallpapers[usize::from(upper)].clone(),
-            b_version: self.h.b.version,
-            b_cursor: self.h.b.cursor,
-            b_tab: self.h.b.tab.clone(),
+            b_version: self.h.b.version(),
+            b_cursor: self.h.b.cursor(),
+            b_tab: self.h.b.tab().clone(),
             b_tray: self.h.b.tray_index(),
             b_moving: self.h.b.moving(),
             density: self.h.density,
@@ -639,8 +639,8 @@ impl Runtime {
         } else {
             0.
         };
-        let active_idx = (self.h.grid_focus() && (start..end).contains(&self.h.b.cursor))
-            .then_some(self.h.b.cursor);
+        let active_idx = (self.h.grid_focus() && (start..end).contains(&self.h.b.cursor()))
+            .then_some(self.h.b.cursor());
         let use_overlay = active_idx.is_some()
             && self.displays[slot]
                 .as_ref()
@@ -729,7 +729,7 @@ impl Runtime {
                 theme: palette.id,
                 item_key: item.key.clone(),
                 hide_logo: item.hide_logo,
-                b_version: self.h.b.version,
+                b_version: self.h.b.version(),
             };
             let hero_valid = layers.side_hero.key.as_ref() == Some(&hero_key)
                 && (!layers.side_hero.missed_image || layers.side_hero.record_epoch == image_epoch)
@@ -894,9 +894,9 @@ impl Runtime {
                     width: w,
                     height: h,
                     theme: palette.id,
-                    b_version: self.h.b.version,
-                    b_cursor: self.h.b.cursor,
-                    b_tab: self.h.b.tab.clone(),
+                    b_version: self.h.b.version(),
+                    b_cursor: self.h.b.cursor(),
+                    b_tab: self.h.b.tab().clone(),
                     b_tray: self.h.b.tray_index(),
                     density: self.h.density,
                     focus_tool: self.h.focus.tool,

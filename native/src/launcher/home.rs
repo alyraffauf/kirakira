@@ -1,6 +1,8 @@
 //! Library state shared by the touch, controller and accessibility routes.
 //! Nothing here retains an Android window. Reattaching either display keeps
 //! the current shelf, highlighted item and user preferences.
+use crate::library::browser::Edit;
+use crate::library::browser::Navigate;
 use crate::{
     device::Hardware,
     launcher::{
@@ -10,7 +12,11 @@ use crate::{
         palette::Palette,
     },
     library::storage::Storage,
-    library::{browser::Browser, media, scan::Scan},
+    library::{
+        browser::{self, Browser},
+        media,
+        scan::Scan,
+    },
     library::{prefs::Prefs, shelf},
     players::Installed,
 };
@@ -150,7 +156,7 @@ impl Home {
     pub fn install(&mut self, scan: Scan, installed: Installed) {
         self.cancel_drag();
         self.reading = false;
-        let first = !self.b.loaded;
+        let first = !self.b.loaded();
         self.installed = installed;
         self.b.install(scan, &mut self.prefs, self.dual);
         if first {
@@ -223,10 +229,10 @@ impl Home {
             && let Some(i) = self.b.tray_index()
         {
             self.focus.reset(self.now);
-            self.b.open(shelf::HOME);
-            self.b.focus_tray(Some(i));
+            self.b.navigate(Navigate::Open(browser::Tab::Home));
+            self.b.navigate(Navigate::Tray(Some(i)));
         }
-        self.b.resize(self.layout().grid);
+        self.b.navigate(Navigate::Resize(self.layout().grid));
         if self.focus.tool == Some(controls::SORT) && !self.b.system() {
             self.focus.tool = None;
         }
@@ -255,21 +261,21 @@ impl Home {
             return;
         }
         self.sound(Cue::Favorite(!e.favorite), 0);
-        self.b.favorite(&mut self.prefs, key);
+        self.b.edit(&mut self.prefs, Edit::Favorite(key));
         self.refresh_layout();
     }
     pub fn tab(&mut self, tab: &str) {
-        if !self.b.loaded || self.b.moving() {
+        if !self.b.loaded() || self.b.moving() {
             return;
         }
         self.focus.reset(self.now);
-        self.b.open(tab);
+        self.b.navigate(Navigate::Open(browser::Tab::parse(tab)));
         self.refresh_layout();
         self.focus.entered_at = self.now;
     }
     pub fn clear_focus(&mut self) {
         self.focus.reset(self.now);
-        self.b.focus_tray(None);
+        self.b.navigate(Navigate::Tray(None));
     }
     pub fn grid_focus(&self) -> bool {
         self.focus.on_grid(&self.b)
@@ -290,7 +296,7 @@ impl Home {
             .focus
             .drag
             .as_ref()
-            .is_some_and(|d| d.source != self.b.tab)
+            .is_some_and(|d| &d.source != self.b.tab())
             && let Some(key) = self.b.selected().map(|e| e.key.clone())
         {
             if save {
@@ -299,13 +305,13 @@ impl Home {
                 return;
             }
             if let Some(drag) = self.focus.drag.take() {
-                self.b.open(&drag.source);
-                self.b.focus(&key);
+                self.b.navigate(Navigate::Open(drag.source));
+                self.b.navigate(Navigate::Key(&key));
                 self.refresh_layout();
             }
         }
         self.focus.drag = None;
-        self.b.finish_move(save);
+        self.b.navigate(Navigate::Finish(save));
         if !save {
             self.focus.cancel_turn();
         }
@@ -315,18 +321,24 @@ impl Home {
         self.sound(if save { Cue::Confirm } else { Cue::Back }, 0);
     }
     pub fn transfer(&mut self, key: &str, to: &str) {
-        if self.focus.drag.take().is_some_and(|drag| drag.source == to) {
-            self.b.finish_move(false);
+        if self
+            .focus
+            .drag
+            .take()
+            .is_some_and(|drag| drag.source.as_key() == to)
+        {
+            self.b.navigate(Navigate::Finish(false));
         } else {
-            self.b.transfer(&mut self.prefs, key, to);
+            self.b.edit(&mut self.prefs, Edit::Transfer(key, to));
         }
         if to == shelf::TRAY {
             self.clear_focus();
-            self.b
-                .focus_tray(self.b.tray_keys().iter().position(|k| k == key));
+            self.b.navigate(Navigate::Tray(
+                self.b.tray_keys().iter().position(|k| k == key),
+            ));
         } else {
             self.tab(to);
-            self.b.focus(key);
+            self.b.navigate(Navigate::Key(key));
         }
         self.refresh_layout();
     }
@@ -338,7 +350,6 @@ mod tests {
     use crate::{
         input::Key,
         launcher::interaction::{DockButton, Gesture},
-        library::browser,
         testing::*,
     };
     use Key::*;
@@ -355,13 +366,13 @@ mod tests {
             (setting, shelf::SETTINGS),
         ] {
             h.select_shortcut(key);
-            assert_eq!(h.b.tab, tab);
+            assert_eq!(h.b.tab().as_key(), tab);
             assert_eq!(h.b.selected().unwrap().key, key);
         }
         h.select_shortcut(shelf::HOME);
         assert!(h.b.home());
         h.select_shortcut(shelf::SETTINGS);
-        assert_eq!(h.b.tab, shelf::SETTINGS);
+        assert_eq!(h.b.tab().as_key(), shelf::SETTINGS);
     }
 
     #[test]
@@ -374,7 +385,7 @@ mod tests {
         h.hw.file_access = false;
         for reading in [true, false] {
             h.reading = reading;
-            h.b.focus_tray(Some(0));
+            h.b.navigate(Navigate::Tray(Some(0)));
             assert!(h.b.tray_focused());
             let t = tree(&mut h, 0);
             let button = t.nodes.iter().find(|n| n.hit == Hit::Empty);
@@ -402,12 +413,12 @@ mod tests {
             h.install(example(54, 1, 0), Default::default());
             let game = h.b.games().next().unwrap().key.clone();
             h.b.set_pin(&mut h.prefs, shelf::HOME, &game, true);
-            h.b.focus(&game);
-            h.b.begin_move();
-            h.b.go(0);
-            h.b.finish_move(true);
-            h.b.begin_move();
-            let order = h.b.items.clone();
+            h.b.navigate(Navigate::Key(&game));
+            h.b.navigate(Navigate::Reorder);
+            h.b.navigate(Navigate::Tile(0));
+            h.b.navigate(Navigate::Finish(true));
+            h.b.navigate(Navigate::Reorder);
+            let order = h.b.items().to_vec();
             let grid = h.grid_slot();
             assert!(h.b.pages() > 1 && h.b.moving());
             for key in [
@@ -432,7 +443,7 @@ mod tests {
             ] {
                 assert_eq!(h.activate(hit, g, true), None);
                 assert!(h.b.moving());
-                assert_eq!(h.b.items, order);
+                assert_eq!(h.b.items(), order);
             }
             if dual {
                 let upper = tree(&mut h, 0);
@@ -456,7 +467,7 @@ mod tests {
             h.activate(Hit::Page(1), Gesture::Tap, true);
             assert_eq!(h.b.page_index(), 1);
             h.key(Cancel, false);
-            assert_eq!(h.b.items, order);
+            assert_eq!(h.b.items(), order);
             assert!(!h.b.moving());
         }
     }
@@ -465,7 +476,7 @@ mod tests {
         for dual in [false, true] {
             let mut h = home(dual);
             let original = h.density;
-            let tile = h.b.cursor;
+            let tile = h.b.cursor();
             h.focus.tool = Some(controls::GRID);
             for _ in Density::ALL {
                 assert_eq!(h.key(Confirm, false), Some(Route::Density));
@@ -474,7 +485,7 @@ mod tests {
             assert_eq!(h.density, original);
             h.key(Down, false);
             assert!(h.grid_focus());
-            assert_eq!(h.b.cursor, tile);
+            assert_eq!(h.b.cursor(), tile);
             h.activate(Hit::Tool(controls::GRID), Gesture::Tap, false);
             assert!(h.grid_focus());
         }
@@ -565,8 +576,8 @@ mod tests {
             h.tab(browser::APPS);
             let app = h.b.selected().unwrap().key.clone();
             h.b.set_pin(&mut h.prefs, shelf::TRAY, &app, true);
-            h.b.go(h.layout().capacity() - 1);
-            let previous = h.b.cursor;
+            h.b.navigate(Navigate::Tile(h.layout().capacity() - 1));
+            let previous = h.b.cursor();
             let targets = |h: &mut Home| {
                 tree(h, slot)
                     .nodes
@@ -586,7 +597,7 @@ mod tests {
             assert_eq!(h.b.tray_index(), Some(0));
             h.key(Up, false);
             assert!(h.grid_focus());
-            assert_eq!(h.b.cursor, previous);
+            assert_eq!(h.b.cursor(), previous);
             assert_eq!(
                 h.activate(Hit::Tray(1), Gesture::Hold, false),
                 Some(Route::Organize)
@@ -597,7 +608,7 @@ mod tests {
                 Some(Route::Launch(app))
             );
             h.activate(Hit::Tray(0), Gesture::Tap, false);
-            assert_eq!(h.b.tab, folder);
+            assert_eq!(h.b.tab().as_key(), folder);
         }
     }
     #[test]
@@ -610,8 +621,8 @@ mod tests {
                     let key = h.b.app_keys()[count - 1].clone();
                     h.b.set_pin(&mut h.prefs, shelf::TRAY, &key, true);
                 }
-                h.b.go(h.b.items_count() - 1);
-                let last = h.b.cursor;
+                h.b.navigate(Navigate::Tile(h.b.items_count() - 1));
+                let last = h.b.cursor();
                 h.key(Down, false);
                 for _ in 0..=count {
                     if h.focus.dock_hit(&h.b) == Some(apps) {
@@ -624,11 +635,11 @@ mod tests {
                 assert_eq!(h.key(Details, false), None);
                 assert_eq!(h.key(Options, false), None);
                 h.key(Confirm, false);
-                assert_eq!(h.b.tab, browser::APPS);
+                assert_eq!(h.b.tab().as_key(), browser::APPS);
                 assert!(!tree(&mut h, slot).nodes.iter().any(|n| n.hit == apps));
                 h.key(Cancel, false);
                 assert!(h.b.home() && h.grid_focus());
-                assert_eq!(h.b.cursor, last);
+                assert_eq!(h.b.cursor(), last);
                 assert_eq!(h.b.tray_keys().len(), count);
             }
         }
@@ -748,7 +759,7 @@ mod tests {
             for row in [shelf::HOME, shelf::TRAY] {
                 h.b.set_pin(&mut h.prefs, row, &key, true);
             }
-            h.b.focus(&key);
+            h.b.navigate(Navigate::Key(&key));
             let slot = h.grid_slot();
             let header = |h: &mut Home| {
                 tree(h, slot)
@@ -803,9 +814,10 @@ mod tests {
                 .iter()
                 .any(|n| matches!(n.hit, Hit::Dock(_) | Hit::Tray(_)))
         );
-        h.b.go(3);
+        h.b.navigate(Navigate::Tile(3));
         let key = h.b.selected().unwrap().key.clone();
-        h.b.entry_mut(&key).unwrap().last_played = 1;
+        h.prefs.set(format!("play/{key}"), 1_i64);
+        h.b.edit(&mut h.prefs, Edit::RefreshStats(&key));
         let sort = t
             .nodes
             .iter()
@@ -813,8 +825,8 @@ mod tests {
             .unwrap()
             .rect;
         h.activate(t.hit(sort.x(), sort.y()), Gesture::Tap, false);
-        assert_eq!(h.b.order, browser::Order::Recent);
-        assert_eq!(h.b.cursor, 0);
+        assert_eq!(h.b.order(), browser::Order::Recent);
+        assert_eq!(h.b.cursor(), 0);
         assert_eq!(h.b.selected().unwrap().key, key);
         let outside = t.hit(10., 10.);
         assert_eq!(outside, Hit::Shade);
@@ -837,27 +849,27 @@ mod tests {
                 h.activate(Hit::Tool(0), Gesture::Tap, true),
                 Some(Route::Menu)
             );
-            h.b.focus(SETTINGS);
-            let i = h.b.cursor;
+            h.b.navigate(Navigate::Key(SETTINGS));
+            let i = h.b.cursor();
             let t = tree(&mut h, slot);
             assert_eq!(t.active().unwrap().hit, Hit::Tile(i));
             let folder = h.b.selected().unwrap();
             assert!(folder.folder());
             assert_eq!(folder.count, if dual { 6 } else { 5 });
             assert_eq!(h.key(Confirm, false), None);
-            assert_eq!(h.b.tab, SETTINGS);
+            assert_eq!(h.b.tab().as_key(), SETTINGS);
             assert!(h.b.folder() && h.b.sortable());
             assert!(
                 h.b.selected()
                     .is_some_and(|e| e.setting() == Some(Setting::Appearance))
             );
-            h.b.focus(Setting::System.key());
-            h.b.begin_move();
-            h.b.go(0);
+            h.b.navigate(Navigate::Key(Setting::System.key()));
+            h.b.navigate(Navigate::Reorder);
+            h.b.navigate(Navigate::Tile(0));
             h.drop_item(true);
             h.install(example(7, 16, 31), Default::default());
             h.attach([screen(1280, 960), screen(1280, 720)], !dual);
-            assert_eq!(h.b.cursor, 0);
+            assert_eq!(h.b.cursor(), 0);
             assert_eq!(h.b.entry(Setting::Companion.key()).is_some(), !dual);
             assert_eq!(
                 h.key(Confirm, false),
@@ -865,17 +877,17 @@ mod tests {
             );
             assert_eq!(h.key(Cancel, false), None);
             assert!(h.b.home());
-            assert_eq!(h.b.cursor, i);
+            assert_eq!(h.b.cursor(), i);
             assert_eq!(h.b.selected().unwrap().key, SETTINGS);
             h.activate(Hit::Tile(i), Gesture::Tap, false);
-            assert_eq!(h.b.tab, SETTINGS);
+            assert_eq!(h.b.tab().as_key(), SETTINGS);
             assert_eq!(
                 h.activate(Hit::Tile(0), Gesture::Tap, false),
                 Some(Route::Preference(Setting::System))
             );
             h.activate(Hit::Tool(0), Gesture::Tap, false);
             assert!(h.b.home());
-            assert_eq!(h.b.cursor, i);
+            assert_eq!(h.b.cursor(), i);
         }
     }
     #[test]
@@ -908,7 +920,7 @@ mod tests {
         assert_eq!(h.launch(), Some(Route::Choose));
         h.key(Right, false);
         h.key(Confirm, false);
-        assert_eq!(h.b.tab, shelf::SETTINGS);
+        assert_eq!(h.b.tab().as_key(), shelf::SETTINGS);
         h.key(Cancel, false);
         assert_eq!(h.b.selected().unwrap().key, shelf::SETTINGS);
     }
@@ -919,13 +931,13 @@ mod tests {
         assert!(h.b.home());
         let key = h.b.selected().unwrap().key.clone();
         h.activate(Hit::Tile(1), Gesture::Tap, false);
-        assert_eq!(h.b.tab, key);
+        assert_eq!(h.b.tab().as_key(), key);
         h.back();
-        assert_eq!(h.b.cursor, 1);
+        assert_eq!(h.b.cursor(), 1);
         h.key(Apps, false);
-        assert_eq!(h.b.tab, browser::APPS);
+        assert_eq!(h.b.tab().as_key(), browser::APPS);
         h.activate(Hit::Tile(3), Gesture::Preview, true);
-        assert_eq!(h.b.cursor, 3);
+        assert_eq!(h.b.cursor(), 3);
         let key = h.b.selected().unwrap().key.clone();
         assert_eq!(
             h.activate(Hit::Tile(3), Gesture::Tap, true),
@@ -948,7 +960,7 @@ mod tests {
         h.page(1);
         h.now += 1000;
         let t = tree(&mut h, 0);
-        assert_eq!(t.active().unwrap().hit, Hit::Tile(h.b.cursor));
+        assert_eq!(t.active().unwrap().hit, Hit::Tile(h.b.cursor()));
         assert_eq!(h.b.page_index(), 2 % h.b.pages());
         assert_eq!(h.focus.pager.offset, 0.);
     }
