@@ -616,15 +616,10 @@ impl Surface {
         }
     }
     pub fn hover(&mut self, env: &mut Env, event: &JObject) -> Result<bool> {
-        let ctx = call!(
-            env,
-            &*self.view,
-            "getContext",
-            "()Landroid/content/Context;"
-        )?
-        .l()?;
-        let mgr = service(env, &ctx, "accessibility")?;
-        if !call!(env, &mgr, "isTouchExplorationEnabled", "()Z")?.z()? {
+        let Some(manager) = &self.accessibility else {
+            return Ok(false);
+        };
+        if !manager.is_touch_exploration_enabled(env)? {
             return Ok(false);
         }
         let action = call!(env, event, "getActionMasked", "()I")?.i()?;

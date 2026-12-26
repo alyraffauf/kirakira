@@ -59,12 +59,7 @@ pub enum Image {
     },
     Glyph(String),
     Portrait(String),
-    Surface {
-        kind: crate::artwork::material::Surface,
-        tile: Color,
-        tint: Color,
-        dark: bool,
-    },
+    Surface(crate::artwork::material::Surface),
     File(PathBuf, u16),
     Cover(PathBuf, u16),
     Icon(Component),

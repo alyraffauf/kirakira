@@ -1,5 +1,5 @@
 use super::*;
-use crate::artwork::material::Surface;
+use crate::artwork::material::{Key, Surface};
 use crate::library::{
     catalog::Platform,
     embedded,
@@ -333,16 +333,16 @@ impl Draw<'_> {
         self.after(if kind == 4 { 48 } else { 33 });
     }
     pub fn glass(&mut self, r: Rect, active: bool) {
-        self.plate(r, Surface::Tile { active });
+        self.plate(r, Key::Tile { active });
     }
-    fn plate(&mut self, r: Rect, kind: Surface) {
+    fn plate(&mut self, r: Rect, kind: Key) {
         let p = self.p;
-        let image = Image::Surface {
+        let image = Image::Surface(Surface::Key {
             kind,
             tile: p.tile,
             tint: p.accent,
             dark: p.dark,
-        };
+        });
         if self.info(&image).is_some() {
             self.image(&image, r.enlarge(1.25), WHITE);
         } else {
@@ -432,12 +432,7 @@ impl Draw<'_> {
         self.restore();
     }
     fn folder_plate(&mut self, tint: Color) {
-        let face = Image::Surface {
-            kind: Surface::Folder,
-            tile: self.p.tile,
-            tint,
-            dark: self.p.dark,
-        };
+        let face = Image::Surface(Surface::Folder { tint });
         if self.info(&face).is_some() {
             self.image(&face, Rect::square(0., 0., 320.), WHITE);
         } else {
@@ -568,7 +563,7 @@ impl Draw<'_> {
         }
         self.plate(
             frame,
-            Surface::Case {
+            Key::Case {
                 active: focus.is_some(),
             },
         );
@@ -833,10 +828,10 @@ mod tests {
                     let frame = rect(|image| {
                         matches!(
                             image,
-                            Image::Surface {
-                                kind: Surface::Case { active: true },
+                            Image::Surface(Surface::Key {
+                                kind: Key::Case { active: true },
                                 ..
-                            }
+                            })
                         )
                     })
                     .enlarge(0.8);

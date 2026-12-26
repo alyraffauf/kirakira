@@ -6,7 +6,7 @@ mod bindings;
 use bindings::*;
 pub(super) use bindings::{AccessibilityManager, Canvas, Paint, RenderNode, SystemClock, View};
 pub(super) mod bitmap;
-mod cache;
+pub(super) mod cache;
 use crate::ui::{self, Image, Ink, Op, Painter, Point, Shape, Size, Weight};
 pub use cache::{Cache, Texture};
 use jni::JValue::Int;

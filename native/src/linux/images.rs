@@ -361,14 +361,9 @@ fn load(sources: &Sources, request: &Image) -> Option<Texture> {
             let (w, h) = img.dimensions();
             plain(pixmap(img.into_raw(), w, h)?)
         }
-        Image::Surface {
-            kind,
-            tile,
-            tint,
-            dark,
-        } => {
+        Image::Surface(surface) => {
             const SURFACE_PX: usize = 256;
-            let px = material::surface(SURFACE_PX, *tile as i32, *tint as i32, *dark, *kind);
+            let px = material::surface(SURFACE_PX, *surface);
             plain(from_argb(&px, SURFACE_PX as u32, SURFACE_PX as u32)?)
         }
         Image::Cover(path, max) => bounded(path, u32::from(*max), false),

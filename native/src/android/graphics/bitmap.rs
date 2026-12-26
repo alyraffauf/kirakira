@@ -373,14 +373,9 @@ pub fn load(
             alpha
         }
         Image::Portrait(name) => bundled(env, context, &format!("systems/{name}"))?,
-        Image::Surface {
-            kind,
-            tile,
-            tint,
-            dark,
-        } => {
+        Image::Surface(surface) => {
             const SURFACE_PX: usize = 256;
-            let px = material::surface(SURFACE_PX, *tile as i32, *tint as i32, *dark, *kind);
+            let px = material::surface(SURFACE_PX, *surface);
             bitmap(env, &px, SURFACE_PX as i32, SURFACE_PX as i32)?
         }
         Image::Icon(component) => icon(env, context, component, 192)?,

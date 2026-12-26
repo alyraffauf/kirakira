@@ -279,21 +279,6 @@ fn make_effect<'a>(env: &mut Env<'a>, plan: Vibration) -> Result<JObject<'a>> {
         .l(),
     }
 }
-fn system_touch(env: &mut Env, ctx: &JObject) -> Result<bool> {
-    let resolver = hardware::resolver(env, ctx)?;
-    let key = env.new_string("haptic_feedback_enabled")?;
-    Ok(static_call!(
-        env,
-        "android/provider/Settings$System",
-        "getInt",
-        "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
-        obj(&resolver),
-        obj(&key),
-        Int(1)
-    )?
-    .i()?
-        != 0)
-}
 impl Rumble {
     pub(super) fn probe(env: &mut Env, ctx: &JObject) -> Result<Option<Self>> {
         let manager = service(env, ctx, "vibrator_manager")?;
@@ -529,17 +514,8 @@ impl Sound {
             self.pool = pool.take();
         }
     }
-    pub fn pulse(
-        &mut self,
-        env: &mut Env,
-        activity: &JObject,
-        view: Option<&JObject>,
-        time: i64,
-        kind: Pulse,
-    ) {
-        if !self.gate.pulse(time, kind)
-            || !maybe(env, |env| system_touch(env, activity)).unwrap_or(false)
-        {
+    pub fn pulse(&mut self, env: &mut Env, view: Option<&JObject>, time: i64, kind: Pulse) {
+        if !self.gate.pulse(time, kind) {
             return;
         }
         if let Some(rumble) = &self.motor

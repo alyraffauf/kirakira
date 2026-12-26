@@ -317,7 +317,7 @@ impl Opening {
             editor: None,
             online,
             restore_position: None,
-            images: Cache::new(16 * 1024 * 1024),
+            images: Cache::new(graphics::cache::FOREGROUND_BYTES),
             active: false,
             visible: false,
             pad: Pad::default(),

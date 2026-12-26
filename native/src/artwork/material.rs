@@ -2,11 +2,23 @@
 //! The visible key is one unit wide, with 1/8 unit of transparent padding.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Surface {
+    Key {
+        kind: Key,
+        tile: u32,
+        tint: u32,
+        dark: bool,
+    },
+    Folder {
+        tint: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Key {
     Tile { active: bool },
     Case { active: bool },
-    Folder,
 }
-impl Surface {
+impl Key {
     pub fn radius(self) -> f32 {
         if matches!(self, Self::Case { .. }) {
             0.088
@@ -45,60 +57,89 @@ fn rounded(x: f32, y: f32, radius: f32) -> f32 {
     (u.max(0.).powi(2) + v.max(0.).powi(2)).sqrt() + u.max(v).min(0.) - radius
 }
 
-fn key(x: f32, y: f32, px: f32, base: Rgb, accent: Rgb, dark: bool, style: Surface) -> i32 {
-    let radius = style.radius();
-    let active = matches!(
-        style,
-        Surface::Tile { active: true } | Surface::Case { active: true }
-    );
-    let d = rounded(x, y, radius);
-    if d > 0.01 {
-        // Keep the cast shadow off the selection backing.
-        if active {
-            return 0;
-        }
-        let gap = rounded(x, y - 0.035, radius).max(0.);
-        let alpha = (-gap * 36.).exp() * 0.20 + (-gap * 19.).exp() * 0.095;
-        return if dark {
-            argb(BLACK, alpha * 2.7)
+struct KeyShader {
+    radius: f32,
+    active: bool,
+    dark: bool,
+    porcelain: Rgb,
+    tint: Rgb,
+    px: f32,
+}
+
+impl KeyShader {
+    fn new(style: Key, px: f32, base: Rgb, accent: Rgb, dark: bool) -> Self {
+        let radius = style.radius();
+        let active = matches!(
+            style,
+            Key::Tile { active: true } | Key::Case { active: true }
+        );
+        let porcelain = mix(
+            base,
+            accent,
+            if active {
+                0.14
+            } else if dark {
+                0.013
+            } else {
+                0.032
+            },
+        );
+        let tint = if dark {
+            [8., 9., 14.]
         } else {
-            argb([74., 37., 68.], alpha)
+            mix([118., 96., 123.], accent, 0.22)
         };
+        Self {
+            radius,
+            active,
+            dark,
+            porcelain,
+            tint,
+            px,
+        }
     }
-    let porcelain = mix(
-        base,
-        accent,
-        if active {
-            0.14
-        } else if dark {
-            0.013
-        } else {
-            0.032
-        },
-    );
-    let tint = if dark {
-        [8., 9., 14.]
-    } else {
-        mix([118., 96., 123.], accent, 0.22)
-    };
-    let light = (-y + 0.44).clamp(0., 1.);
-    let face = mix(
-        porcelain,
-        WHITE,
-        if dark { light * 0.11 } else { light * 0.77 },
-    );
-    let rim = mix(tint, WHITE, light * (if dark { 0.35 } else { 0.8 }));
-    let bevel = ((-d - 0.004) * 46.).clamp(0., 1.);
-    let mut key = mix(mix(face, rim, if dark { 0.78 } else { 0.62 }), face, bevel);
-    let reflection = (1. - (d + 0.014).abs() * 99.).max(0.) * light;
-    key = mix(key, WHITE, reflection * if dark { 0.29 } else { 1. });
-    key = mix(
-        key,
-        tint,
-        edge(d - 0.004, px) * (d * 400. + 1.).clamp(0., 1.) * 0.23,
-    );
-    let fade = edge(d - 0.005, px);
-    argb(key, fade)
+    fn sample(&self, x: f32, y: f32) -> i32 {
+        let Self {
+            radius,
+            active,
+            dark,
+            porcelain,
+            tint,
+            px,
+        } = *self;
+        let d = rounded(x, y, radius);
+        if d > 0.01 {
+            // Keep the cast shadow off the selection backing.
+            if active {
+                return 0;
+            }
+            let gap = rounded(x, y - 0.035, radius).max(0.);
+            let alpha = (-gap * 36.).exp() * 0.20 + (-gap * 19.).exp() * 0.095;
+            return if dark {
+                argb(BLACK, alpha * 2.7)
+            } else {
+                argb([74., 37., 68.], alpha)
+            };
+        }
+        let light = (-y + 0.44).clamp(0., 1.);
+        let face = mix(
+            porcelain,
+            WHITE,
+            if dark { light * 0.11 } else { light * 0.77 },
+        );
+        let rim = mix(tint, WHITE, light * (if dark { 0.35 } else { 0.8 }));
+        let bevel = ((-d - 0.004) * 46.).clamp(0., 1.);
+        let mut key = mix(mix(face, rim, if dark { 0.78 } else { 0.62 }), face, bevel);
+        let reflection = (1. - (d + 0.014).abs() * 99.).max(0.) * light;
+        key = mix(key, WHITE, reflection * if dark { 0.29 } else { 1. });
+        key = mix(
+            key,
+            tint,
+            edge(d - 0.004, px) * (d * 400. + 1.).clamp(0., 1.) * 0.23,
+        );
+        let fade = edge(d - 0.005, px);
+        argb(key, fade)
+    }
 }
 
 // The back lip and tab sit under a rounded, raised front. The caller adds the
@@ -131,31 +172,41 @@ fn folder(x: f32, y: f32, px: f32, tint: Rgb) -> i32 {
     argb(mix(rear, face, edge(front, px)), a)
 }
 
-pub fn surface(size: usize, tile: i32, tint: i32, dark: bool, kind: Surface) -> Vec<i32> {
+pub fn surface(size: usize, surface: Surface) -> Vec<i32> {
     if !(8..=1024).contains(&size) {
         return Vec::new();
     }
-    let px = size as f32 / 1.25;
-    let inv_px = 1. / px;
-    let base = rgb(tile);
-    let accent = rgb(tint);
-    let mut output = vec![0; size * size];
-    if matches!(kind, Surface::Folder) {
-        let inv = 1. / size as f32;
-        for (row, line) in output.chunks_exact_mut(size).enumerate() {
-            let y = (row as f32 + 0.5) * inv - 0.5;
-            for (col, pixel) in line.iter_mut().enumerate() {
-                let x = (col as f32 + 0.5) * inv - 0.5;
-                *pixel = folder(x, y, size as f32, accent);
-            }
+    match surface {
+        Surface::Folder { tint } => {
+            let accent = rgb(tint as i32);
+            render(size, 0.5, |x, y| folder(x, y, size as f32, accent))
         }
-    } else {
-        for (row, line) in output.chunks_exact_mut(size).enumerate() {
-            let y = (row as f32 + 0.5) * inv_px - 0.625;
-            for (col, pixel) in line.iter_mut().enumerate() {
-                let x = (col as f32 + 0.5) * inv_px - 0.625;
-                *pixel = key(x, y, px, base, accent, dark, kind);
-            }
+        Surface::Key {
+            kind,
+            tile,
+            tint,
+            dark,
+        } => {
+            let shader = KeyShader::new(
+                kind,
+                size as f32 / 1.25,
+                rgb(tile as i32),
+                rgb(tint as i32),
+                dark,
+            );
+            render(size, 0.625, |x, y| shader.sample(x, y))
+        }
+    }
+}
+
+fn render(size: usize, half: f32, sample: impl Fn(f32, f32) -> i32) -> Vec<i32> {
+    let inv_px = 1. / (size as f32 / (2. * half));
+    let mut output = vec![0; size * size];
+    for (row, line) in output.chunks_exact_mut(size).enumerate() {
+        let y = (row as f32 + 0.5) * inv_px - half;
+        for (col, pixel) in line.iter_mut().enumerate() {
+            let x = (col as f32 + 0.5) * inv_px - half;
+            *pixel = sample(x, y);
         }
     }
     output
@@ -167,7 +218,7 @@ mod tests {
 
     #[test]
     fn folder_has_a_raised_tab_and_a_solid_face() {
-        let pixels = surface(200, -1, 0xffed4185_u32 as i32, false, Surface::Folder);
+        let pixels = surface(200, Surface::Folder { tint: 0xffed4185 });
         let alpha = |x: usize, y: usize| pixels[y * 200 + x] as u32 >> 24;
         assert_eq!(alpha(55, 6), 255);
         assert_eq!(alpha(145, 6), 0);

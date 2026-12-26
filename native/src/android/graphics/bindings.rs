@@ -207,5 +207,6 @@ bind_java_type! {
     pub AccessibilityManager => android.view.accessibility.AccessibilityManager,
     methods {
         fn is_enabled() -> jboolean,
+        fn is_touch_exploration_enabled() -> jboolean,
     }
 }

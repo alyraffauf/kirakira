@@ -318,12 +318,28 @@ pub fn set_window(env: &mut Env, host: &JObject, level: f32) -> Result<()> {
     )?;
     Ok(())
 }
+fn system_touch(env: &mut Env, ctx: &JObject) -> Result<bool> {
+    let resolver = resolver(env, ctx)?;
+    let key = env.new_string("haptic_feedback_enabled")?;
+    Ok(static_call!(
+        env,
+        "android/provider/Settings$System",
+        "getInt",
+        "(Landroid/content/ContentResolver;Ljava/lang/String;I)I",
+        obj(&resolver),
+        obj(&key),
+        Int(1)
+    )?
+    .i()?
+        != 0)
+}
 /// Lightweight startup snapshot with only what first-frame layout and session
 /// restoration need. Full network, battery, audio, controller and role queries
 /// run asynchronously on resume.
 pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
     let mut hw = Hardware {
         file_access: system::file_access(env),
+        haptic_feedback_enabled: maybe(env, |env| system_touch(env, ctx)).unwrap_or(false),
         ..Default::default()
     };
     if let Some((time, date, month)) = maybe(env, |env| clock(env, ctx)) {
@@ -392,6 +408,7 @@ pub fn snapshot_startup(env: &mut Env, ctx: &JObject) -> Hardware {
 pub fn snapshot(env: &mut Env, ctx: &JObject) -> Hardware {
     let mut hw = Hardware {
         file_access: system::file_access(env),
+        haptic_feedback_enabled: maybe(env, |env| system_touch(env, ctx)).unwrap_or(false),
         ..Default::default()
     };
     hw.network = maybe(env, |env| network(env, ctx)).unwrap_or_default();
