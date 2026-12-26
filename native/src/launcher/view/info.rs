@@ -153,12 +153,8 @@ impl GameInfo {
                 if y >= area.t - spacing && y <= area.b + spacing {
                     d.label(
                         line,
-                        area.l,
-                        y,
-                        block.size,
-                        block.color,
-                        block.weight,
-                        Align::Left,
+                        (area.l, y),
+                        TextStyle::new(block.size, block.color, block.weight, Align::Left),
                     );
                 }
             }

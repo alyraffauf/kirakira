@@ -101,12 +101,13 @@ impl Draw<'_> {
         self.network(signal, y, hw, focused);
         self.fit(
             &hw.time,
-            time.x(),
-            y + time.h() * 0.335,
-            time.h(),
+            (time.x(), y + time.h() * 0.335),
+            TextStyle::bold(
+                time.h(),
+                self.foreground(focused, self.p.ink),
+                Align::Center,
+            ),
             time.w(),
-            self.foreground(focused, self.p.ink),
-            Align::Center,
         );
         self.battery(battery, y, hw, focused);
     }
@@ -205,12 +206,13 @@ impl Draw<'_> {
         if let Some(title) = preview {
             self.fit(
                 title,
-                left.l + 20.,
-                y + 14.,
-                40.,
+                (left.l + 20., y + 14.),
+                TextStyle::bold(
+                    40.,
+                    if over_photo { WHITE } else { self.p.ink },
+                    Align::Left,
+                ),
                 quick.l - left.l - 72.,
-                if over_photo { WHITE } else { self.p.ink },
-                Align::Left,
             );
         } else if self.show_focus {
             let pressed = home.focus.pressed;
@@ -230,16 +232,17 @@ impl Draw<'_> {
                 self.session_light(r.l + 43., y, p.pick(12., 10.));
                 self.fit(
                     &home.running.title,
-                    r.l + 72.,
-                    y + size * 0.34,
-                    size,
+                    (r.l + 72., y + size * 0.34),
+                    TextStyle::bold(
+                        size,
+                        if over_photo && pressed != Hit::Status(PLAYING) {
+                            WHITE
+                        } else {
+                            ink
+                        },
+                        Align::Left,
+                    ),
                     r.w() - 108.,
-                    if over_photo && pressed != Hit::Status(PLAYING) {
-                        WHITE
-                    } else {
-                        ink
-                    },
-                    Align::Left,
                 );
             }
             if let Some(width) = progress {
@@ -248,16 +251,13 @@ impl Draw<'_> {
                 self.glyph("trophy-fill", x + 37., face.y(), 42., self.p.star_gold);
                 self.fit(
                     score,
-                    x + 70.,
-                    face.y() + 12.,
-                    36.,
+                    (x + 70., face.y() + 12.),
+                    TextStyle::bold(36., self.p.ink, Align::Left),
                     width - 98.,
-                    self.p.ink,
-                    Align::Left,
                 );
                 self.node(
                     Node::new(Hit::None, face, home.progress.replace(" / ", " of "))
-                        .role(Role::Text),
+                        .kind(NodeKind::Text),
                 );
             }
             self.header_action(action(QUICK, quick, home.hw.quick_label()), pressed);
@@ -312,12 +312,9 @@ impl Draw<'_> {
         };
         self.fit(
             &label,
-            r.r - 29.,
-            r.y() + 12.,
-            34.,
+            (r.r - 29., r.y() + 12.),
+            TextStyle::bold(34., self.p.ink, Align::Right),
             115.,
-            self.p.ink,
-            Align::Right,
         );
     }
 }

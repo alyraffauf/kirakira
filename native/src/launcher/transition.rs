@@ -92,21 +92,15 @@ fn draw_session(d: &mut Draw, home: &Home, session: &Session) {
     };
     d.fit(
         &session.title,
-        w / 2.,
-        title_y,
-        side * 0.075,
+        (w / 2., title_y),
+        TextStyle::bold(side * 0.075, d.p.ink, Align::Center),
         w * 0.85,
-        d.p.ink,
-        Align::Center,
     );
     d.fit(
         &session.subtitle(home.wall_time),
-        w / 2.,
-        title_y + side * 0.082,
-        side * 0.052,
+        (w / 2., title_y + side * 0.082),
+        TextStyle::bold(side * 0.052, d.p.muted, Align::Center),
         w * 0.86,
-        d.p.muted,
-        Align::Center,
     );
     d.upper_status(home, Some("Now playing"), false);
 }

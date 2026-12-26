@@ -341,7 +341,7 @@ impl Surface {
             Int(kind)
         )?;
         let pkg = env.new_string(&self.package)?;
-        let class = env.new_string(n.map_or("android.view.View", |n| n.role.class()))?;
+        let class = env.new_string(n.map_or("android.view.View", |n| n.kind.class()))?;
         let label = env.new_string(n.map_or("", |n| n.label.as_str()))?;
         if kind == 0x800 {
             call!(env, &event, "setContentChangeTypes", "(I)V", Int(1))?;
@@ -507,7 +507,7 @@ impl Surface {
             obj(view),
             Int(id)
         )?;
-        let class = env.new_string(n.role.class())?;
+        let class = env.new_string(n.kind.class())?;
         let pkg = env.new_string(&self.package)?;
         let label = env.new_string(&n.label)?;
         call!(
@@ -540,8 +540,8 @@ impl Surface {
         flag!("setVisibleToUser", true);
         flag!("setScreenReaderFocusable", true);
         flag!("setImportantForAccessibility", true);
-        flag!("setCheckable", n.checked.is_some());
-        flag!("setChecked", n.checked.unwrap_or(false));
+        flag!("setCheckable", n.checked().is_some());
+        flag!("setChecked", n.checked().unwrap_or(false));
         flag!("setSelected", n.selected);
         flag!("setFocusable", n.enabled && n.hit != Hit::None);
         flag!("setFocused", n.selected);
@@ -567,15 +567,15 @@ impl Surface {
                 obj(&cell)
             )?;
         }
-        if let Some(value) = n.value {
+        if let Some(value) = n.slider() {
             let range = new!(
                 env,
                 "android/view/accessibility/AccessibilityNodeInfo$RangeInfo",
                 "(IFFF)V",
                 Int(0),
-                Float(value.minimum as f32),
+                Float(value.minimum() as f32),
                 Float(100.),
-                Float(value.percent as f32)
+                Float(value.percent() as f32)
             )?;
             call!(
                 env,
@@ -588,7 +588,7 @@ impl Surface {
         }
         self.place(env, &info, n)?;
         self.children(env, &info, Some(index))?;
-        scroll(env, &info, n.scroll)?;
+        scroll(env, &info, n.scroll_actions())?;
         if n.enabled {
             if n.clickable() {
                 flag!("setClickable", true);
@@ -675,7 +675,7 @@ impl Surface {
             let flags = if id == HOST {
                 self.tree.pages
             } else {
-                n.and_then(|n| n.scroll)
+                n.and_then(|n| n.scroll_actions())
             };
             if !flags.is_some_and(|(back, next)| if code == BACK { back } else { next }) {
                 return Ok(None);
@@ -687,7 +687,7 @@ impl Surface {
             if let Some(n) = n {
                 return Ok(Some((
                     n.hit,
-                    if n.value.is_some() {
+                    if n.slider().is_some() {
                         Gesture::Adjust(d)
                     } else {
                         Gesture::Page(d)
@@ -702,7 +702,7 @@ impl Surface {
             16 if n.clickable() => Gesture::Tap,
             32 if n.hold.is_some() => Gesture::Hold,
             4 | PREVIEW if n.preview => Gesture::Preview,
-            SET_PROGRESS if n.value.is_some() && !args.is_null() => {
+            SET_PROGRESS if n.slider().is_some() && !args.is_null() => {
                 let key =
                     env.new_string("android.view.accessibility.action.ARGUMENT_PROGRESS_VALUE")?;
                 let value =

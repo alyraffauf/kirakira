@@ -415,12 +415,9 @@ impl Draw<'_> {
             self.glyph("game-controller-fill", 0., -28., 82., ink);
             self.fit(
                 &fallback_title(title),
-                0.,
-                52.,
-                26.,
+                (0., 52.),
+                TextStyle::bold(26., ink, Align::Center),
                 200.,
-                ink,
-                Align::Center,
             );
         } else {
             self.glyph("game-controller-fill", 0., 2., 108., ink);
@@ -455,12 +452,8 @@ impl Draw<'_> {
         let name = self.ellipsis(label, 274., size, weight);
         self.label(
             &name,
-            0.,
-            73. + size * 0.34,
-            size,
-            WHITE,
-            weight,
-            Align::Center,
+            (0., 73. + size * 0.34),
+            TextStyle::new(size, WHITE, weight, Align::Center),
         );
     }
     pub fn face(&mut self, item: &Entry, r: Rect) {

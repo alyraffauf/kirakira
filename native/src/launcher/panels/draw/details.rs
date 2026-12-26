@@ -45,12 +45,9 @@ fn draw_game_header(d: &mut Draw, h: &Home, e: &Entry, r: Rect) -> String {
     d.edge(pill, 26., edge, 2.);
     d.fit(
         platform,
-        pill.x(),
-        pill.y() + 10.,
-        29.,
+        (pill.x(), pill.y() + 10.),
+        TextStyle::bold(29., text, Align::Center),
         pill.w() - 24.,
-        text,
-        Align::Center,
     );
     let mut state = "";
     if suspended {
@@ -61,18 +58,30 @@ fn draw_game_header(d: &mut Draw, h: &Home, e: &Entry, r: Rect) -> String {
         state = "Suspended";
         d.fit(
             "●  Suspended",
-            pill.x(),
-            pill.y() + 10.,
-            29.,
+            (pill.x(), pill.y() + 10.),
+            TextStyle::bold(29., tint, Align::Center),
             pill.w() - 32.,
-            tint,
-            Align::Center,
         );
     }
-    d.fit(&e.title, r.l, y + 22., 54., r.w(), p.ink, Align::Left);
-    d.fit(&player, r.l, y + 85., 34., r.w(), p.muted, Align::Left);
+    d.fit(
+        &e.title,
+        (r.l, y + 22.),
+        TextStyle::bold(54., p.ink, Align::Left),
+        r.w(),
+    );
+    d.fit(
+        &player,
+        (r.l, y + 85.),
+        TextStyle::bold(34., p.muted, Align::Left),
+        r.w(),
+    );
     if !note.is_empty() {
-        d.fit(&note, r.l, y + 127., 31., r.w(), p.muted, Align::Left);
+        d.fit(
+            &note,
+            (r.l, y + 127.),
+            TextStyle::bold(31., p.muted, Align::Left),
+            r.w(),
+        );
     }
     [e.title.as_str(), platform, state, &player, &note]
         .into_iter()
@@ -111,12 +120,9 @@ fn thumbnails(d: &mut Draw, e: &Entry, area: Rect, top: f32, parent: usize, offs
         } else {
             d.fit(
                 &format!("+{more} more"),
-                tile.x(),
-                tile.y() + 12.,
-                34.,
+                (tile.x(), tile.y() + 12.),
+                TextStyle::bold(34., d.p.ink, Align::Center),
                 tile.w() - 24.,
-                d.p.ink,
-                Align::Center,
             );
             format!("Open remaining {more} screenshots")
         };
@@ -172,7 +178,8 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
     }
     let rect = Rect::new(art.r + INSET, top, area.r, top + header);
     let title = draw_game_header(d, h, e, rect);
-    let mut node = Node::new(Hit::Scroll, area, format!("{title}\n{}", copy.text)).role(Role::Text);
+    let mut node =
+        Node::new(Hit::Scroll, area, format!("{title}\n{}", copy.text)).kind(NodeKind::Text);
     if max_scroll > 0. {
         node = node.scroll(s.offset > 0., s.offset < max_scroll);
     }

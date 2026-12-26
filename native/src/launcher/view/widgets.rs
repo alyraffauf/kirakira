@@ -144,12 +144,8 @@ impl ButtonStyle {
         let at = x + width + r * 0.8;
         d.label(
             text,
-            at,
-            y + size * 0.345,
-            size,
-            d.p.ink,
-            Weight::Bold,
-            Align::Left,
+            (at, y + size * 0.345),
+            TextStyle::bold(size, d.p.ink, Align::Left),
         );
         at + d.width(text, size)
     }
@@ -231,7 +227,7 @@ impl Draw<'_> {
         let (radius, center) = thumb;
         self.circle(x, zone.y(), radius, color);
         self.circle(x, zone.y(), radius - 9., center);
-        self.node(node.slider(value));
+        self.node(node.kind(NodeKind::Slider(value)));
     }
     pub fn toggle_switch(&mut self, right: f32, y: f32, enabled: bool, selected: bool) {
         let p = self.p;
