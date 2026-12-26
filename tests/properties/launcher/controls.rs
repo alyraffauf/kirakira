@@ -200,7 +200,8 @@ proptest! {
         prop_assert!(redrawn.accepts(pin, &h.b, redrawn.screen));
         let pinned = h.b.cursor;
         let selected = h.b.selected().unwrap().key.clone();
-        h.activate(Hit::Dock(DockButton::Add), Gesture::Tap, false);
+        prop_assert_eq!(h.activate(Hit::Dock(DockButton::Add), Gesture::Tap, false), Some(Route::Move));
+        h.transfer(&selected, TRAY);
         prop_assert_eq!(h.b.tray_keys(), &[selected]);
         prop_assert!(!redrawn.accepts(pin, &h.b, redrawn.screen));
 

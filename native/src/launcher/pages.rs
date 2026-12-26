@@ -110,7 +110,7 @@ pub enum Action {
     Buttons,
     AddSystems,
     OpenFolder(String),
-    PinFolder(String),
+    ShowSettings(String),
     Show(String),
 }
 #[derive(Clone, Debug)]
@@ -249,14 +249,16 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
                     )
                     .hint("Settings folder"),
                 );
-                if !h.b.pinned(HOME, &folder.key) {
+                if !h.b.pinned(HOME, &folder.key)
+                    && !h.b.pinned(crate::library::shelf::TRAY, &folder.key)
+                {
                     items.push(
                         Item::new(
-                            "push-pin",
-                            format!("Pin {} to Home", folder.title),
-                            Action::PinFolder(folder.key.clone()),
+                            "house-simple",
+                            format!("Show {} on Home", folder.title),
+                            Action::ShowSettings(folder.key.clone()),
                         )
-                        .verb("Pin"),
+                        .verb("Show"),
                     );
                 }
             }
@@ -867,11 +869,9 @@ impl Pages {
                 h.open_folder(&key);
                 return None;
             }
-            Action::PinFolder(key) => {
+            Action::ShowSettings(key) => {
                 self.close();
-                h.b.set_pin(&mut h.prefs, HOME, &key, true);
-                h.tab(HOME);
-                h.b.focus(&key);
+                h.transfer(&key, HOME);
                 return None;
             }
             Action::AddSystems => {
@@ -1016,7 +1016,7 @@ mod tests {
         let pin = pages
             .items
             .iter()
-            .position(|i| matches!(i.action, Action::PinFolder(_)))
+            .position(|i| matches!(i.action, Action::ShowSettings(_)))
             .unwrap();
         pages.hit(&mut h, Hit::Settings(pin), Gesture::Tap);
         assert!(h.b.home());

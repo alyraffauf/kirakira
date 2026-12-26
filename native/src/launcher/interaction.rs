@@ -59,11 +59,13 @@ pub enum Gesture {
 }
 
 pub(super) struct TileDrag {
+    pub(super) source: String,
+    pub(super) folder: Option<usize>,
     pub(super) start: (f32, f32),
     pub(super) offset: (f32, f32),
     pub(super) finger: (f32, f32),
     pub(super) moved: bool,
-    pub(super) edge: Option<(i32, i64)>,
+    pub(super) hover: Option<(Hit, i64)>,
 }
 impl TileDrag {
     pub(super) fn stationary(&self, x: f32, y: f32) -> bool {

@@ -35,6 +35,9 @@ pub struct Shelf {
     banners: Names,
     #[serde(default)]
     hidden_systems: IndexSet<String>,
+    // System → game → destination. Additional shortcuts do not own the move.
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    relocated: IndexMap<String, Names>,
     #[serde(default = "yes")]
     add_new_systems: bool,
     #[serde(default)]
@@ -49,6 +52,7 @@ impl Default for Shelf {
             covers: Names::new(),
             banners: Names::new(),
             hidden_systems: IndexSet::new(),
+            relocated: IndexMap::new(),
             add_new_systems: true,
             legacy_pins: None,
         }
@@ -189,6 +193,10 @@ impl Shelf {
         self.clear_art(id);
         self.names.shift_remove(id);
         self.rows.shift_remove(id);
+        self.relocated.retain(|_, games| {
+            games.retain(|_, destination| destination != id);
+            !games.is_empty()
+        });
         self.remove(HOME, id);
         self.remove(TRAY, id);
         true
@@ -197,6 +205,7 @@ impl Shelf {
         self.covers.shift_remove(id);
         self.banners.shift_remove(id);
     }
+    #[cfg(test)]
     pub fn replace_pin(&mut self, old: &str, key: &str) -> bool {
         if self.contains(TRAY, key) {
             return false;
@@ -219,10 +228,52 @@ impl Shelf {
         keys.push(key.to_owned());
         true
     }
+    pub fn moved_from(&self, system: &str) -> Option<&Names> {
+        self.relocated.get(system)
+    }
+    /// Older layouts can contain several copies. Consolidate only the tile being moved.
+    pub fn relocate(&mut self, key: &str, system: &str, to: &str) {
+        if to == TRAY && !self.contains(TRAY, key) && self.row(TRAY).len() >= TRAY_SIZE {
+            return;
+        }
+        // Keep the system's Home slot so rescans cannot add it a second time.
+        if key == system {
+            self.show(key, to != TRAY);
+        }
+        for (id, keys) in &mut self.rows {
+            if id != to && id != SETTINGS && !(id == HOME && key == system) {
+                keys.retain(|k| k != key);
+            }
+        }
+        if to != system {
+            self.add(to, key);
+        }
+        if !system.is_empty() && key != system {
+            if to == system {
+                if let Some(games) = self.relocated.get_mut(system) {
+                    games.shift_remove(key);
+                    if games.is_empty() {
+                        self.relocated.shift_remove(system);
+                    }
+                }
+            } else {
+                self.relocated
+                    .entry(system.into())
+                    .or_default()
+                    .insert(key.into(), to.into());
+            }
+        }
+    }
     pub fn remove(&mut self, folder: &str, key: &str) -> bool {
         let Some(keys) = self.rows.get_mut(folder) else {
             return false;
         };
+        self.relocated.retain(|_, games| {
+            if games.get(key).is_some_and(|id| id == folder) {
+                games.shift_remove(key);
+            }
+            !games.is_empty()
+        });
         let len = keys.len();
         keys.retain(|k| k != key);
         keys.len() != len
@@ -340,6 +391,21 @@ impl Shelf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moving_a_legacy_tile_consolidates_copies_and_deleting_its_folder_restores_it() {
+        let mut shelf = Shelf::default();
+        let folder = shelf.create("Weekend");
+        let key = "gba/example.gba";
+        shelf.add(HOME, key);
+        shelf.add(TRAY, key);
+        shelf.relocate(key, "gba", &folder);
+        assert!(!shelf.contains(HOME, key));
+        assert!(!shelf.contains(TRAY, key));
+        assert_eq!(shelf.moved_from("gba").unwrap()[key], folder);
+        shelf.delete(&folder);
+        assert!(shelf.moved_from("gba").is_none());
+    }
+
     #[test]
     fn v1_reserved_names_and_malformed_values() {
         let raw = r#"{"names":{},"rows":{"systems":["gb","tray","systems","gb","folder:one"],"tray":["tray"],"system:tray":["one"],"system:systems":["two"]}}"#;

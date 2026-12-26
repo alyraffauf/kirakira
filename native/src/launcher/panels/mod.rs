@@ -89,17 +89,15 @@ pub enum Command {
     Pick(Document),
     Clear(Document),
     ToggleFavorite,
-    ToggleHome,
-    ToggleTray,
-    ReplacePin(String),
+    MoveTo(String),
+    Reorder,
+    ReplaceTray(String),
     MoveTray(i32),
     Move,
     Hide,
     Rename,
     NewFolder(bool),
     DeleteFolder(bool),
-    AddFolder,
-    AddTo(String),
     Remove,
     CustomArt,
     ResetArt,
@@ -454,6 +452,7 @@ impl Sheets {
     }
     pub fn route(&mut self, h: &mut Home, route: Route) -> Option<Route> {
         let sheet = match route {
+            Route::Move => items::move_options(h, h.b.selected()?),
             Route::Quick => quick::sheet(h, quick::Source::Home),
             Route::Search => search::sheet(h),
             Route::Organize | Route::Details if h.b.moving() => return None,

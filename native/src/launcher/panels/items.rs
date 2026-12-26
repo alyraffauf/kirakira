@@ -6,30 +6,12 @@ use crate::{
     players,
 };
 const MODES: [&str; 3] = ["Auto", "Companion", "Both screens"];
-fn pin(pinned: bool, tray: bool) -> Choice {
-    let label = match (pinned, tray) {
-        (true, true) => "Unpin from tray",
-        (true, false) => "Unpin from Home",
-        (false, true) => "Pin to tray",
-        (false, false) => "Pin to Home",
-    };
-    Choice::new(
-        if pinned { "push-pin-slash" } else { "push-pin" },
-        label,
-        if tray {
-            Command::ToggleTray
-        } else {
-            Command::ToggleHome
-        },
-    )
-}
 pub fn organize(h: &Home, e: &Entry) -> Sheet {
     use Command::*;
     let b = &h.b;
     let shelf = &b.shelf;
     let focused = b.highlighted().is_some_and(|item| item.key == e.key);
     let mut items = vec![];
-    let tray = pin(b.pinned(TRAY, &e.key), true);
     if !e.folder() {
         if h.running.suspended.contains(&e.key) {
             items.push(Choice::new(
@@ -60,61 +42,28 @@ pub fn organize(h: &Home, e: &Entry) -> Sheet {
         )
     };
     let playable = e.system().is_some_and(|s| s.configured());
-    if focused && b.tray_focused() {
-        items.push(tray);
-        if b.tray_keys().len() > 1 {
-            items.extend([
-                Choice::new("arrow-left-bold", "Move left", MoveTray(-1)),
-                Choice::new("arrow-right-bold", "Move right", MoveTray(1)),
-            ]);
-        }
-    } else {
-        if focused && b.sortable() && b.items_count() > 1 {
-            items.push(Choice::new("arrows-out-cardinal", "Move", Move));
-        }
-        if e.key == SETTINGS {
-            items.extend([
-                pin(b.pinned(HOME, SETTINGS), false),
-                tray,
-                Choice::new("pencil-simple", "Rename folder", Rename),
-            ]);
-        } else if e.setting().is_some() {
-            items.push(pin(b.pinned(HOME, &e.key), false));
-            items.push(tray);
-            if b.tab != SETTINGS && b.folder() && shelf.contains(&b.tab, &e.key) {
-                items.push(Choice::new(
-                    "minus-circle",
-                    "Remove from this folder",
-                    Remove,
-                ));
-            }
-            items.push(Choice::new("folder-open", "Add to folder", AddFolder));
-        } else if e.folder() {
+    if focused {
+        items.push(Choice::new("arrows-out-cardinal", "Move", Move));
+    }
+    if !b.tray_focused() {
+        if e.folder() {
             if playable {
                 items.push(player());
             }
-            items.extend([
-                tray,
-                Choice::new("pencil-simple", "Rename folder", Rename),
-                Choice::new("folder-simple-plus", "New folder", NewFolder(false)),
-            ]);
-            if e.system().is_some() {
-                items.push(Choice::new("push-pin-slash", "Hide from Home", Hide));
-            }
-            if shelf.custom(&e.key) {
-                items.push(Choice::new("trash", "Delete folder", DeleteFolder(false)));
-            }
-        } else {
-            items.push(pin(b.pinned(HOME, &e.key), false));
-            items.push(tray);
-            if b.folder() && shelf.contains(&b.tab, &e.key) {
+            items.push(Choice::new("pencil-simple", "Rename folder", Rename));
+            if e.key != SETTINGS {
                 items.push(Choice::new(
-                    "minus-circle",
-                    "Remove from this folder",
-                    Remove,
+                    "folder-simple-plus",
+                    "New folder",
+                    NewFolder(false),
                 ));
             }
-            items.push(Choice::new("folder-open", "Add to folder", AddFolder));
+            if e.system().is_some() {
+                items.push(Choice::new("minus-circle", "Hide from Home", Hide));
+            } else if e.key != SETTINGS && shelf.custom(&e.key) {
+                items.push(Choice::new("trash", "Delete folder", DeleteFolder(false)));
+            }
+        } else if e.setting().is_none() {
             if playable {
                 items.push(player());
             }
@@ -214,6 +163,11 @@ pub fn folder(h: &mut Home, form: Form, value: &str) -> ResultAction {
     if title.is_empty() {
         return ResultAction::Notice("Enter a name".into());
     }
+    if let Some(key) = &first
+        && h.b.entry(key).is_none_or(Entry::folder)
+    {
+        return ResultAction::Notice("This item is no longer available.".into());
+    }
     let id = if let Some(id) = rename {
         if !h.b.entry(&id).is_some_and(Entry::folder) {
             return ResultAction::Notice("This folder is no longer available.".into());
@@ -224,14 +178,12 @@ pub fn folder(h: &mut Home, form: Form, value: &str) -> ResultAction {
         h.b.shelf.create(title)
     };
     if let Some(key) = first {
-        h.b.shelf.add(&id, &key);
-        h.b.rebuild();
-        h.b.focus(&key);
-    } else {
-        h.b.rebuild();
-        h.tab(HOME);
-        h.b.focus(&id);
+        h.transfer(&key, &id);
+        return ResultAction::Changed;
     }
+    h.b.rebuild();
+    h.tab(HOME);
+    h.b.focus(&id);
     h.b.save_shelf(&mut h.prefs);
     h.refresh_layout();
     ResultAction::Changed
@@ -262,21 +214,57 @@ fn emulator(h: &Home, e: &Entry) -> Sheet {
     };
     Sheet::list(title, options).key(&e.key)
 }
-fn choose_folder(h: &Home, e: &Entry) -> Sheet {
-    let mut choices = vec![Choice::new(
-        "folder-simple-plus",
-        "New folder",
-        Command::NewFolder(true),
-    )];
-    choices.extend(
-        h.b.folders()
-            .filter(|id| {
-                id.as_str() != SETTINGS && h.b.shelf.custom(id) && !h.b.shelf.contains(id, &e.key)
-            })
-            .filter_map(|k| h.b.entry(k))
-            .map(|f| Choice::new("folder-open", &f.title, Command::AddTo(f.key.clone()))),
-    );
-    Sheet::list("Add to folder", choices).key(&e.key)
+pub(super) fn move_options(h: &Home, e: &Entry) -> Sheet {
+    let b = &h.b;
+    let from = if b.tray_focused() { TRAY } else { &b.tab };
+    let mut choices = vec![];
+    if from != HOME {
+        choices.push(Choice::new(
+            "house-simple",
+            "Home",
+            Command::MoveTo(HOME.into()),
+        ));
+    }
+    if from != TRAY {
+        choices.push(Choice::new(
+            "plus-bold",
+            "Tray",
+            Command::MoveTo(TRAY.into()),
+        ));
+        if b.sortable() && b.items_count() > 1 {
+            choices.push(Choice::new(
+                "arrows-out-cardinal",
+                "Reorder here",
+                Command::Reorder,
+            ));
+        }
+    } else if b.tray_keys().len() > 1 {
+        choices.extend([
+            Choice::new("arrow-left-bold", "Left", Command::MoveTray(-1)),
+            Choice::new("arrow-right-bold", "Right", Command::MoveTray(1)),
+        ]);
+    }
+    if !e.folder() {
+        if e.rom().is_none() && from != SETTINGS && b.shelf.contains(from, &e.key) {
+            choices.push(Choice::new(
+                "minus-circle",
+                "Remove shortcut",
+                Command::Remove,
+            ));
+        }
+        choices.push(Choice::new(
+            "folder-simple-plus",
+            "New folder",
+            Command::NewFolder(true),
+        ));
+        choices.extend(
+            b.folders()
+                .filter(|id| *id != from && b.destination_folder(id))
+                .filter_map(|id| b.entry(id))
+                .map(|f| Choice::new("folder-open", &f.title, Command::MoveTo(f.key.clone()))),
+        );
+    }
+    Sheet::list("Move", choices).key(&e.key)
 }
 fn choose_art(h: &Home, e: &Entry) -> Sheet {
     let mut options = vec![
@@ -359,20 +347,23 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
         s.clear();
         return ResultAction::Notice("Library refreshed. Choose the item again.".into());
     };
-    if matches!(cmd, Move | MoveTray(_))
-        && (h.b.tray_focused() != matches!(cmd, MoveTray(_))
-            || h.b.highlighted().is_none_or(|item| item.key != key))
+    if matches!(
+        cmd,
+        Move | MoveTo(_) | NewFolder(true) | Reorder | MoveTray(_) | ReplaceTray(_) | Remove
+    ) && (h.b.highlighted().is_none_or(|item| item.key != key)
+        || matches!(cmd, MoveTray(_)) && !h.b.tray_focused()
+        || cmd == Reorder && h.b.tray_focused())
     {
         s.clear();
         return ResultAction::Notice("Selection changed. Choose the item again.".into());
     }
     let sheet = match &cmd {
+        Move => Some(move_options(h, e)),
         Mode => Some(screen_modes(h, e)),
-        AddFolder => Some(choose_folder(h, e)),
         Rename => Some(name(Some(e), None).key(key)),
         NewFolder(add) => Some(name(None, add.then(|| key.into())).key(key)),
         DeleteFolder(false) => Some(confirm_delete(e)),
-        ToggleTray if !h.b.pinned(TRAY, key) && h.b.tray_full() => {
+        MoveTo(id) if id == TRAY && !h.b.pinned(TRAY, key) && h.b.tray_full() => {
             let options =
                 h.b.shelf
                     .row(TRAY)
@@ -382,13 +373,13 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
                         Choice::new(
                             "swap",
                             item.map_or("Unavailable shortcut", |e| &e.title),
-                            ReplacePin(id.clone()),
+                            ReplaceTray(id.clone()),
                         )
                         .artwork(id)
                         .detail(item.map_or("", Entry::platform))
                     })
                     .collect();
-            Some(Sheet::list("Replace a tray shortcut", options).key(key))
+            Some(Sheet::list("Move to Home to free a tray slot", options).key(key))
         }
         FolderArt => Some(choose_art(h, e)),
         CustomArt => Some(custom(h, e)),
@@ -429,24 +420,22 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
     let mut result = ResultAction::Changed;
     let mut save = false;
     match cmd {
-        Move => {
+        Reorder => {
             s.clear();
             h.b.begin_move();
             return result;
         }
-        ToggleFavorite => h.favorite(key),
-        ToggleTray | ToggleHome => {
-            let tab = if cmd == ToggleTray { TRAY } else { HOME };
-            h.b.set_pin(&mut h.prefs, tab, key, !h.b.pinned(tab, key));
-            h.refresh_layout();
+        MoveTo(id) if id == HOME || id == TRAY || (!e.folder() && h.b.destination_folder(&id)) => {
+            h.transfer(key, &id);
         }
+        ToggleFavorite => h.favorite(key),
         MoveTray(delta) => {
             h.b.shift_tray(delta);
             save = true;
         }
-        ReplacePin(old) => {
-            h.b.shelf.replace_pin(&old, key);
-            save = true;
+        ReplaceTray(old) => {
+            h.b.replace_tray(&mut h.prefs, &old, key);
+            h.refresh_layout();
         }
         Hide => {
             h.b.shelf.show(key, false);
@@ -455,14 +444,9 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
                 "Hidden from Home. Restore in Settings → Library → System folders.".into(),
             );
         }
-        AddTo(id) => {
-            if h.b.shelf.custom(&id) && h.b.shelf.add(&id, key) {
-                save = true;
-            }
-        }
         Remove => {
-            h.b.shelf.remove(&h.b.tab, key);
-            save = true;
+            let from = if h.b.tray_focused() { TRAY } else { &h.b.tab };
+            save = h.b.shelf.remove(from, key);
         }
         DeleteFolder(true) => {
             save = h.b.shelf.delete(key);

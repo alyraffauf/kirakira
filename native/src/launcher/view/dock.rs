@@ -65,7 +65,7 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
                         (
                             "plus-bold",
                             d.panel.pick(62., 55.),
-                            Node::new(hit, r, format!("Pin {} to tray", item.title)).key(&item.key),
+                            Node::new(hit, r, format!("Move {}", item.title)).key(&item.key),
                         )
                     }
                 };

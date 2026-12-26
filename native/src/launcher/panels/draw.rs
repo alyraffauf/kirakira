@@ -1276,11 +1276,7 @@ mod tests {
                     .any(|o| matches!(o.command, Command::Move | Command::MoveTray(_)))
             );
             sheets.push(&mut h, menu);
-            let command = if tray.is_some() {
-                Command::MoveTray(1)
-            } else {
-                Command::Move
-            };
+            let command = Command::Move;
             assert!(matches!(
                 items::edit(&mut sheets, &mut h, command, &apps[2]),
                 ResultAction::Notice(_)
@@ -1508,7 +1504,7 @@ mod tests {
         h.attach([screen(1920, 1080), screen(1280, 800)], true);
         h.tab(ALL);
         let mut sheets = Sheets::default();
-        sheets.route(&mut h, Route::Organize);
+        sheets.route(&mut h, Route::Move);
         for _ in 0..6 {
             sheets.key(&mut h, Key::Down);
         }

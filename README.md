@@ -32,15 +32,15 @@ Browse your library on the lower display while the upper display shows the selec
 
 - **Reads your ES-DE library.** KiraKira discovers systems, emulators, metadata, favorites, and artwork from ES-DE on removable or internal storage, and supports [PC shortcuts](docs/guide.md#pc-games). Your ROMs and saves stay untouched.
 - **Built for two screens.** Single-screen games leave the lower display free for the companion. Dual-screen games keep both displays.
-- **Yours to arrange.** Choose which system folders appear on Home, pin games and Android apps beside them, and create personal collections. Each folder can have its own tile and banner. The shortcut tray holds up to eight items.
+- **Yours to arrange.** Choose which system folders appear on Home, drag games out of folders onto Home, and organize games and Android apps together in personal folders. Each folder can have its own tile and banner. The shortcut tray holds up to eight items.
 - **Fast and quiet.** KiraKira renders the grid and artwork independently, decodes covers off both UI paths, and stops scheduling frames at rest.
 
 ## In-game companion
 
-While you play on the upper screen, the [companion](docs/guide.md#in-game-companion) keeps your session timer, RetroAchievements progress, and pinned shortcuts within reach. Tap **Apps** or swipe up to open the app drawer without covering the game.
+While you play on the upper screen, the [companion](docs/guide.md#in-game-companion) keeps your session timer, RetroAchievements progress, and tray shortcuts within reach. Tap **Apps** or swipe up to open the app drawer without covering the game.
 
 <p align="center">
-  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Donkey Kong Country on the AYN Thor with game artwork, a session timer, and pinned shortcuts below."></a>
+  <a href="docs/screenshots/companion.webp"><img src="docs/screenshots/companion.webp" width="48%" alt="Donkey Kong Country on the AYN Thor with game artwork, a session timer, and tray shortcuts below."></a>
   <a href="docs/screenshots/companion-apps.webp"><img src="docs/screenshots/companion-apps.webp" width="48%" alt="Donkey Kong Country continues on the Thor’s upper screen with the companion’s app drawer open below."></a>
 </p>
 
@@ -53,7 +53,7 @@ Press **Home** to suspend a game. Select a tile with a small green light at the 
 
 ## Settings
 
-Open the **Settings** folder on Home or press **Start → Settings**. It uses the same grid and shortcut tray as your games. You can pin an individual section, such as **Appearance**, to Home or the tray. On dual-screen devices the other screen previews your selection.
+Open the **Settings** folder on Home or press **Start → Settings**. It uses the same grid and shortcut tray as your games. You can move an individual section, such as **Appearance**, to Home or the tray. On dual-screen devices the other screen previews your selection.
 
 In **Appearance**, highlight a wallpaper to see it or toggle **Seasonal effects** to preview the current theme’s animation. To try a different palette, open **Light theme** or **Dark theme** and highlight a palette. Press **A** to apply it or **B** to go back.
 
@@ -179,7 +179,7 @@ The preview draws in software and has no Android apps, accounts, scraping, text 
 | --- | --- |
 | D-pad or left stick | Press Up from the first row for the header or Down from the last row for the shortcut tray. |
 | **A** / **B** | Open or place / go back or cancel |
-| **X** / **Y** | Details / options (favorites, pins, folders, move) |
+| **X** / **Y** | Details / options (favorites, folders, move) |
 | **L** / **R** or **L2** / **R2** | Turn pages |
 | **L3** / **R3** | Apps / search |
 | **Select** / **Start** | Swap displays / open menu |
@@ -190,7 +190,7 @@ On two displays, press **Up** from the header to reach the controls at the top o
 
 Moving past a row edge keeps the same row on the next page and flows across systems in Home order.
 
-Tap the nine dots at the left end of the tray to open **Apps**, or press **L3**. You can pin up to eight shortcuts to the right of the divider. For the first shortcut, select a tile and tap **+**. Hold another tile or press **Y → Pin to tray** to add more. Tap any shortcut once to open it.
+Tap the nine dots at the left end of the tray to open **Apps**, or press **L3**. The tray holds up to eight tiles. Hold a tile or press **Y**, then choose **Move → Tray**. The **+** button on an empty tray opens the same Move menu. Tap any shortcut once to open it.
 
 Use the diagonal arrows above the tiles to change their size. The **X** and **Y** symbols at the edges of the dock show available controller actions. They fade when you touch the screen and return when you use the controller.
 
@@ -242,12 +242,13 @@ Build and install KiraKira locally, authorize USB debugging and set `ANDROID_SER
 - Run `./tests/device/run.sh home` from Home with no dialog open and at least two tiles on the current Apps page. Repeat after swapping displays with **Select**. Use Large on the 1280×960 display to check the Menu layout.
 - On Android 14 or later, run `./tests/device/run.sh gestures` from dual-screen Home. It swipes through artwork, pulls up the menu and pulls down to return to Home.
 - Run `./tests/device/run.sh status` from the first row of Home with default displays, an empty tray and no sessions. It checks held input, cycling all three grid sizes with the controller, moving between displays, Quick controls, Settings and focus restoration.
+- On a fresh disposable emulator, run `./tests/device/run.sh move` to drag the sample game onto Home and use **Move** to send it through the tray and into Game Boy Advance again.
 - On a dual-screen device, run `./tests/device/run.sh swap` from Home to verify that the Settings controls move to the other display. Run it again to swap back.
 - On a dual-screen test profile, run `./tests/device/run.sh displays` to turn off the second display, check network, clock and battery controls and restore the original displays.
 - Run `./tests/device/run.sh library` from Home to check that all six rows fit, changing the sort order works in both directions and Back restores focus to Download artwork.
 - With custom wallpapers on both screens, run `./tests/device/run.sh settings` from Home to verify that canceling a reset preserves both wallpapers. To test this on a disposable emulator with two bundled images, run `KIRAKIRA_WALLPAPERS=1 nix develop .#emulator -c ./tests/device/emulator.sh ./tests/device/run.sh settings`. On a fresh profile with default wallpapers, use `settings-defaults` to check that Reset stays hidden.
 - From Home with two or more shortcuts, run `./tests/device/run.sh tray` to check focus, wraparound and item options without launching a shortcut.
-- From Home on a test profile with an empty tray and at least one app, run `./tests/device/run.sh empty-tray` to pin an app, move between the grid and the tray, and remove the test pin.
+- From Home on a test profile with an empty tray and at least one app, run `./tests/device/run.sh empty-tray` to move an app to the tray, check navigation and remove the shortcut.
 - On a disposable emulator, run `./tests/device/run.sh full-tray` from Home with an empty tray and eight or more apps on the first page. It fills the tray and checks controller navigation across Apps and all eight shortcuts.
 - Highlight a game and run `./tests/device/run.sh details` to check initial Play or Resume focus, gallery navigation and return to the same tile. Repeat with a suspended game.
 - Highlight a tile with at least two options and run `./tests/device/run.sh item-menu` to check Y, D-pad navigation, stick navigation after touch input and Back. Repeat after swapping displays.

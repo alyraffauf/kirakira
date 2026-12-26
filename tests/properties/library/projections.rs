@@ -100,6 +100,7 @@ proptest! {
                 }
                 Edit::Hide => {
                     hidden = !hidden;
+                    if !hidden { tray.retain(|&key| key != "sys1"); }
                     browser.show_system(&mut prefs, "sys1", !hidden);
                 }
                 Edit::Pin(to_tray, index) => {

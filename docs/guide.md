@@ -26,13 +26,17 @@ On one screen, the network, clock and battery share the upper right. Select them
 
 Home can mix system folders, personal collections, game covers and Android app shortcuts. Highlight a system folder and choose **Y → Hide from Home** to put it away. Open **Settings → Library → System folders** to bring it back in its saved position. Turn off **Add new systems to Home** there if you want to choose which new folders appear. Hidden systems keep their games in **All games** and **Search**.
 
-With two displays, the upper screen uses full system names. Renaming a folder changes its display name without moving ROMs. Open a system with **A**, highlight a game and press **Y**. Pick **Pin to Home** to put its cover beside the system tiles. **Add to folder** creates a collection or adds a shortcut to an existing one. Games and Android apps can share a folder. Opening a system always includes its own games. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
+Hold a tile and drag it over the **Back** arrow. Pause there until Home opens, then keep dragging and release in the highlighted space or over the center of another folder. Drag along a page edge to turn the page.
 
-Use **Y → Move** on Home or inside a personal folder. Move the tile with the D-pad, press **A** to place it or **B** to undo. Touch users can hold a tile and drag it. Names, positions and artwork choices survive a restart. If a game temporarily goes missing, its pin becomes visible again at its saved position when the same file returns. Removing a shortcut or a personal folder leaves games, applications and saves alone.
+For the same choices without dragging, highlight a tile and press **Y**, or hold it and release. Choose **Move**, then **Home**, **Tray**, an existing folder, or **New folder**. To change the order on Home or in a personal folder, choose **Move → Reorder here**. Use the D-pad and press **A** to place the tile or **B** to cancel. Folders can move between Home and the tray.
+
+**Move** gives a tile one place on Home, in a folder or in the tray. Moving a tile that had multiple shortcuts in an older layout consolidates those shortcuts. **All games**, **Apps** and **Settings** still list their full contents. Moving games leaves their files, saves and emulator unchanged. Deleting a personal folder restores its games to their system folders. If a game temporarily goes missing, its tile reappears in its saved position when the same file returns.
+
+With two displays, the upper screen uses full system names. Renaming a folder changes its display name. To change how a system looks, choose **Folder artwork** on a game inside it. The lower tile and upper banner can use different games. **Restore original artwork** resets both choices.
 
 ## Favorites
 
-Tap the heart beside the selected title to add or remove a favorite. With a controller, select a game or Android app on the grid or in the tray. Press **Y → Add to favorites**, or hold the tile and choose **Add to favorites**. On a movable tile, release without dragging. Find them in **Start → Browse → Favorites**. Choose **Remove from favorites** to undo it. Both actions leave your pins, folders and tray order alone.
+Tap the heart beside the selected title to add or remove a favorite. With a controller, select a game or Android app on the grid or in the tray. Press **Y → Add to favorites**, or hold the tile and choose **Add to favorites**. On a movable tile, release without dragging. Find them in **Start → Browse → Favorites**. Choose **Remove from favorites** to undo it. Both actions leave your Home layout, folders and tray order alone.
 
 A small heart marks favorites on the grid and in the tray. During a game, hold a shortcut in the companion tray or an app in its drawer and release to add or remove the heart. The prompt stays on the lower screen.
 
@@ -40,11 +44,11 @@ A small heart marks favorites on the grid and in the tray. During a game, hold a
 
 Tap the nine dots at the left end of the tray to open **Apps**. The space to the right of the divider holds up to eight shortcuts. Inside Apps, the nine dots and divider disappear. Use the back arrow or **B** to return to Home.
 
-If the tray is empty, select an app, game, folder or Settings section and tap **+** to pin it. To add more, hold a tile or press **Y** and choose **Pin to tray**. On first use, installed copies of Chrome, PXPlay, GeForce NOW and PokéDaisy appear here. Removing them leaves the space free.
+Hold a tile or press **Y** and choose **Move → Tray**. The **+** button on an empty tray opens the same **Move** menu. On first use, installed copies of Chrome, PXPlay, GeForce NOW and PokéDaisy appear here. Removing them leaves the space free.
 
-Tap a shortcut once to open it. With a controller, press **Down** from the bottom row, use **Left / Right** to choose and **A** to open. **Up** or **B** returns to your previous tile. Press **Y** on a shortcut or hold it on the touch screen to move it left or right or unpin it.
+Tap a shortcut once to open it. With a controller, press **Down** from the bottom row, use **Left / Right** to choose and **A** to open. **Up** or **B** returns to your previous tile. Press **Y** or hold a tray tile and choose **Move** to change its position or destination.
 
-Open **Settings** in the Home grid or press **Start → Settings**. Select a section to preview it on the other display. Press **A** to open it and **B** to go back. If you unpin Settings, the menu still opens the folder.
+Open **Settings** in the Home grid or press **Start → Settings**. Select a section to preview it on the other display. Press **A** to open it and **B** to go back. The menu still opens Settings when its tile is in the tray.
 
 <p align="center">
   <img src="screenshots/thor-system.webp" width="48%" alt="System settings with Swap screens selected on the Thor.">
@@ -70,7 +74,7 @@ Launch a single-screen game or app from KiraKira to keep it on the upper screen 
 - Tap the **trophy** to browse a matched game's RetroAchievements. KiraKira checks progress about once a minute while the companion is visible. The emulator handles unlocks.
 - Tap **Apps** or swipe up to browse all the apps in KiraKira's drawer. Drag sideways to peek at the next page. Release past halfway or flick to turn the page. You can also tap the arrows. Swipe down or tap the back arrow to return.
 - Tap an app in the **drawer** or **tray** to open it on the lower screen. Close it with **Back** to return controller focus to the game. An app can override Android's display choice.
-- Tap **PokéDaisy**, another dual-screen app or a pinned game to select its tile in KiraKira. Press **A** when you want to switch. A pinned folder opens in KiraKira.
+- Tap **PokéDaisy**, another dual-screen app or a game in the tray to select its tile in KiraKira. Press **A** when you want to switch. A tray folder opens in KiraKira.
 - Tap the **house** to return to the selected tile. Hold it for **Session options**. Choose **Suspend** to return to the library, or **Quit game** or **Close app** when game management is connected. Without it, **App info** opens Android’s controls for the running app.
 
 The companion starts dim. Touching it restores brightness and performs the action you tapped. It dims again after 12 seconds of inactivity on the artwork screen. The app drawer and achievement list stay bright while you read. Tap the **moon** for a black screen. The panel stays powered and the first tap only wakes it. Dimming and blanking affect only the companion. Controls that another app puts on the lower screen stay bright.
@@ -119,9 +123,9 @@ In Details, press **Left** or **Right** to move between buttons. Press **Up** or
 | L3 / R3 | Apps / search across systems |
 | Select / Start | Swap screens / menu |
 
-At the right edge of a row, press **Right** to continue on the same row of the next page. On a system’s last page, **Right** enters the next visible system in Home order, skipping pins and personal folders. **Left** takes the reverse route. If a page has fewer rows, focus lands on the nearest available row. The shoulder buttons stay within the current collection.
+At the right edge of a row, press **Right** to continue on the same row of the next page. On a system’s last page, **Right** enters the next visible system in Home order, skipping individual tiles and personal folders. **Left** takes the reverse route. If a page has fewer rows, focus lands on the nearest available row. The shoulder buttons stay within the current collection.
 
-The symbols stay at the edges of the dock as you add pins. Press **X** for game details or Android app info and **Y** for options. The symbols fade on touch and return with controller input.
+The symbols stay at the edges of the dock as you fill the tray. Press **X** for game details or Android app info and **Y** for options. The symbols fade on touch and return with controller input.
 
 Inside a folder, the back arrow returns to Home. Use the diagonal arrows to change **Grid size**. Press **L3** for Apps or **R3** for Search. Both are also in **Start → Browse**.
 
@@ -133,9 +137,9 @@ Hold a tile for the touch and hold delay set in Android. In the screenshot viewe
 
 ### Screen readers
 
-On the grid, move accessibility focus to a game, app or folder. Focus alone leaves the current selection in place. Choose **Preview** from the actions menu to change the artwork without launching anything. Activate the tile to open it. Long-press for options, including **Move** on sortable tiles. Choose a destination to place it, or **Cancel move** to keep its original position.
+On the grid, move accessibility focus to a game, app or folder. Focus alone leaves the current selection in place. Choose **Preview** from the actions menu to change the artwork without launching anything. Activate the tile to open it. Long-press for options, including **Move**. Choose a destination folder or **Home**. When reordering, choose a position or **Cancel move**.
 
-**Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. The **Menu** button on Home offers a **Quick controls** action. The **+** button names the tile it will pin. When a menu is open, the controls underneath it disappear from accessibility navigation.
+**Game details** and **App info** are available directly from a tile's actions. The artwork screen also opens details for the selection. Use **Previous page** and **Next page** or scroll the grid to change pages. The **Menu** button on Home offers a **Quick controls** action. The **+** button names the tile you can move. When a menu is open, the controls underneath it disappear from accessibility navigation.
 
 On the companion, **Brightness** opens **Quick controls**. The selected slider names the screens it will change. When the screen is blank, **Wake lower screen** is the only action. KiraKira exposes these controls through Android's accessibility APIs. Screen-reader navigation across physical displays depends on the service and device. See [device checks](../README.md#screen-reader-and-controller-checks) for coverage.
 

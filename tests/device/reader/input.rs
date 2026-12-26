@@ -90,6 +90,51 @@ impl Driver<'_, '_> {
         }
         Ok(())
     }
+    pub fn move_game(&mut self) -> Check<()> {
+        self.open("Open Game Boy Advance")?;
+        let game = self.wait_for("sample game", |n| {
+            n.selected && n.label.starts_with("Example, ")
+        })?;
+        let back = self.find("Back to Home")?.bounds;
+        let b = game.bounds;
+        let start = ((b.l + b.r) as f32 / 2., (b.t + b.b) as f32 / 2.);
+        let down = now(self.env)?;
+        self.motion(game.display, TOUCH, down, 0, start)?;
+        self.find("Cancel move")?;
+        let hover = ((back.l + back.r) as f32 / 2., (back.t + back.b) as f32 / 2.);
+        self.motion(game.display, TOUCH, down, 2, hover)?;
+        self.wait_for("Home while holding the game", |n| {
+            n.label.starts_with("Settings, folder,")
+        })?;
+        let end = (
+            game.win_bounds.width() as f32 * 0.65,
+            game.win_bounds.height() as f32 * 0.55,
+        );
+        self.motion(game.display, TOUCH, down, 2, end)?;
+        self.motion(game.display, TOUCH, down, 1, end)?;
+        self.find("Settings, folder, 6 sections")?;
+        self.wait_for("game selected on Home", |n| {
+            n.selected && n.label.starts_with("Example, ")
+        })?;
+        self.key(Y)?;
+        self.click("Move")?;
+        self.click("Tray")?;
+        self.wait_for("game in tray", |n| {
+            n.selected && n.label.starts_with("Tray, Example,")
+        })?;
+        ensure!(!self.nodes.iter().any(|n| n.label.starts_with("Example, ")));
+        self.key(Y)?;
+        self.click("Move")?;
+        self.click("Game Boy Advance")?;
+        self.find("Back to Home")?;
+        self.wait_for("game selected inside system", |n| {
+            n.selected && n.label.starts_with("Example, ")
+        })?;
+        self.click("Back to Home")?;
+        self.find("Settings, folder, 6 sections")?;
+        ensure!(!self.nodes.iter().any(|n| n.label.starts_with("Example, ")));
+        Ok(())
+    }
     pub fn swipe(&mut self, node: &Node, from: (f32, f32), to: (f32, f32)) -> Check<()> {
         ensure!(
             self.sdk >= 34,
