@@ -76,7 +76,7 @@ impl Runtime {
         if self.online.update.is_some() {
             return self.message(env, "Checking for updates…");
         }
-        let (main, id, version) = (self.main.clone(), self.id, self.h.version.clone());
+        let (main, id, version) = (self.host.main.clone(), self.host.id, self.h.version.clone());
         let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let result = update::check(&mut Http::new(env, &version, ticket.clone()), &version);
             if ticket.cancelled() {
@@ -89,11 +89,13 @@ impl Runtime {
                     }
                     rt.h.info.update = result.message;
                     if let Some(release) = result.available
-                        && rt.visible
-                        && !rt.sheets.open()
+                        && rt.life.visible
+                        && !rt.forms.sheets.open()
                     {
-                        rt.sheets.push(&mut rt.h, release_sheet(&version, release));
-                    } else if rt.visible {
+                        rt.forms
+                            .sheets
+                            .push(&mut rt.h, release_sheet(&version, release));
+                    } else if rt.life.visible {
                         rt.message(env, &rt.h.info.update)?;
                     }
                     rt.changed(env)

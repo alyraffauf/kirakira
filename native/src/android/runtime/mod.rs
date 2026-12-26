@@ -99,8 +99,8 @@ impl Runtime {
             hosts
                 .borrow()
                 .values()
-                .filter(|rt| rt.role == 0)
-                .map(|rt| rt.id)
+                .filter(|rt| rt.host.role == 0)
+                .map(|rt| rt.host.id)
                 .collect::<Vec<_>>()
         });
         for id in homes {
@@ -113,24 +113,24 @@ impl Runtime {
 
     pub fn destroy(env: &mut Env, id: i32) -> Result<()> {
         if let Some(mut rt) = HOSTS.with(|map| map.borrow_mut().remove(&id)) {
-            rt.active = false;
-            rt.games.cancel_launch();
+            rt.life.active = false;
+            rt.session.games.cancel_launch();
             rt.online.close(env);
             if let Err(e) = rt.stop_companion(env, false) {
                 report(env, &format!("Destroy {id} stop_companion: {e}"));
             }
             rt.unbind_companion(env);
-            rt.video.close(env);
-            rt.sound.close(env);
-            rt.observers.close(env, &rt.activity);
-            for display in rt.displays.iter_mut().flatten() {
+            rt.session.video.close(env);
+            rt.session.sound.close(env);
+            rt.host.observers.close(env, &rt.host.activity);
+            for display in rt.rig.displays.iter_mut().flatten() {
                 display.close(env);
             }
-            rt.images.clear_all(env);
-            rt.pens.trim_caches();
-            rt.worker.close(env);
-            rt.images_worker.close(env);
-            if let Err(e) = window::unmonitor(env, &rt.activity, &rt.listener) {
+            rt.rig.images.clear_all(env);
+            rt.rig.pens.trim_caches();
+            rt.host.worker.close(env);
+            rt.host.images_worker.close(env);
+            if let Err(e) = window::unmonitor(env, &rt.host.activity, &rt.host.listener) {
                 report(env, &format!("Destroy {id} unmonitor: {e}"));
             }
             if let Err(e) = rt.persist(env) {
@@ -169,84 +169,165 @@ impl SavedView {
 }
 
 pub struct Runtime {
-    pub id: i32,
-    pub activity: Global<JObject<'static>>,
-    pub context: Context,
-    pub main: Queue,
-    pub worker: Queue,
-    pub images_worker: Queue,
-    pub displays: [Option<Display>; 2],
-    pub h: Home,
-    pub games: play::Games,
-    pub companion: Option<crate::launcher::companion::Companion>,
-    pub sound: sound::Sound,
-    pub video: media::Video,
-    pub observers: observe::Observers,
-    pub volume_until: i64,
-    pub handled_volume: bool,
-    pub brightness_override: Option<i32>,
-    pub pages: crate::launcher::pages::Pages,
-    pub sheets: crate::launcher::panels::Sheets,
-    pub editor: Option<commands::Editor>,
-    pub online: online::Online,
-    pub protected: bool,
-    pub pending_art: Option<String>,
-    pub offered_access: bool,
-    restore_position: Option<SavedView>,
-    pub images: Cache,
-    pens: Pens,
+    h: Home,
+    pages: crate::launcher::pages::Pages,
+    online: online::Online,
+    host: ActivityHost,
+    life: Lifecycle,
+    rig: DisplayRig,
+    input: InteractionState,
+    session: Session,
+    forms: Forms,
+    library: LibraryState,
+}
+
+struct ActivityHost {
+    id: i32,
+    activity: Global<JObject<'static>>,
+    context: Context,
+    main: Queue,
+    worker: Queue,
+    images_worker: Queue,
     listener: Global<JObject<'static>>,
-    pub active: bool,
-    pub visible: bool,
-    pub pad: Pad,
-    pub pad_due: Option<i64>,
-    pub touch: input::Pointer,
+    role: i32,
+    observers: observe::Observers,
+}
+
+#[derive(Default)]
+struct Lifecycle {
+    active: bool,
+    visible: bool,
     epoch: u64,
     hw_generation: u64,
     audio_generation: u64,
-    pub scan_generation: u64,
-    scan_access: bool,
-    pub resume_at: i64,
-    pub role: i32,
+    resume_at: i64,
 }
-impl Runtime {
-    fn cancel_touch(&mut self) {
-        if let Some(c) = &mut self.companion {
-            c.drawer.reset_motion();
-            c.light.dragging = false;
-        }
-        self.h.focus.cancel_turn();
-        self.h.cancel_drag();
-        self.touch = Default::default();
-        self.h.focus.pressed = Hit::None;
+
+impl Lifecycle {
+    fn invalidate_hardware(&mut self) {
+        self.hw_generation = self.hw_generation.wrapping_add(1);
     }
+    fn visible_at(&self, epoch: u64) -> bool {
+        self.visible && self.epoch == epoch
+    }
+}
+
+struct DisplayRig {
+    displays: [Option<Display>; 2],
+    pens: Pens,
+    images: Cache,
+    brightness_override: Option<i32>,
+}
+
+impl DisplayRig {
     fn close_secondary(&mut self, env: &mut Env) {
         if let Some(mut old) = self.displays[1].take() {
             old.close(env);
         }
     }
-    pub fn discard_layers(&mut self, env: &mut Env) {
+    fn discard_layers(&mut self, env: &mut Env) {
         for display in self.displays.iter_mut().flatten() {
             display.discard_layers(env);
         }
     }
-    pub fn clear_images(&mut self, env: &mut Env) {
+    fn clear_images(&mut self, env: &mut Env) {
         self.discard_layers(env);
         self.images.clear();
         self.images.recycle_retired(env);
+    }
+}
+
+#[derive(Default)]
+struct InteractionState {
+    pad: Pad,
+    pad_due: Option<i64>,
+    touch: input::Pointer,
+    handled_volume: bool,
+    volume_until: i64,
+}
+
+struct Session {
+    games: play::Games,
+    companion: Option<crate::launcher::companion::Companion>,
+    sound: sound::Sound,
+    video: media::Video,
+}
+
+#[derive(Default)]
+struct Forms {
+    sheets: crate::launcher::panels::Sheets,
+    editor: Option<commands::Editor>,
+    protected: bool,
+}
+
+#[derive(Default)]
+struct LibraryState {
+    pending_art: Option<String>,
+    offered_access: bool,
+    restore_position: Option<SavedView>,
+    scan_generation: u64,
+    scan_access: bool,
+}
+impl Runtime {
+    pub(super) fn visible_display(&self, slot: usize) -> Option<&Display> {
+        if !self.life.visible {
+            return None;
+        }
+        self.rig.displays.get(slot)?.as_ref()
+    }
+    pub(super) fn accessibility_action(
+        &mut self,
+        env: &mut Env,
+        slot: usize,
+        node: i32,
+        code: i32,
+        args: &JObject,
+    ) -> Result<bool> {
+        let Some(display) = self.rig.displays.get_mut(slot).and_then(Option::as_mut) else {
+            return Ok(false);
+        };
+        if !self.life.visible
+            || !display.surface.tree.accepts(
+                node,
+                &self.h.b,
+                crate::ui::screen_id(&self.h, &self.forms.sheets, &self.pages),
+            )
+        {
+            return Ok(false);
+        }
+        let Some((hit, gesture)) = display.surface.perform(env, node, code, args)? else {
+            return Ok(false);
+        };
+        if hit != crate::ui::Hit::None {
+            self.activate(env, slot, hit, gesture, true)?;
+            self.publish_controls(env)?;
+        }
+        Ok(true)
+    }
+}
+impl Runtime {
+    fn cancel_touch(&mut self) {
+        if let Some(c) = &mut self.session.companion {
+            c.drawer.reset_motion();
+            c.light.dragging = false;
+        }
+        self.h.focus.cancel_turn();
+        self.h.cancel_drag();
+        self.input.touch = Default::default();
+        self.h.focus.pressed = Hit::None;
     }
     pub fn attach(&mut self, env: &mut Env) -> Result<()> {
         self.attach_with_redraw(env, true)
     }
     fn attach_with_redraw(&mut self, env: &mut Env, redraw: bool) -> Result<()> {
-        if !self.visible {
+        if !self.life.visible {
             return Ok(());
         }
         self.stop_video(env);
         self.stop_edit(env)?;
-        self.close_secondary(env);
-        let secondary_target = if self.role == 0 {
-            match window::choose(env, &self.activity) {
+        self.rig.close_secondary(env);
+        let secondary_target = if self.host.role == 0 {
+            match window::choose(env, &self.host.activity) {
                 Ok(v) => v,
                 Err(_) => {
                     clear(env);
@@ -258,11 +339,11 @@ impl Runtime {
         };
         self.h.info.physical = secondary_target.is_some();
         if let Some((display, id)) = secondary_target
-            && !self.games.lower_open
+            && !self.session.games.lower_open
             && !self.h.prefs.flag("singleScreen", false)
         {
-            self.displays[1] =
-                match Display::secondary_on(env, &self.activity, self.id, &display, id) {
+            self.rig.displays[1] =
+                match Display::secondary_on(env, &self.host.activity, self.host.id, &display, id) {
                     Ok(v) => Some(v),
                     Err(e) => {
                         report(env, &format!("Second display unavailable: {e}"));
@@ -270,21 +351,21 @@ impl Runtime {
                     }
                 };
         }
-        if self.displays[0]
+        if self.rig.displays[0]
             .as_ref()
             .is_some_and(|d| d.surface.entering)
-            && let Some(d) = &mut self.displays[1]
+            && let Some(d) = &mut self.rig.displays[1]
         {
             d.surface.entering();
         }
         self.cancel_touch();
-        self.pad.reset();
+        self.input.pad.reset();
         self.relayout();
-        if self.brightness_override.is_some() {
-            self.window_level(env, self.brightness_override)?;
+        if self.rig.brightness_override.is_some() {
+            self.window_level(env, self.rig.brightness_override)?;
         }
-        if self.sheets.secure() {
-            self.protected = false;
+        if self.forms.sheets.secure() {
+            self.forms.protected = false;
             self.sync_editor(env)?;
         }
         if redraw {
@@ -293,16 +374,16 @@ impl Runtime {
         Ok(())
     }
     fn relayout(&mut self) {
-        if self.displays[1].is_none() {
-            self.images.begin_frame(1);
+        if self.rig.displays[1].is_none() {
+            self.rig.images.begin_frame(1);
         }
         let metrics = std::array::from_fn(|i| {
-            self.displays[i]
+            self.rig.displays[i]
                 .as_ref()
                 .map(|d| d.metrics)
                 .unwrap_or_default()
         });
-        self.h.attach(metrics, self.displays[1].is_some());
+        self.h.attach(metrics, self.rig.displays[1].is_some());
         if self.pages.open() {
             self.pages.refresh(&self.h);
         }
@@ -319,7 +400,7 @@ impl Runtime {
             )?
             .l()?;
             if !item.is_null() {
-                self.pending_art = Some(string(env, item)?);
+                self.library.pending_art = Some(string(env, item)?);
             }
             let key = env.new_string("launcher.rust.v1")?;
             let value = call!(
@@ -331,20 +412,20 @@ impl Runtime {
             )?
             .l()?;
             let state = string(env, value)?;
-            self.restore_position = serde_json::from_str(&state).ok();
+            self.library.restore_position = serde_json::from_str(&state).ok();
         }
         Ok(())
     }
     fn restore_view(&mut self) {
-        if self.visible
+        if self.life.visible
             && self.h.b.loaded
-            && let Some(view) = self.restore_position.take()
+            && let Some(view) = self.library.restore_position.take()
         {
             view.apply(&mut self.h, &mut self.pages);
         }
     }
     fn save(&self, env: &mut Env, data: &JObject) -> Result<()> {
-        if let Some(ref key) = self.pending_art {
+        if let Some(ref key) = self.library.pending_art {
             let name = env.new_string("home.pendingArtKey")?;
             let value = env.new_string(key)?;
             call!(
@@ -357,7 +438,7 @@ impl Runtime {
             )?;
         }
         let key = env.new_string("launcher.rust.v1")?;
-        let state = match &self.restore_position {
+        let state = match &self.library.restore_position {
             Some(pending) => serde_json::to_string(pending),
             None => serde_json::to_string(&SavedView::capture(&self.h, &self.pages)),
         }
@@ -373,8 +454,14 @@ impl Runtime {
         )?;
         Ok(())
     }
-    pub fn display_mut(&mut self, slot: usize) -> Option<&mut Display> {
-        self.displays.get_mut(slot)?.as_mut()
+    pub(super) fn hover(&mut self, env: &mut Env, slot: usize, event: &JObject) -> Result<bool> {
+        let Some(display) = self.display_mut(slot) else {
+            return Ok(false);
+        };
+        display.surface.hover(env, event)
+    }
+    fn display_mut(&mut self, slot: usize) -> Option<&mut Display> {
+        self.rig.displays.get_mut(slot)?.as_mut()
     }
     pub fn redraw(&mut self, env: &mut Env) -> Result<()> {
         let grid_slot = self.h.grid_slot();
@@ -386,7 +473,7 @@ impl Runtime {
             && self.h.dual
             && self.h.hw.motion
             && self.h.now.saturating_sub(self.h.focus.selected_at) < 40;
-        for (slot, display) in self.displays.iter_mut().enumerate() {
+        for (slot, display) in self.rig.displays.iter_mut().enumerate() {
             let Some(display) = display else { continue };
             if fast_grid && slot == grid_slot {
                 continue;
@@ -402,13 +489,13 @@ impl Runtime {
         Ok(())
     }
     pub fn persist(&mut self, env: &mut Env) -> Result<()> {
-        system::write(env, &self.context, PREFS, &mut self.h.prefs)
+        system::write(env, &self.host.context, PREFS, &mut self.h.prefs)
     }
     pub fn changed(&mut self, env: &mut Env) -> Result<()> {
         self.publish_artwork();
-        if self.images.has_retired() {
-            self.discard_layers(env);
-            self.images.recycle_retired(env);
+        if self.rig.images.has_retired() {
+            self.rig.discard_layers(env);
+            self.rig.images.recycle_retired(env);
         }
         self.sync_editor(env)?;
         self.sync_video(env);
@@ -418,11 +505,12 @@ impl Runtime {
         if self.pages.open() {
             self.pages.refresh(&self.h);
         }
-        if self.touch.down
-            && self.displays[self.touch.slot]
+        if self.input.touch.down
+            && self.rig.displays[self.input.touch.slot]
                 .as_ref()
                 .is_none_or(|display| {
-                    display.surface.tree.screen != screen_id(&self.h, &self.sheets, &self.pages)
+                    display.surface.tree.screen
+                        != screen_id(&self.h, &self.forms.sheets, &self.pages)
                 })
         {
             self.cancel_touch();
@@ -443,23 +531,27 @@ impl Runtime {
             crate::players::Installed,
         )>,
     ) -> Result<()> {
-        if self.scan_generation != generation {
+        if self.library.scan_generation != generation {
             return Ok(());
         }
         self.h.now = now(env)?;
         self.h.reading = false;
         if let Some((storage, data, installed)) = data {
             self.h.storage = storage;
-            self.clear_images(env);
+            self.rig.clear_images(env);
             self.h.install(data, installed);
-            self.sheets.close_missing_items(&self.h);
+            self.forms.sheets.close_missing_items(&self.h);
             self.update_matches();
             self.restore_view();
             self.sync_trophies(env, false)?;
             self.probe_games(env)?;
-            if self.visible && self.role == 0 && !self.sheets.open() && !self.pages.open() {
-                if !self.h.hw.file_access && !self.offered_access {
-                    self.offered_access = true;
+            if self.life.visible
+                && self.host.role == 0
+                && !self.forms.sheets.open()
+                && !self.pages.open()
+            {
+                if !self.h.hw.file_access && !self.library.offered_access {
+                    self.library.offered_access = true;
                     self.request_access();
                 } else if self.h.hw.file_access
                     && self.h.b.games().next().is_none()
@@ -485,14 +577,14 @@ impl Runtime {
         early: Option<startup::EarlyScan>,
     ) -> Result<()> {
         self.h.reading = true;
-        self.scan_access = self.h.hw.file_access;
-        self.scan_generation += 1;
-        let generation = self.scan_generation;
+        self.library.scan_access = self.h.hw.file_access;
+        self.library.scan_generation += 1;
+        let generation = self.library.scan_generation;
         let prefs = self.h.prefs.clone();
-        let id = self.id;
-        let context = self.context.clone();
-        let main = self.main.clone();
-        self.worker.post(env, move |env| {
+        let id = self.host.id;
+        let context = self.host.context.clone();
+        let main = self.host.main.clone();
+        self.host.worker.post(env, move |env| {
             let result = (|| -> Result<_> {
                 let (storage, mut data, apps) = if let Some(rx) = early {
                     // Overlap PackageManager app queries with the already-running filesystem scan.
@@ -539,31 +631,31 @@ impl Runtime {
         })
     }
     pub fn message(&self, env: &mut Env, s: &str) -> Result<()> {
-        launch::toast(env, &self.activity, s)
+        launch::toast(env, &self.host.activity, s)
     }
     fn refresh_hardware(&mut self, env: &mut Env) -> Result<()> {
-        let epoch = self.epoch;
-        self.hw_generation = self.hw_generation.wrapping_add(1);
-        let generation = self.hw_generation;
-        let audio_generation = self.audio_generation;
-        let id = self.id;
-        let context = self.context.clone();
-        let main = self.main.clone();
-        self.worker.post(env, move |env| {
+        let epoch = self.life.epoch;
+        self.life.invalidate_hardware();
+        let generation = self.life.hw_generation;
+        let audio_generation = self.life.audio_generation;
+        let id = self.host.id;
+        let context = self.host.context.clone();
+        let main = self.host.main.clone();
+        self.host.worker.post(env, move |env| {
             let hw = hardware::snapshot(env, &context);
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if !rt.visible || rt.epoch != epoch || rt.hw_generation != generation {
+                    if !rt.life.visible_at(epoch) || rt.life.hw_generation != generation {
                         return Ok(());
                     }
                     let mut hw = hw;
-                    if rt.audio_generation != audio_generation {
+                    if rt.life.audio_generation != audio_generation {
                         // Preserve fresher volume/mute state from an intervening audio broadcast
                         // without discarding unrelated battery, network, or permission updates.
                         hw.volume = rt.h.hw.volume;
                         hw.muted = rt.h.hw.muted;
                     }
-                    if let Some(c) = &rt.companion {
+                    if let Some(c) = &rt.session.companion {
                         hw.brightness = c.light.percent();
                     }
                     let write_changed = rt.h.hw.write_settings != hw.write_settings;
@@ -571,15 +663,18 @@ impl Runtime {
                     if changed {
                         rt.h.hw = hw;
                     }
-                    if rt.role == 0 && rt.active && rt.scan_access != rt.h.hw.file_access {
+                    if rt.host.role == 0
+                        && rt.life.active
+                        && rt.library.scan_access != rt.h.hw.file_access
+                    {
                         rt.scan(env)?;
                     }
                     if changed {
                         if rt.pages.open() {
                             rt.pages.refresh(&rt.h);
                         }
-                        if write_changed && rt.role == 1 {
-                            rt.lower_state(env, rt.active)?;
+                        if write_changed && rt.host.role == 1 {
+                            rt.lower_state(env, rt.life.active)?;
                         }
                         rt.redraw(env)?;
                     }
@@ -589,14 +684,14 @@ impl Runtime {
         })
     }
     fn status_tick(&self, env: &mut Env) -> Result<()> {
-        let epoch = self.epoch;
-        let id = self.id;
+        let epoch = self.life.epoch;
+        let id = self.host.id;
         // Clocks are minute-granular. The lower display schedules elapsed
         // time itself, and brightness changes have their own observer.
         let wait = (60000 - self.h.wall_time.rem_euclid(60000)).clamp(1000, 10000);
-        self.main.delay(env, wait, move |env| {
+        self.host.main.delay(env, wait, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if !rt.visible || rt.epoch != epoch {
+                if !rt.life.visible_at(epoch) {
                     return Ok(());
                 }
                 rt.h.wall_time = wall();
@@ -606,7 +701,7 @@ impl Runtime {
                 if rt.access_changed() {
                     rt.check_management(env)?;
                 }
-                if rt.role == 1 {
+                if rt.host.role == 1 {
                     rt.lower_tick(env)?;
                 }
                 rt.status_tick(env)
@@ -614,11 +709,11 @@ impl Runtime {
         })
     }
     fn publish_after_enter(&self, env: &mut Env, wait: i64) -> Result<()> {
-        let (id, epoch) = (self.id, self.epoch);
-        self.main.delay(env, wait, move |env| {
+        let (id, epoch) = (self.host.id, self.life.epoch);
+        self.host.main.delay(env, wait, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if rt.visible && epoch == rt.epoch {
-                    for surface in rt.displays.iter_mut().flatten() {
+                if rt.life.visible_at(epoch) {
+                    for surface in rt.rig.displays.iter_mut().flatten() {
                         surface.surface.entered(env)?;
                     }
                 }
@@ -632,17 +727,17 @@ impl Runtime {
         self.h.wall_time = wall();
         match event {
             Start => {
-                self.visible = true;
-                if self.role == 0 {
+                self.life.visible = true;
+                if self.host.role == 0 {
                     self.attach_with_redraw(env, false)?;
                     if let Some(notice) = self.h.prefs.take_recovery_notice() {
                         self.message(env, notice)?;
                     }
                     self.restore_view();
                 }
-                self.epoch += 1;
+                self.life.epoch += 1;
                 self.status_tick(env)?;
-                for d in self.displays.iter_mut().flatten() {
+                for d in self.rig.displays.iter_mut().flatten() {
                     d.surface.entering();
                 }
                 // Some OEMs skip onEnterAnimationComplete for disabled transitions.
@@ -651,27 +746,27 @@ impl Runtime {
                 return self.redraw(env);
             }
             Resume => {
-                self.active = true;
-                if self.role == 0 {
+                self.life.active = true;
+                if self.host.role == 0 {
                     self.return_home(env)?;
                     if self.h.b.loaded {
                         self.sync_trophies(env, false)?;
                     }
                     self.check_management(env)?;
                 }
-                self.resume_at = self.h.now;
+                self.life.resume_at = self.h.now;
                 self.refresh_hardware(env)?;
-                if self.role == 1 {
+                if self.host.role == 1 {
                     self.lower_tick(env)?;
                     self.lower_state(env, true)?;
                 }
                 // Defer AudioManager IPC and SoundPool warmup until after the first
                 // frame renders so hot returns stay off the critical path.
-                let id = self.id;
-                let epoch = self.epoch;
-                if let Err(e) = self.main.delay(env, 16, move |env| {
+                let id = self.host.id;
+                let epoch = self.life.epoch;
+                if let Err(e) = self.host.main.delay(env, 16, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
-                        if rt.visible && rt.active && rt.epoch == epoch {
+                        if rt.life.visible_at(epoch) && rt.life.active {
                             rt.audio_state(env);
                             rt.sync_audio(env);
                         }
@@ -692,52 +787,53 @@ impl Runtime {
                 return self.redraw(env);
             }
             Pause => {
-                self.active = false;
-                if self.role == 1 {
+                self.life.active = false;
+                if self.host.role == 1 {
                     self.commit_light(env)?;
                     self.lower_state(env, false)?;
                 }
-                if self.role == 0 {
+                if self.host.role == 0 {
                     self.h.b.remember_home(&mut self.h.prefs);
-                    self.games.generation += 1;
-                    if self.games.pause(&mut self.h) {
+                    self.session.games.generation += 1;
+                    if self.session.games.pause(&mut self.h) {
                         self.stop_companion(env, true)?;
                     }
                 }
                 self.cancel_touch();
-                self.pad.reset();
+                self.input.pad.reset();
             }
             Stop => {
-                self.visible = false;
+                self.life.visible = false;
                 // A Presentation outlives its owner unless dismissed. Leaving
                 // it up can steal focus from the game or a new default Home.
-                self.close_secondary(env);
-                self.discard_layers(env);
+                self.rig.close_secondary(env);
+                self.rig.discard_layers(env);
                 // Keep a tiny working set for fast hot returns (< 5 s), then
                 // release everything else once truly settled in the background.
-                self.images
+                self.rig
+                    .images
                     .release_background(graphics::cache::BACKGROUND_BYTES);
-                self.images.recycle_retired(env);
-                for d in self.displays.iter_mut().flatten() {
+                self.rig.images.recycle_retired(env);
+                for d in self.rig.displays.iter_mut().flatten() {
                     d.surface.entering();
                 }
-                if self.role == 1 {
-                    let finishing = call!(env, &*self.activity, "isFinishing", "()Z")?.z()?;
+                if self.host.role == 1 {
+                    let finishing = call!(env, &*self.host.activity, "isFinishing", "()Z")?.z()?;
                     self.flush_play(env, finishing)?;
                 }
                 self.sync_music(env);
-                self.epoch += 1;
+                self.life.epoch += 1;
                 purge_memory(false);
-                let id = self.id;
-                let epoch = self.epoch;
-                if let Err(e) = self.main.delay(env, 5000, move |env| {
+                let id = self.host.id;
+                let epoch = self.life.epoch;
+                if let Err(e) = self.host.main.delay(env, 5000, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
-                        if !rt.visible && rt.epoch == epoch {
-                            rt.discard_layers(env);
-                            rt.images.clear_background();
-                            rt.images.recycle_retired(env);
-                            rt.pens.trim_caches();
-                            rt.sound.close(env);
+                        if !rt.life.visible && rt.life.epoch == epoch {
+                            rt.rig.discard_layers(env);
+                            rt.rig.images.clear_background();
+                            rt.rig.images.recycle_retired(env);
+                            rt.rig.pens.trim_caches();
+                            rt.session.sound.close(env);
                             purge_memory(true);
                         }
                         Ok(())
@@ -748,40 +844,41 @@ impl Runtime {
             }
             WindowFocus(active) => {
                 if active {
-                    window::immersive(env, &self.activity)?;
+                    window::immersive(env, &self.host.activity)?;
                 } else {
-                    self.pad.reset();
+                    self.input.pad.reset();
                 }
             }
             Configuration => {
-                self.h.hw = hardware::snapshot(env, &self.activity);
-                self.hw_generation = self.hw_generation.wrapping_add(1);
-                if let Some(primary) = self.displays[0].as_mut() {
-                    primary.metrics = window::metrics(env, &self.activity)?.0;
+                self.h.hw = hardware::snapshot(env, &self.host.activity);
+                self.life.invalidate_hardware();
+                if let Some(primary) = self.rig.displays[0].as_mut() {
+                    primary.metrics = window::metrics(env, &self.host.activity)?.0;
                 }
                 self.relayout();
             }
-            Intent(data) if self.role == 0 => self.receive_home(env, data)?,
+            Intent(data) if self.host.role == 0 => self.receive_home(env, data)?,
             Back => {
-                if self.editor.is_some() {
+                if self.forms.editor.is_some() {
                     self.stop_edit(env)?;
                 } else {
                     self.dispatch_key(env, Key::Cancel, false)?;
                 }
             }
-            Displays if self.visible && self.role == 0 => {
-                let selected = window::choose(env, &self.activity)?.map(|(_, id)| id);
+            Displays if self.life.visible && self.host.role == 0 => {
+                let selected = window::choose(env, &self.host.activity)?.map(|(_, id)| id);
                 self.h.info.physical = selected.is_some();
                 let expected = selected.filter(|_| {
-                    !self.games.lower_open && !self.h.prefs.flag("singleScreen", false)
+                    !self.session.games.lower_open && !self.h.prefs.flag("singleScreen", false)
                 });
-                if expected != self.displays[1].as_ref().map(|d| d.id) {
+                if expected != self.rig.displays[1].as_ref().map(|d| d.id) {
                     self.attach(env)?;
                 }
             }
             Displays => return Ok(()),
             Layout(id) => {
-                let Some(display) = self.displays.iter_mut().flatten().find(|d| d.id == id) else {
+                let Some(display) = self.rig.displays.iter_mut().flatten().find(|d| d.id == id)
+                else {
                     return Ok(());
                 };
                 if !display.refresh_metrics(env)? {
@@ -800,7 +897,7 @@ impl Runtime {
             }
             Entered => return self.publish_after_enter(env, 34),
             Brightness => {
-                if self.visible {
+                if self.life.visible {
                     self.lower_tick(env)?;
                     self.redraw(env)?;
                 }
@@ -808,29 +905,29 @@ impl Runtime {
             }
             Broadcast(data) => return self.broadcast(env, data),
             Network => {
-                if self.visible {
+                if self.life.visible {
                     self.h.hw.network =
-                        hardware::network(env, &self.activity).unwrap_or_else(|_| {
+                        hardware::network(env, &self.host.activity).unwrap_or_else(|_| {
                             clear(env);
                             Default::default()
                         });
-                    self.hw_generation = self.hw_generation.wrapping_add(1);
+                    self.life.invalidate_hardware();
                     self.redraw(env)?;
                 }
                 return Ok(());
             }
             Save(data) => self.save(env, data)?,
             Trim => {
-                if self.visible {
-                    self.images.prune(graphics::cache::TRIM_BYTES);
-                    self.images.recycle_retired(env);
-                    self.pens.trim_caches();
+                if self.life.visible {
+                    self.rig.images.prune(graphics::cache::TRIM_BYTES);
+                    self.rig.images.recycle_retired(env);
+                    self.rig.pens.trim_caches();
                     purge_memory(false);
                 } else {
-                    self.discard_layers(env);
-                    self.images.clear_background_aggressive();
-                    self.images.recycle_retired(env);
-                    self.pens.trim_caches();
+                    self.rig.discard_layers(env);
+                    self.rig.images.clear_background_aggressive();
+                    self.rig.images.recycle_retired(env);
+                    self.rig.pens.trim_caches();
                     purge_memory(true);
                 }
             }
@@ -847,7 +944,7 @@ impl Runtime {
         h: i32,
         time: i64,
     ) -> Result<()> {
-        if !self.visible || w <= 0 || h <= 0 {
+        if !self.life.visible || w <= 0 || h <= 0 {
             return Ok(());
         }
         let Some(display) = self.display_mut(slot) else {
@@ -862,44 +959,47 @@ impl Runtime {
         self.h.wall_time = wall();
         let canvas = env.cast_local::<Canvas>(canvas)?;
         if self
+            .session
             .games
             .transition
             .as_ref()
             .is_some_and(|t| t.finished(time, self.h.hw.motion))
         {
-            let outgoing = self.games.outgoing();
-            self.games.transition = None;
+            let outgoing = self.session.games.outgoing();
+            self.session.games.transition = None;
             if outgoing {
                 self.sync_audio(env);
                 self.sync_video(env);
             }
         }
         if slot == self.h.grid_slot() {
-            let plan = if self.visible
-                && self.role == 0
-                && !self.sheets.open()
+            let plan = if self.life.visible
+                && self.host.role == 0
+                && !self.forms.sheets.open()
                 && !self.pages.open()
-                && self.games.transition.is_none()
+                && self.session.games.transition.is_none()
             {
                 preload::Plan::new(&self.h)
             } else {
                 None
             };
-            self.images.prepare(plan, &self.h.b);
+            self.rig.images.prepare(plan, &self.h.b);
         }
-        self.images.begin_frame(slot);
+        self.rig.images.begin_frame(slot);
         let hardware = maybe(env, |env| canvas.is_hardware_accelerated(env)).unwrap_or(false);
-        if !hardware || !self.draw_layered(env, slot, &canvas, w, h, time)? {
+        if !hardware || !self.draw_layered(env, slot, &canvas, time)? {
             self.frame(env, slot, Some(&canvas), time)?;
         }
         // Keep active overlay textures pinned until the overlay redraws or hides.
-        if let Some(layers) = self.displays[slot].as_ref().and_then(|d| d.layers.as_ref())
+        if let Some(layers) = self.rig.displays[slot]
+            .as_ref()
+            .and_then(|d| d.layers.as_ref())
             && !layers.overlay_images.is_empty()
         {
-            self.images.touch(slot, &layers.overlay_images);
+            self.rig.images.touch(slot, &layers.overlay_images);
         }
-        self.images.finish_frame();
-        self.images.recycle_retired(env);
+        self.rig.images.finish_frame();
+        self.rig.images.recycle_retired(env);
         self.remember_manual(env)?;
         self.fetch_images(env)
     }
@@ -919,7 +1019,7 @@ impl Runtime {
     pub fn publish_controls(&mut self, env: &mut Env) -> Result<()> {
         let time = now(env)?;
         for slot in 0..2 {
-            if self.displays[slot].is_some() {
+            if self.rig.displays[slot].is_some() {
                 self.frame(env, slot, None, time)?;
             }
         }
@@ -933,76 +1033,70 @@ impl Runtime {
         time: i64,
     ) -> Result<()> {
         let panel = self.h.panels[slot];
-        let screen = screen_id(&self.h, &self.sheets, &self.pages);
-        let mut frame = Frame {
-            env,
-            canvas,
-            pens: &mut self.pens.shapes,
-            text: Some(&mut self.pens.text),
-            images: &mut self.images,
-            failed: false,
-            used_images: None,
-            missed_image: false,
+        let screen = screen_id(&self.h, &self.forms.sheets, &self.pages);
+        let mut frame = match canvas {
+            Some(c) => Frame::new(env, c, &mut self.rig.pens, &mut self.rig.images, None),
+            None => Frame::measure_only(env, &mut self.rig.pens, &mut self.rig.images),
         };
         let mut draw = Draw::new(&mut frame, panel, self.h.palette(), time, self.h.hw.motion);
-        draw.show_focus = !self.sheets.open();
-        draw.previous_focus = self.displays[slot]
+        draw.show_focus = !self.forms.sheets.open();
+        draw.previous_focus = self.rig.displays[slot]
             .as_ref()
             .filter(|display| display.surface.tree.screen == screen)
             .and_then(|display| display.focus);
         draw.local(0., 0., panel.scale);
-        if !self.sheets.covers_display(&self.h, slot)
-            || self.companion.as_ref().is_some_and(|c| c.blank)
+        if !self.forms.sheets.covers_display(&self.h, slot)
+            || self.session.companion.as_ref().is_some_and(|c| c.blank)
         {
-            if let Some(c) = self.companion.as_mut() {
-                crate::ui::companion::draw(&mut draw, &self.h, c, self.sheets.open());
-            } else if self.sheets.open()
-                && slot == self.sheets.slot(&self.h)
+            if let Some(c) = self.session.companion.as_mut() {
+                crate::ui::companion::draw(&mut draw, &self.h, c, self.forms.sheets.open());
+            } else if self.forms.sheets.open()
+                && slot == self.forms.sheets.slot(&self.h)
                 && slot != self.h.grid_slot()
             {
                 // Secure forms may be routed to the artwork display.
                 draw.background(&self.h, true);
             } else if slot != self.h.grid_slot()
                 && let Some(preview) =
-                    transition::preview(&self.sheets, &self.games.snapshot, &self.h)
+                    transition::preview(&self.forms.sheets, &self.session.games.snapshot, &self.h)
             {
                 preview.draw(&mut draw, &self.h);
             } else if self.pages.open() {
                 self.pages.draw(&mut self.h, &mut draw, slot);
             } else {
                 home::library_screen(&mut draw, &mut self.h, slot);
-                if !self.sheets.open()
-                    && let Some(v) = &self.games.transition
+                if !self.forms.sheets.open()
+                    && let Some(v) = &self.session.games.transition
                 {
                     v.draw(&mut draw, &self.h, slot);
                 }
             }
         }
-        if let Some(n) = self.brightness_override {
+        if let Some(n) = self.rig.brightness_override {
             self.h.hw.brightness = n;
         }
-        if !self.companion.as_ref().is_some_and(|c| c.blank) {
+        if !self.session.companion.as_ref().is_some_and(|c| c.blank) {
             draw.show_focus = true;
-            draw.editing = self.editor.as_ref().map(|edit| edit.index);
-            self.sheets.draw(&self.h, &mut draw, slot);
+            draw.editing = self.forms.editor.as_ref().map(|edit| edit.index);
+            self.forms.sheets.draw(&self.h, &mut draw, slot);
         }
-        if slot == 0 && self.volume_until > time {
+        if slot == 0 && self.input.volume_until > time {
             draw.volume_hud(&self.h.hw);
         }
         // A launch can leave Home resumed on another display, with no
         // visible source tile and even with animations disabled.
-        if let Some(t) = &self.games.transition {
+        if let Some(t) = &self.session.games.transition {
             draw.after(t.remaining(time));
         }
         draw.restore();
         draw.tree.screen = screen;
         let (tree, next, focus) = (draw.tree, draw.next_frame, draw.slide);
         if canvas.is_some()
-            && let (Some(editor), Some(field)) = (&mut self.editor, tree.editor)
+            && let (Some(editor), Some(field)) = (&mut self.forms.editor, tree.editor)
         {
             editor.reposition(env, field, panel.scale)?;
         }
-        let visible = self.visible;
+        let visible = self.life.visible;
         if let Some(display) = self.display_mut(slot) {
             if canvas.is_some() {
                 display.focus = focus;
@@ -1018,12 +1112,12 @@ impl Runtime {
         Ok(())
     }
     fn fetch_images(&mut self, env: &mut Env) -> Result<()> {
-        let id = self.id;
-        while let Some((generation, request)) = self.images.next() {
-            let context = self.context.clone();
-            let main = self.main.clone();
+        let id = self.host.id;
+        while let Some((generation, request)) = self.rig.images.next() {
+            let context = self.host.context.clone();
+            let main = self.host.main.clone();
             let cache = self.h.storage.cache.clone();
-            let sent = self.images_worker.post(env, move |env| {
+            let sent = self.host.images_worker.post(env, move |env| {
                 let tex = match bitmap::load(env, &context, &cache, &request) {
                     Ok(t) => t,
                     Err(e) => {
@@ -1040,21 +1134,21 @@ impl Runtime {
                 };
                 main.post(env, move |env| {
                     Runtime::with(env, id, (), |env, rt| {
-                        if let Some(redraw) = rt.images.put(generation, request, tex) {
-                            for (display, needed) in rt.displays.iter().zip(redraw) {
+                        if let Some(redraw) = rt.rig.images.put(generation, request, tex) {
+                            for (display, needed) in rt.rig.displays.iter().zip(redraw) {
                                 if needed && let Some(display) = display {
                                     display.surface.invalidate(env)?;
                                     display.surface.invalidate_overlay(env)?;
                                 }
                             }
                         }
-                        rt.images.recycle_retired(env);
+                        rt.rig.images.recycle_retired(env);
                         rt.fetch_images(env)
                     })
                 })
             });
             if let Err(error) = sent {
-                self.images.rejected(generation);
+                self.rig.images.rejected(generation);
                 return Err(error);
             }
         }
@@ -1088,7 +1182,7 @@ use crate::players::intent::Intent;
 impl Runtime {
     pub fn external(&self, env: &mut Env, i: &Intent, request: Option<i32>) -> Result<bool> {
         Ok(maybe(env, |env| {
-            launch::start(env, &self.activity, i, None, request)
+            launch::start(env, &self.host.activity, i, None, request)
         })
         .unwrap_or(false))
     }
@@ -1105,11 +1199,11 @@ impl Runtime {
 impl Runtime {
     fn foreground(&self) -> sound::Foreground {
         use sound::Foreground;
-        if self.role != 0 || !self.visible {
+        if self.host.role != 0 || !self.life.visible {
             Foreground::Hidden
-        } else if !self.active {
+        } else if !self.life.active {
             Foreground::Paused
-        } else if self.games.outgoing() {
+        } else if self.session.games.outgoing() {
             Foreground::Launching
         } else {
             Foreground::Browsing
@@ -1120,18 +1214,18 @@ impl Runtime {
         let h = &self.h;
         if self.foreground() != sound::Foreground::Browsing
             || !h.dual
-            || self.touch.down
+            || self.input.touch.down
             || h.b.moving()
             // The video surface would cover the focused control's caption.
             || h.focus.status.is_some()
             || self.pages.open()
-            || self.sheets.open()
+            || self.forms.sheets.open()
             || !h.prefs.flag("appearance.videoSnaps", false)
         {
             return None;
         }
         let slot = 1 - h.grid_slot();
-        self.displays[slot].as_ref()?;
+        self.rig.displays[slot].as_ref()?;
         let item = h.b.highlighted().filter(|e| !e.folder())?;
         let file = item.art.video.as_deref()?;
         file.is_absolute().then_some((file, slot))

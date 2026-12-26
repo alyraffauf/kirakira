@@ -49,17 +49,20 @@ impl Online {
 impl Runtime {
     fn load_profile(&mut self, env: &mut Env, a: Account) {
         self.online
-            .read_profile(env, &self.context, &mut self.h.info, a);
+            .read_profile(env, &self.host.context, &mut self.h.info, a);
     }
     pub fn profile_link(&mut self, env: &mut Env, link: Link) -> Result<()> {
         match link {
             Link::Disconnect => self
+                .forms
                 .sheets
                 .push(&mut self.h, accounts::disconnect(Account::Retro)),
             Link::SteamGrid if self.h.info.steam => self
+                .forms
                 .sheets
                 .push(&mut self.h, accounts::provider(Account::SteamGrid)),
             Link::ScreenScraper if !self.h.info.scraper_user.is_empty() => self
+                .forms
                 .sheets
                 .push(&mut self.h, accounts::provider(Account::ScreenScraper)),
             Link::SteamGrid => return self.open_login(env, Account::SteamGrid),
@@ -71,7 +74,7 @@ impl Runtime {
     }
     pub fn open_login(&mut self, env: &mut Env, a: Account) -> Result<()> {
         let sheet = accounts::login(a, &self.h.info, &self.online.developer);
-        self.sheets.push(&mut self.h, sheet);
+        self.forms.sheets.push(&mut self.h, sheet);
         self.changed(env)
     }
     fn checking_status(&mut self, a: Account, status: String) {
@@ -86,7 +89,7 @@ impl Runtime {
             return self.message(env, "Already checking an account.");
         }
         let a = login.account();
-        let (main, id, version) = (self.main.clone(), self.id, self.h.version.clone());
+        let (main, id, version) = (self.host.main.clone(), self.host.id, self.h.version.clone());
         let ticket = request(&self.online.network(env)?, env, move |env, ticket| {
             let result = login
                 .verify(&mut Http::new(env, &version, ticket.clone()))
@@ -104,7 +107,7 @@ impl Runtime {
                     let previous = rt.h.info.account.clone();
                     let status = result.and_then(|mut fields| {
                         maybe(env, |env| {
-                            system::write(env, &rt.context, a.file(), &mut fields)
+                            system::write(env, &rt.host.context, a.file(), &mut fields)
                         })
                         .ok_or(Error::Credentials)
                     });
@@ -133,20 +136,24 @@ impl Runtime {
             })
         })?;
         self.online.checking = Some((a, ticket));
-        self.sheets.clear();
+        self.forms.sheets.clear();
         self.checking_status(a, format!("Checking {}…", a.name()));
         self.changed(env)
     }
     pub fn disconnect(&mut self, env: &mut Env, a: Account) -> Result<()> {
         self.online.cancel_check(a);
         let previous = self.h.info.account.clone();
-        if maybe(env, |env| keystore::clear_account(env, &self.context, a)).is_none() {
+        if maybe(env, |env| {
+            keystore::clear_account(env, &self.host.context, a)
+        })
+        .is_none()
+        {
             return self.message(env, "Could not remove this account.");
         }
         if a != Account::Retro {
             self.stop_downloads();
         }
-        self.sheets.clear();
+        self.forms.sheets.clear();
         self.load_profile(env, a);
         if a == Account::Retro {
             self.online.stop_sync();
@@ -157,9 +164,9 @@ impl Runtime {
         self.changed(env)
     }
     fn forget_progress(&mut self, env: &mut Env, user: &str) -> Result<()> {
-        let mut earned = system::prefs(env, &self.context, "earned")?;
+        let mut earned = system::prefs(env, &self.host.context, "earned")?;
         achievements::clear(&mut earned);
-        system::write(env, &self.context, "earned", &mut earned)?;
+        system::write(env, &self.host.context, "earned", &mut earned)?;
         self.h.book.earned = Default::default();
         self.update_matches();
         let (root, user) = (self.h.storage.private.clone(), user.to_string());

@@ -94,7 +94,7 @@ impl Editor {
 }
 impl Runtime {
     pub fn stop_edit(&mut self, env: &mut Env) -> Result<()> {
-        let Some(edit) = self.editor.take() else {
+        let Some(edit) = self.forms.editor.take() else {
             return Ok(());
         };
         let v = &*edit.view;
@@ -115,27 +115,28 @@ impl Runtime {
             }
             call!(env, &parent, "removeView", "(Landroid/view/View;)V", obj(v))?;
         }
-        if let Some(d) = self.displays[self.sheets.slot(&self.h)].as_ref() {
+        if let Some(d) = self.rig.displays[self.forms.sheets.slot(&self.h)].as_ref() {
             call!(env, &*d.surface.view, "requestFocus", "()Z")?;
         }
         Ok(())
     }
     pub fn sync_editor(&mut self, env: &mut Env) -> Result<()> {
         if self
+            .forms
             .editor
             .as_ref()
-            .is_some_and(|e| e.serial != self.sheets.serial)
+            .is_some_and(|e| e.serial != self.forms.sheets.serial)
         {
             self.stop_edit(env)?;
         }
-        let secure = self.sheets.secure();
-        if secure != self.protected {
+        let secure = self.forms.sheets.secure();
+        if secure != self.forms.protected {
             // A non-secure Presentation gets DROP_INPUT from Android when
             // FLAG_SECURE is set. Keep the sign-in sheet, IME and controller
             // on the primary display in that configuration.
-            self.sheets.secure_on_primary = secure
+            self.forms.sheets.secure_on_primary = secure
                 && self.h.grid_slot() == 1
-                && !self.displays[1].as_ref().is_some_and(|d| {
+                && !self.rig.displays[1].as_ref().is_some_and(|d| {
                     maybe(env, |env| {
                         let display = call!(
                             env,
@@ -149,10 +150,10 @@ impl Runtime {
                     })
                     .unwrap_or(false)
                 });
-            let slot = self.sheets.slot(&self.h);
-            for (i, d) in self.displays.iter().enumerate() {
+            let slot = self.forms.sheets.slot(&self.h);
+            for (i, d) in self.rig.displays.iter().enumerate() {
                 let Some(d) = d else { continue };
-                let w = window::window(env, d.peer.as_deref().unwrap_or(&self.activity))?;
+                let w = window::window(env, d.peer.as_deref().unwrap_or(&self.host.activity))?;
                 if secure && i == slot {
                     call!(env, &w, "addFlags", "(I)V", Int(0x2000))?;
                 } else {
@@ -166,20 +167,20 @@ impl Runtime {
                     }
                 }
             }
-            if let Some(d) = &self.displays[slot] {
+            if let Some(d) = &self.rig.displays[slot] {
                 call!(env, &*d.surface.view, "requestFocus", "()Z")?;
             }
-            self.protected = secure;
+            self.forms.protected = secure;
         }
         Ok(())
     }
     pub fn start_edit(&mut self, env: &mut Env, index: usize) -> Result<()> {
         self.stop_edit(env)?;
-        let slot = self.sheets.slot(&self.h);
-        let Some(sheet) = self.sheets.current_mut() else {
+        let slot = self.forms.sheets.slot(&self.h);
+        let Some(sheet) = self.forms.sheets.current_mut() else {
             return Ok(());
         };
-        let Some(d) = &self.displays[slot] else {
+        let Some(d) = &self.rig.displays[slot] else {
             return Ok(());
         };
         let Some(n) = d
@@ -208,7 +209,7 @@ impl Runtime {
             "town/aly/kirakira/Editor",
             "(Landroid/content/Context;I)V",
             obj(&ctx),
-            Int(self.id)
+            Int(self.host.id)
         )?;
         call!(
             env,
@@ -231,7 +232,7 @@ impl Runtime {
             &edit,
             "setTypeface",
             "(Landroid/graphics/Typeface;)V",
-            obj(self.pens.text.face(Weight::Bold))
+            obj(self.rig.pens.text.face(Weight::Bold))
         )?;
         let opts = 0x12000000 | if index + 1 < sheet.fields() { 5 } else { 6 };
         call!(env, &edit, "setImeOptions", "(I)V", Int(opts))?;
@@ -274,10 +275,10 @@ impl Runtime {
                 Int(1)
             )?;
         }
-        self.editor = Some(Editor {
+        self.forms.editor = Some(Editor {
             view: env.new_global_ref(edit)?,
             index,
-            serial: self.sheets.serial,
+            serial: self.forms.sheets.serial,
             bounds: (r, scale),
         });
         self.redraw(env)
@@ -304,12 +305,12 @@ impl Runtime {
         }
     }
     fn finish_edit(&mut self, env: &mut Env) -> Result<()> {
-        let Some(edit) = self.editor.as_ref() else {
+        let Some(edit) = self.forms.editor.as_ref() else {
             return Ok(());
         };
         let next = edit.index + 1;
         self.stop_edit(env)?;
-        if let Some(s) = self.sheets.current_mut() {
+        if let Some(s) = self.forms.sheets.current_mut() {
             if matches!(s.body, Body::Search(_)) {
                 return self.handle(
                     env,
@@ -334,13 +335,13 @@ impl Runtime {
         value: String,
         done: bool,
     ) -> Result<bool> {
-        let Some(edit) = &self.editor else {
+        let Some(edit) = &self.forms.editor else {
             return Ok(false);
         };
-        if !env.is_same_object(&*edit.view, editor)? || edit.serial != self.sheets.serial {
+        if !env.is_same_object(&*edit.view, editor)? || edit.serial != self.forms.sheets.serial {
             return Ok(false);
         }
-        if let Some(s) = self.sheets.current_mut() {
+        if let Some(s) = self.forms.sheets.current_mut() {
             let limit = if matches!(s.body, Body::Search(_)) {
                 crate::launcher::panels::search::QUERY_LIMIT
             } else {

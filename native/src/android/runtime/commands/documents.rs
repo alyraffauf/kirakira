@@ -102,9 +102,9 @@ struct Destination {
 impl Runtime {
     fn destination(&self) -> Destination {
         Destination {
-            id: self.id,
-            main: self.main.clone(),
-            context: self.context.clone(),
+            id: self.host.id,
+            main: self.host.main.clone(),
+            context: self.host.context.clone(),
             private: self.h.storage.private.clone(),
         }
     }
@@ -292,12 +292,12 @@ impl Runtime {
             Command::GrantAccess,
         );
         prompt.options[1].name = "Later".into();
-        self.sheets.push(&mut self.h, prompt);
+        self.forms.sheets.push(&mut self.h, prompt);
     }
     pub fn document(&mut self, env: &mut Env, doc: Document) -> Result<()> {
         let code = doc.code();
         if self.external(env, &doc.intent(), Some(code))? {
-            self.pending_art = match doc {
+            self.library.pending_art = match doc {
                 Document::Image(Custom::Cover(k) | Custom::Hero(k)) => Some(k),
                 _ => None,
             };
@@ -308,7 +308,7 @@ impl Runtime {
     }
     pub fn result(&mut self, env: &mut Env, request: i32, code: i32, data: &JObject) -> Result<()> {
         let key = matches!(request, 1006 | 1007)
-            .then(|| self.pending_art.take())
+            .then(|| self.library.pending_art.take())
             .flatten();
         let Some(doc) = Document::request(request, key) else {
             return self.changed(env);
@@ -321,8 +321,8 @@ impl Runtime {
             return self.changed(env);
         }
         let uri = env.new_global_ref(uri)?;
-        let id = self.id;
-        let main = self.main.clone();
+        let id = self.host.id;
+        let main = self.host.main.clone();
         let dest = self.destination();
         let snapshot = if doc == Document::Export {
             self.h.b.save_shelf(&mut self.h.prefs);
@@ -383,7 +383,7 @@ impl Runtime {
             TRANSFERS.with_borrow_mut(|jobs| jobs.finish(ticket));
             return Err(e);
         }
-        self.main.delay(env, 30_000, move |env| {
+        self.host.main.delay(env, 30_000, move |env| {
             if TRANSFERS.with_borrow_mut(|jobs| jobs.expire(ticket)) {
                 Runtime::with(env, id, (), |env, rt| {
                     rt.message(env, "The file provider did not respond.")
@@ -409,14 +409,14 @@ impl Runtime {
             }
             Updated::Wallpapers(paths) => {
                 self.h.wallpapers = paths;
-                self.clear_images(env);
+                self.rig.clear_images(env);
             }
             Updated::GameArt(key, [cover, hero]) => {
                 // A pending scan or package refresh holds the old media paths.
                 if self.h.reading {
                     self.scan(env)?;
                 } else {
-                    self.scan_generation += 1;
+                    self.library.scan_generation += 1;
                 }
                 if let Some(e) = self.h.b.entry_mut(&key) {
                     for (picture, path) in [(&mut e.art.cover, cover), (&mut e.art.hero, hero)] {
@@ -424,7 +424,7 @@ impl Runtime {
                             continue;
                         }
                         if let Some(old) = picture.replace_custom(&self.h.storage.private, path) {
-                            self.images.forget(&old);
+                            self.rig.images.forget(&old);
                         }
                     }
                     self.h.b.art_changed(&key);
@@ -444,7 +444,7 @@ impl Runtime {
             "Import",
             Command::Restore(Arc::new(data)),
         );
-        self.sheets.push(&mut self.h, prompt);
+        self.forms.sheets.push(&mut self.h, prompt);
 
         self.changed(env)
     }
@@ -468,13 +468,17 @@ impl Runtime {
         path: std::path::PathBuf,
         from_field: bool,
     ) -> Result<()> {
-        let (id, serial, main) = (self.id, self.sheets.serial, self.main.clone());
-        self.worker.post(env, move |env| {
+        let (id, serial, main) = (
+            self.host.id,
+            self.forms.sheets.serial,
+            self.host.main.clone(),
+        );
+        self.host.worker.post(env, move |env| {
             let exists = path.is_absolute() && path.is_dir();
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     if from_field {
-                        if !rt.sheets.resolve_path(serial, &path, exists) {
+                        if !rt.forms.sheets.resolve_path(serial, &path, exists) {
                             return rt.redraw(env);
                         }
                     } else if !exists {
@@ -526,17 +530,20 @@ impl Runtime {
             return self.changed(env);
         }
         let storage = self.h.storage.clone();
-        let id = self.id;
-        let main = self.main.clone();
-        let serial = self.sheets.serial;
+        let id = self.host.id;
+        let main = self.host.main.clone();
+        let serial = self.forms.sheets.serial;
         let page = self.pages.page();
-        self.worker.post(env, move |env| {
+        self.host.worker.post(env, move |env| {
             let candidates = storage.candidates();
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if rt.visible && rt.pages.page() == page && rt.sheets.serial == serial {
+                    if rt.life.visible
+                        && rt.pages.page() == page
+                        && rt.forms.sheets.serial == serial
+                    {
                         let sheet = documents::roots(&rt.h, candidates);
-                        rt.sheets.push(&mut rt.h, sheet);
+                        rt.forms.sheets.push(&mut rt.h, sheet);
                         rt.changed(env)?;
                     }
                     Ok(())
@@ -547,7 +554,7 @@ impl Runtime {
     }
     pub fn document_action(&mut self, env: &mut Env, c: Command, key: &str) -> Result<()> {
         use Command::*;
-        self.sheets.complete();
+        self.forms.sheets.complete();
         match c {
             GrantAccess => {
                 let i = crate::players::intent::Intent::uri(
@@ -585,7 +592,7 @@ impl Runtime {
             }
             ScreenPath => {
                 let sheet = documents::path(&self.h);
-                self.sheets.push(&mut self.h, sheet);
+                self.forms.sheets.push(&mut self.h, sheet);
             }
             Screenshots(path) => return self.check_folder(env, Document::Screenshots, path, false),
             Root(path) => {
@@ -607,12 +614,12 @@ impl Runtime {
                 return self.setup_folders(env);
             }
             Restore(backup) => {
-                self.sheets.clear();
+                self.forms.sheets.clear();
                 self.h.prefs.apply_backup(Arc::unwrap_or_clone(backup));
                 self.h.b = Browser::new(&mut self.h.prefs);
-                self.restore_position = None;
+                self.library.restore_position = None;
                 self.h.density = Density::read(&self.h.prefs);
-                self.clear_images(env);
+                self.rig.clear_images(env);
                 self.h.clear_focus();
                 self.pages.close();
                 self.attach(env)?;

@@ -39,32 +39,37 @@ impl State {
 impl Runtime {
     pub(super) fn closing_sessions(&mut self) -> bool {
         if self
+            .session
             .games
             .management
-            .take_closed(&mut self.games.playing)
+            .take_closed(&mut self.session.games.playing)
             .is_some()
         {
-            self.games.sync(&mut self.h);
+            self.session.games.sync(&mut self.h);
             self.update_session_list();
         }
-        self.games.management.closing.is_some()
+        self.session.games.management.closing.is_some()
     }
 
     pub fn access_changed(&self) -> bool {
-        self.games.management.revision != service::REVISION.load(Ordering::Relaxed)
+        self.session.games.management.revision != service::REVISION.load(Ordering::Relaxed)
     }
     pub fn check_management(&mut self, env: &mut Env) -> Result<()> {
-        if self.role != 0 || self.games.management.checking.active() {
+        if self.host.role != 0 || self.session.games.management.checking.active() {
             return Ok(());
         }
-        let checking = self.games.management.checking.start();
-        let (main, ctx, id) = (self.main.clone(), self.context.clone(), self.id);
-        self.worker.post(env, move |env| {
+        let checking = self.session.games.management.checking.start();
+        let (main, ctx, id) = (
+            self.host.main.clone(),
+            self.host.context.clone(),
+            self.host.id,
+        );
+        self.host.worker.post(env, move |env| {
             let (access, connection) = status(env, &ctx);
             let revision = service::REVISION.load(Ordering::Relaxed);
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    let state = &mut rt.games.management;
+                    let state = &mut rt.session.games.management;
                     drop(checking);
                     state.revision = revision;
                     rt.h.info.access = access;
@@ -77,14 +82,14 @@ impl Runtime {
         })
     }
     pub fn setup_management(&mut self, env: &mut Env) -> Result<()> {
-        let id = self.id;
+        let id = self.host.id;
         match self.h.info.access {
             Access::NotInstalled | Access::Ready => {
                 let s = Sheet::info(
                     "Game management",
                     "Resume works without setup. Game management lets you close games and find emulators opened outside KiraKira.\n\nCompatible AYN and Retroid handhelds connect automatically. On other devices, install and start Shizuku, then grant KiraKira permission.",
                 );
-                self.sheets.push(&mut self.h, s);
+                self.forms.sheets.push(&mut self.h, s);
             }
             Access::Stopped => {
                 let i = Intent {
@@ -96,8 +101,8 @@ impl Runtime {
                 }
             }
             Access::Permission => {
-                let main = self.main.clone();
-                self.worker.post(env, move |env| {
+                let main = self.host.main.clone();
+                self.host.worker.post(env, move |env| {
                     let requested = service::request(env);
                     main.delay(env, 500, move |env| {
                         Runtime::with(env, id, (), |env, rt| {
@@ -113,19 +118,19 @@ impl Runtime {
         self.changed(env)
     }
     pub fn system_key(&mut self, env: &mut Env, action: Quick) -> Result<()> {
-        let Some(backend) = self.games.management.connection.clone() else {
+        let Some(backend) = self.session.games.management.connection.clone() else {
             return self.message(env, "Connect game management first.");
         };
-        self.sheets.pop();
-        let id = self.id;
-        let main = self.main.clone();
-        let worker = self.worker.clone();
-        self.main.delay(
+        self.forms.sheets.pop();
+        let id = self.host.id;
+        let main = self.host.main.clone();
+        let worker = self.host.worker.clone();
+        self.host.main.delay(
             env,
             if action == Quick::Screenshot { 330 } else { 0 },
             move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if !rt.visible {
+                    if !rt.life.visible {
                         return Ok(());
                     }
                     worker.post(env, move |env| {
@@ -150,17 +155,21 @@ impl Runtime {
         requested: Vec<Session>,
         index: usize,
     ) -> Result<()> {
-        if self.closing_sessions() || self.games.launching {
+        if self.closing_sessions() || self.session.games.launching {
             return Ok(());
         }
-        let Some(provider) = self.games.management.connection.clone() else {
+        let Some(provider) = self.session.games.management.connection.clone() else {
             return self.message(env, "Game management is no longer connected.");
         };
-        let all = self.games.playing.snapshot();
+        let all = self.session.games.playing.snapshot();
         let close_apps = self.h.prefs.flag(now::CLOSE_APPS, true);
         let closing = Arc::new(OnceLock::new());
         let reply = closing.clone();
-        let (id, main, serial) = (self.id, self.main.clone(), self.sheets.serial);
+        let (id, main, serial) = (
+            self.host.id,
+            self.host.main.clone(),
+            self.forms.sheets.serial,
+        );
         super::LAUNCHES.post(env, move |env| {
             reply.get_or_init(|| {
                 now::close(&requested, &all, close_apps, &[], |pkg| {
@@ -170,12 +179,16 @@ impl Runtime {
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
                     drop(reply);
-                    let Some(result) = rt.games.management.take_closed(&mut rt.games.playing)
+                    let Some(result) = rt
+                        .session
+                        .games
+                        .management
+                        .take_closed(&mut rt.session.games.playing)
                     else {
                         return Ok(());
                     };
-                    rt.games.sync(&mut rt.h);
-                    if rt.sheets.serial == serial {
+                    rt.session.games.sync(&mut rt.h);
+                    if rt.forms.sheets.serial == serial {
                         rt.sessions_changed(env, index)?;
                     } else {
                         rt.update_session_list();
@@ -203,12 +216,13 @@ impl Runtime {
                 })
             })
         })?;
-        self.games.management.closing = Some(closing);
-        self.games.generation += 1;
+        self.session.games.management.closing = Some(closing);
+        self.session.games.generation += 1;
         Ok(())
     }
     pub(super) fn update_session_list(&mut self) {
         let Some(view) = self
+            .forms
             .sheets
             .stack
             .iter()
@@ -216,52 +230,58 @@ impl Runtime {
         else {
             return;
         };
-        let old = self.sheets.stack[view].list.index;
+        let old = self.forms.sheets.stack[view].list.index;
         let Some(next) = self
+            .session
             .games
             .playing
-            .refresh_selection(&mut self.games.snapshot, old)
+            .refresh_selection(&mut self.session.games.snapshot, old)
         else {
             return;
         };
-        self.sheets.stack.truncate(view);
-        self.sheets.serial += 1;
-        if !self.games.snapshot.is_empty() {
-            let mut s = crate::launcher::panels::sessions::list(&self.games.snapshot, next, wall());
+        self.forms.sheets.stack.truncate(view);
+        self.forms.sheets.serial += 1;
+        if !self.session.games.snapshot.is_empty() {
+            let mut s =
+                crate::launcher::panels::sessions::list(&self.session.games.snapshot, next, wall());
             s.focus(self.h.panel(), s.list.index);
-            self.sheets.stack.push(s);
+            self.forms.sheets.stack.push(s);
         }
     }
     fn probing(&mut self, generation: u64) -> bool {
-        self.active
-            && self.visible
-            && self.games.generation == generation
-            && !self.games.launching
+        self.life.active
+            && self.life.visible
+            && self.session.games.generation == generation
+            && !self.session.games.launching
             && !self.closing_sessions()
     }
     fn probe_done(&mut self, env: &mut Env) -> Result<()> {
-        if std::mem::take(&mut self.games.management.again) {
+        if std::mem::take(&mut self.session.games.management.again) {
             self.probe_games(env)?;
         }
         Ok(())
     }
     pub fn probe_games(&mut self, env: &mut Env) -> Result<()> {
-        let gen_id = self.games.generation;
-        if self.role != 0 || !self.probing(gen_id) || !self.h.b.loaded {
+        let gen_id = self.session.games.generation;
+        if self.host.role != 0 || !self.probing(gen_id) || !self.h.b.loaded {
             return Ok(());
         }
-        let Some(provider) = self.games.management.connection.clone() else {
+        let Some(provider) = self.session.games.management.connection.clone() else {
             return Ok(());
         };
-        if self.games.management.probing.active() {
-            self.games.management.again = true;
+        if self.session.games.management.probing.active() {
+            self.session.games.management.again = true;
             return Ok(());
         }
-        self.games.management.again = false;
-        let probing = self.games.management.probing.start();
-        let tracked = self.games.playing.snapshot();
-        let (id, main, app) = (self.id, self.main.clone(), self.h.application.clone());
-        self.worker.post(env, move |env| {
+        self.session.games.management.again = false;
+        let probing = self.session.games.management.probing.start();
+        let tracked = self.session.games.playing.snapshot();
+        let (id, main, app) = (
+            self.host.id,
+            self.host.main.clone(),
+            self.h.application.clone(),
+        );
+        self.host.worker.post(env, move |env| {
             let probe = Probe::capture(tracked, &app, || provider.tasks(env));
             let alive = provider.alive(env, &probe.packages());
             main.post(env, move |env| {
@@ -274,24 +294,24 @@ impl Runtime {
                         drop(probing);
                         return rt.probe_done(env);
                     };
-                    let discovery = probe.reconcile(&mut rt.games.playing, &rt.h.b, alive);
-                    rt.games.sync(&mut rt.h);
+                    let discovery = probe.reconcile(&mut rt.session.games.playing, &rt.h.b, alive);
+                    rt.session.games.sync(&mut rt.h);
                     rt.update_session_list();
                     rt.changed(env)?;
                     let Some(discovery) = discovery else {
                         drop(probing);
                         return rt.probe_done(env);
                     };
-                    let main = rt.main.clone();
-                    let posted = rt.worker.post(env, move |env| {
+                    let main = rt.host.main.clone();
+                    let posted = rt.host.worker.post(env, move |env| {
                         let results = discovery.resolve(wall());
                         main.post(env, move |env| {
                             Runtime::with(env, id, (), |env, rt| {
                                 if rt.probing(gen_id) {
                                     for session in results.into_iter().rev() {
-                                        rt.games.playing.adopt(session);
+                                        rt.session.games.playing.adopt(session);
                                     }
-                                    rt.games.sync(&mut rt.h);
+                                    rt.session.games.sync(&mut rt.h);
                                     rt.update_session_list();
                                     rt.changed(env)?;
                                 }
@@ -301,7 +321,7 @@ impl Runtime {
                         })
                     });
                     if posted.is_err() {
-                        if rt.games.management.again {
+                        if rt.session.games.management.again {
                             clear(env);
                         }
                         if let Err(error) = rt.probe_done(env) {

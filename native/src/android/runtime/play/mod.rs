@@ -138,31 +138,35 @@ fn can_relaunch(h: &Home, session: &Session) -> bool {
 }
 impl Runtime {
     pub fn launch_entry(&mut self, env: &mut Env, key: &str) -> Result<()> {
-        if let Some(s) = self.games.playing.find(key).cloned() {
+        if let Some(s) = self.session.games.playing.find(key).cloned() {
             return self.resume_session(env, s);
         }
         self.fresh(env, key)
     }
     fn preparing(&mut self, env: &mut Env, key: &str) -> Arc<Launch> {
-        self.games.cancel_launch();
-        self.games.transition = Some(Transition::new(key, self.h.now, false));
-        self.games.ticket = Arc::default();
-        self.games.launching = true;
-        self.games.generation += 1;
+        self.session.games.cancel_launch();
+        self.session.games.transition = Some(Transition::new(key, self.h.now, false));
+        self.session.games.ticket = Arc::default();
+        self.session.games.launching = true;
+        self.session.games.generation += 1;
         self.h.sound(Cue::Launch, 0);
 
         self.sync_audio(env);
-        self.games.ticket.clone()
+        self.session.games.ticket.clone()
     }
     pub fn fresh(&mut self, env: &mut Env, key: &str) -> Result<()> {
-        if self.games.launching || self.closing_sessions() {
+        if self.session.games.launching || self.closing_sessions() {
             return Ok(());
         }
         let Some(entry) = self.h.b.entry(key).filter(|e| !e.folder()).cloned() else {
             return self.message(env, "This title is no longer available.");
         };
         let ticket = self.preparing(env, key);
-        let (id, main, context) = (self.id, self.main.clone(), self.context.clone());
+        let (id, main, context) = (
+            self.host.id,
+            self.host.main.clone(),
+            self.host.context.clone(),
+        );
         let (players, cat, prefs, storage, app) = (
             self.h.installed.clone(),
             self.h.b.catalog(),
@@ -170,10 +174,16 @@ impl Runtime {
             self.h.storage.clone(),
             self.h.application.clone(),
         );
-        let auto = self.games.management.connection.clone().filter(|_| {
-            entry.rom().is_some() && prefs.flag(crate::sessions::now::AUTO_CLOSE, false)
-        });
-        let previous = self.games.playing.snapshot();
+        let auto = self
+            .session
+            .games
+            .management
+            .connection
+            .clone()
+            .filter(|_| {
+                entry.rom().is_some() && prefs.flag(crate::sessions::now::AUTO_CLOSE, false)
+            });
+        let previous = self.session.games.playing.snapshot();
         LAUNCHES.post(env, move |env| {
             let result = players
                 .intent(&cat, &prefs, &entry, &storage, &app)
@@ -217,17 +227,17 @@ impl Runtime {
                 Runtime::with(env, id, (), |env, rt| {
                     let current = ticket.active();
                     if current {
-                        rt.games.launching = false;
+                        rt.session.games.launching = false;
                     }
                     for done in closed {
-                        rt.games.playing.remove(&done);
+                        rt.session.games.playing.remove(&done);
                     }
-                    rt.games.sync(&mut rt.h);
+                    rt.session.games.sync(&mut rt.h);
                     if !current {
                         rt.update_session_list();
                         return rt.changed(env);
                     }
-                    if !rt.visible || !rt.active {
+                    if !rt.life.visible || !rt.life.active {
                         return Ok(());
                     }
                     match result {
@@ -253,21 +263,25 @@ impl Runtime {
         })
     }
     fn launch_failed(&mut self, env: &mut Env, msg: &str) -> Result<()> {
-        self.games.cancel_launch();
+        self.session.games.cancel_launch();
 
-        self.games.tracker.cancel(&mut self.h.prefs);
+        self.session.games.tracker.cancel(&mut self.h.prefs);
         self.message(env, msg)
     }
     fn resume_session(&mut self, env: &mut Env, s: Session) -> Result<()> {
-        if self.games.launching
+        if self.session.games.launching
             || self.closing_sessions()
-            || !self.games.playing.generation_matches(&s)
+            || !self.session.games.playing.generation_matches(&s)
         {
             return Ok(());
         }
         let ticket = self.preparing(env, &s.key);
-        let (id, main, ctx) = (self.id, self.main.clone(), self.context.clone());
-        let connection = self.games.management.connection.clone();
+        let (id, main, ctx) = (
+            self.host.id,
+            self.host.main.clone(),
+            self.host.context.clone(),
+        );
+        let connection = self.session.games.management.connection.clone();
         LAUNCHES.post(env, move |env| {
             let dead = connection
                 .as_ref()
@@ -280,11 +294,14 @@ impl Runtime {
                     if !ticket.active() {
                         return Ok(());
                     }
-                    if !rt.visible || !rt.active || !rt.games.playing.generation_matches(&s) {
-                        rt.games.cancel_launch();
+                    if !rt.life.visible
+                        || !rt.life.active
+                        || !rt.session.games.playing.generation_matches(&s)
+                    {
+                        rt.session.games.cancel_launch();
                         return rt.changed(env);
                     }
-                    rt.games.launching = false;
+                    rt.session.games.launching = false;
                     let entry = rt.h.b.entry(&s.key).cloned();
                     if let Some(intent) = intent {
                         rt.start_game(env, s, entry, intent, false)?;
@@ -297,10 +314,10 @@ impl Runtime {
         })
     }
     fn resume_failed(&mut self, env: &mut Env, s: &Session) -> Result<()> {
-        self.games.cancel_launch();
+        self.session.games.cancel_launch();
 
-        self.games.playing.remove(s);
-        self.games.sync(&mut self.h);
+        self.session.games.playing.remove(s);
+        self.session.games.sync(&mut self.h);
         self.update_session_list();
         if can_relaunch(&self.h, s) {
             self.fresh(env, &s.key)
@@ -320,13 +337,13 @@ impl Runtime {
         let timestamp = wall();
         let mut companion = false;
         if let Some(e) = &entry {
-            let id = self.games.tracker.begin(
+            let id = self.session.games.tracker.begin(
                 &mut self.h.prefs,
                 e,
                 crate::sessions::history::Clock {
                     uptime_ms: clock,
                     wall_ms: timestamp,
-                    boot_count: self.games.boot,
+                    boot_count: self.session.games.boot,
                 },
             );
             companion = self.start_companion(env, e, id);
@@ -334,17 +351,17 @@ impl Runtime {
         if s.external
             && s.task_id > 0
             && !fresh
-            && let Some(provider) = self.games.management.connection.clone()
+            && let Some(provider) = self.session.games.management.connection.clone()
         {
-            let id = self.id;
-            let main = self.main.clone();
-            self.games.launching = true;
-            let ticket = self.games.ticket.clone();
+            let id = self.host.id;
+            let main = self.host.main.clone();
+            self.session.games.launching = true;
+            let ticket = self.session.games.ticket.clone();
             ticket.queue_focus();
-            self.games.playing.suspend(&s.key, timestamp);
-            self.games.sync(&mut self.h);
+            self.session.games.playing.suspend(&s.key, timestamp);
+            self.session.games.sync(&mut self.h);
             self.pages.close();
-            self.sheets.clear();
+            self.forms.sheets.clear();
             let queued = LAUNCHES.post(env, move |env| {
                 if !ticket.claim_focus() {
                     return Ok(());
@@ -355,15 +372,15 @@ impl Runtime {
                         if !ticket.active() {
                             return Ok(());
                         }
-                        rt.games.launching = false;
+                        rt.session.games.launching = false;
                         if !focused
-                            && rt.active
-                            && rt.visible
-                            && rt.games.playing.generation_matches(&s)
+                            && rt.life.active
+                            && rt.life.visible
+                            && rt.session.games.playing.generation_matches(&s)
                             && !rt.launch_target(env, &intent, &s)
                         {
                             rt.stop_companion(env, true)?;
-                            rt.games.tracker.cancel(&mut rt.h.prefs);
+                            rt.session.games.tracker.cancel(&mut rt.h.prefs);
                             rt.resume_failed(env, &s)?;
                         }
                         rt.changed(env)
@@ -379,7 +396,7 @@ impl Runtime {
         let started = self.launch_target(env, &intent, &s);
         if !started {
             self.stop_companion(env, true)?;
-            self.games.tracker.cancel(&mut self.h.prefs);
+            self.session.games.tracker.cancel(&mut self.h.prefs);
             if !fresh {
                 return self.resume_failed(env, &s);
             }
@@ -392,7 +409,7 @@ impl Runtime {
             );
         }
         self.pages.close();
-        self.sheets.clear();
+        self.forms.sheets.clear();
         s.started_ms = timestamp;
         s.suspended_ms = timestamp;
         s.companion = companion;
@@ -400,8 +417,8 @@ impl Runtime {
             self.h.prefs.set(format!("play/{}", s.key), timestamp);
             self.refresh_stats(&s.key);
         }
-        self.games.playing.launch(s, fresh);
-        self.games.sync(&mut self.h);
+        self.session.games.playing.launch(s, fresh);
+        self.session.games.sync(&mut self.h);
         Ok(())
     }
     fn launch_target(&self, env: &mut Env, intent: &Intent, s: &Session) -> bool {
@@ -414,7 +431,7 @@ impl Runtime {
             maybe(env, |env| {
                 launch::start_with_motion(
                     env,
-                    &self.activity,
+                    &self.host.activity,
                     intent,
                     Some(display),
                     None,
@@ -435,20 +452,20 @@ impl Runtime {
         self.stop_companion(env, true)?;
         let up = now(env)?;
         let time = wall();
-        let quit = self.games.quit_on_return.take();
-        let Some(key) = self.games.tracker.return_home(
+        let quit = self.session.games.quit_on_return.take();
+        let Some(key) = self.session.games.tracker.return_home(
             &mut self.h.prefs,
             crate::sessions::history::Clock {
                 uptime_ms: up,
                 wall_ms: time,
-                boot_count: self.games.boot,
+                boot_count: self.session.games.boot,
             },
         ) else {
             return Ok(());
         };
-        self.games.transition = Some(Transition::new(&key, up, true));
-        self.games.playing.suspend(&key, time);
-        self.games.sync(&mut self.h);
+        self.session.games.transition = Some(Transition::new(&key, up, true));
+        self.session.games.playing.suspend(&key, time);
+        self.session.games.sync(&mut self.h);
         self.refresh_stats(&key);
         if quit.as_ref() == Some(&key) {
             self.session_action(env, Command::CloseGame, &key)?;
@@ -466,27 +483,28 @@ impl Runtime {
         let sheet = panels::sessions::activity(&self.h, |t| {
             maybe(env, |e| call!(e, &zone, "getOffset", "(J)I", Long(t))?.i()).unwrap_or(0) / 60000
         });
-        self.sheets.push(&mut self.h, sheet);
+        self.forms.sheets.push(&mut self.h, sheet);
         Ok(())
     }
     pub fn now_playing(&mut self, env: &mut Env, selected: usize) -> Result<()> {
-        self.games.snapshot = self.games.playing.snapshot();
-        if self.games.snapshot.is_empty() {
+        self.session.games.snapshot = self.session.games.playing.snapshot();
+        if self.session.games.snapshot.is_empty() {
             return self.message(env, "No suspended games right now.");
         }
-        let sheet = panels::sessions::list(&self.games.snapshot, selected, wall());
-        self.sheets.push(&mut self.h, sheet);
+        let sheet = panels::sessions::list(&self.session.games.snapshot, selected, wall());
+        self.forms.sheets.push(&mut self.h, sheet);
         Ok(())
     }
     pub fn sessions_changed(&mut self, env: &mut Env, index: usize) -> Result<()> {
-        self.games.sync(&mut self.h);
+        self.session.games.sync(&mut self.h);
         let list = self
+            .forms
             .sheets
             .stack
             .iter()
             .any(|s| matches!(s.body, Body::Sessions));
-        self.sheets.clear();
-        if list && !self.games.playing.is_empty() {
+        self.forms.sheets.clear();
+        if list && !self.session.games.playing.is_empty() {
             self.now_playing(env, index)?;
         }
         Ok(())
@@ -496,7 +514,7 @@ impl Runtime {
         let enhanced = self.h.info.access == Access::Ready;
         match command {
             LaunchAgain => {
-                self.sheets.clear();
+                self.forms.sheets.clear();
                 self.fresh(env, key)?;
             }
             Activity(key) => {
@@ -506,13 +524,13 @@ impl Runtime {
                     } else {
                         panels::items::organize(&self.h, e)
                     };
-                    self.sheets.push(&mut self.h, sheet);
+                    self.forms.sheets.push(&mut self.h, sheet);
                 } else {
                     self.message(env, "This title is no longer in your library.")?;
                 }
             }
             Management => {
-                self.sheets.clear();
+                self.forms.sheets.clear();
                 self.pages.enter(&mut self.h, Page::Access);
             }
             CloseAll {
@@ -521,27 +539,33 @@ impl Runtime {
             } => {
                 if !confirm {
                     let sheet = panels::sessions::close_all(
-                        &self.games.snapshot,
+                        &self.session.games.snapshot,
                         panels::sessions::CloseOptions {
                             enhanced: allowed,
                             apps: self.h.prefs.flag(CLOSE_APPS, true),
                         },
                     );
-                    self.sheets.push(&mut self.h, sheet);
+                    self.forms.sheets.push(&mut self.h, sheet);
                 } else if !allowed {
                     let t = elapsed(env)?;
-                    for session in &self.games.snapshot {
-                        self.games.playing.dismiss(session, t);
+                    for session in &self.session.games.snapshot {
+                        self.session.games.playing.dismiss(session, t);
                     }
                     self.sessions_changed(env, 0)?;
                 } else {
-                    let snapshot = self.games.snapshot.clone();
+                    let snapshot = self.session.games.snapshot.clone();
                     return self.close_sessions(env, snapshot, 0);
                 }
             }
             CloseGame | SessionMenu => {
-                self.games.snapshot = self.games.playing.snapshot();
-                if let Some(i) = self.games.snapshot.iter().position(|s| s.key == key) {
+                self.session.games.snapshot = self.session.games.playing.snapshot();
+                if let Some(i) = self
+                    .session
+                    .games
+                    .snapshot
+                    .iter()
+                    .position(|s| s.key == key)
+                {
                     let action = if command == CloseGame {
                         CloseSession(i)
                     } else {
@@ -549,14 +573,14 @@ impl Runtime {
                     };
                     return self.session_action(env, action, key);
                 }
-                self.sheets.complete();
+                self.forms.sheets.complete();
                 self.message(env, "Session is no longer available.")?;
             }
             Session(i) | SessionOption(i) | CloseSession(i) | RemoveSession(i) | SessionInfo(i) => {
-                let Some(s) = self.games.snapshot.get(i).cloned() else {
+                let Some(s) = self.session.games.snapshot.get(i).cloned() else {
                     return Ok(());
                 };
-                if !self.games.playing.generation_matches(&s) {
+                if !self.session.games.playing.generation_matches(&s) {
                     self.sessions_changed(env, i)?;
                 } else {
                     match command {
@@ -569,10 +593,10 @@ impl Runtime {
                                 panels::sessions::SessionOptions {
                                     enhanced,
                                     live: self.h.b.entry(&s.key).is_some(),
-                                    count: self.games.snapshot.len(),
+                                    count: self.session.games.snapshot.len(),
                                 },
                             );
-                            self.sheets.push(&mut self.h, sheet);
+                            self.forms.sheets.push(&mut self.h, sheet);
                         }
                         SessionInfo(_) => {
                             let settings = Intent::uri(
@@ -584,7 +608,7 @@ impl Runtime {
                             }
                         }
                         RemoveSession(_) => {
-                            self.games.playing.dismiss(&s, elapsed(env)?);
+                            self.session.games.playing.dismiss(&s, elapsed(env)?);
                             self.sessions_changed(env, i)?;
                         }
                         _ => unreachable!(),

@@ -240,3 +240,46 @@ pub fn draw_grid_caption(d: &mut Draw, h: &Home, mut layout: Layout, row_top: f3
         caption(d, h, layout);
     }
 }
+
+impl Layout {
+    /// Include the tip and shadow when clipping a caption to a drawing layer.
+    pub fn caption_band(self) -> [f32; 2] {
+        let r = self.panel.caption_radius();
+        [
+            self.caption_y - r - 32.,
+            self.caption_y + r + Panel::CAPTION_TIP + 36.,
+        ]
+    }
+}
+pub fn active_caption_bounds(
+    d: &mut Draw,
+    h: &Home,
+    mut layout: Layout,
+    i: usize,
+    row_top: f32,
+) -> Rect {
+    layout.caption_above(row_top, layout.tile(i));
+    let [top, bottom] = layout.caption_band();
+    let area = Controls::caption_area(layout);
+    let anchor = if layout.header_caption {
+        area.x()
+    } else {
+        layout.center(i).0
+    };
+    let (x, half) = if let Some(item) = h.b.selected() {
+        let bubble = d.bubble_layout(
+            &item.title,
+            !item.folder() && !item.is_setup(),
+            anchor,
+            area,
+        );
+        (bubble.x, bubble.half)
+    } else {
+        let radius = d.panel.caption_radius();
+        (
+            crate::ui::chrome::bubble_center(anchor, area, radius),
+            radius,
+        )
+    };
+    Rect::new(x - half - 32., top, x + half + 32., bottom)
+}

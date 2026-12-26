@@ -278,22 +278,29 @@ fn crop(w: i32, h: i32, vw: i32, vh: i32) -> Option<(f32, f32)> {
 
 impl Runtime {
     pub fn stop_video(&mut self, env: &mut Env) {
-        self.video.reset(env);
+        self.session.video.reset(env);
     }
     pub fn sync_video(&mut self, env: &mut Env) {
         let target = self.video_target();
-        if self.video.target.as_ref().map(|(p, s)| (p.as_path(), *s)) == target {
+        if self
+            .session
+            .video
+            .target
+            .as_ref()
+            .map(|(p, s)| (p.as_path(), *s))
+            == target
+        {
             return;
         }
         let target = target.map(|(p, s)| (p.to_owned(), s));
         self.stop_video(env);
         if let Some(target) = target {
-            self.video.target = Some(target);
-            let token = self.video.token;
-            let id = self.id;
-            if let Err(e) = self.main.delay(env, DWELL_MS, move |env| {
+            self.session.video.target = Some(target);
+            let token = self.session.video.token;
+            let id = self.host.id;
+            if let Err(e) = self.host.main.delay(env, DWELL_MS, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if token == rt.video.token && rt.video_target().is_some() {
+                    if token == rt.session.video.token && rt.video_target().is_some() {
                         rt.attach_video(env)?;
                     }
                     Ok(())
@@ -304,10 +311,10 @@ impl Runtime {
         }
     }
     fn attach_video(&mut self, env: &mut Env) -> Result<()> {
-        let Some((_, slot)) = self.video.target else {
+        let Some((_, slot)) = self.session.video.target else {
             return Ok(());
         };
-        let Some(display) = &self.displays[slot] else {
+        let Some(display) = &self.rig.displays[slot] else {
             return Ok(());
         };
         let host = &*display.surface.view;
@@ -340,8 +347,8 @@ impl Runtime {
             env,
             "town/aly/kirakira/Snap",
             "(IJF)V",
-            Int(self.id),
-            Long(self.video.token),
+            Int(self.host.id),
+            Long(self.session.video.token),
             Float(p.pick(64., 50.) * p.scale)
         )?;
         let view = new!(
@@ -368,7 +375,7 @@ impl Runtime {
             "(Landroid/view/TextureView$SurfaceTextureListener;)V",
             obj(&callback)
         )?;
-        self.video.view = Some(env.new_global_ref(&view)?);
+        self.session.video.view = Some(env.new_global_ref(&view)?);
         call!(
             env,
             &parent,
@@ -380,13 +387,13 @@ impl Runtime {
         Ok(())
     }
     fn decode_video(&mut self, env: &mut Env, texture: &JObject) -> Result<()> {
-        if self.video.decoder.is_some() {
+        if self.session.video.decoder.is_some() {
             return Ok(());
         }
-        let Some((file, _)) = self.video.target.clone() else {
+        let Some((file, _)) = self.session.video.target.clone() else {
             return Ok(());
         };
-        let Some(view) = self.video.view.as_deref() else {
+        let Some(view) = self.session.video.view.as_deref() else {
             return Ok(());
         };
         let listener = call!(
@@ -397,8 +404,8 @@ impl Runtime {
         )?
         .l()?;
         let listener = env.new_global_ref(listener)?;
-        if self.video.thread.is_none() {
-            self.video.thread = Some(Queue::worker(env, 1)?);
+        if self.session.video.thread.is_none() {
+            self.session.video.thread = Some(Queue::worker(env, 1)?);
         }
         let surface = new!(
             env,
@@ -407,47 +414,56 @@ impl Runtime {
             obj(texture)
         )?;
         let surface = env.new_global_ref(surface)?;
-        let (id, main, token) = (self.id, self.main.clone(), self.video.token);
+        let (id, main, token) = (
+            self.host.id,
+            self.host.main.clone(),
+            self.session.video.token,
+        );
         let decoder = Arc::new(Decoder::default());
-        self.video.decoder = Some(decoder.clone());
-        self.video.thread.as_ref().unwrap().post(env, move |env| {
-            let ok =
-                maybe(env, |env| decoder.start(env, &surface, &listener, &file)).unwrap_or(false);
-            release(env, &surface);
-            if !ok && !decoder.cancelled() {
-                main.post(env, move |env| {
-                    Runtime::with(env, id, (), |env, rt| {
-                        rt.snap_event(env, token, VideoEvent::Error)
-                    })
-                })?;
-            }
-            Ok(())
-        })
+        self.session.video.decoder = Some(decoder.clone());
+        self.session
+            .video
+            .thread
+            .as_ref()
+            .unwrap()
+            .post(env, move |env| {
+                let ok = maybe(env, |env| decoder.start(env, &surface, &listener, &file))
+                    .unwrap_or(false);
+                release(env, &surface);
+                if !ok && !decoder.cancelled() {
+                    main.post(env, move |env| {
+                        Runtime::with(env, id, (), |env, rt| {
+                            rt.snap_event(env, token, VideoEvent::Error)
+                        })
+                    })?;
+                }
+                Ok(())
+            })
     }
     pub fn snap_event(&mut self, env: &mut Env, token: i64, event: VideoEvent<'_>) -> Result<()> {
         use VideoEvent::*;
-        if self.video.token != token || self.video.view.is_none() {
+        if self.session.video.token != token || self.session.video.view.is_none() {
             return Ok(());
         }
         match event {
             Available(source) => self.decode_video(env, source)?,
-            Resized => self.video.transform(env)?,
+            Resized => self.session.video.transform(env)?,
             Destroyed | Error => {
                 // Keep this target marked as attempted until selection changes.
-                let failed = self.video.target.take();
+                let failed = self.session.video.target.take();
                 self.stop_video(env);
                 if matches!(event, Error) {
-                    self.video.target = failed;
+                    self.session.video.target = failed;
                 }
                 self.sync_music(env);
                 self.redraw(env)?;
             }
             VideoSize(w, h) => {
-                self.video.dimensions = (w, h);
-                self.video.transform(env)?;
+                self.session.video.dimensions = (w, h);
+                self.session.video.transform(env)?;
             }
             Info(RENDERING_STARTED) => {
-                self.video.reveal(env, self.h.hw.motion)?;
+                self.session.video.reveal(env, self.h.hw.motion)?;
                 self.sync_music(env);
                 self.redraw(env)?;
             }

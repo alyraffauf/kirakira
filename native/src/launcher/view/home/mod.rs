@@ -14,7 +14,7 @@ mod grid;
 mod header;
 use empty::{artwork, empty};
 pub use grid::*;
-pub use header::{draw_grid_caption, draw_grid_dock, draw_grid_header};
+pub use header::{active_caption_bounds, draw_grid_caption, draw_grid_dock, draw_grid_header};
 use header::{draw_quick_jump, header};
 
 pub fn seasonal_effects(h: &Home) -> bool {
@@ -572,6 +572,15 @@ mod tests {
             }
             draw_grid_dock(&mut d, &h, layout);
             draw_grid_caption(&mut d, &h, layout, row_top);
+            let bounds = active_caption_bounds(&mut d, &h, layout, active, row_top);
+            let heart = d
+                .tree
+                .nodes
+                .iter()
+                .find(|node| node.hit == Hit::Favorite)
+                .unwrap()
+                .rect;
+            assert_eq!(heart.intersection(bounds), heart);
 
             assert_eq!(d.tree.pages, expected.pages);
             assert_eq!(d.tree.nodes.len(), expected.nodes.len());

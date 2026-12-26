@@ -11,7 +11,7 @@ use crate::{
 };
 impl Runtime {
     pub(super) fn submit(&mut self, env: &mut Env) -> Result<()> {
-        match self.sheets.submit(&mut self.h) {
+        match self.forms.sheets.submit(&mut self.h) {
             Submission::Invalid => self.redraw(env),
             Submission::Login(login) => self.verify_login(env, login),
             Submission::Folder(result) => {
@@ -49,16 +49,18 @@ impl Runtime {
                 } else {
                     hardware::Volume::ToggleMute
                 };
-                if maybe(env, |env| hardware::volume(env, &self.activity, level)).is_some() {
-                    hardware::audio(env, &self.activity, &mut self.h.hw)?;
+                if maybe(env, |env| hardware::volume(env, &self.host.activity, level)).is_some() {
+                    hardware::audio(env, &self.host.activity, &mut self.h.hw)?;
                 } else {
                     self.message(env, "Can't adjust media volume on this device.")?;
                 }
             }
-            Brightness(n) if self.role == 1 => self.slide_light(env, n)?,
+            Brightness(n) if self.host.role == 1 => self.slide_light(env, n)?,
             Brightness(n) => {
-                if maybe(env, |env| hardware::brightness(env, &self.activity, n)).unwrap_or(false) {
-                    if self.brightness_override.is_some() {
+                if maybe(env, |env| hardware::brightness(env, &self.host.activity, n))
+                    .unwrap_or(false)
+                {
+                    if self.rig.brightness_override.is_some() {
                         self.window_level(env, None)?;
                     }
                     self.h.hw.write_settings = true;
@@ -67,7 +69,7 @@ impl Runtime {
                 }
                 self.h.hw.brightness = n;
             }
-            Link if self.role == 1 => self.link_light(env)?,
+            Link if self.host.role == 1 => self.link_light(env)?,
             Link => {
                 if !self.h.hw.write_settings {
                     if self.h.dual {
@@ -99,19 +101,19 @@ impl Runtime {
                 ],
             )?,
             Tile(Swap) => {
-                self.sheets.pop();
+                self.forms.sheets.pop();
                 return self.route(env, Some(Route::Swap));
             }
             Tile(Switch) => {
-                self.sheets.pop();
+                self.forms.sheets.pop();
                 self.h
                     .prefs
                     .set("singleScreen", !self.h.prefs.flag("singleScreen", false));
                 self.attach(env)?;
             }
             Tile(Blank) => {
-                if let Some(c) = &mut self.companion {
-                    self.sheets.pop();
+                if let Some(c) = &mut self.session.companion {
+                    self.forms.sheets.pop();
                     c.blank = true;
                 }
             }

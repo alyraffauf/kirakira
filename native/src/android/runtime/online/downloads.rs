@@ -236,7 +236,9 @@ impl Summary {
 
 impl Runtime {
     pub(in crate::android::runtime) fn publish_artwork(&mut self) {
-        self.online.downloads.publish(&mut self.h, &mut self.images);
+        self.online
+            .downloads
+            .publish(&mut self.h, &mut self.rig.images);
     }
     pub fn stop_downloads(&mut self) {
         self.online.downloads.cancel_all();
@@ -252,7 +254,7 @@ impl Runtime {
         }
         if !self.h.info.steam && self.h.info.scraper_user.is_empty() {
             if manual {
-                self.sheets.clear();
+                self.forms.sheets.clear();
                 self.pages
                     .enter(&mut self.h, crate::launcher::pages::Page::Scraper);
             }
@@ -289,7 +291,11 @@ impl Runtime {
         if state.queue.is_none() {
             state.queue = Some(jobs::Queue::worker(env, 1)?);
         }
-        let (id, main, context) = (self.id, self.main.clone(), self.context.clone());
+        let (id, main, context) = (
+            self.host.id,
+            self.host.main.clone(),
+            self.host.context.clone(),
+        );
         let (root, version) = (self.h.storage.private.clone(), self.h.version.clone());
         let queue = state.queue.as_ref().unwrap();
         let ticket = request(queue, env, move |env, ticket| {
@@ -360,7 +366,7 @@ impl Runtime {
                         rt.h.info.scraping = false;
                         rt.h.info.scrape_status = msg.clone();
                     }
-                    if rt.visible {
+                    if rt.life.visible {
                         rt.message(env, &msg)?;
                     }
                     rt.changed(env)
@@ -369,7 +375,7 @@ impl Runtime {
         })?;
         if let Some(title) = title {
             state.singles.push(ticket);
-            self.sheets.clear();
+            self.forms.sheets.clear();
             self.message(env, &format!("Downloading artwork for {title}…"))?;
         } else {
             state.batch = Some(ticket);

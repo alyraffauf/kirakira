@@ -16,7 +16,7 @@ pub(super) use documents::SavedMedia;
 pub(super) use editor::Editor;
 impl Runtime {
     pub fn dispatch_key(&mut self, env: &mut Env, k: Key, repeat: bool) -> Result<()> {
-        if self.editor.is_some() {
+        if self.forms.editor.is_some() {
             self.editing_key(env, k, true)?;
             return Ok(());
         }
@@ -26,11 +26,11 @@ impl Runtime {
             self.cancel_touch();
             return self.changed(env);
         }
-        if self.sheets.open() {
-            let result = self.sheets.key(&mut self.h, k);
+        if self.forms.sheets.open() {
+            let result = self.forms.sheets.key(&mut self.h, k);
             return self.handle(env, result);
         }
-        if self.companion.is_some() {
+        if self.session.companion.is_some() {
             return self.companion_key(env, k);
         }
         if self.pages.open() {
@@ -49,17 +49,17 @@ impl Runtime {
         accessibility: bool,
     ) -> Result<()> {
         self.h.now = now(env)?;
-        if let Some(c) = self.companion.as_mut() {
+        if let Some(c) = self.session.companion.as_mut() {
             c.light.wake(self.h.now);
-            if c.blank || !self.sheets.open() {
+            if c.blank || !self.forms.sheets.open() {
                 return self.companion_hit(env, hit, gesture);
             }
         }
-        if self.sheets.open() {
-            if self.editor.is_some() {
+        if self.forms.sheets.open() {
+            if self.forms.editor.is_some() {
                 self.stop_edit(env)?;
             }
-            let result = self.sheets.hit(&mut self.h, hit, gesture);
+            let result = self.forms.sheets.hit(&mut self.h, hit, gesture);
             return self.handle(env, result);
         }
         if self.pages.open() {
@@ -82,7 +82,7 @@ impl Runtime {
             self.cancel_touch();
             return self.changed(env);
         }
-        if self.sheets.open() {
+        if self.forms.sheets.open() {
             return self.dispatch_key(env, if delta > 0 { Key::Down } else { Key::Up }, false);
         }
         if self.pages.open() {
@@ -94,17 +94,19 @@ impl Runtime {
     }
     pub fn route(&mut self, env: &mut Env, route: Option<Route>) -> Result<()> {
         if route == Some(Route::Quick) {
-            self.volume_until = 0;
+            self.input.volume_until = 0;
         }
-        let route = route.and_then(|route| self.sheets.route(&mut self.h, route));
-        if self.sheets.open() {
-            self.pad.reset();
+        let route = route.and_then(|route| self.forms.sheets.route(&mut self.h, route));
+        if self.forms.sheets.open() {
+            self.input.pad.reset();
         }
         if let Some(route) = route {
             match route {
                 Route::Finish => {
-                    if !self.h.hw.home || !call!(env, &*self.activity, "isTaskRoot", "()Z")?.z()? {
-                        window::finish(env, &self.activity)?;
+                    if !self.h.hw.home
+                        || !call!(env, &*self.host.activity, "isTaskRoot", "()Z")?.z()?
+                    {
+                        window::finish(env, &self.host.activity)?;
                     } else {
                         self.h.sound(Cue::Bump, 0);
                     }
@@ -122,7 +124,7 @@ impl Runtime {
                 Route::Density => {
                     let message =
                         env.new_string(format!("Grid size: {}", self.h.density.label()))?;
-                    if let Some(d) = self.displays[self.h.grid_slot()].as_ref() {
+                    if let Some(d) = self.rig.displays[self.h.grid_slot()].as_ref() {
                         call!(
                             env,
                             &*d.surface.view,
@@ -157,7 +159,7 @@ impl Runtime {
         self.changed(env)
     }
     fn enter(&mut self, page: Page) {
-        self.pad.reset();
+        self.input.pad.reset();
         self.pages.enter(&mut self.h, page);
     }
     pub fn page_action(&mut self, env: &mut Env, out: Option<Output>) -> Result<()> {
@@ -166,7 +168,7 @@ impl Runtime {
             Some(Output::Link(link)) => match link {
                 Link::Activity => self.activity_log(env)?,
                 Link::Manage => return self.setup_management(env),
-                Link::Prompt(request) => self.sheets.prompt(&mut self.h, request),
+                Link::Prompt(request) => self.forms.sheets.prompt(&mut self.h, request),
                 Link::Displays => self.attach(env)?,
                 Link::Brightness => return self.quick_action(env, panels::quick::Action::Link),
                 Link::Roots => return self.setup_folders(env),
@@ -214,11 +216,11 @@ impl Runtime {
             R::Command(command, key) => {
                 use Command::*;
                 match command {
-                    Back => self.sheets.back(&mut self.h),
+                    Back => self.forms.sheets.back(&mut self.h),
                     Quick(a) => return self.quick_action(env, a),
                     Search(a) => {
-                        let result = panels::search::apply(&mut self.sheets, &mut self.h, a);
-                        if !self.sheets.open() {
+                        let result = panels::search::apply(&mut self.forms.sheets, &mut self.h, a);
+                        if !self.forms.sheets.open() {
                             self.pages.close();
                         }
                         return self.handle(env, result);
@@ -226,7 +228,7 @@ impl Runtime {
                     Route(route) => {
                         use crate::launcher::home::Route::{AppInfo, Details};
                         if !matches!(route, Details | AppInfo(_)) {
-                            self.sheets.clear();
+                            self.forms.sheets.clear();
                             self.pages.close();
                         }
                         return self.route(env, Some(route));
@@ -234,6 +236,7 @@ impl Runtime {
                     Submit => return self.submit(env),
                     RefreshArt => return self.scrape(env, Some(&key)),
                     ConfirmDisconnect(account) => self
+                        .forms
                         .sheets
                         .push(&mut self.h, panels::accounts::disconnect(account)),
                     Disconnect(account) => return self.disconnect(env, account),
@@ -262,7 +265,7 @@ impl Runtime {
                     | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_)
                     | Options | Gallery(_) => {
                         let result =
-                            panels::items::edit(&mut self.sheets, &mut self.h, command, &key);
+                            panels::items::edit(&mut self.forms.sheets, &mut self.h, command, &key);
                         return self.handle(env, result);
                     }
                 }
