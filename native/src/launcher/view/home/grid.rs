@@ -1,13 +1,100 @@
 use super::*;
+use crate::library::entry::Entry;
+
+/// Inputs to the page behind the moving focus. Cursor changes within a
+/// settled row only matter when they change the dock or a pressed sprite.
+#[derive(Clone, PartialEq, Eq)]
+pub struct GridPageSignature {
+    theme: &'static str,
+    version: u64,
+    tab: String,
+    page: usize,
+    tray: Option<usize>,
+    density: Density,
+    dual: bool,
+    swapped: bool,
+    buttons: (usize, bool),
+    tool: Option<usize>,
+    dock: Option<DockButton>,
+    status: Option<usize>,
+    pressed: Hit,
+    cues: super::dock::DockCues,
+    hw: crate::device::Hardware,
+    suspended: std::collections::HashSet<String>,
+    rows: [u32; crate::input::grid::MAX_ROWS],
+}
+
+impl GridPageSignature {
+    pub fn new(h: &Home, layout: Layout) -> Self {
+        let mut rows = [0; crate::input::grid::MAX_ROWS];
+        for (r, y) in rows.iter_mut().enumerate().take(layout.grid.rows as usize) {
+            *y = layout.center(r * layout.grid.columns as usize).1.to_bits();
+        }
+        Self {
+            theme: h.palette().id,
+            version: h.b.version,
+            tab: h.b.tab.clone(),
+            page: h.b.page_index(),
+            tray: h.b.tray_index(),
+            density: h.density,
+            dual: h.dual,
+            swapped: h.swapped(),
+            buttons: (
+                crate::launcher::pages::style(h),
+                h.prefs.flag("swapAB", false),
+            ),
+            tool: h.focus.tool,
+            dock: h.focus.dock,
+            status: h.focus.status,
+            pressed: page_press(h),
+            cues: super::dock::cues(h),
+            hw: h.hw.clone(),
+            suspended: h.running.suspended.clone(),
+            rows,
+        }
+    }
+}
+
+fn page_press(h: &Home) -> Hit {
+    if h.grid_focus() && h.focus.pressed == Hit::Tile(h.b.cursor) {
+        Hit::None
+    } else {
+        h.focus.pressed
+    }
+}
+
+// Only the pointed tip must clear the selected case. Taller neighbors
+// need clearance for the body of the caption.
+fn caption_row_top(frame_top: f32, active: bool) -> f32 {
+    if active {
+        frame_top
+    } else {
+        frame_top + Panel::CAPTION_TIP
+    }
+}
+
+/// Cached tops are page-relative and already include caption tip clearance.
+pub fn neighbor_row_top(h: &Home, layout: Layout, tops: impl Iterator<Item = f32>) -> f32 {
+    let cols = layout.grid.columns as usize;
+    let cursor = h.b.cursor % layout.capacity();
+    tops.enumerate()
+        .filter(|(i, top)| *i != cursor && i / cols == cursor / cols && top.is_finite())
+        .map(|(_, top)| top)
+        .fold(f32::INFINITY, f32::min)
+}
 
 fn tile_transform(
     d: &mut Draw,
     h: &Home,
     layout: Layout,
     i: usize,
-    base: Rect,
+    dx: f32,
     active: bool,
-) -> Rect {
+) -> (Rect, Rect) {
+    let t = focus_growth(d, h, active);
+    let (base, slot) = grid_tile_slot(h, layout, i, active, t);
+    let base = base.offset(dx, 0.);
+    let mut slot = slot.offset(dx, 0.);
     if h.focus
         .drag
         .as_ref()
@@ -17,8 +104,6 @@ fn tile_transform(
         d.edge(base.enlarge(1.12), 40., d.p.accent, 6.);
     }
 
-    let t = focus_growth(d, h, active);
-    let mut tile = focused_tile(base, t);
     let cols = layout.grid.columns as usize;
     let index = i % layout.capacity();
     if d.motion && h.focus.entered_at > 0 {
@@ -27,10 +112,9 @@ fn tile_transform(
         let u = 1. - t;
         if t < 1. {
             d.animate();
-            tile = tile.offset(0., u * u * 27.).enlarge(1. - 0.17 * u * u);
+            slot = slot.offset(0., u * u * 27.).enlarge(1. - 0.17 * u * u);
         }
     }
-    tile = pressed_tile(h, i, tile);
     if active && let Some(drag) = h.focus.drag.as_ref() {
         if drag.folder.is_none() {
             d.round(base.enlarge(0.92), 34., alpha(d.p.accent, 38));
@@ -39,9 +123,9 @@ fn tile_transform(
         // Keep the grab point under the finger even as rows shift.
         let (x, y) = drag.center();
         let scale = if drag.folder.is_some() { 0.72 } else { 1.06 };
-        tile = Rect::square(x, y, layout.size * scale);
+        slot = Rect::centered(x, y, layout.size * scale, layout.case_height * scale);
     }
-    case_slot(layout, tile)
+    (base, slot)
 }
 
 fn focused_tile(base: Rect, t: f32) -> Rect {
@@ -109,51 +193,20 @@ pub(super) fn draw_page(
     let cols = layout.grid.columns as usize;
     let mut row_top = f32::INFINITY;
     let panel = d.panel;
-    let sliding = h.focus.drag.is_some() || dx != 0. || b.moving();
     let boundary = if layout.side() {
         panel.art_edge() - 20.
     } else {
         0.
     };
-    if (start..end).contains(&b.cursor) {
-        d.previous_focus = d
-            .previous_focus
-            .filter(|slide| slide.on_page(b.cursor, layout.capacity()));
-    }
     for i in paint_order(h, start, end) {
-        let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
-            continue;
-        };
         let base = layout.tile(i).offset(dx, 0.);
         if base.r + layout.size * 0.25 < boundary || base.l - layout.size * 0.25 > panel.w {
             continue;
         }
         let active = h.grid_focus() && b.cursor == i;
-        let live = h.running.suspended.contains(&item.key);
-        let slot = tile_transform(d, h, layout, i, base, active);
-        let focus = active.then_some(if sliding { Hit::None } else { Hit::Tile(i) });
-        let frame = d.tile_at(item, slot, focus, live, layout.cover_pixels());
-
+        let top = paint_grid_tile(d, h, layout, i, active, dx, interactive);
         if i / cols == b.cursor / cols {
-            // Only the pointed tip needs to clear the selected case.
-            // The rest of the title clears taller neighbors in mixed rows.
-            let tip = f32::from(!active) * Panel::CAPTION_TIP;
-            row_top = row_top.min(frame.t + tip);
-        }
-        if interactive {
-            d.node(
-                Node::tile(
-                    item,
-                    Hit::Tile(i),
-                    base,
-                    TileState {
-                        selected: active,
-                        live,
-                        moving: b.moving(),
-                    },
-                )
-                .cell((i - start) / cols, i % cols),
-            );
+            row_top = row_top.min(top);
         }
     }
     (interactive && row_top.is_finite()).then_some(row_top)
@@ -207,59 +260,81 @@ pub fn draw_grid_side_hero(d: &mut Draw, h: &Home, layout: Layout) {
     }
 }
 
-/// Paints one grid tile at `slot`, returning its painted frame top edge.
+/// Include plate shadows, badges and the focus backing throughout a slide.
+pub fn active_overlay_bounds(h: &Home, layout: Layout, previous: Option<FocusSlide>) -> Rect {
+    let (_, slot) = grid_tile_slot(h, layout, h.b.cursor, true, 1.);
+    let pad = (slot.w().max(slot.h()) * 0.24).max(36.);
+    let bounds = if let Some(slide) = previous {
+        slot.union(slide.shown()).union(slide.origin())
+    } else {
+        slot
+    };
+    bounds.inset(-pad)
+}
+
+/// Returns the caption clearance for this tile, including the tip offset.
 pub fn draw_grid_tile(d: &mut Draw, h: &Home, layout: Layout, i: usize, active: bool) -> f32 {
+    paint_grid_tile(d, h, layout, i, active, 0., true)
+}
+
+fn paint_grid_tile(
+    d: &mut Draw,
+    h: &Home,
+    layout: Layout,
+    i: usize,
+    active: bool,
+    dx: f32,
+    interactive: bool,
+) -> f32 {
     let b = &h.b;
     let Some(item) = b.key_at(i, false).and_then(|key| b.entry(key)) else {
         return f32::INFINITY;
     };
     let live = h.running.suspended.contains(&item.key);
-    let t = focus_growth(d, h, active);
-    let (base, slot) = grid_tile_slot(h, layout, i, active && d.show_focus, t);
+    let (base, slot) = tile_transform(d, h, layout, i, dx, active);
     if active {
         d.previous_focus = d
             .previous_focus
             .filter(|slide| slide.on_page(i, layout.capacity()));
     }
-    let focus = active.then_some(Hit::Tile(i));
+    let focus = active.then_some(if h.focus.drag.is_some() || dx != 0. || b.moving() {
+        Hit::None
+    } else {
+        Hit::Tile(i)
+    });
     let frame = d.tile_at(item, slot, focus, live, layout.cover_pixels());
-    let start = b.page_index() * layout.capacity();
-    let cols = layout.grid.columns as usize;
-    d.node(
-        Node::tile(
-            item,
-            Hit::Tile(i),
-            base,
-            TileState {
-                selected: active,
-                live,
-                moving: false,
-            },
-        )
-        .cell((i - start) / cols, i % cols),
-    );
-    frame.t
+    if interactive {
+        d.node(tile_node(h, layout, item, i, active, live, base));
+    }
+    caption_row_top(frame.t, active)
 }
 
-/// Builds the accessibility node for tile `i` on a stationary grid page.
+/// Build a target without painting when Android reuses a recorded page.
 pub fn grid_tile_node(h: &Home, layout: Layout, i: usize, active: bool) -> Option<Node> {
-    let b = &h.b;
-    let item = b.key_at(i, false).and_then(|key| b.entry(key))?;
-    let base = layout.tile(i);
-    let start = b.page_index() * layout.capacity();
-    let cols = layout.grid.columns as usize;
+    let item = h.b.entry(h.b.key_at(i, false)?)?;
     let live = h.running.suspended.contains(&item.key);
-    Some(
-        Node::tile(
-            item,
-            Hit::Tile(i),
-            base,
-            TileState {
-                selected: active,
-                live,
-                moving: false,
-            },
-        )
-        .cell((i - start) / cols, i % cols),
+    Some(tile_node(h, layout, item, i, active, live, layout.tile(i)))
+}
+
+fn tile_node(
+    h: &Home,
+    layout: Layout,
+    item: &Entry,
+    i: usize,
+    active: bool,
+    live: bool,
+    base: Rect,
+) -> Node {
+    let cols = layout.grid.columns as usize;
+    Node::tile(
+        item,
+        Hit::Tile(i),
+        base,
+        TileState {
+            selected: active,
+            live,
+            moving: h.b.moving(),
+        },
     )
+    .cell(i % layout.capacity() / cols, i % cols)
 }

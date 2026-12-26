@@ -6,9 +6,10 @@ mod manager;
 use crate::launcher::transition::Transition;
 use crate::{
     launcher::{
+        dispatch::{SessionAction, SessionOp},
         home::{Cue, Home},
         pages::{Access, Page},
-        panels::{self, Body, Command},
+        panels::{self, Body},
     },
     library::entry::{Component, Entry},
     players::intent::Intent,
@@ -446,7 +447,7 @@ impl Runtime {
         self.games.sync(&mut self.h);
         self.refresh_stats(&key);
         if quit.as_ref() == Some(&key) {
-            self.session_action(env, Command::CloseGame, &key)?;
+            self.session_action(env, SessionAction::Current(key, SessionOp::Close))?;
         }
         Ok(())
     }
@@ -486,26 +487,10 @@ impl Runtime {
         }
         Ok(())
     }
-    pub fn session_action(&mut self, env: &mut Env, command: Command, key: &str) -> Result<()> {
-        use Command::*;
+    pub fn session_action(&mut self, env: &mut Env, command: SessionAction) -> Result<()> {
+        use SessionAction::*;
         let enhanced = self.h.info.access == Access::Ready;
         match command {
-            LaunchAgain => {
-                self.sheets.clear();
-                self.fresh(env, key)?;
-            }
-            Activity(key) => {
-                if let Some(e) = self.h.b.entry(&key) {
-                    let sheet = if e.rom().is_some() {
-                        panels::items::details(&self.h, e)
-                    } else {
-                        panels::items::organize(&self.h, e)
-                    };
-                    self.sheets.push(&mut self.h, sheet);
-                } else {
-                    self.message(env, "This title is no longer in your library.")?;
-                }
-            }
             Management => {
                 self.sheets.clear();
                 self.pages.enter(&mut self.h, Page::Access);
@@ -534,30 +519,27 @@ impl Runtime {
                     return self.close_sessions(env, snapshot, 0);
                 }
             }
-            CloseGame | SessionMenu => {
+            Current(key, op) => {
                 self.games.snapshot = self.games.playing.snapshot();
                 if let Some(i) = self.games.snapshot.iter().position(|s| s.key == key) {
-                    let action = if command == CloseGame {
-                        CloseSession(i)
-                    } else {
-                        SessionOption(i)
-                    };
-                    return self.session_action(env, action, key);
+                    return self.session_action(env, At(i, op));
                 }
                 self.sheets.complete();
                 self.message(env, "Session is no longer available.")?;
             }
-            Session(i) | SessionOption(i) | CloseSession(i) | RemoveSession(i) | SessionInfo(i) => {
+            At(i, op) => {
                 let Some(s) = self.games.snapshot.get(i).cloned() else {
                     return Ok(());
                 };
                 if !self.games.playing.generation_matches(&s) {
                     self.sessions_changed(env, i)?;
                 } else {
-                    match command {
-                        Session(_) => self.resume_session(env, s)?,
-                        CloseSession(_) if enhanced => return self.close_sessions(env, vec![s], i),
-                        SessionOption(_) | CloseSession(_) => {
+                    match op {
+                        SessionOp::Resume => self.resume_session(env, s)?,
+                        SessionOp::Close if enhanced => {
+                            return self.close_sessions(env, vec![s], i);
+                        }
+                        SessionOp::Options | SessionOp::Close => {
                             let sheet = panels::sessions::options(
                                 &s,
                                 i,
@@ -569,7 +551,7 @@ impl Runtime {
                             );
                             self.sheets.push(&mut self.h, sheet);
                         }
-                        SessionInfo(_) => {
+                        SessionOp::Info => {
                             let settings = Intent::uri(
                                 "android.settings.APPLICATION_DETAILS_SETTINGS",
                                 format!("package:{}", s.pkg),
@@ -578,15 +560,13 @@ impl Runtime {
                                 self.message(env, "App settings are unavailable.")?;
                             }
                         }
-                        RemoveSession(_) => {
+                        SessionOp::Remove => {
                             self.games.playing.dismiss(&s, elapsed(env)?);
                             self.sessions_changed(env, i)?;
                         }
-                        _ => unreachable!(),
                     }
                 }
             }
-            _ => unreachable!(),
         }
         self.changed(env)
     }

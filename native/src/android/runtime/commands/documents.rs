@@ -7,6 +7,7 @@ use crate::android::{
 };
 use crate::{
     audio::track,
+    launcher::dispatch::DocumentAction,
     launcher::panels::{Command, Document, Sheet, documents},
     library::prefs::{self, Prefs},
     library::storage,
@@ -545,8 +546,8 @@ impl Runtime {
         })?;
         self.changed(env)
     }
-    pub fn document_action(&mut self, env: &mut Env, c: Command, key: &str) -> Result<()> {
-        use Command::*;
+    pub fn document_action(&mut self, env: &mut Env, c: DocumentAction) -> Result<()> {
+        use DocumentAction::*;
         self.sheets.complete();
         match c {
             GrantAccess => {
@@ -565,9 +566,9 @@ impl Runtime {
                 }
             }
             Pick(doc) => return self.document(env, doc),
-            ResetArt => self.clear_media(
+            ResetArt(key) => self.clear_media(
                 env,
-                Edit::Remove(Custom::Cover(key.into()), Some(Custom::Hero(key.into()))),
+                Edit::Remove(Custom::Cover(key.clone()), Some(Custom::Hero(key))),
             )?,
             ResetWallpapers => self.clear_media(
                 env,
@@ -619,7 +620,9 @@ impl Runtime {
                 self.scan(env)?;
                 self.message(env, "Backup imported.")?;
             }
-            _ => unreachable!(),
+            Clear(Document::Root | Document::Extra | Document::Import | Document::Export) => {
+                return Ok(());
+            }
         }
         self.changed(env)
     }

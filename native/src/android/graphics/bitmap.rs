@@ -1,5 +1,6 @@
 //! Decode media and render reusable layers on worker threads.
 use super::*;
+use crate::artwork::spec::{self, BLUR_SIZE, SURFACE_PX};
 use crate::ui::{Image, Size};
 use crate::{
     artwork::{self, blur, image, material},
@@ -200,7 +201,7 @@ fn bundled<'a>(env: &mut Env<'a>, ctx: &JObject, path: &str) -> Result<Bitmap<'a
         "()Landroid/content/res/AssetManager;"
     )?
     .l()?;
-    let name = env.new_string(format!("{path}.webp"))?;
+    let name = env.new_string(path)?;
     let stream = call!(
         env,
         &assets,
@@ -353,21 +354,21 @@ fn texture<'a>(
         let w = image.get_width(env)?;
         let h = image.get_height(env)?;
         let mut size = Size::new(w, h);
-        if focus && w as f32 > h as f32 * 0.96 && w > 128 {
+        if focus && let Some((sw, sh)) = spec::focus_sample_size(w, h) {
             let sample = static_call!(
                 env,
                 "android/graphics/Bitmap",
                 "createScaledBitmap",
                 "(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;",
                 obj(&image),
-                Int(96),
-                Int((h * 96 / w).max(1)),
+                Int(sw),
+                Int(sh),
                 JValue::Bool(true)
             )?
             .l()?;
             let sample = env.cast_local::<Bitmap>(sample)?;
             let v = with_bitmap(env, sample, pixels)?;
-            size.focus = artwork::focus_x(&v, 96, v.len() / 96, 0.64);
+            size.focus = artwork::focus_x(&v, sw as usize, sh as usize, spec::FOCUS_BIAS);
         }
         if promote_hardware {
             promote(env, &mut image)?;
@@ -399,16 +400,8 @@ pub fn load(
             top,
         } => {
             use super::graphics::{Frame, ShapePens};
-            use crate::ui::{Draw, Panel, THEMES};
-            let panel = Panel::new(
-                crate::ui::Metrics {
-                    width: *width,
-                    height: *height,
-                    ..Default::default()
-                },
-                false,
-            );
-            let palette = THEMES.iter().find(|p| p.id == *theme).unwrap_or(&THEMES[0]);
+            use crate::ui::Draw;
+            let (panel, palette) = spec::backdrop(*width, *height, theme);
             // Keep half-res RGB_565 backdrops in software memory so both hardware
             // and software canvases can draw them without allocating a GPU copy.
             promote = false;
@@ -445,12 +438,11 @@ pub fn load(
         }
         Image::Glyph(name) => {
             promote = false;
-            let raw = bundled(env, context, &format!("glyphs/{name}"))?;
+            let raw = bundled(env, context, &spec::glyph(name))?;
             with_bitmap(env, raw, |env, raw| raw.extract_alpha(env))?
         }
-        Image::Portrait(name) => bundled(env, context, &format!("systems/{name}"))?,
+        Image::Portrait(name) => bundled(env, context, &spec::portrait(name))?,
         Image::Surface(surface) => {
-            const SURFACE_PX: usize = 256;
             let px = material::surface(SURFACE_PX, *surface);
             bitmap(env, &px, SURFACE_PX as i32, SURFACE_PX as i32)?
         }
@@ -460,7 +452,7 @@ pub fn load(
             decode(env, path, i32::from(*max), true)?
         }
         Image::File(path, max) => {
-            focus = *max >= 1024;
+            focus = *max >= spec::FILE_FOCUS_MIN_PX;
             promote = focus;
             decode(env, path, *max as i32, !focus)?
         }
@@ -476,10 +468,10 @@ pub fn load(
                 return Ok(None);
             };
             focus = true;
-            decode(env, &file, 1536, false)?
+            decode(env, &file, spec::HERO_MAX_PX, false)?
         }
         Image::Blur(path) => {
-            let source = decode_file(env, path, 224, 126, FLAG_LOW_RAM)?;
+            let source = decode_file(env, path, BLUR_SIZE.0, BLUR_SIZE.1, FLAG_LOW_RAM)?;
             blur_image(env, source, false)?
         }
         Image::BlurIcon(app) => {

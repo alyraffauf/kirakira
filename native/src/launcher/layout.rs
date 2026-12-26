@@ -50,6 +50,14 @@ impl Rect {
     pub fn intersects(self, b: Self) -> bool {
         self.l < b.r && self.r > b.l && self.t < b.b && self.b > b.t
     }
+    pub fn union(self, b: Self) -> Self {
+        Self::new(
+            self.l.min(b.l),
+            self.t.min(b.t),
+            self.r.max(b.r),
+            self.b.max(b.b),
+        )
+    }
     pub fn intersection(self, b: Self) -> Self {
         Self::new(
             self.l.max(b.l),
@@ -473,6 +481,17 @@ impl Layout {
         let y = top - p.caption_gap() - p.caption_height() + p.caption_radius();
         self.caption_y = y.min(cell.t - 42.);
     }
+    /// Vertical extent of the caption, including its pointer and shadow.
+    pub fn caption_band(self) -> Rect {
+        let radius = self.panel.caption_radius();
+        Rect::new(
+            0.,
+            self.caption_y - radius - 32.,
+            self.panel.w,
+            self.caption_y + radius + Panel::CAPTION_TIP + 36.,
+        )
+    }
+
     pub fn bounds(self) -> Rect {
         self.folder.unwrap_or(self.panel.screen())
     }

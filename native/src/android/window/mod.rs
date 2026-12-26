@@ -55,27 +55,9 @@ pub struct SideHeroKey {
 pub struct GridPageKey {
     pub width: i32,
     pub height: i32,
-    pub theme: &'static str,
+    pub signature: crate::ui::home::GridPageSignature,
     pub wallpaper: Option<PathBuf>,
-    pub b_version: u64,
-    pub page_index: usize,
-    pub b_tab: String,
-    pub b_tray: Option<usize>,
-    pub density: Density,
-    pub dual: bool,
-    pub swapped: bool,
-    pub button_style: (usize, bool),
-    pub focus_tool: Option<usize>,
-    pub focus_dock: Option<DockButton>,
-    pub focus_status: Option<usize>,
-    pub focus_pressed: Hit,
-    pub has_x_cue: bool,
-    pub has_y_cue: bool,
-    pub grid_focus: bool,
     pub add_target_key: Option<String>,
-    pub hw: Hardware,
-    pub suspended: HashSet<String>,
-    pub row_tops_bits: [u32; 4],
 }
 
 #[derive(PartialEq, Eq)]

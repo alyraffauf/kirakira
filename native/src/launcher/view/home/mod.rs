@@ -14,8 +14,10 @@ mod grid;
 mod header;
 use empty::{artwork, empty};
 pub use grid::*;
-pub use header::{draw_grid_caption, draw_grid_dock, draw_grid_header};
+pub use header::{caption_bounds, draw_grid_caption, draw_grid_dock, draw_grid_header};
 use header::{draw_quick_jump, header};
+
+pub const SEASONAL_PARTICLE_COUNT: usize = 18;
 
 pub fn seasonal_effects(h: &Home) -> bool {
     h.prefs.flag("appearance.seasonalEffects", true)
@@ -147,7 +149,7 @@ pub fn library_screen(d: &mut Draw, h: &mut Home, slot: usize) {
     let upper = slot != h.grid_slot();
     d.background(h, upper);
     if seasonal_effects(h) {
-        d.particles(particles_area(h, slot), 18);
+        d.particles(particles_area(h, slot), SEASONAL_PARTICLE_COUNT);
     }
     library_foreground(d, h, slot);
 }
@@ -536,14 +538,22 @@ mod tests {
     fn layered_grid_helpers_match_library_screen_targets() {
         for dual in [false, true] {
             let mut h = home(dual);
-            h.install(example(1, 14, 0), Default::default());
+            let mut scan = example(1, 14, 0);
+            // A wide selected cover between square neighbors makes the
+            // caption body, rather than its tip, determine the clearance.
+            scan.games[2].art.cover.path = Some("wide.png".into());
+            h.install(scan, Default::default());
             h.tab("sys0");
             h.b.go(2);
             h.refresh_layout();
             h.now += 1000;
             let slot = h.grid_slot();
 
-            let expected = tree(&mut h, slot);
+            let mut canvas = Canvas::default();
+            canvas.cover_size = Some(Size::new(1600, 600));
+            let mut direct = Draw::new(&mut canvas, h.panels[slot], h.palette(), h.now, true);
+            library_screen(&mut direct, &mut h, slot);
+            let expected = direct.tree;
             let now = h.now;
             let layout = prepare_stationary_grid(&mut h, slot, now, true).expect("stationary grid");
             let panel = h.panels[slot];
@@ -551,18 +561,12 @@ mod tests {
             let end = h.b.items_count().min(start + layout.capacity());
             let active = h.b.cursor;
 
-            let mut canvas = Canvas::default();
             let mut d = Draw::new(&mut canvas, panel, h.palette(), h.now, true);
             draw_grid_side_hero(&mut d, &h, layout);
             draw_grid_header(&mut d, &h, layout);
-            let mut row_top = f32::INFINITY;
-            let cols = layout.grid.columns as usize;
-            let active_row = (active - start) / cols;
+            let mut tops = Vec::new();
             for i in start..end {
-                let top = draw_grid_tile(&mut d, &h, layout, i, i == active);
-                if (i - start) / cols == active_row {
-                    row_top = row_top.min(top);
-                }
+                tops.push(draw_grid_tile(&mut d, &h, layout, i, i == active));
                 let node = grid_tile_node(&h, layout, i, i == active).unwrap();
                 let drawn = d.tree.nodes.iter().find(|n| n.hit == Hit::Tile(i)).unwrap();
                 assert_eq!(node.hit, drawn.hit);
@@ -570,6 +574,10 @@ mod tests {
                 assert_eq!(node.selected, drawn.selected);
                 assert_eq!(node.key, drawn.key);
             }
+            let neighbor = neighbor_row_top(&h, layout, tops.iter().copied());
+            assert!(neighbor < tops[active - start]);
+            assert!((neighbor - layout.tile(active).t - Panel::CAPTION_TIP).abs() < 0.01);
+            let row_top = neighbor.min(tops[active - start]);
             draw_grid_dock(&mut d, &h, layout);
             draw_grid_caption(&mut d, &h, layout, row_top);
 
