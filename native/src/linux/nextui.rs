@@ -11,7 +11,7 @@ use crate::{
 };
 use indexmap::IndexMap;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::Arc,
@@ -118,6 +118,44 @@ pub struct Library {
     /// Each system's emulator `launch.sh`, by system id.
     pub emulators: HashMap<String, PathBuf>,
 }
+struct RomFolder {
+    title: String,
+    folder: String,
+    dir: PathBuf,
+    roms: Vec<PathBuf>,
+}
+
+impl RomFolder {
+    fn games(self, platform: &Arc<Platform>) -> impl Iterator<Item = Entry> {
+        let mut maps = HashMap::new();
+        self.roms.into_iter().map(move |rom| {
+            let relative = rom
+                .strip_prefix(&self.dir)
+                .unwrap_or(&rom)
+                .to_string_lossy();
+            // Keep keys stable when other folders with this tag change.
+            let key = format!("{}/{relative}", self.folder);
+            let (name, cover) = describe(&rom, &self.dir, &mut maps);
+            let mut fields = Fields::new();
+            if let Some(name) = name {
+                fields.insert("name".into(), name);
+            }
+            let mut entry = Entry::game(platform.clone(), rom, &key, fields);
+            entry.art.cover = Picture::file(cover);
+            entry
+        })
+    }
+}
+
+fn formats<'a>(roms: impl Iterator<Item = &'a PathBuf>) -> String {
+    roms.map(|rom| files::extension(rom).to_ascii_lowercase())
+        .filter(|ext| !ext.is_empty())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl Card {
     pub fn roms(&self) -> PathBuf {
         self.root.join("Roms")
@@ -176,53 +214,32 @@ impl Card {
                 continue;
             }
             let found: Vec<_> = folders
-                .iter()
-                .map(|(_, folder)| {
-                    let dir = self.roms().join(folder);
+                .into_iter()
+                .filter_map(|(title, folder)| {
+                    let dir = self.roms().join(&folder);
                     let roms = roms(&dir, &mut scan.warnings);
-                    (folder, dir, roms)
+                    (!roms.is_empty()).then_some(RomFolder {
+                        title,
+                        folder,
+                        dir,
+                        roms,
+                    })
                 })
-                .filter(|(_, _, roms)| !roms.is_empty())
                 .collect();
-            let Some((first, _, _)) = found.first() else {
+            let Some(first) = found.first() else {
                 continue;
             };
-            let formats: HashSet<_> = found
-                .iter()
-                .flat_map(|(_, _, roms)| roms)
-                .map(|r| files::extension(r).to_ascii_lowercase())
-                .collect();
-            let title = &folders.iter().find(|(_, f)| f == *first).unwrap().0;
             let platform = Platform::external(
                 &id,
-                title,
-                first,
-                &formats.into_iter().collect::<Vec<_>>().join(" "),
+                &first.title,
+                &first.folder,
+                &formats(found.iter().flat_map(|f| &f.roms)),
                 base.unwrap_or(&id),
                 Command::parse(&format!("{tag}.pak"), players::INJECT),
             );
             let platform = Arc::new(platform);
-            let mut maps = HashMap::new();
-            for (folder, dir, roms) in &found {
-                for rom in roms {
-                    let relative = rom
-                        .strip_prefix(dir)
-                        .unwrap_or(rom)
-                        .to_string_lossy()
-                        .into_owned();
-                    let (name, cover) = describe(rom, dir, &mut maps);
-                    let mut fields = Fields::new();
-                    if let Some(name) = name {
-                        fields.insert("name".into(), name);
-                    }
-                    // Include the folder name so keys stay stable if another
-                    // folder with the same tag is added or renamed later.
-                    let key = format!("{folder}/{relative}");
-                    let mut entry = Entry::game(platform.clone(), rom.clone(), &key, fields);
-                    entry.art.cover = Picture::file(cover);
-                    scan.games.push(entry);
-                }
-            }
+            scan.games
+                .extend(found.into_iter().flat_map(|folder| folder.games(&platform)));
             emulators.insert(id, launch);
             scan.systems.push(platform);
         }
@@ -341,6 +358,19 @@ mod tests {
     use super::*;
     use std::fs;
     #[test]
+    fn platform_formats_are_sorted_and_unique_across_folders() {
+        let paths = [
+            "Games/A.ZIP",
+            "Games/B.gb",
+            "Hacks/C.zip",
+            "Hacks/D.GBC",
+            "Games/README",
+        ]
+        .map(PathBuf::from);
+        assert_eq!(formats(paths.iter()), "gb gbc zip");
+        assert_eq!(formats(paths.iter().rev()), "gb gbc zip");
+    }
+    #[test]
     fn folder_names_give_title_and_tag() {
         assert_eq!(parse("Game Boy (GB)"), Some(("Game Boy".into(), "GB")));
         assert_eq!(
@@ -364,6 +394,7 @@ mod tests {
         write("Emus/tg5040/PS.pak/launch.sh");
         write("Emus/tg5040/SGB.pak/launch.sh");
         write("Roms/Super Game Boy (SGB)/Tetris.gb");
+        write("Roms/Empty (GB)/map.txt");
         write("Roms/Game Boy (GB)/Tetris.gb");
         write("Roms/Game Boy (GB)/.media/Tetris.png");
         write("Roms/Game Boy (GB)/map.txt");
@@ -403,6 +434,7 @@ mod tests {
         let lib = card.scan();
         let ids: Vec<_> = lib.scan.systems.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, ["gb", "psx", "sgb"], "Game Gear has no emulator");
+        assert_eq!(lib.scan.systems[0].title, "Game Boy");
         let keys: Vec<_> = lib.scan.games.iter().map(|g| g.key.as_str()).collect();
         assert_eq!(
             keys,
