@@ -148,22 +148,22 @@ impl Browser {
         }
     }
     pub fn tab(&self) -> &Tab {
-        &self.nav.tab
+        self.nav.tab()
     }
     pub fn cursor(&self) -> usize {
-        self.nav.cursor
+        self.nav.cursor()
     }
     pub fn grid(&self) -> Grid {
-        self.nav.grid
+        self.nav.grid()
     }
     pub fn version(&self) -> u64 {
-        self.nav.version
+        self.nav.version()
     }
     pub fn has_art(&self) -> bool {
-        self.nav.has_art
+        self.nav.has_art()
     }
     pub fn items(&self) -> &[String] {
-        &self.nav.items
+        self.nav.items()
     }
     pub fn shelf(&self) -> &Shelf {
         &self.view.shelf
@@ -196,7 +196,7 @@ impl Browser {
     }
     pub fn toggle_logo(&mut self, key: &str, prefs: &mut Prefs) -> Option<()> {
         self.store.index.get_mut(key)?.toggle_logo(prefs);
-        self.nav.version += 1;
+        self.nav.invalidate();
         Some(())
     }
 }
@@ -206,7 +206,7 @@ impl Browser {
         let key = if self.home() && !item.is_setup() {
             &item.key
         } else if self.folder() {
-            self.nav.tab.as_key()
+            self.tab().as_key()
         } else {
             return;
         };
@@ -223,7 +223,7 @@ impl Browser {
         self.view.shelf.row(TRAY).len() >= TRAY_SIZE
     }
     pub fn tray_keys(&self) -> &[String] {
-        &self.nav.tray
+        self.nav.tray_keys()
     }
     pub fn app_keys(&self) -> &[String] {
         &self.store.apps
@@ -232,15 +232,15 @@ impl Browser {
         row.get(i).and_then(|key| self.entry(key))
     }
     pub fn selected(&self) -> Option<&Entry> {
-        self.entry_at(&self.nav.items, self.nav.cursor)
+        self.entry_at(self.items(), self.cursor())
     }
     pub fn has_options(&self) -> bool {
         self.selected().is_some_and(|e| !e.is_setup())
     }
     pub fn highlighted_row(&self) -> (&[String], usize) {
         match self.tray_index() {
-            Some(i) => (&self.nav.tray, i),
-            None => (&self.nav.items, self.nav.cursor),
+            Some(i) => (self.tray_keys(), i),
+            None => (self.items(), self.cursor()),
         }
     }
     pub fn highlighted(&self) -> Option<&Entry> {
@@ -258,27 +258,25 @@ impl Browser {
     pub fn system(&self) -> bool {
         self.store
             .index
-            .get(self.nav.tab.as_key())
+            .get(self.tab().as_key())
             .and_then(Entry::system)
             .is_some()
     }
     pub fn folder(&self) -> bool {
         self.store
             .index
-            .get(self.nav.tab.as_key())
+            .get(self.tab().as_key())
             .is_some_and(Entry::folder)
     }
     pub fn game_folder(&self) -> bool {
-        self.nav.tab.as_key() != SETTINGS && self.folder()
+        self.tab().as_key() != SETTINGS && self.folder()
     }
     pub fn home(&self) -> bool {
-        self.nav.tab == Tab::Home
+        self.tab() == &Tab::Home
     }
     pub fn sortable(&self) -> bool {
-        (self.home() || self.view.shelf.custom(self.nav.tab.as_key()))
-            && !self
-                .entry_at(&self.nav.items, 0)
-                .is_some_and(Entry::is_setup)
+        (self.home() || self.view.shelf.custom(self.tab().as_key()))
+            && !self.entry_at(self.items(), 0).is_some_and(Entry::is_setup)
     }
     pub fn empty(&self, access: bool, reading: bool) -> Option<Empty> {
         if !self.store.loaded {
@@ -290,8 +288,8 @@ impl Browser {
                 Empty::Access
             });
         }
-        if (!self.nav.items.is_empty() && !self.selected().is_some_and(Entry::is_setup))
-            || (!self.home() && self.nav.tab != Tab::All)
+        if (!self.items().is_empty() && !self.selected().is_some_and(Entry::is_setup))
+            || (!self.home() && self.tab() != &Tab::All)
         {
             return None;
         }
@@ -308,7 +306,7 @@ impl Browser {
         })
     }
     pub fn title(&self) -> String {
-        match &self.nav.tab {
+        match self.tab() {
             Tab::Home => "Home".into(),
             Tab::Apps => "Apps".into(),
             Tab::All => "All games".into(),
@@ -328,61 +326,58 @@ impl Browser {
         }
     }
     fn refresh(&mut self) {
-        let surface = self.surface();
-        let selected = self.nav.items.get(self.nav.cursor).cloned();
-        self.open(self.nav.tab.clone());
-        if let Some(key) = selected {
-            self.focus(&key);
-        }
-        self.focus_surface(surface);
+        let row = self.project_tab(self.tab().clone());
+        self.nav.refresh(row, &self.store);
     }
     pub fn home_backdrop(&self, capacity: usize) -> &[String] {
-        let keys = &self.nav.home_backdrop;
-        let cursor = keys
-            .iter()
-            .position(|k| k == self.nav.tab.as_key())
-            .unwrap_or_else(|| self.position(HOME, keys.len()));
-        let capacity = capacity.max(1);
-        let start = cursor / capacity * capacity;
-        &keys[start..keys.len().min(start + capacity)]
+        self.nav.home_backdrop(capacity)
     }
     pub(super) fn open(&mut self, target: Tab) {
-        self.nav.enter(target);
-        let mut items = self.project_tab();
-        self.prepare_grid(&mut items);
-        self.nav.items = items;
-        self.nav.cursor = self.position(self.nav.tab.as_key(), self.items().len());
-        self.nav.jumps.take();
-        self.refresh_illustration();
+        let row = self.project_tab(target);
+        self.nav.open(row, &self.store);
     }
-    fn project_tab(&mut self) -> Vec<String> {
-        match &self.nav.tab {
+    fn project_tab(&mut self, mut tab: Tab) -> Row {
+        let mut items = match &tab {
             Tab::Home => self.view.resolve(&self.store, HOME),
             Tab::Apps => self.store.apps.clone(),
             Tab::All => self.store.games.clone(),
             Tab::Favorites => self.store.favorites(),
             Tab::Recent => self.store.recent(),
             Tab::Search => self.results(&self.query.filter),
-            Tab::Folder(id) if self.folder() => self.view.contents(&self.store, id).into_owned(),
+            Tab::Folder(id) if self.entry(id).is_some_and(Entry::folder) => {
+                self.view.contents(&self.store, id).into_owned()
+            }
             Tab::Folder(_) => {
-                self.nav.tab = Tab::Home;
+                tab = Tab::Home;
                 self.view.resolve(&self.store, HOME)
             }
-        }
-    }
-    fn prepare_grid(&mut self, items: &mut Vec<String>) {
+        };
         // Keep setup available alongside Settings on a fresh device. This
         // temporary action is never written into the user's Home order.
-        if self.home() && items.as_slice() == [SETTINGS] {
+        if tab == Tab::Home && items.as_slice() == [SETTINGS] {
             let setup = Entry::setup(!self.store.systems.is_empty());
             items.insert(0, setup.key.clone());
             self.store.index.insert(setup.key.clone(), setup);
         }
-        if matches!(self.nav.tab, Tab::All | Tab::Favorites | Tab::Search) {
-            self.view.sort(&self.store, items);
+        if matches!(tab, Tab::All | Tab::Favorites | Tab::Search) {
+            self.view.sort(&self.store, &mut items);
         }
-        if self.game_folder() {
-            self.nav.home_backdrop = self.view.resolve(&self.store, HOME);
+        let backdrop = if matches!(&tab, Tab::Folder(id) if id != SETTINGS) {
+            self.view.resolve(&self.store, HOME)
+        } else {
+            vec![]
+        };
+        Row {
+            tab,
+            items,
+            backdrop,
         }
     }
+}
+
+#[derive(Default)]
+struct Row {
+    tab: Tab,
+    items: Vec<String>,
+    backdrop: Vec<String>,
 }

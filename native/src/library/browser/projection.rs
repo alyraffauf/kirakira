@@ -48,15 +48,7 @@ pub(super) struct ShelfView {
 }
 impl Browser {
     pub(super) fn refresh_tray(&mut self) {
-        let tray = self.view.resolve(&self.store, TRAY);
-        let focus = self
-            .tray_index()
-            .and_then(|i| self.nav.tray.get(i))
-            .and_then(|key| tray.iter().position(|candidate| candidate == key));
-        self.nav.tray = tray;
-        if self.tray_focused() {
-            self.focus_tray(focus);
-        }
+        self.nav.refresh_tray(self.view.resolve(&self.store, TRAY));
     }
     pub(super) fn select_order(&mut self, prefs: &mut Prefs, order: Order) {
         if self.view.order != order {
@@ -167,7 +159,7 @@ impl Browser {
             .collect();
         let art = gallery::select(e, &items, &self.view.shelf);
         let count = entries.len();
-        let illustrated = items.into_iter().any(Self::illustrated);
+        let illustrated = items.into_iter().any(navigation::illustrated);
         let folder = self.store.index.get_mut(id).unwrap();
         folder.art = art;
         folder.count = count;
@@ -186,23 +178,14 @@ impl Browser {
         self.refresh_containers(keys);
         if self.sortable() {
             // Reopening a manually ordered grid would undo an in-progress move.
-            self.refresh_illustration();
+            self.nav.refresh_illustration(&self.store);
         } else {
             self.refresh();
         }
     }
     pub(super) fn art_changed(&mut self, key: &str) {
         self.refresh_containers(&[key]);
-        self.refresh_illustration();
-    }
-    pub(super) fn refresh_illustration(&mut self) {
-        self.nav.has_art = self.nav.tab != Tab::Apps
-            && self
-                .nav
-                .items
-                .iter()
-                .any(|k| Self::illustrated(&self.store.index[k]));
-        self.nav.version += 1;
+        self.nav.refresh_illustration(&self.store);
     }
     pub(super) fn favorite(&mut self, prefs: &mut Prefs, key: &str) {
         let Some(e) = self.store.index.get_mut(key) else {
@@ -216,20 +199,13 @@ impl Browser {
             self.query.search_revision += 1;
         }
         // Favorites affect membership in these lists, never the sort order.
-        if self.nav.tab == Tab::Favorites
-            || (self.nav.tab == Tab::Search && self.query.filter.favorites)
+        if self.tab() == &Tab::Favorites
+            || (self.tab() == &Tab::Search && self.query.filter.favorites)
         {
             self.refresh();
         } else {
-            self.nav.version += 1;
+            self.nav.invalidate();
         }
-    }
-    fn illustrated(e: &Entry) -> bool {
-        e.folder()
-            || e.setting().is_some()
-            || e.art.hero.exists()
-            || e.art.logo.is_some()
-            || crate::library::embedded::supported(e, true)
     }
     pub fn preview(&self, id: &str) -> Option<FolderPreview<'_>> {
         if !self.view.cheap_preview(&self.store, id) {
@@ -237,7 +213,7 @@ impl Browser {
         }
         let keys = self.view.contents(&self.store, id);
         Some(FolderPreview {
-            cursor: self.position(id, keys.len()),
+            cursor: self.nav.position(id, keys.len()),
             has_art: self.store.index.get(id)?.illustrated_folder,
             keys,
         })
