@@ -1,6 +1,5 @@
 //! Android lifetime and display management. Each activity has its own state
 //! on its UI thread. Worker responses look the activity up again by id.
-use crate::library::browser::Navigate;
 mod commands;
 mod input;
 mod lifecycle;
@@ -21,6 +20,7 @@ use crate::android::{
     window::{Context, Display},
     *,
 };
+use crate::library::browser::Location;
 use crate::{
     input::{Key, Pad},
     launcher::{home::Home, transition},
@@ -169,7 +169,7 @@ impl SavedView {
     }
     fn apply(self, home: &mut Home, pages: &mut crate::launcher::pages::Pages) {
         home.clear_focus();
-        home.b.navigate(Navigate::Restore(
+        home.b.visit(Location::Saved(
             crate::library::browser::Tab::parse(&self.tab),
             &self.item,
             self.filter,
@@ -1265,8 +1265,8 @@ mod saved_view_tests {
             unplayed: true,
             ..Default::default()
         };
-        before.b.navigate(Navigate::Search(filter.clone(), None));
-        before.b.navigate(Navigate::Tile(9));
+        before.b.visit(Location::Search(filter.clone(), None));
+        before.b.go(9);
         pages.enter(&mut before, Page::Folders);
         pages.focus(&before, 4);
         let state = serde_json::to_string(&SavedView::capture(&before, &pages)).unwrap();

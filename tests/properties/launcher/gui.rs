@@ -1,7 +1,6 @@
 //! Replay mixed input across the live Rust renderer, including display changes
 //! with a sheet open. Android intents and device settings stop at the boundary.
 use super::*;
-use crate::library::browser::Navigate;
 use crate::{
     input::{Key, Pad},
     launcher::{
@@ -321,7 +320,7 @@ proptest! {
         let mut h = home(dual);
         h.install(example(28, 1, 0), Default::default());
         h.set_density(Density::ALL[density]);
-        h.b.navigate(Navigate::Tile(start));
+        h.b.go(start);
         let original = h.b.items().to_vec();
         let (mut x, mut y) = h.layout().center(start);
         prop_assert!(h.begin_drag(start, x, y));

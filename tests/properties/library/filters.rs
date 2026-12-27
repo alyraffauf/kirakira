@@ -1,9 +1,7 @@
 use super::*;
-use crate::library::browser::Edit;
-use crate::library::browser::Navigate;
 use crate::{
     library::{
-        browser::{Browser, Order, SEARCH},
+        browser::{Browser, Location, Order, SEARCH},
         prefs::Prefs,
         scan::Scan,
         search::Filter,
@@ -159,7 +157,7 @@ proptest! {
             let mut selected = grid.get(cursor).copied();
             match op {
                 Change::Search(next) => {
-                    browser.navigate(Navigate::Search(next.clone(), None));
+                    browser.visit(Location::Search(next.clone(), None));
                     filter = next;
                     selected = None;
                     cursor = 0;
@@ -167,7 +165,7 @@ proptest! {
                 Change::Focus(index) if !grid.is_empty() => {
                     cursor = index.index(grid.len());
                     selected = Some(grid[cursor]);
-                    browser.navigate(Navigate::Tile(cursor));
+                    browser.go(cursor);
                 }
                 Change::Match(matched) => {
                     model.matched = matched;
@@ -175,7 +173,7 @@ proptest! {
                 }
                 Change::Favorite(i) => {
                     model.stars[i] = !model.stars[i];
-                    browser.edit(&mut prefs, Edit::Favorite(keys[i]));
+                    browser.favorite(&mut prefs, keys[i]);
                 }
                 Change::Play(i, duration_ms) => {
                     model.played[i] = true;
@@ -186,11 +184,11 @@ proptest! {
                     prefs.set(format!("play/{key}"), model.last_played[i]);
                     prefs.set(format!("playtime/{key}"), model.playtime_ms[i]);
                     prefs.set(format!("plays/{key}"), model.plays[i]);
-                    browser.edit(&mut prefs, Edit::RefreshStats(key));
+                    browser.refresh_stats(key, &prefs);
                 }
                 Change::Sort(order) => {
                     model.order = order;
-                    browser.edit(&mut prefs, Edit::Sort(order));
+                    browser.select_order(&mut prefs, order);
                 }
                 Change::UpdateApp => {
                     model.app_renamed = !model.app_renamed;

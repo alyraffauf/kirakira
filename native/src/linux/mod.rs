@@ -1,7 +1,6 @@
 //! The Linux handheld frontend, packaged as a NextUI pak. It runs the same
 //! Home, pages and sheets as Android, drawn in software on the framebuffer.
 //! Games start through NextUI's own emulator paks, one at a time.
-use crate::library::browser::Edit;
 mod display;
 mod images;
 mod input;
@@ -418,7 +417,7 @@ impl App {
             },
             false,
         );
-        self.h.b.edit(&mut self.h.prefs, Edit::RefreshStats(key));
+        self.h.b.refresh_stats(key, &self.h.prefs);
         self.refresh_status();
         self.focus = None;
         self.dirty = true;

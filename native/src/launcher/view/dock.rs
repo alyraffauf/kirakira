@@ -4,8 +4,6 @@ use crate::launcher::{
     home::Home,
     interaction::{DockButton, DockTarget},
 };
-#[cfg(test)]
-use crate::library::browser::Navigate;
 
 pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     let b = &h.b;
@@ -331,7 +329,7 @@ mod tests {
                 h.attach([screen(w, height); 2], dual);
                 let app = h.b.app_keys()[0].clone();
                 h.b.set_pin(&mut h.prefs, shelf::HOME, &app, true);
-                h.b.navigate(Navigate::Key(&app));
+                h.b.focus(&app);
                 let expected = cue_positions(&mut h);
                 let [Some(x), Some(y)] = expected else {
                     panic!("missing cues")

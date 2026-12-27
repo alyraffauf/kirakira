@@ -2,7 +2,7 @@
 //! Only user-initiated requests consult the stored provider accounts.
 use super::*;
 #[cfg(test)]
-use crate::library::browser::Navigate;
+use crate::library::browser::Pickup;
 use crate::{
     library::{entry::Entry, media::relative_stem},
     services::{
@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(home.b.capacity(), home.layout().capacity());
         assert_eq!(home.b.pages(), 2);
         home.tab(crate::library::shelf::HOME);
-        home.b.navigate(Navigate::Reorder);
+        home.b.begin_move(Pickup::Selected);
         downloads.pending.push(Download {
             key: key.clone(),
             rom: "/other/library".into(),

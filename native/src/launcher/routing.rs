@@ -3,7 +3,6 @@ use super::{
     home::{Cue, Home, Route},
     interaction::{DockButton, Gesture, HeaderTool, Hit, StatusButton, SurfaceFocus},
 };
-use crate::library::browser::{Edit, Navigate};
 use crate::{
     input::Key,
     library::{
@@ -92,7 +91,7 @@ impl Home {
             HeaderTool::Sort if self.b.system() => {
                 let orders = browser::Order::ALL;
                 let order = orders[(self.b.order() as usize + 1) % orders.len()];
-                self.b.edit(&mut self.prefs, Edit::Sort(order));
+                self.b.select_order(&mut self.prefs, order);
                 self.refresh_layout();
             }
             HeaderTool::Quick => return Some(Route::Quick),
@@ -169,9 +168,9 @@ impl Home {
         let picked = self.grid_focus() && self.b.cursor() == i;
         self.clear_focus();
         if tray {
-            self.b.navigate(Navigate::Tray(Some(i)));
+            self.b.focus_surface(SurfaceFocus::Tray(i));
         } else {
-            self.b.navigate(Navigate::Tile(i));
+            self.b.go(i);
         }
         self.sound(Cue::Focus, 0);
         match g {

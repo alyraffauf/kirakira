@@ -50,7 +50,7 @@ impl Browser {
     pub(super) fn refresh_tray(&mut self) {
         self.nav.refresh_tray(self.view.resolve(&self.store, TRAY));
     }
-    pub(super) fn select_order(&mut self, prefs: &mut Prefs, order: Order) {
+    pub fn select_order(&mut self, prefs: &mut Prefs, order: Order) {
         if self.view.order != order {
             self.view.order = order;
             // Gallery tie breaks and preview order follow the sorted games.
@@ -68,11 +68,11 @@ impl Browser {
         prefs.set("sortOrder", order.key());
         self.refresh();
     }
-    pub(super) fn toggle_auto_add(&mut self, prefs: &mut Prefs) {
+    pub fn toggle_auto_add(&mut self, prefs: &mut Prefs) {
         self.view.shelf.toggle_auto_add();
         prefs.save_shelf(&self.view.shelf);
     }
-    pub(super) fn show_system(&mut self, prefs: &mut Prefs, id: &str, show: bool) {
+    pub fn show_system(&mut self, prefs: &mut Prefs, id: &str, show: bool) {
         if show {
             self.view.shelf.remove(TRAY, id);
         }
@@ -134,7 +134,7 @@ impl Browser {
             self.refresh_folder(&key);
         }
     }
-    pub fn folders(&self) -> impl Iterator<Item = &String> {
+    pub(super) fn folders(&self) -> impl Iterator<Item = &String> {
         self.view
             .shelf
             .row(HOME)
@@ -187,7 +187,7 @@ impl Browser {
         self.refresh_containers(&[key]);
         self.nav.refresh_illustration(&self.store);
     }
-    pub(super) fn favorite(&mut self, prefs: &mut Prefs, key: &str) {
+    pub fn favorite(&mut self, prefs: &mut Prefs, key: &str) {
         let Some(e) = self.store.index.get_mut(key) else {
             return;
         };

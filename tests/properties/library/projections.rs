@@ -1,9 +1,7 @@
 use super::*;
-use crate::library::browser::Edit as BrowserEdit;
-use crate::library::browser::Navigate;
 use crate::{
     library::{
-        browser::{Browser, Tab},
+        browser::{Browser, Destination, Location, Pickup, Placement, SurfaceFocus, Tab},
         prefs::Prefs,
         scan::Scan,
         search::Filter,
@@ -79,12 +77,12 @@ proptest! {
             browser.edit_shelf(|s| s.add(TRAY, key));
         }
         browser.save_shelf(&mut prefs);
-        browser.navigate(Navigate::Search(Filter { achievements: true, ..Default::default() }, None));
-        browser.navigate(Navigate::Open(Tab::Home));
+        browser.visit(Location::Search(Filter { achievements: true, ..Default::default() }, None));
+        browser.visit(Location::Tab(Tab::Home));
         let mut cursor = grid_focus.index(home.len());
         let mut quick = Some(tray[tray_focus.index(tray.len())]);
-        browser.navigate(Navigate::Tile(cursor));
-        browser.navigate(Navigate::Tray(quick.map(|key| slot(&tray, key))));
+        browser.go(cursor);
+        browser.focus_surface(quick.map(|key| slot(&tray, key)).map_or(SurfaceFocus::Grid, SurfaceFocus::Tray));
         let mut grid = home.clone();
         let mut dock = tray.clone();
 
@@ -105,7 +103,7 @@ proptest! {
                 Edit::Hide => {
                     hidden = !hidden;
                     if !hidden { tray.retain(|&key| key != "sys1"); }
-                    browser.edit(&mut prefs, BrowserEdit::ShowSystem("sys1", !hidden));
+                    browser.show_system(&mut prefs, "sys1", !hidden);
                 }
                 Edit::Pin(to_tray, index) => {
                     let key = shortcuts[index.index(shortcuts.len())];
@@ -121,7 +119,8 @@ proptest! {
                 Edit::Replace(index) if tray.len() == TRAY_SIZE && !tray.contains(&"sys0") => {
                     let old = index.index(tray.len());
                     let outgoing = tray[old];
-                    browser.edit(&mut prefs, BrowserEdit::ReplaceTray(outgoing, "sys0"));
+                    prop_assert!(!browser.transfer(&mut prefs, "sys0", Destination::Row(TRAY)));
+                    prop_assert!(browser.transfer(&mut prefs, "sys0", Destination::ReplaceTray(outgoing)));
                     if !home.contains(&outgoing) {
                         home.push(outgoing);
                     }
@@ -139,22 +138,19 @@ proptest! {
                     quick = Some(dock[from]);
                     let [source, target] = [from, to].map(|i| slot(&tray, dock[i]));
                     tray.swap(source, target);
-                    browser.navigate(Navigate::Tray(Some(from)));
-                    browser.navigate(Navigate::ShiftTray(if right { 1 } else { -1 }));
-                    browser.save_shelf(&mut prefs);
+                    browser.focus_surface(SurfaceFocus::Tray(from));
+                    browser.shift_tray(&mut prefs, if right { 1 } else { -1 });
                 }
                 Edit::Move(from, to, save) => {
                     quick = None;
                     let from = from.index(grid.len());
                     let to = to.index(grid.len());
                     selected = grid[from];
-                    browser.navigate(Navigate::Tray(None));
-                    browser.navigate(Navigate::Tile(from));
-                    browser.navigate(Navigate::Reorder);
-                    browser.navigate(Navigate::Tile(to));
+                    prop_assert!(browser.begin_move(Pickup::Tile(from)));
+                    browser.go(to);
                     browser.update_matches(|key| key == first);
                     prop_assert!(browser.moving());
-                    browser.navigate(Navigate::Finish(save));
+                    browser.place(&mut prefs, if save { Placement::Here } else { Placement::Cancel });
                     if save {
                         // Move across the visible neighbors without touching absent slots.
                         let mut i = from;
@@ -165,7 +161,6 @@ proptest! {
                             home.swap(source, target);
                             i = j;
                         }
-                        browser.save_shelf(&mut prefs);
                     }
                 }
                 Edit::Restart => {
@@ -185,7 +180,7 @@ proptest! {
 
             prop_assert_eq!(browser.shelf().row(HOME), home.as_slice());
             prop_assert_eq!(browser.shelf().row(TRAY), tray.as_slice());
-            prop_assert_eq!(browser.tray_full(), tray.len() == TRAY_SIZE);
+            prop_assert_eq!(browser.needs_tray_replacement("sys0"), tray.len() == TRAY_SIZE && !tray.contains(&"sys0"));
             prop_assert_eq!(browser.items(), grid.as_slice());
             prop_assert_eq!(browser.tray_keys(), dock.as_slice());
             prop_assert_eq!(browser.cursor(), cursor);

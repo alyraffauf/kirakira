@@ -1,7 +1,7 @@
 //! All touch, drawing, scroll and accessibility coordinates are in the
 //! panel's design units. Letterboxing adds usable space between rows.
 #[cfg(test)]
-use crate::library::browser::Navigate;
+use crate::library::browser::Location;
 use crate::{
     input::grid::{self, Grid},
     library::browser::Browser,
@@ -729,7 +729,7 @@ mod tests {
             );
             let mut b = Browser::new(&mut Prefs::default());
             for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
-                b.navigate(Navigate::Open(crate::library::browser::Tab::parse(tab)));
+                b.visit(Location::Tab(crate::library::browser::Tab::parse(tab)));
                 for density in Density::ALL {
                     b.layout_fixture(1, false);
                     let single = Layout::library(panel, &b, density).tile(0);
@@ -778,7 +778,7 @@ mod tests {
                             );
                         }
                         for tab in [crate::library::shelf::HOME, crate::library::browser::ALL] {
-                            b.navigate(Navigate::Open(crate::library::browser::Tab::parse(tab)));
+                            b.visit(Location::Tab(crate::library::browser::Tab::parse(tab)));
                             b.layout_fixture(b.items_count(), art);
                             let layout = Layout::library(panel, &b, d);
                             if b.home() {

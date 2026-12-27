@@ -1,10 +1,8 @@
 use super::*;
-use crate::library::browser::Edit;
-use crate::library::browser::Navigate;
 use crate::{
     library::prefs::Prefs,
     library::{
-        browser::{Browser, Tab},
+        browser::{Browser, Location, SurfaceFocus, Tab},
         scan::Scan,
     },
     testing::example,
@@ -73,7 +71,7 @@ proptest! {
             b.edit_shelf(|s| s.add(crate::library::shelf::TRAY, key));
         }
         b.install(data, &mut prefs, false);
-        b.navigate(Navigate::Open(Tab::Favorites));
+        b.visit(Location::Tab(Tab::Favorites));
         let mut stars = [false; 8];
         stars[2] = true;
         let mut recent = Vec::new();
@@ -83,25 +81,25 @@ proptest! {
             match step {
                 Op::Favorite => {
                     stars[i] = !stars[i];
-                    b.edit(&mut prefs, Edit::Favorite(&keys[i]));
+                    b.favorite(&mut prefs, &keys[i]);
                 }
                 Op::Play => {
                     let key = &keys[i % 6];
                     recent.retain(|k| k != key);
                     recent.insert(0, key.clone());
                     prefs.set(format!("play/{key}"), t as i64 + 1);
-                    b.edit(&mut prefs, Edit::RefreshStats(key));
+                    b.refresh_stats(key, &prefs);
                 }
                 Op::Install => b.install(fixture(), &mut prefs, false),
-                Op::FocusTray => b.navigate(Navigate::Tray(Some(i))),
+                Op::FocusTray => b.focus_surface(SurfaceFocus::Tray(i)),
                 Op::FocusGrid => {
-                    b.navigate(Navigate::Tray(None));
+                    b.focus_surface(SurfaceFocus::Grid);
                     if !b.items().is_empty() {
-                        b.navigate(Navigate::Tile(i % b.items().len()));
+                        b.go(i % b.items().len());
                     }
                 }
-                Op::Favorites => b.navigate(Navigate::Open(Tab::Favorites)),
-                Op::Recent => b.navigate(Navigate::Open(Tab::Recent)),
+                Op::Favorites => b.visit(Location::Tab(Tab::Favorites)),
+                Op::Recent => b.visit(Location::Tab(Tab::Recent)),
             }
             let hearts = (0..8)
                 .rev()

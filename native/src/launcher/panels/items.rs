@@ -1,5 +1,5 @@
 use super::*;
-use crate::library::browser::{Edit, Navigate};
+use crate::library::browser::{Destination, Location, Pickup};
 use crate::sessions::{DualMode, mode};
 use crate::{
     library::entry::Entry,
@@ -188,11 +188,10 @@ pub fn folder(h: &mut Home, form: Form, value: &str) -> ResultAction {
         h.b.edit_shelf(|s| s.create(title))
     };
     if let Some(key) = first {
-        h.transfer(&key, &id);
+        h.transfer(&key, Destination::Row(&id));
         return ResultAction::Changed;
     }
-    h.tab(HOME);
-    h.b.navigate(Navigate::Key(&id));
+    h.visit(Location::HomeItem(&id));
     h.b.save_shelf(&mut h.prefs);
     h.refresh_layout();
     ResultAction::Changed
@@ -271,9 +270,7 @@ pub(super) fn move_options(h: &Home, e: &Entry) -> Sheet {
             Command::MoveToNewFolder,
         ));
         choices.extend(
-            b.folders()
-                .filter(|id| *id != from && b.destination_folder(id))
-                .filter_map(|id| b.entry(id))
+            b.move_folders(from)
                 .map(|f| Choice::new("folder-open", &f.title, Command::MoveTo(f.key.clone()))),
         );
     }
@@ -370,7 +367,7 @@ pub fn edit(s: &mut Sheets, h: &mut Home, cmd: Command, key: &str) -> ResultActi
     }
     if cmd == Command::Reorder {
         s.clear();
-        h.b.navigate(Navigate::Reorder);
+        h.b.begin_move(Pickup::Selected);
         return ResultAction::Changed;
     }
     let result = apply_edit(h, cmd, key);
@@ -410,7 +407,7 @@ fn open_subsheet(h: &Home, e: &Entry, cmd: &Command) -> Option<Sheet> {
         CreateFolder => Some(name(None, None).key(key)),
         MoveToNewFolder => Some(name(None, Some(key.into())).key(key)),
         ConfirmDeleteFolder => Some(confirm_delete(e)),
-        MoveTo(id) if id == TRAY && !h.b.shelf().contains(TRAY, key) && h.b.tray_full() => {
+        MoveTo(id) if id == TRAY && h.b.needs_tray_replacement(key) => {
             let options =
                 h.b.shelf()
                     .row(TRAY)
@@ -472,17 +469,20 @@ fn apply_edit(h: &mut Home, cmd: Command, key: &str) -> ResultAction {
         return ResultAction::Ignored;
     };
     match cmd {
-        MoveTo(id) if id == HOME || id == TRAY || (!e.folder() && h.b.destination_folder(&id)) => {
-            h.transfer(key, &id);
+        MoveTo(id) => {
+            if !h.transfer(key, Destination::Row(&id)) {
+                return ResultAction::Ignored;
+            }
         }
         ToggleFavorite => h.favorite(key),
         MoveTray(delta) => {
-            h.b.navigate(Navigate::ShiftTray(delta));
-            save_and_refresh(h);
+            h.b.shift_tray(&mut h.prefs, delta);
+            h.refresh_layout();
         }
         ReplaceTray(old) => {
-            h.b.edit(&mut h.prefs, Edit::ReplaceTray(&old, key));
-            h.refresh_layout();
+            if !h.transfer(key, Destination::ReplaceTray(&old)) {
+                return ResultAction::Ignored;
+            }
         }
         Hide => {
             h.b.edit_shelf(|s| s.show(key, false));
@@ -518,8 +518,7 @@ fn apply_edit(h: &mut Home, cmd: Command, key: &str) -> ResultAction {
                 }
                 FolderArtChoice::Reset => h.b.edit_shelf(|s| s.clear_art(&id)),
             }
-            h.tab(HOME);
-            h.b.navigate(Navigate::Key(&id));
+            h.visit(Location::HomeItem(&id));
             save_and_refresh(h);
         }
         SetMode(i) => {
@@ -553,7 +552,7 @@ mod tests {
     fn hiding_a_system_saves_the_shelf_and_closes_its_menu() {
         let mut h = crate::testing::home(false);
         let key = h.b.systems().next().unwrap().key.clone();
-        h.b.navigate(Navigate::Key(&key));
+        h.b.focus(&key);
         let mut sheets = Sheets::default();
         sheets.route(&mut h, Route::Organize);
         assert!(

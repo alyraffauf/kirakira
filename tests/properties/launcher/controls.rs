@@ -1,6 +1,5 @@
 use super::*;
 use crate::launcher::interaction::HeaderTool;
-use crate::library::browser::Navigate;
 use crate::{
     input::Key,
     launcher::{
@@ -8,7 +7,10 @@ use crate::{
         interaction::{DockButton, Gesture, Hit, StatusButton},
         panels::{ResultAction, Sheets},
     },
-    library::{browser::APPS, shelf::TRAY},
+    library::{
+        browser::{APPS, Destination},
+        shelf::TRAY,
+    },
     testing::{empty_home, example, screen, set_playing, tree},
     ui::{Density, Tree},
 };
@@ -46,7 +48,7 @@ fn edge(h: &mut Home, toward: Key) {
     let top = toward == Key::Up;
     let away = if top { Key::Down } else { Key::Up };
     let index = if top { 0 } else { h.b.items_count() - 1 };
-    h.b.navigate(Navigate::Tile(index));
+    h.b.go(index);
     let tiles = tree(h, grid);
     let x = tiles.active().unwrap().rect.x();
     let mut row: Vec<_> = tiles
@@ -171,7 +173,7 @@ proptest! {
     ) {
         let mut h = launcher(2, swapped);
         h.tab(APPS);
-        h.b.navigate(Navigate::Tile(selection));
+        h.b.go(selection);
         let grid = h.grid_slot();
         let mut original = tree(&mut h, grid);
         let mut art = tree(&mut h, 1 - grid);
@@ -197,7 +199,7 @@ proptest! {
         let pinned = h.b.cursor();
         let selected = h.b.selected().unwrap().key.clone();
         prop_assert_eq!(h.activate(Hit::Dock(DockButton::Add), Gesture::Tap, false), Some(Route::Move));
-        h.transfer(&selected, TRAY);
+        h.transfer(&selected, Destination::Row(TRAY));
         prop_assert_eq!(h.b.tray_keys(), &[selected]);
         prop_assert!(!redrawn.accepts(pin, &h.b, redrawn.screen));
 

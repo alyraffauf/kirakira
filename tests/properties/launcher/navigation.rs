@@ -1,8 +1,7 @@
 use super::*;
-use crate::library::browser::Navigate;
 use crate::{
     input::grid::Grid,
-    library::browser::{Browser, Tab},
+    library::browser::{Browser, Location, Pickup, Placement, Tab},
     library::{prefs::Prefs, shelf::HOME},
     testing::{example, screen},
     ui::{Density, Layout, Panel},
@@ -83,6 +82,7 @@ fn replay(count: usize, history: Vec<Op>) {
     }
     b.install(data, &mut p, false);
     assert!(b.edit_shelf(|s| s.remove(HOME, crate::library::shelf::SETTINGS)));
+    p.save_shelf(b.shelf());
     let mut cursor = 0usize;
     let mut origin = None;
     let mut shape = 0;
@@ -101,7 +101,7 @@ fn replay(count: usize, history: Vec<Op>) {
             _ => (2560, 1440),
         };
         let panel = Panel::new(screen(width, height), false);
-        b.navigate(Navigate::Resize(Layout::library(panel, &b, density).grid));
+        b.resize(Layout::library(panel, &b, density).grid);
         let cols = b.grid().columns as usize;
         let capacity = cols * b.grid().rows as usize;
         let dir = if matches!(op, Op::Left | Op::Up | Op::Previous) {
@@ -133,10 +133,10 @@ fn replay(count: usize, history: Vec<Op>) {
                     * capacity
                     + cursor % capacity)
                     .min(count - 1);
-                b.navigate(Navigate::Page(dir));
+                b.page(dir);
             }
             Op::Begin if origin.is_none() => {
-                b.navigate(Navigate::Reorder);
+                b.begin_move(Pickup::Selected);
                 origin = Some(cursor);
                 key = Some(committed[cursor].clone());
             }
@@ -148,15 +148,21 @@ fn replay(count: usize, history: Vec<Op>) {
                 } else {
                     cursor = from;
                 }
-                b.navigate(Navigate::Finish(op == Op::Commit));
+                b.place(
+                    &mut p,
+                    if op == Op::Commit {
+                        Placement::Here
+                    } else {
+                        Placement::Cancel
+                    },
+                );
                 key = None;
             }
             Op::Reload if origin.is_none() => {
-                p.save_shelf(b.shelf());
                 b = Browser::new(&mut p);
                 b.install(example(1, count, 0), &mut p, false);
-                b.navigate(Navigate::Key(&committed[cursor]));
-                b.navigate(Navigate::Resize(Layout::library(panel, &b, density).grid));
+                b.focus(&committed[cursor]);
+                b.resize(Layout::library(panel, &b, density).grid);
             }
             _ => {}
         }
@@ -192,14 +198,14 @@ proptest! {
         let mut prefs = Prefs::default();
         let mut b = Browser::new(&mut prefs);
         b.install(example(3, 3, 1), &mut prefs, false);
-        b.navigate(Navigate::Open(Tab::All));
-        b.navigate(Navigate::Resize(Grid {
+        b.visit(Location::Tab(Tab::All));
+        b.resize(Grid {
             columns: 3,
             rows: 2,
-        }));
+        });
         for i in actions {
             if i.abs() > 3 {
-                b.navigate(Navigate::Page(i));
+                b.page(i);
             } else {
                 let grid = b.grid();
                 b.step(i, |_| grid);
@@ -252,9 +258,9 @@ proptest! {
         for id in 1..=3 {
             b.edit_shelf(|s| s.show(&format!("sys{id}"), hidden & (1 << (id - 1)) == 0));
         }
-        b.navigate(Navigate::Open(Tab::Folder("sys0".into())));
-        b.navigate(Navigate::Resize(Grid { columns: 3, rows: 3 }));
-        b.navigate(Navigate::Tile(row * 3 + if forward { 2 } else { 0 }));
+        b.visit(Location::Tab(Tab::Folder("sys0".into())));
+        b.resize(Grid { columns: 3, rows: 3 });
+        b.go(row * 3 + if forward { 2 } else { 0 });
 
         let order = if forward { [2, 1, 3] } else { [3, 1, 2] };
         let target = order.into_iter().find(|&id| {
