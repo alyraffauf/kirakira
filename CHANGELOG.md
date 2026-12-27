@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.16.1
+
+- SteamGridDB artwork searches now treat **Pokémon** and **Pokemon** as the same title, so a sequel is less likely to win over an exact match.
+- In **Settings**, opening the theme picker highlights your saved theme. Cycling through appearance options with a controller now wraps at the last choice on each row.
+- RetroAchievements skips repeat syncs while your data is fresh. Refreshing the game list no longer delays the next progress update.
+- Moving a tile on **Home** or inside a folder no longer fills the header with drop instructions.
+
 ## 0.16.0
 
 - Game folders now open over **Home**. To close a folder and return to its tile, press **B** (**A** if you swapped the buttons).
