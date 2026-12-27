@@ -47,12 +47,18 @@ zip = { version = "6", default-features = false, features = ["deflate-flate2"] }
 
 # The Linux handheld frontend draws in software and decodes its own artwork.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-libc = "0.2"
+rustix = { version = "1", default-features = false, features = ["std", "event", "fs"] }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+framebuffer = "0.3"
+
 [dev-dependencies]
+alloc_count = "0.4"
 proptest = { version = "1", default-features = false, features = ["std"] }
 tempfile = "3"
 

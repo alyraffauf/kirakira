@@ -171,7 +171,7 @@ fn check_rom(
     let thrown = env.exception_occurred();
     env.exception_clear();
     let thrown = thrown.context("No exception for a write request")?;
-    ensure!(env.is_instance_of(&thrown, jni::jni_str!("java/io/FileNotFoundException"))?);
+    ensure!(env.is_instance_of(&thrown, jstr!("java/io/FileNotFoundException"))?);
     ensure!(std::fs::read(game)? == contents);
     Ok(())
 }
@@ -201,7 +201,7 @@ fn parcelable(env: &mut Env) -> Check<()> {
         "Wrong Parcelable creator class"
     );
     let array = call!(env, &creator, "newArray", "(I)[Ljava/lang/Object;", Int(2))?.l()?;
-    ensure!(env.is_instance_of(&array, jni::jni_str!("[Lmoe/shizuku/api/BinderContainer;"))?);
+    ensure!(env.is_instance_of(&array, jstr!("[Lmoe/shizuku/api/BinderContainer;"))?);
 
     // Android caches the creator after the first read.
     for _ in 0..2 {

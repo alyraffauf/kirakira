@@ -1,5 +1,6 @@
-//! Clock, battery and Wi-Fi from libc and sysfs.
+//! Clock, battery and Wi-Fi from local time and sysfs.
 use crate::device::{Access, Hardware, Network, Transport};
+use chrono::{DateTime, Datelike, Local, Timelike, Utc};
 use std::path::Path;
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -7,40 +8,36 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-fn local_tm(seconds: i64) -> Option<libc::tm> {
-    // `time_t` is 32-bit on some targets and 64-bit on others.
-    #[allow(clippy::useless_conversion)]
-    let time = seconds.try_into().ok()?;
-    // SAFETY: `local` is zero-initialized before `localtime_r` writes into it,
-    // and we check for a null return before reading any fields.
-    unsafe {
-        let mut local: libc::tm = std::mem::zeroed();
-        let res = libc::localtime_r(&time, &mut local);
-        (!res.is_null()).then_some(local)
+// Keep a one-day margin inside Chrono's UTC bounds so adding any valid local
+// timezone offset cannot overflow `NaiveDateTime`.
+const MIN_LOCAL_SECONDS: i64 = DateTime::<Utc>::MIN_UTC.timestamp() + 86_400;
+const MAX_LOCAL_SECONDS: i64 = DateTime::<Utc>::MAX_UTC.timestamp() - 86_400;
+
+fn local_time(seconds: i64) -> Option<DateTime<Local>> {
+    if !(MIN_LOCAL_SECONDS..=MAX_LOCAL_SECONDS).contains(&seconds) {
+        return None;
     }
+    Some(DateTime::from_timestamp(seconds, 0)?.with_timezone(&Local))
 }
 
 /// `11:58 PM`, `Wed, Dec 23` and the month from 1 to 12, in local time.
 pub fn clock(seconds: i64) -> (String, String, u32) {
-    let Some(tm) = local_tm(seconds) else {
+    let Some(local) = local_time(seconds) else {
         return (String::new(), String::new(), 0);
     };
-    let hour = match tm.tm_hour.rem_euclid(12) {
-        0 => 12,
-        h => h,
-    };
-    let half = if tm.tm_hour < 12 { "AM" } else { "PM" };
-    let day = DAYS[tm.tm_wday.rem_euclid(7) as usize];
-    let month = tm.tm_mon.rem_euclid(12) as usize;
+    let (is_pm, hour) = local.hour12();
+    let half = if is_pm { "PM" } else { "AM" };
+    let day = DAYS[local.weekday().num_days_from_sunday() as usize];
+    let month = local.month0() as usize;
     (
-        format!("{hour}:{:02} {half}", tm.tm_min),
-        format!("{day}, {} {}", MONTHS[month], tm.tm_mday),
-        month as u32 + 1,
+        format!("{hour}:{:02} {half}", local.minute()),
+        format!("{day}, {} {}", MONTHS[month], local.day()),
+        local.month(),
     )
 }
 /// The local UTC offset at a wall time in milliseconds.
 pub fn offset_minutes(ms: i64) -> i32 {
-    local_tm(ms / 1000).map_or(0, |tm| (tm.tm_gmtoff / 60) as i32)
+    local_time(ms / 1000).map_or(0, |local| local.offset().local_minus_utc() / 60)
 }
 fn read(path: &Path) -> Option<String> {
     Some(std::fs::read_to_string(path).ok()?.trim().to_owned())
@@ -118,16 +115,19 @@ mod tests {
     }
     #[test]
     fn out_of_range_timestamps_do_not_panic_or_emit_jan_zero() {
-        for seconds in [i64::MAX, i64::MIN] {
-            assert!(local_tm(seconds).is_none());
+        for seconds in [
+            i64::MAX,
+            i64::MIN,
+            DateTime::<Utc>::MAX_UTC.timestamp(),
+            DateTime::<Utc>::MIN_UTC.timestamp(),
+        ] {
+            assert!(local_time(seconds).is_none());
             let (time, date, month) = clock(seconds);
             assert!(
                 !date.contains("Jan 0"),
                 "unexpected date for {seconds}: {date}"
             );
             assert!(time.is_empty() && date.is_empty() && month == 0);
-            // `offset_minutes` divides ms by 1000, which fits in `tm_year` on 64-bit glibc
-            // or falls back to 0 when `localtime_r` rejects the timestamp.
             let offset = offset_minutes(seconds);
             assert!((-24 * 60..=24 * 60).contains(&offset));
         }

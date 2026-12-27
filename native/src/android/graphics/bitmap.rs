@@ -225,7 +225,7 @@ fn bundled<'a>(env: &mut Env<'a>, ctx: &JObject, path: &str) -> Result<Bitmap<'a
 fn bitmap_config<'a>(env: &mut Env<'a>, name: &str) -> Result<BitmapConfig<'a>> {
     let config = env
         .get_static_field(
-            jni::jni_str!("android/graphics/Bitmap$Config"),
+            jstr!("android/graphics/Bitmap$Config"),
             jni::strings::JNIString::from(name),
             jni::jni_sig!("Landroid/graphics/Bitmap$Config;"),
         )?

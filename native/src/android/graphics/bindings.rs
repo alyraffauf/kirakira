@@ -3,6 +3,7 @@
     clippy::too_many_arguments,
     reason = "Android specifies the parameter lists"
 )]
+#![allow(unsafe_code, reason = "jni::bind_java_type! expands to unsafe")]
 use jni::bind_java_type;
 
 bind_java_type! { pub BitmapConfig => "android.graphics.Bitmap$Config" }

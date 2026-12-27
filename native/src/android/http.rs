@@ -219,13 +219,13 @@ fn failure(env: &mut Env) -> Error {
         env.exception_clear();
         if let Some(exception) = thrown {
             if env
-                .is_instance_of(&exception, jni::jni_str!("java/net/SocketTimeoutException"))
+                .is_instance_of(&exception, jstr!("java/net/SocketTimeoutException"))
                 .unwrap_or(false)
             {
                 return Error::Timeout;
             }
             if env
-                .is_instance_of(&exception, jni::jni_str!("javax/net/ssl/SSLException"))
+                .is_instance_of(&exception, jstr!("javax/net/ssl/SSLException"))
                 .unwrap_or(false)
             {
                 return Error::Insecure;
@@ -282,7 +282,7 @@ fn exchange(
     let remaining_ms = deadline.remaining()?.as_millis().clamp(1, i32::MAX as u128) as i32;
     let (address, conn) = open(env, url).map_err(|_| failure(env))?;
     let result = (|| -> Result<net::Result<Response>> {
-        if !env.is_instance_of(&conn, jni::jni_str!("javax/net/ssl/HttpsURLConnection"))? {
+        if !env.is_instance_of(&conn, jstr!("javax/net/ssl/HttpsURLConnection"))? {
             return Ok(Err(Error::Insecure));
         }
         call!(

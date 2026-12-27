@@ -1,5 +1,7 @@
 //! Emit Android components as Smali for the DEX assembler. The generator shares
 //! JNI signatures with the launcher, but never links into the APK.
+#![forbid(unsafe_code)]
+
 #[path = "../../src/android/bridge/callbacks.rs"]
 mod callbacks;
 mod classes;

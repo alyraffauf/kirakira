@@ -142,7 +142,6 @@ impl Runtime {
             if let Err(e) = rt.persist(env) {
                 report(env, &format!("Destroy {id} persist: {e}"));
             }
-            purge_memory(true);
         }
         Ok(())
     }
@@ -628,7 +627,6 @@ impl Runtime {
                 let installed = system::installed(env, &context, &data.catalog)?;
                 Ok((storage, data, installed))
             })();
-            purge_memory(false);
             let data = match result {
                 Ok(v) => Some(v),
                 Err(e) => {
@@ -928,7 +926,6 @@ impl Runtime {
         }
         self.sync_music(env);
         self.life.epoch += 1;
-        purge_memory(false);
         let id = self.host.id;
         let epoch = self.life.epoch;
         if let Err(e) = self.host.main.delay(env, 5000, move |env| {
@@ -939,7 +936,6 @@ impl Runtime {
                     rt.rig.images.recycle_retired(env);
                     rt.rig.pens.trim_caches();
                     rt.session.sound.close(env);
-                    purge_memory(true);
                 }
                 Ok(())
             })
@@ -964,13 +960,11 @@ impl Runtime {
             self.rig.images.prune(graphics::cache::TRIM_BYTES);
             self.rig.images.recycle_retired(env);
             self.rig.pens.trim_caches();
-            purge_memory(false);
         } else {
             self.rig.discard_layers(env);
             self.rig.images.clear_background_aggressive();
             self.rig.images.recycle_retired(env);
             self.rig.pens.trim_caches();
-            purge_memory(true);
         }
         Ok(PostAction::Changed)
     }

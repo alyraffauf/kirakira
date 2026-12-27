@@ -229,8 +229,8 @@ impl Driver<'_, '_> {
                     set_field!(env, &ptr, "toolType", "I", Int(TOOL_TYPE_FINGER))?;
                     set_field!(env, &axes, "pressure", "F", Float(1.))?;
                 }
-                let properties = env.new_object_array(1,jni::jni_str!("android/view/MotionEvent$PointerProperties"),&ptr)?;
-                let coords = env.new_object_array(1,jni::jni_str!("android/view/MotionEvent$PointerCoords"),&axes)?;
+                let properties = env.new_object_array(1,jstr!("android/view/MotionEvent$PointerProperties"),&ptr)?;
+                let coords = env.new_object_array(1,jstr!("android/view/MotionEvent$PointerCoords"),&axes)?;
                 static_call!(env,"android/view/MotionEvent","obtain",
                     "(JJII[Landroid/view/MotionEvent$PointerProperties;[Landroid/view/MotionEvent$PointerCoords;IIFFIIIIII)Landroid/view/MotionEvent;",
                     Long(down),Long(at),Int(action),Int(1),obj(&properties),obj(&coords),
