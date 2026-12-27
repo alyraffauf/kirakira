@@ -7,12 +7,15 @@ use std::sync::Arc;
 #[test]
 fn empty_preview_and_zero_page_size_are_safe() {
     let mut b = sample();
-    b.nav.home_backdrop = vec!["a".into(), "b".into()];
+    b.open(Tab::Folder("gba".into()));
     assert_eq!(b.home_backdrop(0), b.home_backdrop(1));
-    b.nav.items.clear();
-    b.nav.grid.columns = 0;
+    b.open(Tab::Favorites);
+    b.resize(Grid {
+        columns: 0,
+        rows: 1,
+    });
     b.preview_home();
-    assert!(b.nav.items.is_empty());
+    assert!(b.items().is_empty());
     assert!(b.bottom_row());
 }
 #[test]
@@ -36,7 +39,7 @@ fn new_covers_and_favorites_update_the_banner_without_canceling_a_move() {
     b.open(Tab::Home);
     b.begin_move();
     b.go(1);
-    let order = b.nav.items.clone();
+    let order = b.items().to_vec();
     let covers = ["gba/Ace.bin", "gba/Zoo.bin"];
     for key in covers {
         b.store.index.get_mut(key).unwrap().art.cover.path = Some(key.into());
@@ -49,16 +52,16 @@ fn new_covers_and_favorites_update_the_banner_without_canceling_a_move() {
     b.favorite(&mut Prefs::default(), "gba/Zoo.bin");
     assert_eq!(banner(&b), Some("gba/Zoo.bin".into()));
     assert!(b.moving());
-    assert_eq!(b.nav.items, order);
+    assert_eq!(b.items(), order);
 }
 
 #[test]
 fn refreshing_one_hero_keeps_the_current_order_and_focus() {
     let mut b = sample();
     b.open(Tab::Folder("gba".into()));
-    let key = b.nav.items[1].clone();
+    let key = b.items()[1].clone();
     b.go(1);
-    let order = b.nav.items.clone();
+    let order = b.items().to_vec();
     for visible in [true, false] {
         b.update_metadata(|e| {
             (e.key == key).then(|| {
@@ -67,9 +70,9 @@ fn refreshing_one_hero_keeps_the_current_order_and_focus() {
                 (art, Fields::new())
             })
         });
-        assert_eq!(b.nav.items, order);
-        assert_eq!(b.nav.cursor, 1);
-        assert_eq!(b.nav.has_art, visible);
+        assert_eq!(b.items(), order);
+        assert_eq!(b.cursor(), 1);
+        assert_eq!(b.has_art(), visible);
         assert_eq!(b.preview("gba").unwrap().has_art, visible);
     }
 }
@@ -189,7 +192,7 @@ fn selecting_an_unfiltered_app_keeps_it_in_the_result_grid() {
     assert_eq!(b.tab().as_key(), SEARCH);
     b.apply(Filter::default(), None);
     assert_eq!(b.tab().as_key(), ALL);
-    assert!(!b.nav.items.contains(&app));
+    assert!(!b.items().contains(&app));
 }
 #[test]
 fn speculation_never_sorts_a_large_folder_or_changes_its_order() {
@@ -215,7 +218,7 @@ fn preloads_the_page_that_opening_a_folder_will_restore() {
     b.view.shelf.add("gba", "gba/Zoo.bin");
     let page = b.preview("gba").unwrap().page(2).to_vec();
     b.open(Tab::Folder("gba".into()));
-    assert_eq!(page, b.nav.items[2..]);
+    assert_eq!(page, b.items()[2..]);
 }
 #[test]
 fn hides_systems_without_losing_carousel_or_home_pins() {
@@ -224,11 +227,11 @@ fn hides_systems_without_losing_carousel_or_home_pins() {
     b.view.shelf.show("gbc", false);
     b.view.shelf.add(HOME, "gbc/Ace.bin");
     b.rebuild();
-    assert_eq!(b.nav.items, ["gba", "snes", "gbc/Ace.bin"]);
+    assert_eq!(b.items(), ["gba", "snes", "gbc/Ace.bin"]);
     b.begin_move();
     b.go(2);
     b.finish_move(false);
-    assert_eq!(b.nav.items, ["gba", "snes", "gbc/Ace.bin"]);
+    assert_eq!(b.items(), ["gba", "snes", "gbc/Ace.bin"]);
     b.begin_move();
     b.go(2);
     b.finish_move(true);
@@ -238,14 +241,14 @@ fn hides_systems_without_losing_carousel_or_home_pins() {
     );
     b.open(Tab::Folder("gba".into()));
     b.focus("gba/Zoo.bin");
-    assert_eq!(b.predict(1, |_| b.nav.grid).unwrap().key, "snes/Ace.bin");
-    let grid = b.nav.grid;
+    assert_eq!(b.predict(1, |_| b.grid()).unwrap().key, "snes/Ace.bin");
+    let grid = b.grid();
     b.step(1, |_| grid);
     assert_eq!(b.tab().as_key(), "snes");
-    assert_eq!(b.nav.cursor, 0);
+    assert_eq!(b.cursor(), 0);
     b.step(-1, |_| grid);
     assert_eq!(b.tab().as_key(), "gba");
-    assert_eq!(b.nav.cursor, 2);
+    assert_eq!(b.cursor(), 2);
     b.view.shelf.show("snes", false);
     b.view.shelf.show("gba", false);
     b.view.shelf.remove(HOME, "gbc/Ace.bin");
@@ -263,19 +266,19 @@ fn search_includes_shortcuts_but_game_filters_exclude_them() {
         ..Default::default()
     };
     b.apply(f.clone(), None);
-    assert_eq!(b.nav.items.len(), 5);
+    assert_eq!(b.items().len(), 5);
     f.multiplayer = true;
     f.genre = Some("RPG".into());
     f.unplayed = true;
     b.apply(f.clone(), None);
-    assert_eq!(b.nav.items.len(), 3);
+    assert_eq!(b.items().len(), 3);
     f.achievements = true;
     b.store.achievements.insert("gbc/Pokémon.bin".into());
     b.apply(f, None);
-    assert_eq!(b.nav.items, ["gbc/Pokémon.bin"]);
+    assert_eq!(b.items(), ["gbc/Pokémon.bin"]);
     b.store.index.get_mut("gbc/Pokémon.bin").unwrap().plays = 1;
     b.refresh();
-    assert!(b.nav.items.is_empty());
+    assert!(b.items().is_empty());
 }
 #[test]
 fn custom_folders_manual_sort_and_tray() {
@@ -287,10 +290,14 @@ fn custom_folders_manual_sort_and_tray() {
     b.view.shelf.add(TRAY, "gba/Ace.bin");
     b.rebuild();
     b.open(Tab::Folder(f.clone()));
+    let ace = search::bucket("Ace");
+    assert_eq!(b.jumps().unwrap().direct(ace).unwrap().index, 1);
     b.begin_move();
-    let grid = b.nav.grid;
+    assert!(b.jumps().is_none());
+    let grid = b.grid();
     b.step(-1, |_| grid);
     b.finish_move(true);
+    assert_eq!(b.jumps().unwrap().direct(ace).unwrap().index, 0);
     assert_eq!(b.tab().as_key(), f);
     assert_eq!(b.view.shelf.row(&f), ["gba/Ace.bin", "gbc/Zoo.bin"]);
     b.focus_tray(Some(0));
@@ -301,13 +308,12 @@ fn custom_folders_manual_sort_and_tray() {
     b.view.shelf.delete(&f);
     b.rebuild();
     assert!(b.home());
-    assert_eq!(b.nav.tray, ["gba/Ace.bin"]);
+    assert_eq!(b.tray_keys(), ["gba/Ace.bin"]);
 }
 
 impl Browser {
     pub fn layout_fixture(&mut self, count: usize, art: bool) {
-        self.nav.items.resize(count, String::new());
-        self.nav.has_art = art;
+        self.nav.layout_fixture(count, art);
     }
 }
 
@@ -390,4 +396,22 @@ fn refreshing_the_shelf_preserves_edge_controls_without_starting_a_drag() {
         assert_eq!(b.surface(), focus);
         assert!(!b.moving());
     }
+}
+
+#[test]
+fn sorting_restores_the_selected_game_and_rebuilds_jump_targets() {
+    let mut b = sample();
+    let mut prefs = Prefs::default();
+    prefs.set("playtime/gba/Zoo.bin", 10_i64);
+    b.refresh_stats("gba/Zoo.bin", &prefs);
+    b.open(Tab::Folder("gba".into()));
+    let zoo = search::bucket("Zoo");
+    assert_eq!(b.jumps().unwrap().direct(zoo).unwrap().index, 2);
+    b.go(2);
+    let version = b.version();
+    b.select_order(&mut prefs, Order::Playtime);
+    assert_ne!(b.version(), version);
+    assert_eq!(b.selected().unwrap().key, "gba/Zoo.bin");
+    assert_eq!(b.cursor(), 0);
+    assert_eq!(b.jumps().unwrap().direct(zoo).unwrap().index, 0);
 }

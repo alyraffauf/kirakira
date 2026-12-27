@@ -34,29 +34,14 @@ impl Browser {
             .find(&self.store.index, f, &self.store.achievements)
     }
     pub fn jumps(&self) -> Option<&JumpList> {
-        if !self.store.loaded
-            || self.home()
-            || self.moving()
-            || self.nav.tab == Tab::Recent
-            || self.nav.items.len() < 2
-        {
-            return None;
-        }
-        Some(self.nav.jumps.get_or_init(|| {
-            JumpList::new(
-                self.nav
-                    .items
-                    .iter()
-                    .filter_map(|k| self.store.index.get(k)),
-            )
-        }))
+        self.nav.jumps(&self.store)
     }
     pub(super) fn restore(&mut self, tab: Tab, key: &str, filter: Filter) {
         self.query.filter = filter;
         if let Tab::Folder(id) = &tab
             && !self.entry(id).is_some_and(Entry::folder)
         {
-            if self.nav.tab == Tab::Search {
+            if self.tab() == &Tab::Search {
                 self.refresh();
             }
             return;
@@ -72,7 +57,7 @@ impl Browser {
         } else {
             Tab::All
         });
-        self.nav.cursor = 0;
+        self.go(0);
         if let Some(key) = result {
             self.focus(key);
         }

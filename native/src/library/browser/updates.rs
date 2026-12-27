@@ -64,34 +64,33 @@ impl Browser {
     fn refresh_apps(&mut self, changed: &HashSet<String>) {
         let affected = |row: &[String]| row.iter().any(|key| changed.contains(key));
         self.refresh_folders(|b, id| affected(b.view.shelf.row(id)));
-        self.refresh_tray();
-        if matches!(self.nav.tab, Tab::Apps | Tab::Favorites | Tab::Search)
-            || affected(self.view.shelf.row(self.nav.tab.as_key()))
+        if affected(self.view.shelf.row(TRAY)) {
+            self.refresh_tray();
+        }
+        if matches!(self.tab(), Tab::Apps | Tab::Favorites | Tab::Search)
+            || affected(self.view.shelf.row(self.tab().as_key()))
         {
             self.refresh();
         } else if self.game_folder() && affected(self.view.shelf.row(HOME)) {
-            self.nav.home_backdrop = self.view.resolve(&self.store, HOME);
-            self.nav.version += 1;
-        } else if affected(self.view.shelf.row(TRAY)) {
-            self.nav.version += 1;
+            self.nav
+                .update_backdrop(self.view.resolve(&self.store, HOME));
         }
     }
     /// The lower screen needs the app drawer, tray, and current game only.
     /// Do not retain ROMs or shortcuts left over from a previous launch.
     pub fn bind_companion(&mut self, source: &Self, key: &str) -> bool {
-        let Some(store) = source.store.companion(key, &source.nav.tray) else {
+        let Some(store) = source.store.companion(key, source.tray_keys()) else {
             return false;
         };
         self.store = store;
-        self.nav.reset();
-        self.nav.tray.clone_from(&source.nav.tray);
+        self.nav.reset(source.tray_keys());
         self.query.invalidate();
         true
     }
     pub fn update_matches(&mut self, matched: impl Fn(&str) -> bool) {
         self.query.search_revision += 1;
         self.store.update_matches(matched);
-        if self.nav.tab == Tab::Search && self.query.filter.achievements {
+        if self.tab() == &Tab::Search && self.query.filter.achievements {
             self.refresh();
         }
     }
@@ -108,7 +107,7 @@ impl Browser {
         entry.favorite = !entry.favorite;
         let favorite = entry.favorite;
         self.query.search_revision += 1;
-        self.nav.version += 1;
+        self.nav.invalidate();
         Some(favorite)
     }
     pub fn update_metadata(
