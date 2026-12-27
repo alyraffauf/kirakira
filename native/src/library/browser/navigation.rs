@@ -1,15 +1,9 @@
 use super::*;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 enum Focus {
-    #[default]
-    Grid,
-    Dragging {
-        origin: usize,
-    },
-    Tray {
-        index: usize,
-    },
+    Surface(SurfaceFocus),
+    Dragging { origin: usize },
 }
 pub(super) struct Navigation {
     focus: Focus,
@@ -27,7 +21,7 @@ pub(super) struct Navigation {
 impl Default for Navigation {
     fn default() -> Self {
         Self {
-            focus: Focus::Grid,
+            focus: Focus::Surface(SurfaceFocus::Grid),
             jumps: OnceCell::new(),
             items: vec![],
             tray: vec![],
@@ -45,19 +39,28 @@ impl Default for Navigation {
     }
 }
 impl Browser {
-    pub fn tray_index(&self) -> Option<usize> {
+    pub fn surface(&self) -> SurfaceFocus {
         match self.nav.focus {
-            Focus::Tray { index } => Some(index),
-            _ => None,
+            Focus::Surface(surface) => surface,
+            Focus::Dragging { .. } => SurfaceFocus::Grid,
+        }
+    }
+    pub fn focus_surface(&mut self, surface: SurfaceFocus) {
+        if !self.moving() {
+            self.nav.focus = Focus::Surface(match surface {
+                SurfaceFocus::Tray(i) if i >= self.nav.tray.len() => SurfaceFocus::Grid,
+                other => other,
+            });
+        }
+    }
+    pub fn tray_index(&self) -> Option<usize> {
+        match self.surface() {
+            SurfaceFocus::Tray(i) => Some(i),
+            SurfaceFocus::Grid | SurfaceFocus::Tool(_) | SurfaceFocus::Dock(_) => None,
         }
     }
     pub(super) fn focus_tray(&mut self, index: Option<usize>) {
-        if !self.moving() {
-            self.nav.focus = match index.filter(|&i| i < self.nav.tray.len()) {
-                Some(index) => Focus::Tray { index },
-                None => Focus::Grid,
-            };
-        }
+        self.focus_surface(index.map_or(SurfaceFocus::Grid, SurfaceFocus::Tray));
     }
     pub(super) fn resize(&mut self, grid: Grid) {
         self.nav.grid = grid;
@@ -102,7 +105,8 @@ impl Browser {
         }
     }
     pub(super) fn lift(&mut self) {
-        if matches!(self.nav.focus, Focus::Grid) && self.selected().is_some() {
+        if matches!(self.nav.focus, Focus::Surface(SurfaceFocus::Grid)) && self.selected().is_some()
+        {
             self.nav.focus = Focus::Dragging {
                 origin: self.nav.cursor,
             };
@@ -120,7 +124,7 @@ impl Browser {
         if !commit {
             self.nav.go(origin);
         }
-        self.nav.focus = Focus::Grid;
+        self.nav.focus = Focus::Surface(SurfaceFocus::Grid);
         commit
     }
     pub(super) fn go(&mut self, to: usize) {
@@ -141,10 +145,10 @@ impl Navigation {
         // The row is about to be replaced. Remember the pre-drag slot.
         let cursor = match self.focus {
             Focus::Dragging { origin } => origin,
-            Focus::Grid | Focus::Tray { .. } => self.cursor,
+            Focus::Surface(_) => self.cursor,
         };
         self.positions.insert(self.tab.as_key().to_owned(), cursor);
-        self.focus = Focus::Grid;
+        self.focus = Focus::Surface(SurfaceFocus::Grid);
         self.tab = target;
     }
 

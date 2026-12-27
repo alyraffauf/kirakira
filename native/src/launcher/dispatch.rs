@@ -26,7 +26,8 @@ pub enum CompanionAction {
 
 pub enum SessionAction {
     Management,
-    CloseAll { confirm: bool, enhanced: bool },
+    ConfirmCloseAll(panels::CloseAllMode),
+    CloseAll(panels::CloseAllMode),
     Current(String, SessionOp),
     At(usize, SessionOp),
 }
@@ -165,9 +166,9 @@ pub fn dispatch(
                         Input::Route(Some(route))
                     }
                     ToggleFavorite | MoveTo(_) | Reorder | ReplaceTray(_) | MoveTray(_) | Move
-                    | Hide | Rename | NewFolder(_) | DeleteFolder(_) | Remove | CustomArt
-                    | FolderArt | SetArt(_) | Emulator | Player(_) | Mode | SetMode(_)
-                    | Options | Gallery(_) => {
+                    | Hide | Rename | CreateFolder | MoveToNewFolder | ConfirmDeleteFolder
+                    | DeleteFolder | Remove | CustomArt | FolderArt | SetArt(_) | Emulator
+                    | Player(_) | Mode | SetMode(_) | Options | Gallery(_) => {
                         Input::Action(panels::items::edit(sheets, h, command, &key))
                     }
                     Activity(key) => {
@@ -196,9 +197,8 @@ pub fn dispatch(
                     PlayerInfo => return E::Companion(C::PlayerInfo),
                     LaunchAgain => return E::LaunchAgain(key),
                     Management => return E::Session(S::Management),
-                    CloseAll { confirm, enhanced } => {
-                        return E::Session(S::CloseAll { confirm, enhanced });
-                    }
+                    ConfirmCloseAll(mode) => return E::Session(S::ConfirmCloseAll(mode)),
+                    CloseAll(mode) => return E::Session(S::CloseAll(mode)),
                     CloseGame => return E::Session(S::Current(key, Op::Close)),
                     SessionMenu => return E::Session(S::Current(key, Op::Options)),
                     Session(i) => return E::Session(S::At(i, Op::Resume)),

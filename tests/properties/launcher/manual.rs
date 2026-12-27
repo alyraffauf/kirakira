@@ -1,4 +1,5 @@
 use super::*;
+use crate::launcher::companion::manual::ManualPageState;
 use crate::{
     launcher::companion::manual::{Manual, render_size},
     library::media::SystemMedia,
@@ -56,7 +57,7 @@ proptest! {
                     expected = moved;
                 }
                 Op::Display if count > 0 => {
-                    reader.displayed = Some(reader.page);
+                    reader.state = ManualPageState::Displayed(reader.page);
                     saved = expected;
                     reader.remember(&mut p, "rom");
                 }
@@ -67,7 +68,7 @@ proptest! {
             prop_assert_eq!(reader.page, expected as usize);
             prop_assert_eq!(reader.zoom, if zoom { 2. } else { 1. });
             prop_assert_eq!(p.number("manualPage/rom"), i64::from(saved));
-            prop_assert_eq!(reader.error, count == 0);
+            prop_assert_eq!(reader.state == ManualPageState::Error, count == 0);
         }
     }
 

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     launcher::{
         companion::{
-            APPS, Action, BLANK, CLOSE, Companion, HOME, Overlay,
+            Action, Companion, CompanionButton, Overlay,
             light::{Light, ShadeInput},
         },
         interaction::{Gesture, Hit},
@@ -95,10 +95,18 @@ fn only_a_blank_screen_consumes_the_first_tap() {
     for blank in [false, true] {
         let mut companion = Companion::default();
         if blank {
-            companion.hit(&mut home, Hit::Companion(BLANK), Gesture::Tap);
+            companion.hit(
+                &mut home,
+                Hit::Companion(CompanionButton::Blank),
+                Gesture::Tap,
+            );
         }
         home.now = 15_000;
-        let tap = companion.hit(&mut home, Hit::Companion(HOME), Gesture::Tap);
+        let tap = companion.hit(
+            &mut home,
+            Hit::Companion(CompanionButton::Home),
+            Gesture::Tap,
+        );
         assert_eq!(tap, if blank { Action::None } else { Action::Home });
         assert!(!companion.blank);
         assert_eq!(
@@ -113,7 +121,11 @@ fn only_a_blank_screen_consumes_the_first_tap() {
             0
         );
         assert_eq!(
-            companion.hit(&mut home, Hit::Companion(HOME), Gesture::Tap),
+            companion.hit(
+                &mut home,
+                Hit::Companion(CompanionButton::Home),
+                Gesture::Tap
+            ),
             Action::Home
         );
     }
@@ -124,7 +136,11 @@ fn the_drawer_stays_readable_beyond_the_idle_deadline() {
     let mut home = home(true);
     let mut companion = Companion::default();
     home.now = 1;
-    companion.hit(&mut home, Hit::Companion(APPS), Gesture::Tap);
+    companion.hit(
+        &mut home,
+        Hit::Companion(CompanionButton::Apps),
+        Gesture::Tap,
+    );
     assert_eq!(companion.overlay, Overlay::Drawer);
     home.now += 12_001;
     let shade = |c: &Companion, now| {
@@ -138,7 +154,11 @@ fn the_drawer_stays_readable_beyond_the_idle_deadline() {
         )
     };
     assert_eq!(shade(&companion, home.now), 0);
-    companion.hit(&mut home, Hit::Companion(CLOSE), Gesture::Tap);
+    companion.hit(
+        &mut home,
+        Hit::Companion(CompanionButton::Close),
+        Gesture::Tap,
+    );
     assert_eq!(companion.overlay, Overlay::Playing);
     assert_eq!(shade(&companion, home.now + 11_999), 0);
     assert_eq!(shade(&companion, home.now + 12_000), 173);

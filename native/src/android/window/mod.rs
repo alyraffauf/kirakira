@@ -2,7 +2,7 @@ mod access;
 use super::*;
 use crate::android::graphics::{Paint, RenderNode};
 use crate::device::Hardware;
-use crate::launcher::interaction::DockButton;
+use crate::launcher::interaction::{StatusButton, SurfaceFocus};
 use crate::ui::{Density, Hit, Image, Layout, Metrics, Node, ScreenId};
 pub(super) use access::Surface;
 use jni::{
@@ -22,15 +22,13 @@ pub struct ContentKey {
     pub b_version: u64,
     pub b_cursor: usize,
     pub b_tab: crate::library::browser::Tab,
-    pub b_tray: Option<usize>,
     pub b_moving: bool,
     pub density: Density,
     pub dual: bool,
     pub swapped: bool,
     pub button_style: (usize, bool),
-    pub focus_tool: Option<usize>,
-    pub focus_dock: Option<DockButton>,
-    pub focus_status: Option<usize>,
+    pub surface: SurfaceFocus,
+    pub upper_status: Option<StatusButton>,
     pub focus_pressed: Hit,
     pub has_jump: bool,
     pub hw: Hardware,
@@ -68,12 +66,9 @@ pub struct CaptionKey {
     pub b_version: u64,
     pub b_cursor: usize,
     pub b_tab: crate::library::browser::Tab,
-    pub b_tray: Option<usize>,
     pub density: Density,
-    pub focus_tool: Option<usize>,
-    pub focus_dock: Option<DockButton>,
-    pub focus_status: Option<usize>,
-    pub grid_focus: bool,
+    pub surface: SurfaceFocus,
+    pub upper_status: Option<StatusButton>,
 }
 
 fn make_node(env: &mut Env, name: &str) -> Result<Global<RenderNode<'static>>> {

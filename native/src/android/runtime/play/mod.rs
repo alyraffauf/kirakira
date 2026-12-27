@@ -521,29 +521,26 @@ impl Runtime {
                 self.forms.sheets.clear();
                 self.pages.enter(&mut self.h, Page::Access);
             }
-            CloseAll {
-                confirm,
-                enhanced: allowed,
-            } => {
-                if !confirm {
-                    let sheet = panels::sessions::close_all(
-                        &self.session.games.snapshot,
-                        panels::sessions::CloseOptions {
-                            enhanced: allowed,
-                            apps: self.h.prefs.flag(CLOSE_APPS, true),
-                        },
-                    );
-                    self.forms.sheets.push(&mut self.h, sheet);
-                } else if !allowed {
-                    let t = elapsed(env)?;
-                    for session in &self.session.games.snapshot {
-                        self.session.games.playing.dismiss(session, t);
-                    }
-                    self.sessions_changed(env, 0)?;
-                } else {
-                    let snapshot = self.session.games.snapshot.clone();
-                    return self.close_sessions(env, snapshot, 0);
+            ConfirmCloseAll(mode) => {
+                let sheet = panels::sessions::close_all(
+                    &self.session.games.snapshot,
+                    panels::sessions::CloseOptions {
+                        mode,
+                        apps: self.h.prefs.flag(CLOSE_APPS, true),
+                    },
+                );
+                self.forms.sheets.push(&mut self.h, sheet);
+            }
+            CloseAll(panels::CloseAllMode::Dismiss) => {
+                let t = elapsed(env)?;
+                for session in &self.session.games.snapshot {
+                    self.session.games.playing.dismiss(session, t);
                 }
+                self.sessions_changed(env, 0)?;
+            }
+            CloseAll(panels::CloseAllMode::Close) => {
+                let snapshot = self.session.games.snapshot.clone();
+                return self.close_sessions(env, snapshot, 0);
             }
             Current(key, op) => {
                 self.session.games.snapshot = self.session.games.playing.snapshot();
@@ -609,7 +606,7 @@ mod tests {
     use super::*;
     use crate::{
         input::Key,
-        launcher::interaction::{Hit, status},
+        launcher::interaction::{Hit, StatusButton},
         testing::{home, tree},
     };
 
@@ -702,14 +699,14 @@ mod tests {
         let tray = tree(&mut h, 0).active().unwrap().hit;
         h.key(Key::Down, false);
         for _ in 0..4 {
-            if h.focus.status == Some(status::PLAYING) {
+            if h.focus.upper_status == Some(StatusButton::Playing) {
                 break;
             }
             h.key(Key::Right, false);
         }
         assert_eq!(
             tree(&mut h, 1).active().unwrap().hit,
-            Hit::Status(status::PLAYING)
+            Hit::Status(StatusButton::Playing)
         );
         let session = games.playing.snapshot().pop().unwrap();
         assert!(games.playing.remove(&session));

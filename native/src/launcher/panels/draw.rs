@@ -4,7 +4,7 @@ use crate::launcher::{
     home::Home,
     panels::{
         quick::Controls,
-        search::{KEYS, Search},
+        search::{KEYS, KeyCap, Search, SearchSection},
         *,
     },
 };

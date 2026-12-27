@@ -375,3 +375,19 @@ fn gallery_ties_follow_the_system_sort_order() {
     b.select_order(&mut prefs, Order::Playtime);
     assert_eq!(banner(&b), PathBuf::from("gba/Zoo.bin"));
 }
+
+#[test]
+fn refreshing_the_shelf_preserves_edge_controls_without_starting_a_drag() {
+    let mut b = sample();
+    for focus in [
+        SurfaceFocus::Tool(HeaderTool::Grid),
+        SurfaceFocus::Dock(DockButton::Apps),
+    ] {
+        b.focus_surface(focus);
+        b.refresh_tray();
+        b.refresh();
+        b.begin_move();
+        assert_eq!(b.surface(), focus);
+        assert!(!b.moving());
+    }
+}

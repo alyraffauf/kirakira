@@ -2,7 +2,7 @@
 use super::{
     controls::Controls,
     home::{Cue, Home, Route},
-    interaction::{Hit, status},
+    interaction::{DockTarget, StatusButton, SurfaceFocus},
     layout::Layout,
 };
 use crate::library::browser::Navigate;
@@ -22,13 +22,12 @@ impl Home {
             self.layout().center(self.b.cursor()).0
         }
     }
-    fn focus_dock(&mut self, hit: Hit) {
-        self.clear_focus();
-        match hit {
-            Hit::Tray(i) => self.b.navigate(Navigate::Tray(Some(i))),
-            Hit::Dock(button) => self.focus.dock = Some(button),
-            _ => unreachable!("not a dock item"),
-        }
+    fn focus_dock(&mut self, target: DockTarget) {
+        self.focus.reset(self.now);
+        self.b.focus_surface(match target {
+            DockTarget::Button(button) => SurfaceFocus::Dock(button),
+            DockTarget::Tray(i) => SurfaceFocus::Tray(i),
+        });
     }
     fn cross_display(&mut self, k: Key, repeated: bool) -> bool {
         if !self.dual || self.focus.targets.is_empty() {
@@ -40,7 +39,7 @@ impl Home {
             k == Key::Up
         };
         let f = &self.focus;
-        if let Some(current) = f.status {
+        if let Some(current) = f.upper_status {
             if !k.vertical() {
                 let i = self
                     .focus
@@ -49,9 +48,9 @@ impl Home {
                     .position(|t| t.0 == current)
                     .unwrap_or(0);
                 let next = (i as i32 + k.delta()).rem_euclid(self.focus.targets.len() as i32);
-                self.focus.status = Some(self.focus.targets[next as usize].0);
+                self.focus.upper_status = Some(self.focus.targets[next as usize].0);
             } else if !toward {
-                self.focus.status = None;
+                self.focus.upper_status = None;
             } else {
                 if !repeated {
                     self.sound(Cue::Bump, 0);
@@ -60,12 +59,12 @@ impl Home {
             }
         } else {
             let edge = if self.swapped() {
-                f.dock_hit(&self.b).is_some()
-                    || (f.tool.is_none()
+                DockTarget::from_surface(self.b.surface()).is_some()
+                    || (self.b.surface() == SurfaceFocus::Grid
                         && self.b.bottom_row()
                         && (self.b.game_folder() || self.dock().items().next().is_none()))
             } else {
-                f.tool.is_some()
+                matches!(self.b.surface(), SurfaceFocus::Tool(_))
             };
             if !toward || !edge || self.b.moving() {
                 return false;
@@ -73,10 +72,10 @@ impl Home {
             if repeated {
                 return true;
             }
-            let x = if let Some(i) = f.tool {
+            let x = if let SurfaceFocus::Tool(i) = self.b.surface() {
                 self.controls().center(i)
             } else {
-                let current = f.dock_hit(&self.b);
+                let current = DockTarget::from_surface(self.b.surface());
                 self.dock()
                     .items()
                     .find(|(hit, _)| Some(*hit) == current)
@@ -85,9 +84,9 @@ impl Home {
             let x = x / self.panel().w;
             // Match Start's first choice while a session is available.
             let targets = &self.focus.targets;
-            self.focus.status = targets
+            self.focus.upper_status = targets
                 .iter()
-                .find(|t| t.0 == status::PLAYING)
+                .find(|t| t.0 == StatusButton::Playing)
                 .or_else(|| {
                     targets
                         .iter()
@@ -104,7 +103,7 @@ impl Home {
         }
         let delta = k.delta();
         let mut cue = Cue::Focus;
-        if let Some(hit) = self.focus.dock_hit(&self.b) {
+        if let Some(hit) = DockTarget::from_surface(self.b.surface()) {
             if k == Key::Up {
                 self.clear_focus();
             } else if !k.vertical()
@@ -115,11 +114,12 @@ impl Home {
             } else {
                 cue = Cue::Bump;
             }
-        } else if let Some(i) = self.focus.tool {
+        } else if let SurfaceFocus::Tool(i) = self.b.surface() {
             if !k.vertical() {
-                self.focus.tool = Some(self.controls().step(i, delta));
+                self.b
+                    .focus_surface(SurfaceFocus::Tool(self.controls().step(i, delta)));
             } else if k == Key::Down {
-                self.focus.tool = None;
+                self.b.focus_surface(SurfaceFocus::Grid);
             } else {
                 cue = Cue::Bump;
             }
@@ -127,7 +127,9 @@ impl Home {
             && k == Key::Up
             && self.b.cursor() - self.b.start() < self.b.grid().columns as usize
         {
-            self.focus.tool = Some(self.controls().nearest(self.selected_x()));
+            self.b.focus_surface(SurfaceFocus::Tool(
+                self.controls().nearest(self.selected_x()),
+            ));
         } else if !self.b.moving() && k == Key::Down && self.b.bottom_row() {
             if !self.b.game_folder()
                 && let Some(hit) = self.dock().nearest(self.selected_x())
