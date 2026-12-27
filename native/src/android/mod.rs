@@ -5,11 +5,19 @@ use jni::{
     errors::Result,
     objects::{JObject, JString},
 };
+macro_rules! jstr {
+    ($text:literal) => {{
+        #[allow(unsafe_code, reason = "jni::jni_str! expands to unsafe")]
+        {
+            jni::jni_str!($text)
+        }
+    }};
+}
 macro_rules! call {
     ($env:expr, $obj:expr, $name:literal, $sig:literal $(, $value:expr)* $(,)?) => {
         $env.call_method(
             $obj,
-            jni::jni_str!($name),
+            jstr!($name),
             jni::jni_sig!($sig),
             &[$($value),*],
         )
@@ -18,8 +26,8 @@ macro_rules! call {
 macro_rules! static_call {
     ($env:expr, $class:literal, $name:literal, $sig:literal $(, $value:expr)* $(,)?) => {
         $env.call_static_method(
-            jni::jni_str!($class),
-            jni::jni_str!($name),
+            jstr!($class),
+            jstr!($name),
             jni::jni_sig!($sig),
             &[$($value),*],
         )
@@ -27,26 +35,22 @@ macro_rules! static_call {
 }
 macro_rules! new {
     ($env:expr, $class:literal, $sig:literal $(, $value:expr)* $(,)?) => {
-        $env.new_object(jni::jni_str!($class), jni::jni_sig!($sig), &[$($value),*])
+        $env.new_object(jstr!($class), jni::jni_sig!($sig), &[$($value),*])
     };
 }
 macro_rules! constant {
     ($env:expr, $class:literal, $name:literal, $sig:literal) => {
-        $env.get_static_field(
-            jni::jni_str!($class),
-            jni::jni_str!($name),
-            jni::jni_sig!($sig),
-        )
+        $env.get_static_field(jstr!($class), jstr!($name), jni::jni_sig!($sig))
     };
 }
 macro_rules! field {
     ($env:expr, $obj:expr, $name:literal, $sig:literal) => {
-        $env.get_field($obj, jni::jni_str!($name), jni::jni_sig!($sig))
+        $env.get_field($obj, jstr!($name), jni::jni_sig!($sig))
     };
 }
 macro_rules! set_field {
     ($env:expr, $obj:expr, $name:literal, $sig:literal, $value:expr) => {
-        $env.set_field($obj, jni::jni_str!($name), jni::jni_sig!($sig), $value)
+        $env.set_field($obj, jstr!($name), jni::jni_sig!($sig), $value)
     };
 }
 const PREFS: &str = "kirakira";
@@ -176,29 +180,6 @@ pub fn elapsed(env: &mut Env) -> Result<i64> {
 }
 fn now(env: &mut Env) -> Result<i64> {
     graphics::SystemClock::uptime_millis(env)
-}
-pub fn purge_memory(aggressive: bool) {
-    #[cfg(target_os = "android")]
-    {
-        unsafe extern "C" {
-            fn mallopt(param: std::ffi::c_int, value: std::ffi::c_int) -> std::ffi::c_int;
-        }
-        const M_PURGE: std::ffi::c_int = -101;
-        const M_PURGE_ALL: std::ffi::c_int = -104;
-        // Android Bionic Scudo retains freed pages unless explicitly purged.
-        // M_PURGE_ALL was added in API 34; fall back to M_PURGE on API 33.
-        unsafe {
-            if aggressive {
-                if mallopt(M_PURGE_ALL, 0) == 0 {
-                    let _ = mallopt(M_PURGE, 0);
-                }
-            } else {
-                let _ = mallopt(M_PURGE, 0);
-            }
-        }
-    }
-    #[cfg(not(target_os = "android"))]
-    let _ = aggressive;
 }
 fn wall() -> i64 {
     std::time::SystemTime::now()

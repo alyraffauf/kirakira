@@ -90,16 +90,15 @@ pub fn network(env: &mut Env, ctx: &JObject) -> Result<Network> {
         "()Landroid/net/TransportInfo;"
     )?
     .l()?;
-    let (frequency, rssi) = if !info.is_null()
-        && env.is_instance_of(&info, jni::jni_str!("android/net/wifi/WifiInfo"))?
-    {
-        (
-            call!(env, &info, "getFrequency", "()I")?.i()?,
-            call!(env, &info, "getRssi", "()I")?.i()?,
-        )
-    } else {
-        (0, call!(env, &caps, "getSignalStrength", "()I")?.i()?)
-    };
+    let (frequency, rssi) =
+        if !info.is_null() && env.is_instance_of(&info, jstr!("android/net/wifi/WifiInfo"))? {
+            (
+                call!(env, &info, "getFrequency", "()I")?.i()?,
+                call!(env, &info, "getRssi", "()I")?.i()?,
+            )
+        } else {
+            (0, call!(env, &caps, "getSignalStrength", "()I")?.i()?)
+        };
     Ok(Network::connected(
         transport,
         crate::device::NetworkReading {

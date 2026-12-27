@@ -501,6 +501,7 @@ impl App {
         self.dirty = false;
         let drawn = self.now();
         if should_present && let Err(e) = self.display.present(&self.frame, &dirty) {
+            self.layers.mark_frame_unsynced();
             eprintln!("KiraKira: {e:#}");
         }
         if self.trace {

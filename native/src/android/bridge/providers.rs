@@ -41,8 +41,8 @@ pub(super) fn open<'a>(
     let file = system::rom_open(env, &ctx, path, mode)?;
     if file.is_null() {
         env.throw_new(
-            jni::jni_str!("java/io/FileNotFoundException"),
-            jni::jni_str!("ROM unavailable"),
+            jstr!("java/io/FileNotFoundException"),
+            jstr!("ROM unavailable"),
         )?;
     }
     Ok(file)
@@ -109,7 +109,7 @@ pub(super) fn read<'a>(env: &mut Env<'a>, _: JObject, source: JObject) -> Result
 pub(super) fn array<'a>(env: &mut Env<'a>, _: JObject, size: i32) -> Result<JObjectArray<'a>> {
     env.new_object_array(
         size,
-        jni::jni_str!("moe/shizuku/api/BinderContainer"),
+        jstr!("moe/shizuku/api/BinderContainer"),
         JObject::null(),
     )
 }

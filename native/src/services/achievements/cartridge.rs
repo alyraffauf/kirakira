@@ -329,13 +329,13 @@ mod tests {
             hash("nds", &header[..], 512, Some(0)),
             Err(HashError::InvalidArchiveSize)
         ));
-        let largest = crate::testing::largest_allocation(|| {
+        let allocated = crate::testing::allocated_bytes(|| {
             assert!(matches!(
                 hash("nds", &header[..], 512, None),
                 Err(HashError::TruncatedProgram)
             ));
         });
-        assert!(largest < MAX_PROGRAMS);
+        assert!(allocated < MAX_PROGRAMS);
 
         header[0x2c..0x30].copy_from_slice(&1u32.to_le_bytes());
         header[0x30..0x34].copy_from_slice(&(512u32 * 1024 * 1024 - 1).to_le_bytes());

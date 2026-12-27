@@ -247,10 +247,10 @@ mod tests {
             offset: 0,
             size: MAX_PNG_BYTES,
         };
-        let largest = crate::testing::largest_allocation(|| {
+        let allocated = crate::testing::allocated_bytes(|| {
             assert!(disc.png(art).is_none());
         });
-        assert!(largest < MAX_PNG_BYTES as usize);
+        assert!(allocated < MAX_PNG_BYTES as usize);
         assert_eq!(disc.file.stream_position().unwrap(), 8);
     }
 

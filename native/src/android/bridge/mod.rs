@@ -9,6 +9,7 @@ use jni::JValue::{Bool, Int};
 macro_rules! export {
     ($($class:literal { $($($modifier:ident)? $name:literal $args:tt $(-> $ret:tt)? => $callback:path;)* })*) => {
         $($(
+            #[allow(unsafe_code, reason = "jni::native_method! expands to unsafe")]
             const _: jni::NativeMethod = jni::native_method! {
                 java_type = $class,
                 name = $name,
@@ -25,7 +26,7 @@ macro_rules! export {
 macro_rules! parent {
     ($env:expr, $this:expr, $class:literal, $name:literal, $sig:literal $(, $arg:expr)* $(,)?) => {
         $env.call_nonvirtual_method(
-            $this, jni::jni_str!($class), jni::jni_str!($name), jni::jni_sig!($sig), &[$($arg),*],
+            $this, jstr!($class), jstr!($name), jni::jni_sig!($sig), &[$($arg),*],
         )
     };
 }

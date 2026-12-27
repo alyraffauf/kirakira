@@ -4,64 +4,28 @@ use super::paint::ClipRect;
 use crate::library::files;
 use anyhow::{Context, Result, bail};
 use std::{
-    fs::{File, OpenOptions},
-    os::fd::AsRawFd,
+    fs::File,
     path::{Path, PathBuf},
 };
 use tiny_skia::Pixmap;
 
-#[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct Bitfield {
     offset: u32,
     length: u32,
-    msb_right: u32,
 }
-#[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct VarInfo {
     xres: u32,
     yres: u32,
-    xres_virtual: u32,
-    yres_virtual: u32,
     xoffset: u32,
     yoffset: u32,
     bits_per_pixel: u32,
-    grayscale: u32,
     red: Bitfield,
     green: Bitfield,
     blue: Bitfield,
     transp: Bitfield,
-    rest: [u32; 20],
 }
-#[repr(C)]
-struct FixInfo {
-    id: [u8; 16],
-    smem_start: libc::c_ulong,
-    smem_len: u32,
-    kind: u32,
-    type_aux: u32,
-    visual: u32,
-    xpanstep: u16,
-    ypanstep: u16,
-    ywrapstep: u16,
-    line_length: u32,
-    mmio_start: libc::c_ulong,
-    mmio_len: u32,
-    accel: u32,
-    capabilities: u16,
-    reserved: [u16; 2],
-}
-const FBIOGET_VSCREENINFO: libc::c_ulong = 0x4600;
-const FBIOGET_FSCREENINFO: libc::c_ulong = 0x4602;
-
-const _: () = {
-    assert!(std::mem::size_of::<VarInfo>() == 160);
-    #[cfg(target_pointer_width = "64")]
-    assert!(std::mem::size_of::<FixInfo>() == 80);
-    #[cfg(target_pointer_width = "32")]
-    assert!(std::mem::size_of::<FixInfo>() == 68);
-};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum PixelFormat {
@@ -146,7 +110,7 @@ fn pack_generic_row(
     }
 }
 
-/// Validate framebuffer geometry with checked arithmetic so row slices stay
+/// Validate framebuffer geometry with checked arithmetic so row writes stay
 /// inside both each scanline's stride and the mapped memory length.
 fn validate_geometry(info: &VarInfo, stride: usize, len: usize) -> Result<(usize, usize)> {
     if len > isize::MAX as usize {
@@ -180,95 +144,35 @@ fn validate_geometry(info: &VarInfo, stride: usize, len: usize) -> Result<(usize
     Ok((bytes, origin))
 }
 
-/// The mapping outlives the device file, which closes once it is mapped.
-pub struct Framebuffer {
-    map: *mut u8,
+#[derive(Clone, Copy)]
+struct Layout {
     len: usize,
     stride: usize,
     origin: usize,
     bytes: usize,
     info: VarInfo,
     format: PixelFormat,
-    /// Staging scanline so we write to uncached framebuffer memory in bulk.
-    staging: Vec<u8>,
 }
-impl Framebuffer {
-    fn open(path: &Path) -> Result<Self> {
-        let file = OpenOptions::new().read(true).write(true).open(path)?;
-        let fd = file.as_raw_fd();
-        let mut info = VarInfo::default();
-        // SAFETY: `FixInfo` is plain C data (`fb_fix_screeninfo`) where all-zero bytes are valid.
-        let mut fix: FixInfo = unsafe { std::mem::zeroed() };
-        // SAFETY: `VarInfo` matches `fb_var_screeninfo` and `fd` stays open for the ioctl.
-        if unsafe { libc::ioctl(fd, FBIOGET_VSCREENINFO as _, &mut info) } != 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("{} is not a framebuffer", path.display()));
-        }
-        // SAFETY: `FixInfo` matches `fb_fix_screeninfo` and `fd` stays open for the ioctl.
-        if unsafe { libc::ioctl(fd, FBIOGET_FSCREENINFO as _, &mut fix) } != 0 {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("{} is not a framebuffer", path.display()));
-        }
-        let len = fix.smem_len as usize;
-        let stride = fix.line_length as usize;
+impl Layout {
+    fn new(info: VarInfo, stride: usize, len: usize) -> Result<Self> {
         let (bytes, origin) = validate_geometry(&info, stride, len)?;
-        // SAFETY: Map the device's own reported memory length, shared so
-        // writes reach the display. The mapping is released in Drop.
-        let map = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                len,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
-                fd,
-                0,
-            )
-        };
-        if map == libc::MAP_FAILED {
-            return Err(std::io::Error::last_os_error())
-                .with_context(|| format!("Could not map {}", path.display()));
-        }
         let format = PixelFormat::detect(&info);
-        let staging = vec![0u8; info.xres as usize * bytes];
         Ok(Self {
-            map: map.cast(),
             len,
             stride,
             origin,
             bytes,
             info,
             format,
-            staging,
         })
     }
-    fn write_staged_row(&mut self, y: usize, x0: usize, row_bytes: usize) -> bool {
-        let Some(off) = y
-            .checked_mul(self.stride)
-            .and_then(|row| self.origin.checked_add(row))
-            .and_then(|row| {
-                x0.checked_mul(self.bytes)
-                    .and_then(|col| row.checked_add(col))
-            })
-        else {
-            return false;
-        };
-        let Some(end) = off.checked_add(row_bytes) else {
-            return false;
-        };
-        if end > self.len || row_bytes > self.staging.len() {
-            return false;
-        }
-        // SAFETY: `off..end` is within `self.len` (which `validate_geometry`
-        // ensures is `<= isize::MAX`), `row_bytes <= self.staging.len()`, and
-        // `self.staging` cannot overlap the `MAP_SHARED` framebuffer mapping.
-        // Using a raw copy avoids creating an exclusive `&mut [u8]` over
-        // display memory that fbcon or the scanout controller may also access.
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.staging.as_ptr(), self.map.add(off), row_bytes);
-        }
-        true
-    }
-    fn present_rect(&mut self, frame: &Pixmap, rect: ClipRect) {
+    fn present_to_slice(
+        self,
+        dst: &mut [u8],
+        staging: &mut Vec<u8>,
+        frame: &Pixmap,
+        rect: ClipRect,
+    ) -> Result<()> {
         let fw = frame.width() as i32;
         let fh = frame.height() as i32;
         let bounds = ClipRect {
@@ -279,55 +183,125 @@ impl Framebuffer {
         };
         let clip = rect.intersect(bounds);
         if clip.empty() {
-            return;
+            return Ok(());
         }
         let x0 = clip.l as usize;
         let count = (clip.r - clip.l) as usize;
         let row_bytes = count * self.bytes;
-        let src_stride = frame.width() as usize * 4;
-        let src_data = frame.data();
-
-        if self.staging.len() < row_bytes {
-            self.staging.resize(row_bytes, 0);
+        if staging.len() < row_bytes {
+            staging.resize(row_bytes, 0);
         }
-
-        match self.format {
-            PixelFormat::Rgba32 | PixelFormat::Bgra32 => {
-                let convert: fn(&mut [u8], &[u8]) = match self.format {
-                    PixelFormat::Rgba32 => rgba_to_opaque_rgba_row,
-                    PixelFormat::Bgra32 => rgba_to_bgra_row,
-                    PixelFormat::Generic => unreachable!(),
-                };
-                for y in clip.t as usize..clip.b as usize {
-                    let src_off = y * src_stride + x0 * 4;
-                    convert(
-                        &mut self.staging[..row_bytes],
-                        &src_data[src_off..src_off + row_bytes],
+        let limit = self.len.min(dst.len());
+        let src_width = frame.width() as usize;
+        for y in clip.t as usize..clip.b as usize {
+            let row_start = y * src_width + x0;
+            match self.format {
+                PixelFormat::Rgba32 => {
+                    let src_off = row_start * 4;
+                    rgba_to_opaque_rgba_row(
+                        &mut staging[..row_bytes],
+                        &frame.data()[src_off..src_off + count * 4],
                     );
-                    if !self.write_staged_row(y, x0, row_bytes) {
-                        break;
-                    }
+                }
+                PixelFormat::Bgra32 => {
+                    let src_off = row_start * 4;
+                    rgba_to_bgra_row(
+                        &mut staging[..row_bytes],
+                        &frame.data()[src_off..src_off + count * 4],
+                    );
+                }
+                PixelFormat::Generic => {
+                    let row_pixels = &frame.pixels()[row_start..][..count];
+                    pack_generic_row(
+                        &mut staging[..row_bytes],
+                        row_pixels,
+                        self.bytes,
+                        &self.info,
+                    );
                 }
             }
-            PixelFormat::Generic => {
-                let bytes = self.bytes;
-                let info = self.info;
-                let pixels = frame.pixels();
-                for y in clip.t as usize..clip.b as usize {
-                    let row_pixels = &pixels[y * frame.width() as usize + x0..][..count];
-                    pack_generic_row(&mut self.staging[..row_bytes], row_pixels, bytes, &info);
-                    if !self.write_staged_row(y, x0, row_bytes) {
-                        break;
-                    }
-                }
-            }
+            let off = y
+                .checked_mul(self.stride)
+                .and_then(|row| self.origin.checked_add(row))
+                .and_then(|row| {
+                    x0.checked_mul(self.bytes)
+                        .and_then(|col| row.checked_add(col))
+                })
+                .context("Framebuffer row offset overflows")?;
+            let end = off
+                .checked_add(row_bytes)
+                .filter(|&end| end <= limit)
+                .with_context(|| {
+                    format!(
+                        "Framebuffer write ({off}..+{row_bytes}) exceeds mapping ({limit} bytes)"
+                    )
+                })?;
+            dst[off..end].copy_from_slice(&staging[..row_bytes]);
         }
+        Ok(())
     }
 }
-impl Drop for Framebuffer {
-    fn drop(&mut self) {
-        // SAFETY: Unmap exactly the region mapped in open.
-        unsafe { libc::munmap(self.map.cast(), self.len) };
+
+pub struct Framebuffer {
+    #[cfg(target_os = "linux")]
+    device: framebuffer::Framebuffer,
+    layout: Layout,
+    /// Staging scanline so we write to uncached framebuffer memory in bulk.
+    staging: Vec<u8>,
+}
+impl Framebuffer {
+    #[cfg(target_os = "linux")]
+    fn open(path: &Path) -> Result<Self> {
+        let device = framebuffer::Framebuffer::new(path)
+            .with_context(|| format!("{} is not a framebuffer", path.display()))?;
+        let var = &device.var_screen_info;
+        let bitfield = |field: &framebuffer::Bitfield| Bitfield {
+            offset: field.offset,
+            length: field.length,
+        };
+        let info = VarInfo {
+            xres: var.xres,
+            yres: var.yres,
+            xoffset: var.xoffset,
+            yoffset: var.yoffset,
+            bits_per_pixel: var.bits_per_pixel,
+            red: bitfield(&var.red),
+            green: bitfield(&var.green),
+            blue: bitfield(&var.blue),
+            transp: bitfield(&var.transp),
+        };
+        let stride = device.fix_screen_info.line_length as usize;
+        let len = device
+            .frame
+            .len()
+            .min(device.fix_screen_info.smem_len as usize);
+        let layout = Layout::new(info, stride, len)?;
+        let staging = vec![0u8; info.xres as usize * layout.bytes];
+        Ok(Self {
+            device,
+            layout,
+            staging,
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn open(path: &Path) -> Result<Self> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Linux framebuffer is only supported on Linux",
+        ))
+        .with_context(|| format!("{} is not a framebuffer", path.display()))
+    }
+    fn present_rect(&mut self, frame: &Pixmap, rect: ClipRect) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            self.layout
+                .present_to_slice(&mut self.device.frame, &mut self.staging, frame, rect)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (frame, rect, &self.layout, &mut self.staging);
+            bail!("Linux framebuffer is only supported on Linux")
+        }
     }
 }
 
@@ -351,7 +325,7 @@ impl Display {
     }
     pub fn size(&self) -> (u32, u32) {
         match self {
-            Self::Framebuffer(fb) => (fb.info.xres, fb.info.yres),
+            Self::Framebuffer(fb) => (fb.layout.info.xres, fb.layout.info.yres),
             Self::Png { size, .. } => *size,
         }
     }
@@ -359,10 +333,10 @@ impl Display {
         match self {
             Self::Framebuffer(fb) => {
                 if dirty.is_empty() {
-                    fb.present_rect(frame, ClipRect::full(frame.width(), frame.height()));
+                    fb.present_rect(frame, ClipRect::full(frame.width(), frame.height()))?;
                 } else {
                     for &rect in dirty {
-                        fb.present_rect(frame, rect);
+                        fb.present_rect(frame, rect)?;
                     }
                 }
             }
@@ -423,14 +397,99 @@ mod tests {
         assert!(validate_geometry(&info, usize::MAX / 2, usize::MAX).is_err());
     }
     #[test]
-    fn framebuffer_open_surfaces_os_errno_on_non_fb_device() {
+    fn framebuffer_open_rejects_non_fb_device() {
         let err = Framebuffer::open(Path::new("/dev/null"))
             .err()
             .expect("/dev/null should fail framebuffer ioctl");
-        let os_err = err
-            .downcast_ref::<std::io::Error>()
-            .expect("ioctl failure should preserve io::Error");
-        assert!(os_err.raw_os_error().is_some());
+        #[cfg(target_os = "linux")]
+        {
+            let fb_err = err
+                .downcast_ref::<framebuffer::FramebufferError>()
+                .expect("ioctl failure should preserve FramebufferError");
+            assert!(matches!(
+                fb_err.kind,
+                framebuffer::FramebufferErrorKind::IoctlFailed
+            ));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let io_err = err
+                .downcast_ref::<std::io::Error>()
+                .expect("non-Linux open should return io::Error");
+            assert_eq!(io_err.kind(), std::io::ErrorKind::Unsupported);
+        }
+    }
+    #[test]
+    fn present_to_slice_writes_full_and_partial_rects_at_expected_offsets() {
+        let mut frame = Pixmap::new(2, 2).unwrap();
+        frame.data_mut().copy_from_slice(&[
+            10, 20, 30, 128, 40, 50, 60, 255, // row 0
+            70, 80, 90, 0, 100, 110, 120, 200, // row 1
+        ]);
+
+        let bgra_info = VarInfo {
+            xres: 2,
+            yres: 2,
+            bits_per_pixel: 32,
+            red: Bitfield {
+                offset: 16,
+                length: 8,
+            },
+            green: Bitfield {
+                offset: 8,
+                length: 8,
+            },
+            blue: Bitfield {
+                offset: 0,
+                length: 8,
+            },
+            ..Default::default()
+        };
+        let layout = Layout::new(bgra_info, 8, 16).unwrap();
+        let mut dst = vec![0u8; 16];
+        let mut staging = Vec::new();
+        layout
+            .present_to_slice(&mut dst, &mut staging, &frame, ClipRect::full(2, 2))
+            .unwrap();
+        assert_eq!(
+            dst,
+            vec![
+                30, 20, 10, 255, 60, 50, 40, 255, // row 0
+                90, 80, 70, 255, 120, 110, 100, 255, // row 1
+            ]
+        );
+
+        let padded_info = VarInfo {
+            xoffset: 1,
+            yoffset: 1,
+            ..bgra_info
+        };
+        let padded_layout = Layout::new(padded_info, 16, 48).unwrap();
+        let mut padded = vec![0u8; 48];
+        padded_layout
+            .present_to_slice(
+                &mut padded,
+                &mut staging,
+                &frame,
+                ClipRect {
+                    l: 1,
+                    t: 1,
+                    r: 2,
+                    b: 2,
+                },
+            )
+            .unwrap();
+        // origin = 1 * 16 + 1 * 4 = 20; pixel (1, 1) sits at 20 + 16 + 4 = 40.
+        assert_eq!(&padded[40..44], &[120, 110, 100, 255]);
+        assert!(padded[..40].iter().all(|&b| b == 0));
+
+        // Short destination slice surfaces an error instead of silently dropping rows.
+        let mut too_short = vec![0u8; 8];
+        assert!(
+            layout
+                .present_to_slice(&mut too_short, &mut staging, &frame, ClipRect::full(2, 2))
+                .is_err()
+        );
     }
     #[test]
     fn generic_format_handles_large_offsets_and_zero_length_bitfields() {
@@ -439,22 +498,18 @@ mod tests {
             red: Bitfield {
                 offset: 32,
                 length: 8,
-                msb_right: 0,
             },
             green: Bitfield {
                 offset: 40,
                 length: 8,
-                msb_right: 0,
             },
             blue: Bitfield {
                 offset: 8,
                 length: 0,
-                msb_right: 0,
             },
             transp: Bitfield {
                 offset: 0,
                 length: 0,
-                msb_right: 0,
             },
             ..Default::default()
         };
@@ -470,17 +525,14 @@ mod tests {
             red: Bitfield {
                 offset: 11,
                 length: 5,
-                msb_right: 0,
             },
             green: Bitfield {
                 offset: 5,
                 length: 6,
-                msb_right: 0,
             },
             blue: Bitfield {
                 offset: 0,
                 length: 5,
-                msb_right: 0,
             },
             ..Default::default()
         };

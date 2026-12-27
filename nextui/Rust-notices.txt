@@ -11,11 +11,17 @@ Apache License, Version 2.0, as reproduced in Rust-notices.txt
 
 arrayvec 0.7.9
 bytemuck 1.25.2
+errno 0.3.15
+evdev 0.13.2
+iana-time-zone 0.1.65
 image 0.25.10
 image-webp 0.2.5
+linux-raw-sys 0.12.1
+memmap2 0.9.12
 moxcms 0.8.2
 pxfm 0.2.3
 quick-error 2.0.1
+rustix 1.1.7
 ttf-parser 0.25.1
 zune-core 0.5.6
 zune-jpeg 0.5.19
@@ -86,8 +92,13 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-MIT License: strict-num 0.1.1
+MIT License: bitvec 1.1.1, funty 2.0.0, nix 0.29.0, radium 0.7.0, strict-num 0.1.1, tap 1.0.1, wyz 0.5.1
 
+Copyright (c) 2015 Carl Lerche + nix-rust Authors
+Copyright (c) 2017 Elliot Linder <darfink@gmail.com>
+Copyright (c) 2018 myrrlyn (Alexander Payne)
+Copyright (c) 2019 kneecaw (Nika Layzell)
+Copyright (c) 2020 myrrlyn (Alexander Payne)
 Copyright (c) 2022 Yevhenii Reizner
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -107,6 +118,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+WTFPL Version 2: framebuffer 0.3.2
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+                    Version 2, December 2004
+
+ Copyright (C) 2004 Sam Hocevar <sam@hocevar.net>
+
+ Everyone is permitted to copy and distribute verbatim or modified
+ copies of this license document, and changing it is allowed as long
+ as the name is changed.
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. You just DO WHAT THE FUCK YOU WANT TO.
 
 zlib License: zlib-rs 0.6.10
 

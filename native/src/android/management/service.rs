@@ -241,7 +241,7 @@ pub fn provider<'a>(
     match name.as_str() {
         "sendBinder" => {
             if current(env).is_none() {
-                let cls = env.find_class(jni::jni_str!("moe/shizuku/api/BinderContainer"))?;
+                let cls = env.find_class(jstr!("moe/shizuku/api/BinderContainer"))?;
                 let loader =
                     call!(env, &cls, "getClassLoader", "()Ljava/lang/ClassLoader;")?.l()?;
                 call!(

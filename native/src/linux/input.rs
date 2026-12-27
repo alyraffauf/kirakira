@@ -1,14 +1,15 @@
 //! Read Linux evdev devices and translate them to Android key codes, so the
 //! shared Key and Pad logic sees the same input as on Android handhelds.
 use crate::input::Axes;
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::{Mode, OFlags},
+};
 use std::{
     collections::HashMap,
-    fs::{File, OpenOptions},
+    fs::File,
     io::Read,
-    os::{
-        fd::{AsRawFd, BorrowedFd},
-        unix::fs::OpenOptionsExt,
-    },
+    os::fd::{AsFd, BorrowedFd},
     path::{Path, PathBuf},
 };
 
@@ -16,9 +17,11 @@ const EV_SYN: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_ABS: u16 = 3;
 const BTN_MISC: u16 = 0x100;
+#[cfg(any(target_os = "linux", test))]
 const BTN_JOYSTICK: u16 = 0x120;
 const BTN_DPAD_UP: u16 = 0x220;
 const BTN_DPAD_RIGHT: u16 = 0x223;
+#[cfg(any(target_os = "linux", test))]
 const KEY_MAX: u16 = 0x2ff;
 const ABS_X: u16 = 0x00;
 const ABS_Y: u16 = 0x01;
@@ -34,12 +37,6 @@ const QUERIED_AXES: [u16; 10] = [
     ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_GAS, ABS_BRAKE, ABS_HAT0X, ABS_HAT0Y,
 ];
 
-const IOC_READ_DIR: u64 = 2;
-const EVDEV_IOC_TYPE: u8 = b'E';
-const EVIOCGNAME_NR: u64 = 0x06;
-const EVIOCGBIT_BASE: u64 = 0x20;
-const EVIOCGABS_BASE: u64 = 0x40;
-
 const READ_BATCH_EVENTS: usize = 32;
 const MAX_EVENTS_PER_POLL: usize = 256;
 const MAX_BYTES_PER_POLL: usize = EVENT_SIZE * MAX_EVENTS_PER_POLL;
@@ -51,37 +48,17 @@ const MAX_BYTES_PER_POLL: usize = EVENT_SIZE * MAX_EVENTS_PER_POLL;
     target_os = "linux",
     not(all(target_arch = "riscv32", target_env = "gnu"))
 ))]
-const EVENT_SIZE: usize = std::mem::size_of::<libc::input_event>();
+const EVENT_SIZE: usize = std::mem::size_of::<evdev::InputEvent>();
 // `libc` 0.2.192 omits `linux_time_bits64` on GNU riscv32 and lays out a
 // 16-byte `timeval` instead of two 32-bit `__kernel_ulong_t` timestamp fields.
 #[cfg(all(target_os = "linux", target_arch = "riscv32", target_env = "gnu"))]
-const EVENT_SIZE: usize = 2 * std::mem::size_of::<libc::c_ulong>() + 8;
+const EVENT_SIZE: usize = 2 * std::mem::size_of::<usize>() + 8;
 #[cfg(not(target_os = "linux"))]
-const EVENT_SIZE: usize = std::mem::size_of::<libc::timeval>() + 8;
+const EVENT_SIZE: usize = 2 * std::mem::size_of::<isize>() + 8;
 
-#[cfg(all(
-    target_os = "linux",
-    not(all(target_arch = "riscv32", target_env = "gnu"))
-))]
 const _: () = {
     assert!(EVENT_SIZE >= 8);
-    assert!(std::mem::offset_of!(libc::input_event, type_) == EVENT_SIZE - 8);
-    assert!(std::mem::offset_of!(libc::input_event, code) == EVENT_SIZE - 6);
-    assert!(std::mem::offset_of!(libc::input_event, value) == EVENT_SIZE - 4);
 };
-
-#[cfg(target_os = "linux")]
-type AbsInfo = libc::input_absinfo;
-#[cfg(not(target_os = "linux"))]
-#[repr(C)]
-struct AbsInfo {
-    value: i32,
-    minimum: i32,
-    maximum: i32,
-    fuzz: i32,
-    flat: i32,
-    resolution: i32,
-}
 
 fn decode_event(raw: &[u8]) -> Option<(u16, u16, i32)> {
     let tail = raw.get(raw.len().checked_sub(8)?..)?;
@@ -143,7 +120,9 @@ fn generic(code: u16) -> Option<i32> {
 }
 /// NextUI's tg5040 table, by SDL joystick button index. SDL numbers the
 /// buttons a device supports from BTN_JOYSTICK upward, then BTN_MISC.
+#[cfg(any(target_os = "linux", test))]
 const TRIMUI: [i32; 11] = [97, 96, 100, 99, 102, 103, 109, 108, 82, 106, 107];
+#[cfg(any(target_os = "linux", test))]
 fn sdl_order(supported: &[u16]) -> Vec<u16> {
     let mut codes: Vec<_> = supported
         .iter()
@@ -157,6 +136,7 @@ fn sdl_order(supported: &[u16]) -> Vec<u16> {
     );
     codes
 }
+#[cfg(any(target_os = "linux", test))]
 fn trimui(supported: &[u16]) -> HashMap<u16, i32> {
     sdl_order(supported).into_iter().zip(TRIMUI).collect()
 }
@@ -180,6 +160,81 @@ impl Range {
         (((f64::from(v) - min) / span).clamp(0.0, 1.0)) as f32
     }
 }
+fn default_ranges() -> HashMap<u16, Range> {
+    QUERIED_AXES
+        .into_iter()
+        .map(|code| (code, Range { min: -1, max: 1 }))
+        .collect()
+}
+fn open_nonblocking(path: &Path) -> std::io::Result<File> {
+    let fd = rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?;
+    Ok(File::from(fd))
+}
+#[cfg(target_os = "linux")]
+fn probe_evdev(path: &Path, file: &File) -> Option<(HashMap<u16, i32>, HashMap<u16, Range>)> {
+    use std::os::unix::fs::FileTypeExt;
+    let mut ranges = default_ranges();
+    let is_char_device = file
+        .metadata()
+        .ok()
+        .is_some_and(|meta| meta.file_type().is_char_device());
+    if !is_char_device {
+        return Some((HashMap::new(), ranges));
+    }
+    let Ok(cloned) = file.try_clone() else {
+        return Some((HashMap::new(), ranges));
+    };
+    // A FIFO or `/dev/null` used by host checks rejects evdev ioctls with ENOTTY and keeps defaults.
+    let device = match evdev::Device::from_fd(cloned.into()) {
+        Ok(device) => device,
+        Err(err) => {
+            if rustix::io::Errno::from_io_error(&err) != Some(rustix::io::Errno::NOTTY) {
+                eprintln!("KiraKira: evdev probe failed for {}: {err}", path.display());
+            }
+            return Some((HashMap::new(), ranges));
+        }
+    };
+    let supported: Vec<u16> = device
+        .supported_keys()
+        .into_iter()
+        .flat_map(|keys| keys.iter())
+        .map(|key| key.code())
+        .filter(|&code| code < KEY_MAX)
+        .collect();
+    if supported.is_empty() {
+        return None;
+    }
+    let buttons = if device
+        .name()
+        .is_some_and(|name| name.to_ascii_uppercase().contains("TRIMUI"))
+    {
+        trimui(&supported)
+    } else {
+        HashMap::new()
+    };
+    if let Ok(abs_info) = device.get_absinfo() {
+        for (axis, info) in abs_info {
+            if QUERIED_AXES.contains(&axis.0) && info.maximum() > info.minimum() {
+                ranges.insert(
+                    axis.0,
+                    Range {
+                        min: info.minimum(),
+                        max: info.maximum(),
+                    },
+                );
+            }
+        }
+    }
+    Some((buttons, ranges))
+}
+#[cfg(not(target_os = "linux"))]
+fn probe_evdev(_path: &Path, _file: &File) -> Option<(HashMap<u16, i32>, HashMap<u16, Range>)> {
+    Some((HashMap::new(), default_ranges()))
+}
 struct DeviceState {
     id: i32,
     buttons: HashMap<u16, i32>,
@@ -193,79 +248,10 @@ struct Device {
     pending: Vec<u8>,
     state: DeviceState,
 }
-fn ioc_read(nr: u64, size: usize) -> libc::c_ulong {
-    ((IOC_READ_DIR << 30) | ((size as u64) << 16) | (u64::from(EVDEV_IOC_TYPE) << 8) | nr)
-        as libc::c_ulong
-}
 impl Device {
     fn open(path: &Path, id: i32) -> Option<Self> {
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(path)
-            .ok()?;
-        let fd = file.as_raw_fd();
-        let mut name = [0u8; 256];
-        let mut keys = [0u8; KEY_MAX as usize / 8 + 1];
-        // SAFETY: EVIOCGNAME and EVIOCGBIT write at most the given length.
-        // A FIFO used by host checks rejects them and keeps the defaults.
-        let evdev = unsafe {
-            libc::ioctl(
-                fd,
-                ioc_read(EVIOCGNAME_NR, name.len()) as _,
-                name.as_mut_ptr(),
-            ) >= 0
-                && libc::ioctl(
-                    fd,
-                    ioc_read(EVIOCGBIT_BASE + u64::from(EV_KEY), keys.len()) as _,
-                    keys.as_mut_ptr(),
-                ) >= 0
-        };
-        let supported: Vec<u16> = (0..KEY_MAX)
-            .filter(|&c| keys[usize::from(c / 8)] & (1 << (c % 8)) != 0)
-            .collect();
-        let name = String::from_utf8_lossy(&name);
-        let name = name.trim_end_matches('\0');
-        if evdev && supported.is_empty() {
-            return None;
-        }
-        let buttons = if name.to_ascii_uppercase().contains("TRIMUI") {
-            trimui(&supported)
-        } else {
-            HashMap::new()
-        };
-        let mut ranges = HashMap::new();
-        for code in QUERIED_AXES {
-            let mut info = AbsInfo {
-                value: 0,
-                minimum: 0,
-                maximum: 0,
-                fuzz: 0,
-                flat: 0,
-                resolution: 0,
-            };
-            // SAFETY: EVIOCGABS writes one `input_absinfo` struct into `info`.
-            let ok = evdev
-                && unsafe {
-                    libc::ioctl(
-                        fd,
-                        ioc_read(
-                            EVIOCGABS_BASE + u64::from(code),
-                            std::mem::size_of::<AbsInfo>(),
-                        ) as _,
-                        &mut info,
-                    )
-                } >= 0;
-            let range = if ok && info.maximum > info.minimum {
-                Range {
-                    min: info.minimum,
-                    max: info.maximum,
-                }
-            } else {
-                Range { min: -1, max: 1 }
-            };
-            ranges.insert(code, range);
-        }
+        let file = open_nonblocking(path).ok()?;
+        let (buttons, ranges) = probe_evdev(path, &file)?;
         Some(Self {
             file,
             pending: Vec::new(),
@@ -281,9 +267,6 @@ impl Device {
                 moved: false,
             },
         })
-    }
-    fn fd(&self) -> i32 {
-        self.file.as_raw_fd()
     }
     /// False once the device is gone.
     fn read(&mut self, time: i64, out: &mut Vec<Event>) -> bool {
@@ -314,6 +297,11 @@ impl Device {
         }
         self.pending.drain(..whole);
         open
+    }
+}
+impl AsFd for Device {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.file.as_fd()
     }
 }
 impl DeviceState {
@@ -378,7 +366,7 @@ impl DeviceState {
 pub struct Input {
     paths: Vec<PathBuf>,
     devices: Vec<Device>,
-    pollfds: Vec<libc::pollfd>,
+    revents: Vec<PollFlags>,
 }
 impl Input {
     /// Watch the given devices, or every /dev/input/event node.
@@ -386,7 +374,7 @@ impl Input {
         let mut input = Self {
             paths,
             devices: Vec::new(),
-            pollfds: Vec::new(),
+            revents: Vec::new(),
         };
         input.reopen();
         input
@@ -396,7 +384,7 @@ impl Input {
         Self {
             paths: Vec::new(),
             devices: Vec::new(),
-            pollfds: Vec::new(),
+            revents: Vec::new(),
         }
     }
     fn candidates(&self) -> Vec<PathBuf> {
@@ -438,51 +426,42 @@ impl Input {
         timeout: i32,
         time: impl Fn() -> i64,
     ) -> std::io::Result<(Vec<Event>, bool)> {
-        self.pollfds.clear();
-        self.pollfds.push(libc::pollfd {
-            fd: wake.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
+        let timeout_spec = (timeout >= 0).then(|| Timespec {
+            tv_sec: i64::from(timeout / 1000),
+            tv_nsec: i64::from(timeout % 1000) * 1_000_000,
         });
-        self.pollfds
-            .extend(self.devices.iter().map(|device| libc::pollfd {
-                fd: device.fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            }));
-        // SAFETY: `self.pollfds` is a live, correctly sized pollfd array whose
-        // descriptors remain open for the duration of `poll`.
-        let n = unsafe {
-            libc::poll(
-                self.pollfds.as_mut_ptr(),
-                self.pollfds.len() as libc::nfds_t,
-                timeout,
-            )
+        let mut pollfds = Vec::with_capacity(self.devices.len() + 1);
+        pollfds.push(PollFd::new(&wake, PollFlags::IN));
+        pollfds.extend(
+            self.devices
+                .iter()
+                .map(|device| PollFd::new(device, PollFlags::IN)),
+        );
+        let n = match poll(&mut pollfds, timeout_spec.as_ref()) {
+            Ok(n) => n,
+            Err(err) if err == rustix::io::Errno::INTR => return Ok((Vec::new(), false)),
+            Err(err) => return Err(std::io::Error::from(err)),
         };
-        if n < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
-                return Ok((Vec::new(), false));
-            }
-            return Err(err);
-        }
         let mut out = Vec::new();
         if n == 0 {
             return Ok((out, false));
         }
-        let wake_revents = self.pollfds[0].revents;
-        let woke = wake_revents & libc::POLLIN != 0;
+        let wake_revents = pollfds[0].revents();
+        self.revents.clear();
+        self.revents
+            .extend(pollfds[1..].iter().map(PollFd::revents));
+        let woke = wake_revents.contains(PollFlags::IN);
         let wake_terminal =
-            !woke && wake_revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0;
+            !woke && wake_revents.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL);
         let now = time();
         let mut index = 0;
         self.devices.retain_mut(|device| {
-            let revents = self.pollfds[index + 1].revents;
+            let revents = self.revents[index];
             index += 1;
-            if revents & libc::POLLIN != 0 {
+            if revents.contains(PollFlags::IN) {
                 device.read(now, &mut out)
             } else {
-                revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) == 0
+                !revents.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
             }
         });
         if wake_terminal {
@@ -572,7 +551,7 @@ mod tests {
     #[test]
     fn decode_and_bounded_read_preserve_partial_frames_and_cap_batch() {
         use std::io::{Seek, SeekFrom, Write};
-        use std::os::fd::FromRawFd;
+        use std::os::{fd::OwnedFd, unix::net::UnixStream};
 
         let encode = |kind: u16, code: u16, value: i32| {
             let mut raw = vec![0u8; EVENT_SIZE];
@@ -621,68 +600,43 @@ mod tests {
         assert_eq!(out.len(), 5);
         assert!(batch_device.pending.is_empty());
 
-        // Verify partial frames across nonblocking pipe reads with a single event.
-        let mut fds = [-1; 2];
-        // SAFETY: pipe fills both descriptors on success.
-        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        // SAFETY: Both descriptors are newly created by pipe.
-        let (read_file, mut write_file) =
-            unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) };
-        // SAFETY: Make the read end nonblocking like Device::open does.
-        unsafe {
-            let flags = libc::fcntl(read_file.as_raw_fd(), libc::F_GETFL);
-            assert!(flags >= 0);
-            assert!(
-                libc::fcntl(
-                    read_file.as_raw_fd(),
-                    libc::F_SETFL,
-                    flags | libc::O_NONBLOCK
-                ) >= 0
-            );
-        }
+        // Verify partial frames across nonblocking stream reads with a single event.
+        let (read_end, mut write_end) = UnixStream::pair().unwrap();
+        read_end.set_nonblocking(true).unwrap();
+        let read_file = File::from(OwnedFd::from(read_end));
 
-        let mut pipe_device = make_device(read_file);
-        write_file.write_all(&frame[..EVENT_SIZE / 2]).unwrap();
+        let mut stream_device = make_device(read_file);
+        write_end.write_all(&frame[..EVENT_SIZE / 2]).unwrap();
         out.clear();
-        assert!(pipe_device.read(3, &mut out));
+        assert!(stream_device.read(3, &mut out));
         assert!(out.is_empty());
-        assert_eq!(pipe_device.pending.len(), EVENT_SIZE / 2);
+        assert_eq!(stream_device.pending.len(), EVENT_SIZE / 2);
 
-        write_file.write_all(&frame[EVENT_SIZE / 2..]).unwrap();
+        write_end.write_all(&frame[EVENT_SIZE / 2..]).unwrap();
         out.clear();
-        assert!(pipe_device.read(4, &mut out));
+        assert!(stream_device.read(4, &mut out));
         assert_eq!(out.len(), 1);
-        assert!(pipe_device.pending.is_empty());
+        assert!(stream_device.pending.is_empty());
     }
     #[test]
-    fn wait_reuses_pollfds_and_errors_on_wake_pollhup() {
-        use std::os::fd::{AsFd, FromRawFd, OwnedFd};
-
-        let mut fds = [-1; 2];
-        // SAFETY: pipe fills both descriptors on success.
-        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
-        // SAFETY: Both descriptors are newly created by pipe.
-        let (read_fd, write_fd) =
-            unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-
+    fn wait_errors_on_wake_pollhup() {
+        let (read_fd, write_fd) = std::io::pipe().unwrap();
         let mut input = Input::empty();
         let (_, woke) = input.wait(read_fd.as_fd(), 0, || 0).unwrap();
         assert!(!woke);
-        let ptr_after_first = input.pollfds.as_ptr();
-        let cap_after_first = input.pollfds.capacity();
-        assert!(cap_after_first >= 1);
 
         // Linux reports a bare POLLHUP. Darwin also marks EOF readable,
         // and wait gives readable data precedence over a hangup.
         drop(write_fd);
         let result = input.wait(read_fd.as_fd(), 0, || 0);
-        if cfg!(target_os = "macos") && input.pollfds[0].revents & libc::POLLIN != 0 {
-            assert_ne!(input.pollfds[0].revents & libc::POLLHUP, 0);
-            assert!(result.unwrap().1);
+        if cfg!(target_os = "macos") {
+            // Darwin can report POLLIN alongside POLLHUP on pipe EOF, or bare POLLHUP.
+            match result {
+                Ok((_, woke)) => assert!(woke),
+                Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe),
+            }
         } else {
             assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
         }
-        assert_eq!(input.pollfds.as_ptr(), ptr_after_first);
-        assert_eq!(input.pollfds.capacity(), cap_after_first);
     }
 }
