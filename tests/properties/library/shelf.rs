@@ -1,7 +1,9 @@
 use super::*;
-use crate::library::browser::Navigate;
 use crate::{
-    library::{browser::Browser, entry::Entry},
+    library::{
+        browser::{Browser, SurfaceFocus},
+        entry::Entry,
+    },
     library::{
         prefs::Prefs,
         shelf::{HOME, Shelf, TRAY, TRAY_SIZE},
@@ -97,8 +99,8 @@ proptest! {
                     let from = index % visible.len();
                     let to = (from + 1) % visible.len();
                     pins.swap(visible[from], visible[to]);
-                    b.navigate(Navigate::Tray(Some(from)));
-                    b.navigate(Navigate::ShiftTray(1));
+                    b.focus_surface(SurfaceFocus::Tray(from));
+                    b.shift_tray(&mut prefs, 1);
                 }
                 Op::TogglePresence if key != &id => {
                     if !absent.remove(key) { absent.insert(key.clone()); }

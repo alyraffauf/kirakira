@@ -1,22 +1,14 @@
 use super::*;
 impl Browser {
-    pub(super) fn shift_tray(&mut self, delta: i32) {
+    pub fn shift_tray(&mut self, prefs: &mut Prefs, delta: i32) {
         if let Some(tray) = self.nav.shift_tray(delta) {
             self.view.shelf.reorder(TRAY, tray);
+            self.save_shelf(prefs);
         }
     }
-    pub(super) fn replace_tray(&mut self, prefs: &mut Prefs, old: &str, key: &str) {
-        let mut order = self.view.shelf.row(TRAY).to_vec();
-        let Some(slot) = order.iter_mut().find(|id| id.as_str() == old) else {
-            return;
-        };
-        let Some(item) = self.store.index.get(key) else {
-            return;
-        };
-        *slot = key.to_owned();
+    fn displaced_system(&self, old: &str) -> String {
         // A removed card can leave both games and hidden system folders in the tray.
-        let system = self
-            .store
+        self.store
             .index
             .get(old)
             .map_or_else(
@@ -31,27 +23,34 @@ impl Browser {
                 },
                 Entry::system_id,
             )
-            .to_owned();
+            .to_owned()
+    }
+    pub(super) fn replace_tray(&mut self, old: &str, key: &str) -> bool {
+        let mut order = self.view.shelf.row(TRAY).to_vec();
+        let Some(slot) = order.iter_mut().find(|id| id.as_str() == old) else {
+            return false;
+        };
+        let Some(item) = self.store.index.get(key) else {
+            return false;
+        };
+        *slot = key.to_owned();
+        let system = self.displaced_system(old);
         self.view.shelf.relocate(old, &system, HOME);
         self.view.shelf.relocate(key, item.system_id(), TRAY);
         self.view.shelf.reorder(TRAY, &order);
-        self.save_shelf(prefs);
-        self.rebuild();
-        self.focus_tray(self.tray_keys().iter().position(|k| k == key));
+        true
     }
-    pub(super) fn transfer(&mut self, prefs: &mut Prefs, key: &str, to: &str) {
+    pub(super) fn relocate(&mut self, key: &str, to: &str) {
         let Some(item) = self.store.index.get(key) else {
             return;
         };
         self.view.shelf.relocate(key, item.system_id(), to);
         self.finish_move(to == HOME);
-        self.save_shelf(prefs);
-        self.rebuild();
     }
-    pub fn can_drag(&self, item: &Entry) -> bool {
+    pub(super) fn can_drag(&self, item: &Entry) -> bool {
         !item.is_setup() && (!item.folder() || (self.sortable() && self.items_count() > 1))
     }
-    pub fn destination_folder(&self, id: &str) -> bool {
+    pub(super) fn destination_folder(&self, id: &str) -> bool {
         id != SETTINGS
             && (self.view.shelf.visible(id) || self.view.shelf.contains(TRAY, id))
             && self.entry(id).is_some_and(Entry::folder)
@@ -59,6 +58,7 @@ impl Browser {
     /// Stage a tile on the visible grid without editing the saved shelf.
     pub(super) fn preview_home(&mut self) {
         let items = self.view.resolve(&self.store, HOME);
+        self.preview_source = Some(self.tab().clone());
         self.nav.preview_home(items, &self.store);
     }
     pub(super) fn finish_move(&mut self, save: bool) {

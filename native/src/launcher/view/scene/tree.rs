@@ -5,6 +5,8 @@ use crate::launcher::{
     pages::{Page, Pages},
     panels::Sheets,
 };
+#[cfg(test)]
+use crate::library::browser::Pickup;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum NodeKind {
     #[default]
@@ -321,7 +323,6 @@ impl Tree {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::browser::Navigate;
 
     #[test]
     fn slider_bounds_always_leave_a_finite_range() {
@@ -348,8 +349,8 @@ mod tests {
         assert_eq!(hit, Hit::Tile(0));
         let id = node.unwrap().id;
         assert!(tree.accepts(id, &home.b, tree.screen));
-        home.b.navigate(Navigate::Reorder);
-        home.b.navigate(Navigate::Tile(1));
+        home.b.begin_move(Pickup::Selected);
+        home.b.go(1);
         assert_ne!(home.b.items().first(), Some(&key));
         assert!(!tree.accepts(id, &home.b, tree.screen));
     }

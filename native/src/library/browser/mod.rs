@@ -52,7 +52,7 @@ pub enum SurfaceFocus {
 mod actions;
 mod movement;
 mod navigation;
-pub use actions::{Edit, Navigate};
+pub use actions::{Destination, DragTarget, Location, MoveOutcome, Pickup, Placement};
 mod projection;
 mod query;
 mod store;
@@ -133,6 +133,7 @@ pub struct Browser {
     store: CatalogIndex,
     view: ShelfView,
     nav: Navigation,
+    preview_source: Option<Tab>,
     query: Query,
 }
 impl Browser {
@@ -144,6 +145,7 @@ impl Browser {
                 order: Order::read(prefs),
             },
             nav: Navigation::default(),
+            preview_source: None,
             query: Query::default(),
         }
     }
@@ -188,7 +190,7 @@ impl Browser {
         self.rebuild();
         result
     }
-    pub(super) fn refresh_stats(&mut self, key: &str, prefs: &Prefs) {
+    pub fn refresh_stats(&mut self, key: &str, prefs: &Prefs) {
         if let Some(e) = self.store.index.get_mut(key) {
             e.refresh_stats(prefs);
             self.rebuild();
@@ -219,8 +221,8 @@ impl Browser {
         (self.store.games.len(), self.store.systems.len())
     }
     // Temporarily unavailable entries keep their slots until explicitly replaced.
-    pub fn tray_full(&self) -> bool {
-        self.view.shelf.row(TRAY).len() >= TRAY_SIZE
+    pub fn needs_tray_replacement(&self, key: &str) -> bool {
+        self.shelf().row(TRAY).len() >= TRAY_SIZE && !self.shelf().contains(TRAY, key)
     }
     pub fn tray_keys(&self) -> &[String] {
         self.nav.tray_keys()
@@ -326,6 +328,7 @@ impl Browser {
         }
     }
     fn refresh(&mut self) {
+        self.preview_source = None;
         let row = self.project_tab(self.tab().clone());
         self.nav.refresh(row, &self.store);
     }
@@ -333,6 +336,7 @@ impl Browser {
         self.nav.home_backdrop(capacity)
     }
     pub(super) fn open(&mut self, target: Tab) {
+        self.preview_source = None;
         let row = self.project_tab(target);
         self.nav.open(row, &self.store);
     }

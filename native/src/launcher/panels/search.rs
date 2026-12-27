@@ -1,7 +1,7 @@
 //! Search uses a draft until the user opens the grid. Dismissing the
 //! sheet leaves the browser's current folder and selection untouched.
 use super::*;
-use crate::library::browser::Navigate;
+use crate::library::browser::Location;
 pub(crate) const QUERY_LIMIT: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchSection {
@@ -371,7 +371,7 @@ pub fn apply(sheets: &mut Sheets, h: &mut Home, action: Action) -> ResultAction 
         }
         Action::Apply(key) => {
             h.clear_focus();
-            h.b.navigate(Navigate::Search(s.filter.clone(), key.as_deref()));
+            h.b.visit(Location::Search(s.filter.clone(), key.as_deref()));
             h.refresh_layout();
             sheets.clear();
             h.sound(Cue::Confirm, 0);

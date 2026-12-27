@@ -1,8 +1,5 @@
 //! Start menu, settings and inline controls. Each screen owns a cursor and
 //! scroll position. Returning from a child always restores the parent row.
-use crate::library::browser::Edit;
-#[cfg(test)]
-use crate::library::browser::Navigate;
 use crate::{
     input::Key,
     launcher::home::{Cue, Home, Route},
@@ -922,14 +919,14 @@ impl Pages {
             }
             Action::ShowSettings(key) => {
                 self.close();
-                h.transfer(&key, HOME);
+                h.transfer(&key, browser::Destination::Row(HOME));
                 return None;
             }
             Action::AddSystems => {
-                h.b.edit(&mut h.prefs, Edit::ToggleAutoAdd);
+                h.b.toggle_auto_add(&mut h.prefs);
             }
             Action::Show(id) => {
-                h.b.edit(&mut h.prefs, Edit::ShowSystem(&id, !item.checked?));
+                h.b.show_system(&mut h.prefs, &id, !item.checked?);
                 h.refresh_layout();
             }
 
@@ -948,9 +945,9 @@ impl Pages {
                 h.set_density(Density::ALL[step.index(h.density as usize, Density::ALL.len())])
             }
             Action::Sort => {
-                h.b.edit(
+                h.b.select_order(
                     &mut h.prefs,
-                    Edit::Sort(Order::ALL[step.index(h.b.order() as usize, Order::ALL.len())]),
+                    Order::ALL[step.index(h.b.order() as usize, Order::ALL.len())],
                 );
             }
             Action::Buttons => h
@@ -1106,7 +1103,7 @@ mod tests {
         h.b.save_shelf(&mut h.prefs);
         h.install(example(7, 16, 31), Default::default());
         assert!(!h.b.items().iter().any(|s| s == SETTINGS));
-        h.b.navigate(Navigate::Key(key));
+        h.b.focus(key);
         assert_eq!(h.launch(), Some(Route::Preference(Setting::Appearance)));
         let mut pages = Pages::default();
         pages.enter(&mut h, Page::Menu);

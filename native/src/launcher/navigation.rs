@@ -5,11 +5,8 @@ use super::{
     interaction::{DockTarget, StatusButton, SurfaceFocus},
     layout::Layout,
 };
-use crate::library::browser::Navigate;
-use crate::{
-    input::Key,
-    library::{browser, search, shelf},
-};
+use crate::library::browser::Location;
+use crate::{input::Key, library::search};
 
 impl Home {
     fn controls(&self) -> Controls {
@@ -190,7 +187,7 @@ impl Home {
         let unfocused = !self.grid_focus();
         self.clear_focus();
         if self.b.pages() > 1 {
-            self.b.navigate(Navigate::Page(delta));
+            self.b.page(delta);
             self.turn(from, delta);
             self.sound(Cue::Page, delta);
         } else {
@@ -214,7 +211,7 @@ impl Home {
         self.focus.settled_at = self.now;
         if step != 0 {
             self.clear_focus();
-            self.b.navigate(Navigate::Page(step));
+            self.b.page(step);
             self.sound(Cue::Page, step);
         }
     }
@@ -235,7 +232,7 @@ impl Home {
             jumps.step(current, delta)
         };
         if let Some(j) = target {
-            self.b.navigate(Navigate::Tile(j.index));
+            self.b.go(j.index);
             self.focus.cancel_turn();
             self.focus.selected_at = self.now;
             self.focus.jump = Some((j.bucket, self.now + 820));
@@ -254,8 +251,7 @@ impl Home {
             return None;
         } else if !self.b.home() {
             let previous = self.b.tab().as_key().to_owned();
-            self.tab(shelf::HOME);
-            self.b.navigate(Navigate::Key(&previous));
+            self.visit(Location::HomeItem(&previous));
         } else {
             return Some(Route::Finish);
         }
@@ -263,20 +259,7 @@ impl Home {
         None
     }
     pub fn select_shortcut(&mut self, key: &str) {
-        let Some(e) = self.b.entry(key) else {
-            return self.tab(shelf::HOME);
-        };
-        if e.folder() {
-            return self.tab(key);
-        }
-        self.tab(if e.setting().is_some() {
-            shelf::SETTINGS
-        } else if e.app().is_some() {
-            browser::APPS
-        } else {
-            browser::ALL
-        });
-        self.b.navigate(Navigate::Key(key));
+        self.visit(Location::Shortcut(key));
     }
     pub fn open_folder(&mut self, key: &str) {
         self.sound(Cue::Folder, 0);

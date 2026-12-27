@@ -1,7 +1,6 @@
 //! The lower activity is independent from the launcher presentation. A
 //! checked owner / tracker pair is the only link between the two windows.
 use crate::android::{runtime::Runtime, *};
-use crate::library::browser::Edit;
 use crate::{
     input::Key,
     launcher::{
@@ -473,7 +472,7 @@ impl Runtime {
                     if let Some(enable) = self.h.b.toggle_companion_favorite(&key) {
                         self.post_home(env, move |env, home| {
                             if home.h.b.entry(&key).is_some_and(|e| e.favorite != enable) {
-                                home.h.b.edit(&mut home.h.prefs, Edit::Favorite(&key));
+                                home.h.b.favorite(&mut home.h.prefs, &key);
                                 home.h.refresh_layout();
                             }
                             home.changed(env)

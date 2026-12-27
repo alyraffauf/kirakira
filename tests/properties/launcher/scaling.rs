@@ -1,7 +1,6 @@
 use super::*;
-use crate::library::browser::Navigate;
 use crate::{
-    library::browser::{Browser, Tab},
+    library::browser::{Browser, Location, Tab},
     library::prefs::Prefs,
     ui::{Controls, Density, Layout, Metrics, Panel},
 };
@@ -120,7 +119,7 @@ fn verify(m: Metrics, Profile { single, home, art }: Profile, count: usize) {
     }
     let mut b = Browser::new(&mut Prefs::default());
     if !home {
-        b.navigate(Navigate::Open(Tab::All));
+        b.visit(Location::Tab(Tab::All));
     }
     b.layout_fixture(count, art);
     let mut previous = 0;

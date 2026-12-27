@@ -55,7 +55,7 @@ impl Browser {
     pub(super) fn focus_tray(&mut self, index: Option<usize>) {
         self.focus_surface(index.map_or(SurfaceFocus::Grid, SurfaceFocus::Tray));
     }
-    pub(super) fn resize(&mut self, grid: Grid) {
+    pub fn resize(&mut self, grid: Grid) {
         self.nav.resize(grid)
     }
     pub fn tray_focused(&self) -> bool {
@@ -81,21 +81,16 @@ impl Browser {
         self.nav.pages()
     }
 
-    pub(super) fn focus(&mut self, key: &str) {
+    pub fn focus(&mut self, key: &str) {
         self.nav.focus(key)
     }
     pub(super) fn lift(&mut self) {
         self.nav.lift()
     }
-    pub(super) fn begin_move(&mut self) {
-        if self.sortable() {
-            self.lift();
-        }
-    }
-    pub(super) fn go(&mut self, to: usize) {
+    pub fn go(&mut self, to: usize) {
         self.nav.go(to)
     }
-    pub(super) fn page(&mut self, delta: i32) {
+    pub fn page(&mut self, delta: i32) {
         self.nav.page(delta)
     }
 }

@@ -1,8 +1,6 @@
 //! Predict only the likely next scene. The image cache dispatches these
 //! requests one at a time, after the visible page has finished loading.
 use super::{Density, Image, Layout, Panel};
-#[cfg(test)]
-use crate::library::browser::Navigate;
 use crate::{launcher::home::Home, library::browser::Browser};
 
 const FOLDER_DELAY: i64 = 165;
@@ -180,7 +178,7 @@ mod tests {
             images[0],
             Image::Cover("0.png".into(), h.layout().cover_pixels())
         );
-        h.b.navigate(Navigate::Tile(1));
+        h.b.go(1);
         h.focus.stride = -1;
         assert_eq!(
             Plan::new(&h).unwrap().images(&h.b),

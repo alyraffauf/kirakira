@@ -36,30 +36,25 @@ impl Browser {
     pub fn jumps(&self) -> Option<&JumpList> {
         self.nav.jumps(&self.store)
     }
-    pub(super) fn restore(&mut self, tab: Tab, key: &str, filter: Filter) {
+    pub(super) fn restore_filter(&mut self, tab: &Tab, filter: Filter) -> bool {
         self.query.filter = filter;
-        if let Tab::Folder(id) = &tab
+        if let Tab::Folder(id) = tab
             && !self.entry(id).is_some_and(Entry::folder)
         {
             if self.tab() == &Tab::Search {
                 self.refresh();
             }
-            return;
+            return false;
         }
-        self.open(tab);
-        self.focus(key);
+        true
     }
-    pub(super) fn apply(&mut self, mut filter: Filter, result: Option<&str>) {
+    pub(super) fn search_tab(&mut self, mut filter: Filter, result: Option<&str>) -> Tab {
         filter.query = filter.query.trim().into();
         self.query.filter = filter;
-        self.open(if result.is_some() || self.query.filter.active() {
+        if result.is_some() || self.query.filter.active() {
             Tab::Search
         } else {
             Tab::All
-        });
-        self.go(0);
-        if let Some(key) = result {
-            self.focus(key);
         }
     }
 }

@@ -37,7 +37,7 @@ fn rebinding_the_companion_drops_the_previous_game() {
 fn new_covers_and_favorites_update_the_banner_without_canceling_a_move() {
     let mut b = sample();
     b.open(Tab::Home);
-    b.begin_move();
+    b.begin_move(Pickup::Selected);
     b.go(1);
     let order = b.items().to_vec();
     let covers = ["gba/Ace.bin", "gba/Zoo.bin"];
@@ -107,10 +107,10 @@ fn replacing_a_missing_game_keeps_its_home_location_until_the_card_returns() {
     let mut b = sample();
     let mut prefs = Prefs::default();
     let old = "gba/Ace.bin";
-    b.transfer(&mut prefs, old, TRAY);
+    b.transfer(&mut prefs, old, Destination::Row(TRAY));
     b.install(Scan::default(), &mut prefs, false);
     assert!(b.entry(old).is_none());
-    b.replace_tray(&mut prefs, old, SETTINGS);
+    b.transfer(&mut prefs, SETTINGS, Destination::ReplaceTray(old));
     assert!(b.view.shelf.contains(HOME, old));
     assert_eq!(b.view.shelf.moved_from("gba").unwrap()[old], HOME);
     assert!(b.view.shelf.contains(TRAY, SETTINGS));
@@ -169,15 +169,15 @@ fn achievement_sync_after_leaving_search_keeps_a_home_move() {
     let mut prefs = Prefs::default();
     let mut browser = Browser::new(&mut prefs);
     browser.install(crate::testing::example(1, 1, 0), &mut prefs, false);
-    browser.apply(
+    browser.visit(Location::Search(
         Filter {
             achievements: true,
             ..Default::default()
         },
         None,
-    );
+    ));
     browser.open(Tab::Home);
-    browser.begin_move();
+    browser.begin_move(Pickup::Selected);
     browser.go(1);
     browser.update_matches(|_| true);
     browser.finish_move(true);
@@ -187,10 +187,10 @@ fn achievement_sync_after_leaving_search_keeps_a_home_move() {
 fn selecting_an_unfiltered_app_keeps_it_in_the_result_grid() {
     let mut b = sample();
     let app = b.store.apps[0].clone();
-    b.apply(Filter::default(), Some(&app));
+    b.visit(Location::Search(Filter::default(), Some(&app)));
     assert_eq!(b.selected().unwrap().key, app);
     assert_eq!(b.tab().as_key(), SEARCH);
-    b.apply(Filter::default(), None);
+    b.visit(Location::Search(Filter::default(), None));
     assert_eq!(b.tab().as_key(), ALL);
     assert!(!b.items().contains(&app));
 }
@@ -228,11 +228,11 @@ fn hides_systems_without_losing_carousel_or_home_pins() {
     b.view.shelf.add(HOME, "gbc/Ace.bin");
     b.rebuild();
     assert_eq!(b.items(), ["gba", "snes", "gbc/Ace.bin"]);
-    b.begin_move();
+    b.begin_move(Pickup::Selected);
     b.go(2);
     b.finish_move(false);
     assert_eq!(b.items(), ["gba", "snes", "gbc/Ace.bin"]);
-    b.begin_move();
+    b.begin_move(Pickup::Selected);
     b.go(2);
     b.finish_move(true);
     assert_eq!(
@@ -265,16 +265,16 @@ fn search_includes_shortcuts_but_game_filters_exclude_them() {
         query: "  pokemon ".into(),
         ..Default::default()
     };
-    b.apply(f.clone(), None);
+    b.visit(Location::Search(f.clone(), None));
     assert_eq!(b.items().len(), 5);
     f.multiplayer = true;
     f.genre = Some("RPG".into());
     f.unplayed = true;
-    b.apply(f.clone(), None);
+    b.visit(Location::Search(f.clone(), None));
     assert_eq!(b.items().len(), 3);
     f.achievements = true;
     b.store.achievements.insert("gbc/Pokémon.bin".into());
-    b.apply(f, None);
+    b.visit(Location::Search(f, None));
     assert_eq!(b.items(), ["gbc/Pokémon.bin"]);
     b.store.index.get_mut("gbc/Pokémon.bin").unwrap().plays = 1;
     b.refresh();
@@ -292,7 +292,7 @@ fn custom_folders_manual_sort_and_tray() {
     b.open(Tab::Folder(f.clone()));
     let ace = search::bucket("Ace");
     assert_eq!(b.jumps().unwrap().direct(ace).unwrap().index, 1);
-    b.begin_move();
+    b.begin_move(Pickup::Selected);
     assert!(b.jumps().is_none());
     let grid = b.grid();
     b.step(-1, |_| grid);
@@ -301,7 +301,7 @@ fn custom_folders_manual_sort_and_tray() {
     assert_eq!(b.tab().as_key(), f);
     assert_eq!(b.view.shelf.row(&f), ["gba/Ace.bin", "gbc/Zoo.bin"]);
     b.focus_tray(Some(0));
-    b.shift_tray(-1);
+    b.shift_tray(&mut Prefs::default(), -1);
     b.refresh();
     assert_eq!(b.highlighted().unwrap().title, "Custom");
     assert_eq!(b.selected().unwrap().title, "Zoo");
@@ -322,11 +322,11 @@ fn tray_and_drag_cannot_interrupt_each_other() {
     let mut b = sample();
     b.edit_shelf(|s| s.add(TRAY, "gba/Ace.bin"));
     b.focus_tray(Some(0));
-    b.begin_move();
+    b.begin_move(Pickup::Selected);
     assert!(b.tray_focused());
     b.focus_tray(None);
     let initial = b.items().to_vec();
-    b.begin_move();
+    b.begin_move(Pickup::Selected);
     b.go(1);
     b.focus_tray(Some(0));
     assert!(b.moving());
@@ -342,11 +342,11 @@ fn missing_saved_folder_keeps_the_search_filter() {
         query: "Ace".into(),
         ..Default::default()
     };
-    b.restore(
+    b.visit(Location::Saved(
         Tab::Folder("missing".into()),
         "missing/game",
         filter.clone(),
-    );
+    ));
     assert!(b.home());
     assert_eq!(b.filter(), &filter);
 }
@@ -392,7 +392,7 @@ fn refreshing_the_shelf_preserves_edge_controls_without_starting_a_drag() {
         b.focus_surface(focus);
         b.refresh_tray();
         b.refresh();
-        b.begin_move();
+        b.begin_move(Pickup::Selected);
         assert_eq!(b.surface(), focus);
         assert!(!b.moving());
     }

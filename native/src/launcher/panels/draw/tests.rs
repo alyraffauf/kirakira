@@ -3,7 +3,7 @@ use crate::launcher::panels::{quick, search};
 use crate::{
     input::Key,
     launcher::home::Route,
-    library::browser::{ALL, Navigate, SEARCH},
+    library::browser::{ALL, SEARCH, SurfaceFocus},
     testing::{home, render},
 };
 fn overlay(h: &Home, s: &mut Sheets) -> Tree {
@@ -191,7 +191,7 @@ fn history_cannot_move_a_different_focused_entry() {
     }
     let mut sheets = Sheets::default();
     for tray in [None, Some(0)] {
-        h.b.navigate(Navigate::Tray(tray));
+        h.b.focus_surface(tray.map_or(SurfaceFocus::Grid, SurfaceFocus::Tray));
         let menu = items::organize(&h, h.b.entry(&apps[2]).unwrap());
         assert!(
             !menu

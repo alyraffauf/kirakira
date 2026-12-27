@@ -4,8 +4,8 @@ use super::{
     home::{Cue, Home, Route},
     interaction::{Hit, TileDrag},
 };
-use crate::launcher::interaction::HeaderTool;
-use crate::library::browser::Navigate;
+use crate::launcher::interaction::{HeaderTool, SurfaceFocus};
+use crate::library::browser::{DragTarget, Pickup, Placement};
 
 const EDGE_WAIT: i64 = 450;
 
@@ -33,9 +33,9 @@ impl Home {
         let tray = self.b.tray_focused();
         self.clear_focus();
         if tray {
-            self.b.navigate(Navigate::Tray(Some(target)));
+            self.b.focus_surface(SurfaceFocus::Tray(target));
         } else {
-            self.b.navigate(Navigate::Tile(target));
+            self.b.go(target);
         }
         self.sound(Cue::Focus, step);
     }
@@ -49,19 +49,14 @@ impl Home {
         None
     }
     pub fn begin_drag(&mut self, index: usize, x: f32, y: f32) -> bool {
-        let Some(item) = self.b.items().get(index).and_then(|k| self.b.entry(k)) else {
-            return false;
-        };
-        if self.b.moving() || !self.b.can_drag(item) {
+        let layout = self.layout();
+        if !self.b.begin_move(Pickup::Tile(index)) {
             return false;
         }
-        let (cx, cy) = self.layout().center(index);
-        self.clear_focus();
+        let (cx, cy) = layout.center(index);
+        self.focus.reset(self.now);
         self.focus.cancel_turn();
-        self.b.navigate(Navigate::Tile(index));
-        self.b.navigate(Navigate::Lift);
         self.focus.drag = Some(TileDrag {
-            source: self.b.tab().clone(),
             folder: None,
             start: (x, y),
             offset: (cx - x, cy - y),
@@ -123,46 +118,27 @@ impl Home {
             return None;
         }
         let hover = self.drag_hover(x, y);
-        let mut target = if self.b.sortable() && hover != Some(Hit::Tool(HeaderTool::Primary)) {
-            self.drag_target(x, y)
+        let before = self.b.cursor();
+        let folder = if hover != Some(Hit::Tool(HeaderTool::Primary))
+            && let Some(i) = self.drag_target(x, y)
+        {
+            let rect = self.layout().tile(i);
+            let target = if (x - rect.x()).abs() <= rect.w() * 0.375 {
+                DragTarget::Center(i)
+            } else if x > rect.x() {
+                DragTarget::After(i)
+            } else {
+                DragTarget::Before(i)
+            };
+            self.b.drag_over(target)
         } else {
             None
         };
-        let folder = target.filter(|&i| {
-            self.b.home()
-                && self.b.selected().is_some_and(|e| !e.folder())
-                && self
-                    .b
-                    .items()
-                    .get(i)
-                    .is_some_and(|key| self.b.destination_folder(key))
-        });
-        if let Some(i) = folder {
-            // Only the left and right strips insert beside a folder. Keep it
-            // still when the finger approaches its center from above or below.
-            let rect = self.layout().tile(i);
-            if (x - rect.x()).abs() <= rect.w() * 0.375 {
-                target = None;
-            } else {
-                let after = usize::from(x > rect.x());
-                target = Some(
-                    (i + after - usize::from(self.b.cursor() < i)).min(self.b.items_count() - 1),
-                );
-            }
-        }
-
-        // Empty Home slots append to the end of the packed grid.
-        let target = target.map(|i| i.min(self.b.items_count() - 1));
+        let delta = self.b.cursor() as i32 - before as i32;
         let drag = self.focus.drag.as_mut()?;
         drag.finger = (x, y);
-        drag.folder = folder.filter(|_| target.is_none());
-        let delta = target.map_or(0, |i| i as i32 - self.b.cursor() as i32);
-        if let Some(i) = target
-            && delta != 0
-        {
-            drag.moved = true;
-            self.b.navigate(Navigate::Tile(i));
-        }
+        drag.folder = folder;
+        drag.moved |= delta != 0;
         let mut arm = None;
         if drag.hover.map(|(hit, _)| hit) != hover {
             drag.hover = hover.map(|hit| {
@@ -188,7 +164,7 @@ impl Home {
         drag.moved = true;
         match hit {
             Hit::Tool(HeaderTool::Primary) => {
-                self.b.navigate(Navigate::PreviewHome);
+                self.b.drag_over(DragTarget::Home);
                 self.refresh_layout();
                 self.sound(Cue::Folder, 0);
                 return None;
@@ -203,17 +179,14 @@ impl Home {
         let drag = self.focus.drag.as_ref()?;
         let still = drag.stationary(x, y);
         if let Some(i) = drag.folder {
-            let to = self.b.items().get(i)?.clone();
-            let key = self.b.selected()?.key.clone();
-            self.transfer(&key, &to);
-            self.sound(Cue::Folder, 0);
+            self.place(Placement::Folder(i));
             return None;
         }
         let at_edge = drag.moved
             && self.layout().page_edge(x) != 0
             && y >= self.panel().header_height()
             && y < self.panel().dock();
-        let save = self.b.sortable() && !still && (at_edge || self.drag_target(x, y).is_some());
+        let save = !still && (at_edge || self.drag_target(x, y).is_some());
         self.drop_item(save);
         still.then_some(Route::Organize)
     }
@@ -238,7 +211,7 @@ mod tests {
         h.step_artwork(1);
         assert_eq!(h.b.cursor(), 1);
         assert!(h.grid_focus());
-        h.b.navigate(Navigate::Reorder);
+        h.b.begin_move(Pickup::Selected);
         h.step_artwork(1);
         assert_eq!(h.b.cursor(), 1);
     }
@@ -255,9 +228,9 @@ mod tests {
                     h.density = density;
                     h.b.layout_fixture(h.b.items_count(), art);
                     let layout = h.layout();
-                    h.b.navigate(Navigate::Resize(layout.grid));
-                    h.b.navigate(Navigate::Tile(layout.capacity()));
-                    h.b.navigate(Navigate::Reorder);
+                    h.b.resize(layout.grid);
+                    h.b.go(layout.capacity());
+                    h.b.begin_move(Pickup::Selected);
                     assert!(h.b.pages() >= 3);
                     for i in 0..layout.capacity() {
                         assert_eq!(h.drag_edge(point(&h, i).0), 0, "{w} {density:?} {i}");
@@ -269,7 +242,7 @@ mod tests {
                     };
                     assert_eq!(h.drag_edge(left + 1.), -1);
                     assert_eq!(h.drag_edge(h.panel().w - 1.), 1);
-                    h.b.navigate(Navigate::Finish(false));
+                    h.b.place(&mut h.prefs, Placement::Cancel);
                 }
             }
         }
@@ -280,7 +253,7 @@ mod tests {
         let mut h = home(true);
         h.density = crate::ui::Density::Compact;
         h.install(example(12, 1, 0), Default::default());
-        h.b.navigate(Navigate::Tile(12));
+        h.b.go(12);
         h.now += 1000;
         let before = h.b.items().to_vec();
         let (x, y) = point(&h, 6);
@@ -467,7 +440,7 @@ mod tests {
         let top = 1 - h.grid_slot();
         let width = h.panels[top].w;
         let count = h.b.items_count();
-        h.b.navigate(Navigate::Tile(count - 1));
+        h.b.go(count - 1);
         h.focus.artwork.drag(width, -0.6 * width);
         let artwork_targets = |h: &mut Home| {
             crate::testing::tree(h, top)
