@@ -1,5 +1,11 @@
 # KiraKira releases
 
+## 0.16.2
+
+- Maintenance release with no changes to your layout, settings, or controls.
+- Android activity lifecycle checks now reject delayed background, audio, and network callbacks after **Home** pauses, stops, or restarts.
+- Tile pickup, drag-and-drop placement, and focus restoration now run through one path in the library browser across **Home**, folders, and the shortcut tray.
+
 ## 0.16.1
 
 - SteamGridDB artwork searches now treat **Pokémon** and **Pokemon** as the same title, so a sequel is less likely to win over an exact match.
