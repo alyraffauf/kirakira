@@ -81,6 +81,19 @@
           ANDROID_HOME = sdk;
           ANDROID_NDK_HOME = "${sdk}/ndk/${ndk}";
           ANDROID_SDK_ROOT = sdk;
+          shellHook = ''
+            # Resolve profile symlinks to find mbx's optional Nix shim.
+            # Move it ahead of the pinned Cargo, including on nested shell entry.
+            if mbx_bin=$(type -P mbx) && mbx_bin=$(realpath "$mbx_bin"); then
+              mbx_shim="''${mbx_bin%/bin/mbx}/libexec/mbx"
+              if [[ -f "$mbx_shim/cargo" && -x "$mbx_shim/cargo" ]]; then
+                mbx_path=":$PATH:"
+                mbx_path=''${mbx_path//":$mbx_shim:"/:}
+                export PATH="$mbx_shim''${mbx_path%:}"
+              fi
+            fi
+            unset mbx_bin mbx_shim mbx_path
+          '';
         } // pkgs.lib.optionalAttrs withEmulator {
           KIRAKIRA_AVD_IMAGE = "system-images;android-${api};default;${abi}";
         });
