@@ -210,7 +210,7 @@ impl SyncCompletion {
                 Ok(None) => format!("RetroAchievements  ·  {}", rt.h.info.account),
                 Ok(Some(message)) => message,
             };
-            if manual && rt.life.visible {
+            if manual && rt.life.visible() {
                 rt.message(env, &status)?;
             }
             rt.h.info.achievement_status = status;

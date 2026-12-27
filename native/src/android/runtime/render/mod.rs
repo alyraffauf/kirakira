@@ -32,7 +32,7 @@ impl Output<'_> {
 }
 impl Runtime {
     fn plain_library(&self, slot: usize, time: i64) -> bool {
-        self.life.visible
+        self.life.visible()
             && self.host.role == 0
             && self.session.companion.is_none()
             && !self.pages.open()

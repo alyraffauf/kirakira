@@ -98,7 +98,7 @@ impl Runtime {
         if let Some((_, other)) = self.session.games.lower.take() {
             maybe(env, |e| finish(e, &other));
         }
-        if std::mem::take(&mut self.session.games.lower_open) && reattach && self.life.visible {
+        if std::mem::take(&mut self.session.games.lower_open) && reattach && self.life.visible() {
             self.attach(env)?;
         }
         Ok(())
@@ -203,7 +203,7 @@ impl Runtime {
         let (top, bottom) = levels(env, &self.host.activity);
         if c.light.follow(top, bottom, self.h.linked_brightness()) {
             c.light.wake(clock);
-            hardware::set_window(env, &self.host.activity, c.light.window(self.life.active))?;
+            hardware::set_window(env, &self.host.activity, c.light.window(self.life.active()))?;
         }
         self.h.hw.brightness = c.light.percent();
         let refresh = c.score_due(clock, self.forms.sheets.open());
@@ -211,7 +211,7 @@ impl Runtime {
             c.last_flushed = clock;
             self.flush_play(env, false)?;
         }
-        if refresh && self.life.visible {
+        if refresh && self.life.visible() {
             self.refresh_companion_score(env, clock)?;
         }
         Ok(())
@@ -534,7 +534,7 @@ impl Runtime {
             c.light.dragging = false;
             let (top, bottom) = levels(env, &self.host.activity);
             c.light.follow(top, bottom, linked);
-            hardware::set_window(env, &self.host.activity, c.light.window(self.life.active))?;
+            hardware::set_window(env, &self.host.activity, c.light.window(self.life.active()))?;
             self.h.hw.brightness = c.light.percent();
             self.linked_setting(env, linked)?;
         }
@@ -547,7 +547,7 @@ impl Runtime {
         let posted = c.light.pending_raw_level.is_some();
         c.light.slide(n, self.h.now);
         self.h.hw.brightness = c.light.percent();
-        hardware::set_window(env, &self.host.activity, c.light.window(self.life.active))?;
+        hardware::set_window(env, &self.host.activity, c.light.window(self.life.active()))?;
         if c.light.pending_raw_level.is_some() && !posted {
             let id = self.host.id;
             self.host.main.delay(env, 60, move |env| {

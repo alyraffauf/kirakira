@@ -130,7 +130,7 @@ impl Runtime {
             if action == Quick::Screenshot { 330 } else { 0 },
             move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if !rt.life.visible {
+                    if !rt.life.visible() {
                         return Ok(());
                     }
                     worker.post(env, move |env| {
@@ -249,8 +249,7 @@ impl Runtime {
         }
     }
     fn probing(&mut self, generation: u64) -> bool {
-        self.life.active
-            && self.life.visible
+        self.life.foreground()
             && self.session.games.generation == generation
             && !self.session.games.launching
             && !self.closing_sessions()
