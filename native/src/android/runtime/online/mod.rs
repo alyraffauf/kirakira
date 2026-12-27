@@ -104,13 +104,13 @@ impl Runtime {
                     }
                     rt.h.info.update = result.message;
                     if let Some(release) = result.available
-                        && rt.life.visible
+                        && rt.life.visible()
                         && !rt.forms.sheets.open()
                     {
                         rt.forms
                             .sheets
                             .push(&mut rt.h, release_sheet(&version, release));
-                    } else if rt.life.visible {
+                    } else if rt.life.visible() {
                         rt.message(env, &rt.h.info.update)?;
                     }
                     rt.changed(env)

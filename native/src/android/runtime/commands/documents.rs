@@ -551,7 +551,7 @@ impl Runtime {
             let candidates = storage.candidates();
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if rt.life.visible
+                    if rt.life.visible()
                         && rt.pages.page() == page
                         && rt.forms.sheets.serial == serial
                     {

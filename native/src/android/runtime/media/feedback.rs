@@ -7,7 +7,7 @@ use crate::android::{
 use crate::audio::policy::Pulse;
 impl Runtime {
     pub fn audio_state(&mut self, env: &mut Env) {
-        if self.host.role == 0 && self.life.visible {
+        if self.host.role == 0 && self.life.visible() {
             self.session.sound.listen(
                 env,
                 &self.host.activity,
@@ -45,7 +45,7 @@ impl Runtime {
                         epoch,
                         motor,
                         &mut pool,
-                        rt.life.visible && rt.h.prefs.flag("appearance.uiSounds", true),
+                        rt.life.visible() && rt.h.prefs.flag("appearance.uiSounds", true),
                     );
                     Ok(())
                 })?;
@@ -65,7 +65,7 @@ impl Runtime {
     }
     pub fn pulse(&mut self, env: &mut Env, kind: Pulse) {
         if self.host.role != 0
-            || !self.life.visible
+            || !self.life.visible()
             || !self.h.hw.haptic_feedback_enabled
             || !self.h.prefs.flag("appearance.haptics", true)
         {
@@ -78,7 +78,7 @@ impl Runtime {
     }
     pub fn sync_audio(&mut self, env: &mut Env) {
         let cue = self.h.cue.take();
-        if self.host.role != 0 || !self.life.visible {
+        if self.host.role != 0 || !self.life.visible() {
             return;
         }
         if let Err(error) = self.warm_sounds(env) {
@@ -129,7 +129,7 @@ impl Runtime {
                     }
                     main.post(env, move |env| {
                         Runtime::with(env, id, (), |env, rt| {
-                            if rt.life.visible
+                            if rt.life.visible()
                                 && rt.session.sound.set_track(generation, &key, &mut player)
                             {
                                 rt.sync_music(env);

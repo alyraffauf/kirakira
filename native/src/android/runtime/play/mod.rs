@@ -248,7 +248,7 @@ impl Runtime {
                         rt.update_session_list();
                         return rt.changed(env);
                     }
-                    if !rt.life.visible || !rt.life.active {
+                    if !rt.life.foreground() {
                         return Ok(());
                     }
                     match result {
@@ -304,10 +304,7 @@ impl Runtime {
                     if !ticket.active() {
                         return Ok(());
                     }
-                    if !rt.life.visible
-                        || !rt.life.active
-                        || !rt.session.games.playing.generation_matches(&s)
-                    {
+                    if !rt.life.foreground() || !rt.session.games.playing.generation_matches(&s) {
                         rt.session.games.cancel_launch();
                         return rt.changed(env);
                     }
@@ -383,8 +380,7 @@ impl Runtime {
                         }
                         rt.session.games.launching = false;
                         if !focused
-                            && rt.life.active
-                            && rt.life.visible
+                            && rt.life.foreground()
                             && rt.session.games.playing.generation_matches(&s)
                             && !rt.launch_target(env, &intent, &s)
                         {

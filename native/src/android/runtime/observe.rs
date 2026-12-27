@@ -300,7 +300,7 @@ impl Runtime {
             self.host.observers.rescan();
             return self.refresh_packages(env);
         }
-        if !self.life.visible {
+        if !self.life.visible() {
             return Ok(());
         }
         if matches!(
@@ -308,7 +308,7 @@ impl Runtime {
             "android.media.VOLUME_CHANGED_ACTION" | "android.media.STREAM_MUTE_CHANGED_ACTION"
         ) {
             hardware::audio(env, &self.host.activity, &mut self.h.hw)?;
-            self.life.audio_generation = self.life.audio_generation.wrapping_add(1);
+            self.life.audio_changed();
             self.redraw(env)
         } else {
             self.audio_state(env);
@@ -327,7 +327,7 @@ impl Runtime {
         self.refresh_packages(env)
     }
     pub fn refresh_packages(&mut self, env: &mut Env) -> Result<()> {
-        if !self.life.visible
+        if !self.life.visible()
             || self.h.reading
             || self.h.b.moving()
             || !self.host.observers.schedule()
@@ -337,7 +337,7 @@ impl Runtime {
         let id = self.host.id;
         let posted = self.host.main.delay(env, 285, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                let ready = rt.life.visible && !rt.h.reading && !rt.h.b.moving();
+                let ready = rt.life.visible() && !rt.h.reading && !rt.h.b.moving();
                 let changed = match rt.host.observers.begin(ready) {
                     None => return Ok(()),
                     Some(Refresh::Library) => return rt.scan(env),

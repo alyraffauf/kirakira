@@ -326,7 +326,7 @@ fn scrape_worker(
                 rt.h.info.scraping = false;
                 rt.h.info.scrape_status = msg.clone();
             }
-            if rt.life.visible {
+            if rt.life.visible() {
                 rt.message(env, &msg)?;
             }
             rt.changed(env)

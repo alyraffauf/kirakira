@@ -3,6 +3,8 @@
 use crate::library::browser::Navigate;
 mod commands;
 mod input;
+mod lifecycle;
+use lifecycle::Lifecycle;
 mod media;
 pub(super) use media::VideoEvent;
 mod observe;
@@ -119,7 +121,7 @@ impl Runtime {
 
     pub fn destroy(env: &mut Env, id: i32) -> Result<()> {
         if let Some(mut rt) = HOSTS.with(|map| map.borrow_mut().remove(&id)) {
-            rt.life.active = false;
+            rt.life.pause();
             rt.session.games.cancel_launch();
             rt.online.close(env);
             if let Err(e) = rt.stop_companion(env, false) {
@@ -202,26 +204,6 @@ struct ActivityHost {
     observers: observe::Observers,
 }
 
-#[derive(Default)]
-struct Lifecycle {
-    active: bool,
-    visible: bool,
-    epoch: u64,
-    hw_generation: u64,
-    audio_generation: u64,
-    network_generation: u64,
-    resume_at: i64,
-}
-
-impl Lifecycle {
-    fn invalidate_hardware(&mut self) {
-        self.hw_generation = self.hw_generation.wrapping_add(1);
-    }
-    fn visible_at(&self, epoch: u64) -> bool {
-        self.visible && self.epoch == epoch
-    }
-}
-
 struct DisplayRig {
     displays: [Option<Display>; 2],
     pens: Pens,
@@ -280,7 +262,7 @@ struct LibraryState {
 }
 impl Runtime {
     pub(super) fn visible_display(&self, slot: usize) -> Option<&Display> {
-        if !self.life.visible {
+        if !self.life.visible() {
             return None;
         }
         self.rig.displays.get(slot)?.as_ref()
@@ -296,7 +278,7 @@ impl Runtime {
         let Some(display) = self.rig.displays.get_mut(slot).and_then(Option::as_mut) else {
             return Ok(false);
         };
-        if !self.life.visible
+        if !self.life.visible()
             || !display.surface.tree.accepts(
                 node,
                 &self.h.b,
@@ -330,7 +312,7 @@ impl Runtime {
         self.attach_with_redraw(env, true)
     }
     fn attach_with_redraw(&mut self, env: &mut Env, redraw: bool) -> Result<()> {
-        if !self.life.visible {
+        if !self.life.visible() {
             return Ok(());
         }
         self.stop_video(env);
@@ -427,7 +409,7 @@ impl Runtime {
         Ok(())
     }
     fn restore_view(&mut self) {
-        if self.life.visible
+        if self.life.visible()
             && self.h.b.loaded()
             && let Some(view) = self.library.restore_position.take()
         {
@@ -555,7 +537,7 @@ impl Runtime {
             self.restore_view();
             self.sync_trophies(env, false)?;
             self.probe_games(env)?;
-            if self.life.visible
+            if self.life.visible()
                 && self.host.role == 0
                 && !self.forms.sheets.open()
                 && !self.pages.open()
@@ -643,11 +625,7 @@ impl Runtime {
         launch::toast(env, &self.host.activity, s)
     }
     fn refresh_hardware(&mut self, env: &mut Env) -> Result<()> {
-        let epoch = self.life.epoch;
-        self.life.invalidate_hardware();
-        let generation = self.life.hw_generation;
-        let audio_generation = self.life.audio_generation;
-        let network_generation = self.life.network_generation;
+        let request = self.life.request_hardware();
         let id = self.host.id;
         let context = self.host.context.clone();
         let main = self.host.main.clone();
@@ -655,21 +633,9 @@ impl Runtime {
             let hw = hardware::snapshot(env, &context);
             main.post(env, move |env| {
                 Runtime::with(env, id, (), |env, rt| {
-                    if !rt.life.visible_at(epoch) || rt.life.hw_generation != generation {
+                    let Some(mut hw) = rt.life.merge_hardware(request, hw, &rt.h.hw) else {
                         return Ok(());
-                    }
-                    let mut hw = hw;
-                    // A network callback supersedes only the network reading. Dropping the
-                    // whole startup snapshot leaves battery and controller status unknown.
-                    if rt.life.network_generation != network_generation {
-                        hw.network = rt.h.hw.network;
-                    }
-                    if rt.life.audio_generation != audio_generation {
-                        // Preserve fresher volume/mute state from an intervening audio broadcast
-                        // without discarding unrelated battery, network, or permission updates.
-                        hw.volume = rt.h.hw.volume;
-                        hw.muted = rt.h.hw.muted;
-                    }
+                    };
                     if let Some(c) = &rt.session.companion {
                         hw.brightness = c.light.percent();
                     }
@@ -679,7 +645,7 @@ impl Runtime {
                         rt.h.hw = hw;
                     }
                     if rt.host.role == 0
-                        && rt.life.active
+                        && rt.life.active()
                         && rt.library.scan_access != rt.h.hw.file_access
                     {
                         rt.scan(env)?;
@@ -689,7 +655,7 @@ impl Runtime {
                             rt.pages.refresh(&rt.h);
                         }
                         if write_changed && rt.host.role == 1 {
-                            rt.lower_state(env, rt.life.active)?;
+                            rt.lower_state(env, rt.life.active())?;
                         }
                         rt.redraw(env)?;
                     }
@@ -699,14 +665,14 @@ impl Runtime {
         })
     }
     fn status_tick(&self, env: &mut Env) -> Result<()> {
-        let epoch = self.life.epoch;
+        let tick = self.life.while_visible();
         let id = self.host.id;
         // Clocks are minute-granular. The lower display schedules elapsed
         // time itself, and brightness changes have their own observer.
         let wait = (60000 - self.h.wall_time.rem_euclid(60000)).clamp(1000, 10000);
         self.host.main.delay(env, wait, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if !rt.life.visible_at(epoch) {
+                if !rt.life.accepts(tick) {
                     return Ok(());
                 }
                 rt.h.wall_time = wall();
@@ -724,10 +690,11 @@ impl Runtime {
         })
     }
     fn publish_after_enter(&self, env: &mut Env, wait: i64) -> Result<()> {
-        let (id, epoch) = (self.host.id, self.life.epoch);
+        let id = self.host.id;
+        let enter = self.life.while_visible();
         self.host.main.delay(env, wait, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if rt.life.visible_at(epoch) {
+                if rt.life.accepts(enter) {
                     for surface in rt.rig.displays.iter_mut().flatten() {
                         surface.surface.entered(env)?;
                     }
@@ -774,7 +741,7 @@ impl Runtime {
                 }
                 PostAction::Changed
             }
-            Displays if self.life.visible && self.host.role == 0 => self.on_displays(env)?,
+            Displays if self.life.visible() && self.host.role == 0 => self.on_displays(env)?,
             Displays => PostAction::None,
             Layout(id) => self.on_layout(env, id)?,
             AudioFocus(value) => {
@@ -791,7 +758,7 @@ impl Runtime {
                 PostAction::None
             }
             Brightness => {
-                if self.life.visible {
+                if self.life.visible() {
                     self.lower_tick(env)?;
                     PostAction::Redraw
                 } else {
@@ -803,13 +770,13 @@ impl Runtime {
                 PostAction::None
             }
             Network => {
-                if self.life.visible {
+                if self.life.visible() {
                     self.h.hw.network =
                         hardware::network(env, &self.host.activity).unwrap_or_else(|_| {
                             clear(env);
                             Default::default()
                         });
-                    self.life.network_generation = self.life.network_generation.wrapping_add(1);
+                    self.life.network_changed();
                     PostAction::Redraw
                 } else {
                     PostAction::None
@@ -829,7 +796,7 @@ impl Runtime {
         }
     }
     fn on_start(&mut self, env: &mut Env) -> Result<PostAction> {
-        self.life.visible = true;
+        self.life.begin_start();
         if self.host.role == 0 {
             self.attach_with_redraw(env, false)?;
             if let Some(notice) = self.h.prefs.take_recovery_notice() {
@@ -837,7 +804,7 @@ impl Runtime {
             }
             self.restore_view();
         }
-        self.life.epoch += 1;
+        self.life.finish_start();
         self.status_tick(env)?;
         for d in self.rig.displays.iter_mut().flatten() {
             d.surface.entering();
@@ -848,7 +815,7 @@ impl Runtime {
         Ok(PostAction::Redraw)
     }
     fn on_resume(&mut self, env: &mut Env) -> Result<PostAction> {
-        self.life.active = true;
+        self.life.resume();
         if self.host.role == 0 {
             self.return_home(env)?;
             if self.h.b.loaded() {
@@ -856,7 +823,6 @@ impl Runtime {
             }
             self.check_management(env)?;
         }
-        self.life.resume_at = self.h.now;
         self.refresh_hardware(env)?;
         if self.host.role == 1 {
             self.lower_tick(env)?;
@@ -865,10 +831,10 @@ impl Runtime {
         // Defer AudioManager IPC and SoundPool warmup until after the first
         // frame renders so hot returns stay off the critical path.
         let id = self.host.id;
-        let epoch = self.life.epoch;
+        let warmup = self.life.while_foreground();
         if let Err(e) = self.host.main.delay(env, 16, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if rt.life.visible_at(epoch) && rt.life.active {
+                if rt.life.accepts(warmup) {
                     rt.audio_state(env);
                     rt.sync_audio(env);
                 }
@@ -889,7 +855,7 @@ impl Runtime {
         Ok(PostAction::Redraw)
     }
     fn on_pause(&mut self, env: &mut Env) -> Result<PostAction> {
-        self.life.active = false;
+        self.life.pause();
         if self.host.role == 1 {
             self.commit_light(env)?;
             self.lower_state(env, false)?;
@@ -906,7 +872,7 @@ impl Runtime {
         Ok(PostAction::Changed)
     }
     fn on_stop(&mut self, env: &mut Env) -> Result<PostAction> {
-        self.life.visible = false;
+        self.life.begin_stop();
         // A Presentation outlives its owner unless dismissed. Leaving
         // it up can steal focus from the game or a new default Home.
         self.rig.close_secondary(env);
@@ -925,12 +891,11 @@ impl Runtime {
             self.flush_play(env, finishing)?;
         }
         self.sync_music(env);
-        self.life.epoch += 1;
+        let cleanup = self.life.finish_stop();
         let id = self.host.id;
-        let epoch = self.life.epoch;
         if let Err(e) = self.host.main.delay(env, 5000, move |env| {
             Runtime::with(env, id, (), |env, rt| {
-                if !rt.life.visible && rt.life.epoch == epoch {
+                if rt.life.accepts(cleanup) {
                     rt.rig.discard_layers(env);
                     rt.rig.images.clear_background();
                     rt.rig.images.recycle_retired(env);
@@ -956,7 +921,7 @@ impl Runtime {
         Ok(PostAction::Changed)
     }
     fn on_trim(&mut self, env: &mut Env) -> Result<PostAction> {
-        if self.life.visible {
+        if self.life.visible() {
             self.rig.images.prune(graphics::cache::TRIM_BYTES);
             self.rig.images.recycle_retired(env);
             self.rig.pens.trim_caches();
@@ -987,7 +952,7 @@ impl Runtime {
         h: i32,
         time: i64,
     ) -> Result<()> {
-        if !self.life.visible || w <= 0 || h <= 0 {
+        if !self.life.visible() || w <= 0 || h <= 0 {
             return Ok(());
         }
         let Some(display) = self.display_mut(slot) else {
@@ -1016,7 +981,7 @@ impl Runtime {
             }
         }
         if slot == self.h.grid_slot() {
-            let plan = if self.life.visible
+            let plan = if self.life.visible()
                 && self.host.role == 0
                 && !self.forms.sheets.open()
                 && !self.pages.open()
@@ -1139,7 +1104,7 @@ impl Runtime {
         {
             editor.reposition(env, field, panel.scale)?;
         }
-        let visible = self.life.visible;
+        let visible = self.life.visible();
         if let Some(display) = self.display_mut(slot) {
             if canvas.is_some() {
                 display.focus = focus;
@@ -1249,9 +1214,9 @@ impl Runtime {
 impl Runtime {
     fn foreground(&self) -> sound::Foreground {
         use sound::Foreground;
-        if self.host.role != 0 || !self.life.visible {
+        if self.host.role != 0 || !self.life.visible() {
             Foreground::Hidden
-        } else if !self.life.active {
+        } else if !self.life.active() {
             Foreground::Paused
         } else if self.session.games.outgoing() {
             Foreground::Launching
