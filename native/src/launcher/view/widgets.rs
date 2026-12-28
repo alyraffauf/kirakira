@@ -156,6 +156,7 @@ pub fn tone(p: &Palette, glyph: &str) -> Color {
         "monitor-play-duotone"
         | "moon-stars-duotone"
         | "vibrate-duotone"
+        | "squares-four"
         | "squares-four-fill"
         | "swap" => p.toolbar[5],
         "folder-open"
@@ -164,13 +165,21 @@ pub fn tone(p: &Palette, glyph: &str) -> Color {
         | "music-note-bold"
         | "download-simple-bold"
         | "arrows-clockwise"
-        | "magnifying-glass-bold" => p.toolbar[4],
-        "trophy-fill" | "sun-duotone" | "speaker-high-duotone" | "clock-counter-clockwise-bold" => {
-            p.toolbar[2]
-        }
+        | "magnifying-glass"
+        | "magnifying-glass-bold"
+        | "wifi-high-bold"
+        | "link-bold"
+        | "image-square-bold" => p.toolbar[4],
+        "trophy"
+        | "trophy-fill"
+        | "sun-duotone"
+        | "speaker-high-duotone"
+        | "clock-counter-clockwise-bold" => p.toolbar[2],
         "arrows-out-simple-bold" => p.toolbar[6],
-        "game-controller-fill" | "grid-four-fill" | "house-simple" => p.toolbar[3],
-        "heart-fill" | "minus-circle" | "trash" => p.toolbar[1],
+        "game-controller" | "game-controller-fill" | "grid-four-fill" | "house-simple" => {
+            p.toolbar[3]
+        }
+        "heart" | "heart-fill" | "minus-circle" | "trash" | "x-bold" => p.toolbar[1],
         _ => p.muted,
     }
 }
@@ -238,35 +247,43 @@ impl Draw<'_> {
     }
     /// Draw and publish the same range and bounds for touch and screen readers.
     pub fn slider(&mut self, node: Node, value: Slider, color: Color, thumb: (f32, Color)) {
+        let focused = node.selected && self.show_focus;
         let zone = node.rect;
         let x = zone.l + zone.w() * value.fraction();
         let track = Rect::centered(zone.x(), zone.y(), zone.w(), 16.);
-        let base = if node.selected {
+        let base = if focused {
             alpha(WHITE, 80)
         } else {
             self.p.hairline
         };
-        self.progress_bar(track, x - zone.l, base, color, None);
+        let fill = if focused { WHITE } else { color };
+        self.progress_bar(track, x - zone.l, base, fill, None);
         let (radius, center) = thumb;
-        self.circle(x, zone.y(), radius, color);
+        let center = if focused { self.p.focus } else { center };
+        self.circle(x, zone.y(), radius, fill);
         self.circle(x, zone.y(), radius - 9., center);
         self.node(node.kind(NodeKind::Slider(value)));
     }
     pub fn toggle_switch(&mut self, right: f32, y: f32, enabled: bool, selected: bool) {
         let p = self.p;
+        let focused = selected && self.show_focus;
         self.local(right, y, 1.);
         self.round(
             Rect::new(-140., -35., 0., 35.),
             35.,
-            if enabled {
-                p.accent
-            } else if selected && self.show_focus {
-                alpha(BLACK, 86)
-            } else {
-                alpha(p.muted, 126)
+            match (enabled, focused) {
+                (true, true) => WHITE,
+                (true, false) => p.accent,
+                (false, true) => alpha(BLACK, 86),
+                (false, false) => alpha(p.muted, 126),
             },
         );
-        self.circle(if enabled { -36. } else { -104. }, 0., 29., WHITE);
+        self.circle(
+            if enabled { -36. } else { -104. },
+            0.,
+            29.,
+            if enabled && focused { p.focus } else { WHITE },
+        );
         self.restore();
     }
     pub fn radio(&mut self, x: f32, y: f32, on: bool, selected: bool) {
@@ -301,4 +318,89 @@ pub fn scrollbar(d: &mut Draw, r: Rect, progress: f32, fraction: f32) {
     let top = r.t + (r.h() - h) * progress.clamp(0., 1.);
     d.round(r, 4., d.p.hairline);
     d.round(Rect::new(r.l, top, r.r, top + h), 4., alpha(d.p.muted, 166));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Canvas;
+
+    #[test]
+    fn outline_and_filled_glyph_pairs_share_semantic_tone() {
+        for theme in &THEMES {
+            for (outline, filled) in [
+                ("heart", "heart-fill"),
+                ("game-controller", "game-controller-fill"),
+                ("trophy", "trophy-fill"),
+                ("squares-four", "squares-four-fill"),
+                ("magnifying-glass", "magnifying-glass-bold"),
+            ] {
+                assert_eq!(
+                    tone(theme, outline),
+                    tone(theme, filled),
+                    "{} {}",
+                    theme.id,
+                    outline
+                );
+            }
+            assert_eq!(tone(theme, "x-bold"), tone(theme, "trash"));
+            assert_ne!(tone(theme, "wifi-high-bold"), theme.muted);
+            assert_ne!(tone(theme, "link-bold"), theme.muted);
+            assert_ne!(tone(theme, "image-square-bold"), theme.muted);
+        }
+    }
+
+    #[test]
+    fn focused_slider_and_enabled_toggle_use_white_over_focus() {
+        for theme in &THEMES {
+            let mut canvas = Canvas::default();
+            {
+                let mut d = Draw::new(&mut canvas, Panel::default(), theme, 0, false);
+                let node = Node::new(Hit::Slider(0), Rect::new(100., 100., 500., 160.), "Volume")
+                    .selected(true);
+                d.slider(
+                    node,
+                    Slider::new(0, 50),
+                    theme.toolbar[1],
+                    (18., theme.tile),
+                );
+            }
+            assert!(
+                canvas.fills.iter().any(|(_, color)| *color == WHITE),
+                "{} focused slider should fill with WHITE",
+                theme.id
+            );
+            assert!(
+                !canvas
+                    .fills
+                    .iter()
+                    .any(|(_, color)| *color == theme.toolbar[1]),
+                "{} focused slider should not draw raw toolbar color on focus",
+                theme.id
+            );
+
+            assert!(
+                canvas.circles.contains(&WHITE) && canvas.circles.contains(&theme.focus),
+                "{} focused slider should draw WHITE thumb with focus center",
+                theme.id
+            );
+
+            canvas.fills.clear();
+            canvas.circles.clear();
+            {
+                let mut d = Draw::new(&mut canvas, Panel::default(), theme, 0, false);
+                d.toggle_switch(400., 200., true, true);
+            }
+            assert!(
+                canvas.fills.iter().any(|(_, color)| *color == WHITE),
+                "{} focused enabled toggle should invert track to WHITE",
+                theme.id
+            );
+            assert!(
+                canvas.circles.contains(&theme.focus),
+                "{} focused enabled toggle should draw focus thumb on WHITE track",
+                theme.id
+            );
+        }
+    }
 }

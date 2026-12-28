@@ -1,8 +1,10 @@
 use super::*;
+const SHELF: f32 = 122.;
+
 pub(super) fn controls(d: &mut Draw, h: &Home, q: &Controls) {
     let p = d.p;
     let hw = &h.hw;
-    let height = 490. + q.rows() as f32 * 165.;
+    let height = 564. + q.rows() as f32 * 165.;
     let r = Rect::centered(
         d.panel.w * 0.5,
         d.panel.h * 0.5,
@@ -10,22 +12,13 @@ pub(super) fn controls(d: &mut Draw, h: &Home, q: &Controls) {
         height,
     );
     d.sheet(r);
-    heading(d, Rect { r: r.r - 490., ..r }, "Quick controls");
-    let close = Rect::centered(r.r - 151., r.t + 61., 245., 84.);
-    let buttons = ButtonStyle::read(h);
-    buttons.key(
-        d,
-        Button::Cancel,
-        "Back",
-        close,
-        KeyState::touch(h.focus.pressed == Hit::Shade),
-    );
-    d.node(Node::new(Hit::Shade, close, "Back"));
+    let split = r.l + 0.45 * r.w();
+    heading(d, Rect { r: split, ..r }, "Quick controls");
     let mut status = format!("{}   {}", hw.date, hw.time);
     if let Some(percent) = hw.battery.and_then(|b| b.percent()) {
         status.push_str(&format!("   {percent}%"));
     }
-    let summary = Rect::new(r.l + 403., r.t + 15., r.r - 318., r.t + 98.);
+    let summary = Rect::new(split, r.t + 15., r.r - 42., r.t + 98.);
     let shown = if d.width(&status, 34.) > summary.w() {
         status
             .strip_prefix(&hw.date)
@@ -42,18 +35,30 @@ pub(super) fn controls(d: &mut Draw, h: &Home, q: &Controls) {
     );
     d.node(Node::new(Hit::None, summary, status).kind(NodeKind::Text));
 
+    let buttons = ButtonStyle::read(h);
     let cards = [
         SliderCard::volume(h, p.toolbar[2]),
         SliderCard::brightness(h, q, p.toolbar[1]),
     ];
     for (i, spec) in cards.into_iter().enumerate() {
-        let y = r.t + 122. + i as f32 * 166.;
+        let y = r.t + 112. + i as f32 * 162.;
         let card = Rect::new(r.l + 33., y, r.r - 33., y + 147.);
         let selected = q.index == i;
 
         draw_slider_card(d, card, i, selected, spec, &buttons, h.focus.pressed);
     }
     draw_action_grid(d, h, q, r);
+    d.sheet_shelf(r, SHELF);
+    let close = Rect::centered(r.l + 164., r.b - SHELF * 0.5, 256., 84.);
+    let zone = Rect::centered(close.x(), close.y(), close.w() + 21., 116.);
+    buttons.key(
+        d,
+        Button::Cancel,
+        "Back",
+        close,
+        KeyState::touch(h.focus.pressed == Hit::Shade),
+    );
+    d.node(Node::new(Hit::Shade, zone, "Back"));
 }
 struct SliderCard {
     icon: &'static str,
@@ -156,8 +161,8 @@ fn draw_slider_card(
         action,
         checked,
     } = spec;
-    if selected {
-        d.focus_row(card);
+    if selected && d.show_focus {
+        d.focus(card, 30.);
     } else {
         d.round(card, 30., p.tile);
         d.edge(card, 30., p.hairline, 2.);
@@ -200,14 +205,14 @@ fn draw_action_grid(d: &mut Draw, h: &Home, q: &Controls, r: Rect) {
     let w = (r.w() - 50.) / col as f32;
     for (i, &action) in q.actions.iter().enumerate() {
         let x = r.l + 25. + w * (i % col) as f32;
-        let y = r.t + 451. + 165. * (i / col) as f32;
+        let y = r.t + 437. + 165. * (i / col) as f32;
         let (glyph, title, info, on) = crate::launcher::panels::quick::tile(action, h);
         let tile = Rect::new(x + 7., y, x + w - 7., y + 150.);
-        d.round(tile, 28., if on { p.selection } else { p.tile });
         let selected = q.index == i + 2;
-        if selected {
-            d.focus_row(tile);
+        if selected && d.show_focus {
+            d.focus(tile, 28.);
         } else {
+            d.round(tile, 28., if on { p.selection } else { p.tile });
             d.edge(tile, 28., p.hairline, 2.);
         }
         d.emblem(

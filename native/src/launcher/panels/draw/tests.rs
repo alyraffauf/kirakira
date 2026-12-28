@@ -710,3 +710,69 @@ fn search_key_labels_match_the_edits_they_make() {
         assert_eq!(draft.filter.query, query);
     }
 }
+
+#[test]
+fn quick_controls_keep_header_separate_and_place_back_on_bottom_shelf() {
+    for (width, height, dual) in [(1920, 1080, false), (1280, 960, true)] {
+        for rows_full in [false, true] {
+            let mut h = home(dual);
+            h.attach([crate::testing::screen(width, height); 2], dual);
+            h.info.physical = rows_full;
+            h.info.access = if rows_full {
+                crate::launcher::pages::Access::Ready
+            } else {
+                crate::launcher::pages::Access::NotInstalled
+            };
+            let mut sheets = Sheets::default();
+            sheets.route(&mut h, Route::Quick);
+            let tree = overlay(&h, &mut sheets);
+            let modal = tree.modal.unwrap();
+            let panel = h.panel();
+            assert!(
+                modal.l >= 0. && modal.t >= 0. && modal.r <= panel.w && modal.b <= panel.h,
+                "Quick controls sheet {modal:?} overflowed {panel:?}"
+            );
+            let heading = tree
+                .nodes
+                .iter()
+                .find(|n| n.label == "Quick controls")
+                .unwrap();
+            let summary = tree
+                .nodes
+                .iter()
+                .find(|n| n.kind == NodeKind::Text && n.label.contains(&h.hw.time))
+                .unwrap();
+            assert!(!heading.rect.intersects(summary.rect));
+            let back = tree.nodes.iter().find(|n| n.hit == Hit::Shade).unwrap();
+            assert!(modal.contains(back.rect.l, back.rect.t));
+            assert!(modal.contains(back.rect.r - 0.1, back.rect.b - 0.1));
+            assert!(back.rect.x() < modal.x());
+            for tile in tree
+                .nodes
+                .iter()
+                .filter(|n| matches!(n.hit, Hit::Action(_)))
+            {
+                assert!(tile.rect.b < back.rect.t);
+            }
+        }
+    }
+}
+
+#[test]
+fn search_places_close_first_on_the_footer_shelf() {
+    for dual in [false, true] {
+        let mut h = home(dual);
+        let mut sheets = Sheets::default();
+        sheets.route(&mut h, Route::Search);
+        let tree = overlay(&h, &mut sheets);
+        let close = tree.nodes.iter().find(|n| n.hit == Hit::Shade).unwrap();
+        for hint in tree.nodes.iter().filter(|n| matches!(n.hit, Hit::Hint(_))) {
+            assert!(
+                close.rect.r <= hint.rect.l + 0.1,
+                "Close {:?} should sit left of {:?}",
+                close.rect,
+                hint.rect
+            );
+        }
+    }
+}
