@@ -4,16 +4,33 @@ use super::*;
 use crate::library::entry::Entry;
 use Point::*;
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum KeyTone {
+    #[default]
+    Neutral,
+    Primary,
+    Danger,
+}
+
 #[derive(Default, Clone, Copy)]
 pub struct KeyState {
     pub pressed: bool,
     pub selected: bool,
+    pub tone: KeyTone,
 }
 impl KeyState {
     pub fn touch(pressed: bool) -> Self {
         Self {
             pressed,
             selected: false,
+            tone: KeyTone::Neutral,
+        }
+    }
+    pub fn tinted(pressed: bool, tone: KeyTone) -> Self {
+        Self {
+            pressed,
+            selected: false,
+            tone,
         }
     }
 }
@@ -217,12 +234,12 @@ impl Draw<'_> {
         r
     }
     pub fn pearl_key(&mut self, r: Rect, text: &str, size: f32, state: KeyState) {
-        let p = self.p;
+        let ink = self.key_ink(state);
         let r = self.key_face(r, state);
         self.fit(
             text,
             (r.x(), r.y() + size * 0.34),
-            TextStyle::bold(size, self.foreground(state.selected, p.ink), Align::Center),
+            TextStyle::bold(size, ink, Align::Center),
             r.w() - 36.,
         );
     }
@@ -332,13 +349,76 @@ impl Draw<'_> {
         self.slide
             .map_or(selected, |s| s.shown().contains(r.x(), r.y()))
     }
-    pub(super) fn key_face(&mut self, r: Rect, state: KeyState) -> Rect {
-        if state.selected && self.show_focus {
-            let face = r.offset(0., if state.pressed { 0. } else { -2. });
-            self.focus(face, face.h() * 0.5);
-            face
+    pub fn danger_ink(&self) -> Color {
+        self.p.pick(0xffc92a4d, 0xffff8aa2)
+    }
+    pub fn danger_fill(&self, pressed: bool) -> Color {
+        if pressed {
+            self.p.pick(0x36cf3658, 0x4cff5c7c)
         } else {
-            self.key_base(r, state.pressed)
+            self.p.pick(0x1ccf3658, 0x30ff5c7c)
+        }
+    }
+    pub fn danger_edge(&self) -> Color {
+        self.p.pick(0x4acf3658, 0x70ff5c7c)
+    }
+    fn key_ink(&self, state: KeyState) -> Color {
+        match state.tone {
+            KeyTone::Primary => WHITE,
+            KeyTone::Danger => self.danger_ink(),
+            KeyTone::Neutral => self.foreground(state.selected, self.p.ink),
+        }
+    }
+    pub(super) fn key_face(&mut self, r: Rect, state: KeyState) -> Rect {
+        let p = self.p;
+        match state.tone {
+            KeyTone::Primary => {
+                let face = r.offset(0., if state.pressed { 2. } else { 0. });
+                let radius = face.h() * 0.5;
+                if !state.pressed {
+                    self.round(face.offset(0., 4.), radius, alpha(p.focus, 80));
+                }
+                let base = if state.pressed {
+                    mix(p.focus, BLACK, 0.12)
+                } else {
+                    p.focus
+                };
+                self.gradient(
+                    face,
+                    radius,
+                    &[mix(base, WHITE, 0.14), base, mix(base, BLACK, 0.12)],
+                );
+                self.edge(face, radius, alpha(BLACK, 45), 1.8);
+                self.edge(face.inset(2.5), radius - 2.5, alpha(WHITE, 64), 2.);
+                face
+            }
+            KeyTone::Danger => {
+                let face = r.offset(0., if state.pressed { 2. } else { 0. });
+                let radius = face.h() * 0.5;
+                if !state.pressed {
+                    self.round(face.offset(0., 3.), radius, p.pick(0x14cf3658, 0x26000000));
+                }
+                let [top, bottom] = if state.pressed {
+                    [
+                        p.pick(0xfffbe0e7, 0x45ff5c7c),
+                        p.pick(0xfff7cfd9, 0x3aff5c7c),
+                    ]
+                } else {
+                    [
+                        p.pick(0xfffff7f9, 0x33ff5c7c),
+                        p.pick(0xfffde8ee, 0x24ff5c7c),
+                    ]
+                };
+                self.gradient(face, radius, &[top, bottom]);
+                self.edge(face, radius, self.danger_edge(), 2.);
+                face
+            }
+            KeyTone::Neutral if state.selected && self.show_focus => {
+                let face = r.offset(0., if state.pressed { 0. } else { -2. });
+                self.focus(face, face.h() * 0.5);
+                face
+            }
+            KeyTone::Neutral => self.key_base(r, state.pressed),
         }
     }
     // Icons in the menu, the Settings directory and the active preview
@@ -384,6 +464,13 @@ impl ButtonStyle {
         let radius = Self::key_radius(height);
         self.width(d, button, radius) + radius * 1.82
     }
+    fn tinted_cap(&self, d: &mut Draw, button: Button, left: f32, y: f32, r: f32, fill: Color) {
+        let width = self.width(d, button, r);
+        let area = Rect::centered(left + width * 0.5, y, width, r * 2.);
+        d.round(area, r, fill);
+        let ink = matches!(self.kind, widgets::PromptStyle::PlayStation).then_some(WHITE);
+        self.symbol(d, button, area.x(), y, r, ink);
+    }
     /// The glyph and title are one touch target. The same mapping
     /// drives the spoken label, the face cap and controller handling.
     pub fn key(&self, d: &mut Draw, button: Button, title: &str, rect: Rect, state: KeyState) {
@@ -391,6 +478,7 @@ impl ButtonStyle {
             d.pearl_key(rect, title, Self::key_text_size(rect.h()), state);
             return;
         }
+        let ink = d.key_ink(state);
         let r = d.key_face(rect, state);
         let radius = Self::key_radius(r.h());
         let size = Self::key_text_size(r.h());
@@ -399,11 +487,24 @@ impl ButtonStyle {
         let space = (r.w() - self.key_inset(d, button, r.h())).max(1.);
         let title_w = d.width(title, size).min(space);
         let left = r.x() - (cap + gap + title_w) * 0.5;
-        self.cap(d, button, left, r.y(), radius);
+        let cap_fill = if matches!(self.kind, widgets::PromptStyle::Xbox) {
+            None
+        } else {
+            match state.tone {
+                KeyTone::Primary => Some(alpha(WHITE, 64)),
+                KeyTone::Danger => Some(d.p.pick(0xffcf3658, 0xffff5c7c)),
+                KeyTone::Neutral => None,
+            }
+        };
+        if let Some(fill) = cap_fill {
+            self.tinted_cap(d, button, left, r.y(), radius, fill);
+        } else {
+            self.cap(d, button, left, r.y(), radius);
+        }
         d.fit(
             title,
             (left + cap + gap + title_w * 0.5, r.y() + size * 0.345),
-            TextStyle::bold(size, d.foreground(state.selected, d.p.ink), Align::Center),
+            TextStyle::bold(size, ink, Align::Center),
             space,
         );
     }

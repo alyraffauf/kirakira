@@ -119,6 +119,7 @@ fn subheader(d: &mut Draw, h: &Home, e: &Entry, overlay: Overlay) {
                 KeyState {
                     pressed: h.focus.pressed == Hit::Tab(i),
                     selected,
+                    tone: KeyTone::Neutral,
                 },
             );
             d.node(

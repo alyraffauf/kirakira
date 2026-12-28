@@ -14,16 +14,21 @@ impl Driver<'_, '_> {
         self.selected("Now playing")?;
         self.key(ENTER)?;
         self.find("Session options")?;
+        self.find("Resume")?;
         let count = self
             .nodes
             .iter()
-            .filter(|n| {
-                n.clickable
-                    && (n.label.starts_with("Close ")
-                        || n.label.starts_with("Session options for "))
-            })
+            .filter(|n| n.clickable && n.long && n.named("Session options").is_some())
             .count();
-        ensure!(count > 0, "No close target for the active session");
+        ensure!(count > 0, "No running session rows in Now playing");
+        let has_bulk = self
+            .nodes
+            .iter()
+            .any(|n| n.clickable && matches!(n.label.as_str(), "Clear all" | "Close all"));
+        ensure!(
+            has_bulk == (count > 1),
+            "Bulk clear/close header button mismatch for {count} session(s)"
+        );
         if count > 1 {
             self.key(DOWN)?;
         }
@@ -228,11 +233,8 @@ impl Driver<'_, '_> {
         self.key(START)?;
         let now = self.selected("Now playing")?;
         self.act(&now, CLICK)?;
-        self.find("Session options")?;
-        let close = self.wait_for("unmanaged session options", |n| {
-            n.clickable && n.label.starts_with("Session options for ")
-        })?;
-        self.act(&close, CLICK)?;
+        let options = self.find("Session options")?;
+        self.act(&options, CLICK)?;
         self.find("App info, Force stop in Android settings")?;
         self.click("Dismiss from Now playing, Leaves the app running")?;
         self.find("Quick controls")?;
