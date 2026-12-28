@@ -102,7 +102,7 @@ impl Draw<'_> {
         let nib = (anchor - x).clamp(-reach, reach);
         let [top, shade] = self.pearl_colors();
         let bottom = mix(self.pearl(), shade, 0.38);
-        let shadow = self.p.pick(0xff512342, BLACK);
+        let shadow = self.p.pick(self.chrome_shade(), BLACK);
         let outline = caption_shape(half, radius, nib, tip);
         self.save();
         self.translate(x, cy + 6.);
@@ -170,6 +170,9 @@ impl Draw<'_> {
         );
         self.circle(x, y, r * 0.16, fade(WHITE, 0.62));
     }
+    fn chrome_shade(&self) -> Color {
+        mix(self.p.ink, self.p.accent, 0.18)
+    }
     pub(super) fn pearl(&self) -> Color {
         mix(self.p.tile, self.p.accent, self.p.pick(0.025, 0.045))
     }
@@ -178,17 +181,22 @@ impl Draw<'_> {
         let pearl = self.pearl();
         [
             p.pick(WHITE, mix(pearl, WHITE, 0.19)),
-            mix(pearl, p.pick(0xff925978, BLACK), p.pick(0.105, 0.32)),
+            mix(
+                pearl,
+                p.pick(self.chrome_shade(), BLACK),
+                p.pick(0.105, 0.32),
+            ),
         ]
     }
     pub(in crate::launcher) fn edge_color(&self) -> Color {
-        self.p.pick(0x4a9d6075, 0x3df6edff)
+        self.p
+            .pick(alpha(self.chrome_shade(), 0x4a), alpha(self.p.ink, 0x3d))
     }
     pub fn key_base(&mut self, r: Rect, pressed: bool) -> Rect {
         let p = self.p;
         let r = r.offset(0., if pressed { 0. } else { -2. });
         let radius = r.h() * 0.5;
-        let shadow = p.pick(0x475e324e, 0x98000000);
+        let shadow = p.pick(alpha(self.chrome_shade(), 0x47), alpha(BLACK, 0x98));
         for layer in (1..=4).rev() {
             let spread = layer as f32 * 3.;
             self.round(
@@ -260,7 +268,12 @@ impl Draw<'_> {
         if self.p.dark {
             top = mix(self.pearl(), WHITE, 0.092);
         }
-        self.round(rect.inset(-4.), r + 4., self.p.pick(0x085e324e, 0x22000000));
+        self.round(
+            rect.inset(-4.),
+            r + 4.,
+            self.p
+                .pick(alpha(self.chrome_shade(), 0x08), alpha(BLACK, 0x22)),
+        );
         self.paint(
             Shape::Box(rect, r),
             Ink::Linear(0., rect.t, 0., bottom, &[top, shade]),

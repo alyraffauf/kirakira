@@ -199,16 +199,35 @@ fn draw_results(d: &mut Draw, h: &Home, s: &Search, area: Rect) {
     if n == 0 {
         return draw_empty_results(d, h, s, area, list);
     }
-    for i in start..(start + rows).min(n) {
+    let end = (start + rows).min(n);
+    let focused = d.editing.is_none() && s.section == SearchSection::Results;
+    let row_rect = |i: usize| {
+        let y = area.t + (i - start) as f32 * hrow;
+        Rect::new(area.l, y, area.r - 14., y + hrow).inset(2.)
+    };
+    d.save();
+    d.clip(area, 0.);
+    if focused && (start..end).contains(&s.list.index) {
+        let face = d.slide_focus(Hit::Option(s.list.index), row_rect(s.list.index));
+        d.focus_row(face);
+    }
+    for i in start..end {
         let Some(item) = h.b.entry(&s.results[i]) else {
             continue;
         };
-        let y = area.t + (i - start) as f32 * hrow;
-        let rect = Rect::new(area.l, y, area.r - 14., y + hrow).inset(2.);
-        let selected =
-            d.editing.is_none() && s.section == SearchSection::Results && s.list.index == i;
-        if selected {
-            d.focus_row(rect);
+        let rect = row_rect(i);
+        let selected = focused && s.list.index == i;
+        let highlighted = d.row_highlighted(rect, selected);
+        let touches_focus = focused && (i == s.list.index || i == s.list.index + 1);
+        if i > start && !touches_focus {
+            d.line(
+                rect.l + 32.,
+                rect.t - 2.,
+                rect.r - 32.,
+                rect.t - 2.,
+                p.hairline,
+                1.5,
+            );
         }
         let icon = Rect::square(rect.l + 56., rect.y(), (hrow - 18.).min(77.));
         d.face(item, icon);
@@ -223,13 +242,13 @@ fn draw_results(d: &mut Draw, h: &Home, s: &Search, area: Rect) {
         d.fit(
             &item.title,
             (rect.l + 115., rect.y() - 1.),
-            TextStyle::bold(33., d.foreground(selected, p.ink), Align::Left),
+            TextStyle::bold(33., d.foreground(highlighted, p.ink), Align::Left),
             width,
         );
         d.fit(
             secondary,
             (rect.l + 115., rect.y() + 28.),
-            TextStyle::bold(25., d.foreground(selected, p.muted), Align::Left),
+            TextStyle::bold(25., d.foreground(highlighted, p.muted), Align::Left),
             width,
         );
         d.node(
@@ -240,6 +259,7 @@ fn draw_results(d: &mut Draw, h: &Home, s: &Search, area: Rect) {
                 .preview(),
         );
     }
+    d.restore();
     if n > rows {
         widgets::scrollbar(
             d,
@@ -256,6 +276,7 @@ fn draw_search_footer(d: &mut Draw, h: &Home, s: &Search, r: Rect) {
     }
     d.sheet_shelf(r, 122.);
     let actions = [
+        (Button::Cancel, "Close", "Close search", Hit::Shade, 0.209),
         (Button::X, "Reset", "Reset search", Hit::Hint(0), 0.207),
         (
             Button::Y,
@@ -268,7 +289,6 @@ fn draw_search_footer(d: &mut Draw, h: &Home, s: &Search, r: Rect) {
             Hit::Hint(1),
             0.265,
         ),
-        (Button::Cancel, "Close", "Close search", Hit::Shade, 0.209),
         (
             Button::Start,
             "View grid",

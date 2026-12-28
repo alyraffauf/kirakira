@@ -205,7 +205,12 @@ impl ButtonStyle {
         let p = d.p;
         let inward = if button == Button::X { 1. } else { -1. };
         let key = Rect::square(x - 7. * inward, y - 5., 50.);
-        d.circle(key.x(), key.y() + 3., 25., p.pick(0xff976e87, 0xff100e19));
+        d.circle(
+            key.x(),
+            key.y() + 3.,
+            25.,
+            p.pick(mix(p.ink, p.tile, 0.42), mix(p.canvas, BLACK, 0.5)),
+        );
         d.gradient(key, 25., &d.pearl_colors());
         d.edge(key, 25., d.edge_color(), 2.);
         d.edge(key.inset(2.5), 22.5, alpha(WHITE, p.pick(220, 44)), 1.5);

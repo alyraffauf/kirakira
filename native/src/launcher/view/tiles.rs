@@ -176,11 +176,26 @@ impl Draw<'_> {
         let r = 19f32.min(d * 0.30);
         let x = tile.r - 12f32.min(d * 0.19);
         let y = tile.t + 14f32.min(d * 0.22);
-        self.circle(x, y + r * 0.16, r * 1.06, p.pick(0x28344c68, 0x6202060e));
-        self.circle(x, y, r * 1.04, p.pick(0xf8fffcff, 0xf4222838));
-        self.ring(x, y, r, 0x84ff95b6, 1.6f32.max(r * 0.12));
-        self.glyph("heart-fill", x, y + r * 0.05, r * 1.46, 0xffff4574);
-        self.circle(x - r * 0.2, y - r * 0.2, 1.8f32.max(r * 0.15), 0xd8ffffff);
+        self.circle(
+            x,
+            y + r * 0.16,
+            r * 1.06,
+            p.pick(alpha(p.ink, 40), alpha(BLACK, 98)),
+        );
+        self.circle(
+            x,
+            y,
+            r * 1.04,
+            alpha(p.pick(mix(p.tile, WHITE, 0.5), p.tile), p.pick(248, 244)),
+        );
+        self.ring(x, y, r, alpha(p.accent, 132), 1.6f32.max(r * 0.12));
+        self.glyph("heart-fill", x, y + r * 0.05, r * 1.46, p.accent);
+        self.circle(
+            x - r * 0.2,
+            y - r * 0.2,
+            1.8f32.max(r * 0.15),
+            alpha(WHITE, 216),
+        );
     }
     pub(super) fn game_case(
         &mut self,

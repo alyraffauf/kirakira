@@ -78,6 +78,7 @@ pub struct Canvas {
     pub images: Vec<(Image, Rect)>,
     pub gradients: Vec<Rect>,
     pub fills: Vec<(Rect, Color)>,
+    pub circles: Vec<Color>,
     pub labels: Vec<String>,
 }
 impl Painter for Canvas {
@@ -95,6 +96,7 @@ impl Painter for Canvas {
                 self.images.push((i.clone(), r));
             }
             Op::Draw(Shape::Box(rect, _), Ink::Solid(color)) => self.fills.push((rect, color)),
+            Op::Draw(Shape::Circle(..), Ink::Solid(color)) => self.circles.push(color),
             Op::Draw(Shape::Box(rect, _), Ink::Linear(..)) => self.gradients.push(rect),
             Op::Text(s, x, y, size, _, _, _) => {
                 assert!(
