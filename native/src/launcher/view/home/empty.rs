@@ -86,6 +86,7 @@ pub(super) fn empty(d: &mut Draw, h: &Home, layout: Layout) {
             KeyState {
                 pressed: h.focus.pressed == Hit::Empty,
                 selected: h.grid_focus(),
+                tone: KeyTone::Neutral,
             },
         );
         d.node(

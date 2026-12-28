@@ -34,6 +34,7 @@ fn control(d: &mut Draw, h: &Home, i: HeaderTool, r: Rect) {
                 KeyState {
                     pressed: h.focus.pressed == node.hit,
                     selected,
+                    tone: KeyTone::Neutral,
                 },
             );
             d.node(node);

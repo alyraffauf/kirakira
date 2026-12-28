@@ -12,37 +12,83 @@ fn overlay(h: &Home, s: &mut Sheets) -> Tree {
 }
 
 #[test]
-fn a_session_options_press_cannot_turn_into_close_when_access_changes() {
+fn a_session_clear_or_options_press_cannot_turn_into_close_when_access_changes() {
     use crate::{launcher::pages::Access, sessions::now::Session};
     let mut h = home(true);
     let mut sheets = Sheets::default();
-    let session = Session {
-        key: "game".into(),
-        title: "Game".into(),
-        ..Default::default()
-    };
-    sheets.push(&mut h, sessions::list(&[session], 0, 0));
+    let list = vec![
+        Session {
+            key: "game-a".into(),
+            title: "Game A".into(),
+            ..Default::default()
+        },
+        Session {
+            key: "game-b".into(),
+            title: "Game B".into(),
+            ..Default::default()
+        },
+    ];
+    sheets.push(&mut h, sessions::list(&list, 0, 0));
     h.info.access = Access::NotInstalled;
     let mut next = 0;
     let mut before = overlay(&h, &mut sheets);
     before.assign(&Tree::default(), &mut next);
-    let options = before
+    assert!(
+        before
+            .nodes
+            .iter()
+            .all(|n| !matches!(n.hit, Hit::CloseSession(_)))
+    );
+    let clear = before
         .nodes
         .iter()
-        .find(|n| n.hit == Hit::SessionOptions(0))
+        .find(|n| n.hit == Hit::ClearSessions)
         .unwrap();
+    let options = before.nodes.iter().find(|n| n.hit == Hit::Hint(2)).unwrap();
     h.info.access = Access::Ready;
+    assert_eq!(
+        sheets.hit(&mut h, clear.hit, Gesture::Tap),
+        ResultAction::Command(
+            Command::ConfirmCloseAll(CloseAllMode::Dismiss),
+            String::new()
+        )
+    );
     assert_eq!(
         sheets.hit(&mut h, options.hit, Gesture::Tap),
         ResultAction::Command(Command::SessionOption(0), String::new())
     );
     let mut after = overlay(&h, &mut sheets);
     after.assign(&before, &mut next);
-    assert!(!after.accepts(options.id, &h.b, after.screen));
-    let close = after.hit(options.rect.x(), options.rect.y());
+    assert!(!after.accepts(clear.id, &h.b, after.screen));
+    let close_all = after.hit(clear.rect.x(), clear.rect.y());
     assert_eq!(
-        sheets.hit(&mut h, close, Gesture::Tap),
+        sheets.hit(&mut h, close_all, Gesture::Tap),
+        ResultAction::Command(Command::ConfirmCloseAll(CloseAllMode::Close), String::new())
+    );
+    let close = after
+        .nodes
+        .iter()
+        .find(|n| n.hit == Hit::CloseSession(0))
+        .unwrap();
+    assert_eq!(
+        sheets.hit(&mut h, close.hit, Gesture::Tap),
         ResultAction::Command(Command::CloseSession(0), String::new())
+    );
+    // Moving selection before redraw must reject a stale Close tap for the prior row.
+    sheets.key(&mut h, Key::Down);
+    assert_eq!(
+        sheets.hit(&mut h, close.hit, Gesture::Tap),
+        ResultAction::Changed
+    );
+    // Shrinking the list to one session must reject stale bulk clear/close taps.
+    sheets.replace(&mut h, sessions::list(&list[..1], 0, 0));
+    assert_eq!(
+        sheets.hit(&mut h, Hit::ClearSessions, Gesture::Tap),
+        ResultAction::Changed
+    );
+    assert_eq!(
+        sheets.hit(&mut h, Hit::CloseAllSessions, Gesture::Tap),
+        ResultAction::Changed
     );
 }
 
@@ -83,6 +129,84 @@ fn session_replacement_rejects_the_previous_close_button_even_before_redraw() {
         assert_eq!(close.key, key);
         assert!(tree.accepts(close.id, &h.b, screen));
         prior = tree;
+    }
+}
+
+#[test]
+fn sessions_sheet_keeps_header_and_footer_controls_non_overlapping() {
+    use crate::{launcher::pages::Access, sessions::now::Session};
+    for dual in [false, true] {
+        for access in [Access::NotInstalled, Access::Ready] {
+            for prompt_style in ["0", "1", "2"] {
+                for count in [1usize, 2] {
+                    let mut h = home(dual);
+                    h.info.access = access;
+                    h.prefs.set("buttonStyle", prompt_style);
+                    let mut sheets = Sheets::default();
+                    let list: Vec<_> = (0..count)
+                        .map(|i| Session {
+                            key: format!("app-{i}"),
+                            title: format!("App {i}"),
+                            ..Default::default()
+                        })
+                        .collect();
+                    sheets.push(&mut h, sessions::list(&list, 0, 0));
+                    for controller in [true, false] {
+                        let grid = h.grid_slot();
+                        let mut canvas = crate::testing::Canvas::default();
+                        let mut d = Draw::new(&mut canvas, h.panel(), h.palette(), h.now, false);
+                        d.controller = controller;
+                        sheets.draw(&h, &mut d, grid);
+                        let tree = d.tree;
+                        let modal = tree.modal.unwrap();
+                        let heading = tree
+                            .nodes
+                            .iter()
+                            .find(|n| n.label == "Now playing")
+                            .unwrap();
+                        let count_label = tree
+                            .nodes
+                            .iter()
+                            .find(|n| n.label == format!("{count} open"))
+                            .unwrap();
+                        assert!(!heading.rect.intersects(count_label.rect));
+                        let bulk = tree
+                            .nodes
+                            .iter()
+                            .find(|n| matches!(n.hit, Hit::ClearSessions | Hit::CloseAllSessions));
+                        if count > 1 {
+                            let bulk = bulk.unwrap();
+                            assert!(!count_label.rect.intersects(bulk.rect));
+                            assert!(modal.contains(bulk.rect.l, bulk.rect.t));
+                            assert!(modal.contains(bulk.rect.r - 0.1, bulk.rect.b - 0.1));
+                        } else {
+                            assert!(bulk.is_none());
+                        }
+                        let mut footer: Vec<_> = tree
+                            .nodes
+                            .iter()
+                            .filter(|n| {
+                                matches!(
+                                    n.hit,
+                                    Hit::Shade | Hit::CloseSession(_) | Hit::Hint(1) | Hit::Hint(2)
+                                )
+                            })
+                            .collect();
+                        footer.sort_by(|a, b| a.rect.l.total_cmp(&b.rect.l));
+                        assert_eq!(footer.len(), if access == Access::Ready { 4 } else { 3 });
+                        assert_eq!(footer[0].hit, Hit::Shade);
+                        for pair in footer.windows(2) {
+                            assert!(
+                                pair[0].rect.r <= pair[1].rect.l + 0.1,
+                                "Footer overlap between {:?} and {:?}",
+                                pair[0].label,
+                                pair[1].label
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

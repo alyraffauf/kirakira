@@ -368,7 +368,11 @@ impl Sheet {
             panel,
             self.options.len(),
             crate::launcher::layout::ChoiceLayout {
-                width: panel.pick(970., 906.),
+                width: if matches!(self.body, Body::Sessions) {
+                    panel.pick(1000., 940.)
+                } else {
+                    panel.pick(970., 906.)
+                },
                 extra: if matches!(self.body, Body::Activity) {
                     86.
                 } else {
@@ -384,10 +388,7 @@ impl Sheet {
         self.list.reveal(index, len, count);
     }
     pub fn pan_rows(&mut self, hit: Hit, count: usize, delta: isize) {
-        if !matches!(
-            hit,
-            Hit::List | Hit::Option(_) | Hit::SessionOptions(_) | Hit::CloseSession(_)
-        ) {
+        if !matches!(hit, Hit::List | Hit::Option(_)) {
             return;
         }
         if let Body::Search(s) = &mut self.body {
@@ -670,18 +671,33 @@ impl Sheets {
             Hit::Gallery(i) => {
                 return ResultAction::Command(Command::Gallery(i), sheet.key.clone());
             }
-            Hit::SessionOptions(i) | Hit::CloseSession(i)
-                if matches!(sheet.body, Body::Sessions) && i < sheet.options.len() =>
+            Hit::ClearSessions
+                if matches!(sheet.body, Body::Sessions)
+                    && sheet.options.len() > 1
+                    && g != Gesture::Preview =>
             {
-                sheet.focus(h.panel(), i);
-                if g != Gesture::Preview {
-                    let command = if hit == Hit::CloseSession(i) {
-                        Command::CloseSession(i)
-                    } else {
-                        Command::SessionOption(i)
-                    };
-                    return ResultAction::Command(command, sheet.key.clone());
-                }
+                return ResultAction::Command(
+                    Command::ConfirmCloseAll(CloseAllMode::Dismiss),
+                    sheet.key.clone(),
+                );
+            }
+            Hit::CloseAllSessions
+                if matches!(sheet.body, Body::Sessions)
+                    && sheet.options.len() > 1
+                    && g != Gesture::Preview =>
+            {
+                return ResultAction::Command(
+                    Command::ConfirmCloseAll(CloseAllMode::Close),
+                    sheet.key.clone(),
+                );
+            }
+            Hit::CloseSession(i)
+                if matches!(sheet.body, Body::Sessions)
+                    && i == sheet.list.index
+                    && i < sheet.options.len()
+                    && g != Gesture::Preview =>
+            {
+                return ResultAction::Command(Command::CloseSession(i), sheet.key.clone());
             }
             Hit::Option(i) | Hit::Action(i) => {
                 sheet.focus(h.panel(), i + sheet.fields());

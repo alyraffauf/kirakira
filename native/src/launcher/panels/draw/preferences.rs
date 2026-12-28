@@ -65,8 +65,6 @@ impl Pages {
                 first: self.first(),
                 index: self.index(),
             },
-            trailing_inset: 0.,
-            show_counter: true,
             footer_actions: &standard_actions(&back, action, &spoken),
         }
         .draw(d, h, |d, i, bounds, parent| {

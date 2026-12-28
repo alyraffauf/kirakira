@@ -300,8 +300,23 @@ mod tests {
         sheets.key(&mut h, Key::Cancel);
         assert_eq!(sheets.current().unwrap().list.index, 2);
         assert_eq!(
+            sheets.hit(&mut h, Hit::CloseSession(2), Gesture::Tap),
+            ResultAction::Command(Command::CloseSession(2), String::new())
+        );
+        assert_eq!(
             sheets.hit(&mut h, Hit::CloseSession(1), Gesture::Tap),
-            ResultAction::Command(Command::CloseSession(1), String::new())
+            ResultAction::Changed
+        );
+        assert_eq!(
+            sheets.hit(&mut h, Hit::ClearSessions, Gesture::Tap),
+            ResultAction::Command(
+                Command::ConfirmCloseAll(CloseAllMode::Dismiss),
+                String::new()
+            )
+        );
+        assert_eq!(
+            sheets.hit(&mut h, Hit::CloseAllSessions, Gesture::Tap),
+            ResultAction::Command(Command::ConfirmCloseAll(CloseAllMode::Close), String::new())
         );
     }
 }

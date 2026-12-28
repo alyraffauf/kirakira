@@ -78,9 +78,6 @@ struct ChoiceList<'a> {
     rows: Rows,
     len: usize,
     list: ListCursor,
-
-    trailing_inset: f32,
-    show_counter: bool,
     footer_actions: &'a [FooterAction<'a>],
 }
 impl ChoiceList<'_> {
@@ -101,27 +98,15 @@ impl ChoiceList<'_> {
         });
         d.save();
         d.clip(area, 0.);
-        let inner = |row: Rect| Rect {
-            r: row.r - self.trailing_inset,
-            ..row
-        };
         if (first..end).contains(&index) {
-            let target = inner(rows.row(index - first)).inset(9.);
+            let target = rows.row(index - first).inset(9.);
             let face = d.slide_focus(Hit::Option(index), target);
             d.focus_row(face);
         }
         for i in first..end {
             let row = rows.row(i - first);
-            let inner = inner(row);
             if index != i && i > first && i - 1 != index {
-                d.line(
-                    inner.l + 32.,
-                    inner.t,
-                    inner.r - 32.,
-                    inner.t,
-                    p.hairline,
-                    1.5,
-                );
+                d.line(row.l + 32., row.t, row.r - 32., row.t, p.hairline, 1.5);
             }
             paint(d, i, row, parent);
         }
@@ -135,7 +120,9 @@ impl ChoiceList<'_> {
             );
         }
 
-        self.footer(d, h);
+        if !self.footer_actions.is_empty() {
+            self.footer(d, h);
+        }
     }
     fn footer(&self, d: &mut Draw, h: &Home) {
         let r = self.rows.rect;
@@ -144,11 +131,7 @@ impl ChoiceList<'_> {
         d.sheet_shelf(r, 130.);
         let y = r.b - 65.;
 
-        let width = if self.show_counter {
-            (r.w() * 0.292).clamp(260., 330.)
-        } else {
-            (r.w() - 48.) / count
-        };
+        let width = (r.w() * 0.292).clamp(260., 330.);
         for (i, &(key, name, hit, label)) in self.footer_actions.iter().enumerate() {
             let zone = Rect::centered(r.r - 24. - width * (count - 0.5 - i as f32), y, width, 116.);
             let button = Rect::centered(zone.x(), y, width - 22., 85.);
@@ -163,7 +146,7 @@ impl ChoiceList<'_> {
         }
 
         let len = self.len;
-        if self.show_counter && len > self.rows.count {
+        if len > self.rows.count {
             d.fit(
                 &format!("{} / {len}", self.list.index + 1),
                 (r.l + 51., y + 12.),
@@ -257,6 +240,7 @@ fn buttons(d: &mut Draw, h: &Home, r: Rect, s: &Sheet, screenshots: usize) {
         let state = KeyState {
             pressed: h.focus.pressed == Hit::Action(i),
             selected: active,
+            tone: KeyTone::Neutral,
         };
         if let Some(button) = shortcut {
             buttons.key(d, button, &o.name, key, state);

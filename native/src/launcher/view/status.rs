@@ -206,17 +206,6 @@ impl Draw<'_> {
             0x99ffffff,
         );
     }
-    pub fn session_count(&mut self, x: f32, y: f32, size: f32, count: usize) {
-        let p = self.p;
-        self.circle(x, y, size * 0.77, p.pick(0xff087c56, 0xff62e4af));
-        self.center(
-            &count.to_string(),
-            x,
-            y + size * 0.31,
-            size * 0.94,
-            p.pick(WHITE, 0xff103a2d),
-        );
-    }
     pub(super) fn quick_status(&mut self, hit: Hit, r: Rect, hw: &Hardware, focused: bool) {
         if focused {
             self.focus(r.inset(6.), 30.);
