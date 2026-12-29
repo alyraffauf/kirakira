@@ -208,7 +208,11 @@ impl Home {
             Hit::Tile(i) => self.activate_tile_or_tray(i, false, g, accessibility),
             Hit::Tray(i) => self.activate_tile_or_tray(i, true, g, accessibility),
             Hit::Artwork if g == Gesture::Hold => {
-                let key = self.b.highlighted()?.key.clone();
+                let item = self.b.highlighted()?;
+                if self.layout().side() && self.b.side_cover_folder(item).is_some() {
+                    return None;
+                }
+                let key = item.key.clone();
                 self.b.toggle_logo(&key, &mut self.prefs)?;
                 self.sound(Cue::Toggle, 0);
                 None

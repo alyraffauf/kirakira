@@ -78,13 +78,20 @@ impl Plan {
                 if let Some(e) = b.predict(stride, |art| {
                     Layout::folder_preview(panel, density, art).grid
                 }) {
-                    if let Some(p) = e.art.hero.primary() {
+                    let folder_game = artwork_panel.single && b.side_cover_folder(e).is_some();
+                    let photo = if folder_game {
+                        e.art.box_art()
+                    } else {
+                        &e.art.hero
+                    };
+                    if let Some(p) = photo.primary() {
                         out.push(Image::File(
                             p.clone(),
                             super::hero::hero_pixels(artwork_panel),
                         ));
                     }
-                    if !e.hide_logo
+                    if !folder_game
+                        && !e.hide_logo
                         && let Some(p) = &e.art.logo
                     {
                         out.push(Image::File(
@@ -104,7 +111,7 @@ mod tests {
     use super::*;
     use crate::testing::{example, home};
     #[test]
-    fn prefetched_covers_match_the_grid_with_or_without_side_art() {
+    fn prefetched_covers_match_the_grid_with_or_without_fanart() {
         for density in Density::ALL {
             for art in [false, true] {
                 let mut h = home(false);
@@ -119,7 +126,7 @@ mod tests {
                 let images = Plan::new(&h).unwrap().images(&h.b);
                 h.tab("sys0");
                 let layout = h.layout();
-                assert_eq!(layout.side(), art);
+                assert!(layout.side());
                 assert_eq!(images.len(), layout.capacity());
                 let pixels = layout.cover_pixels();
                 assert!(f32::from(pixels) >= layout.size.max(layout.case_height) * 1.078);

@@ -48,6 +48,7 @@ pub(super) fn hero_pixels(panel: Panel) -> u16 {
 struct ShortcutCopy<'a> {
     title: &'a str,
     detail: &'a str,
+    reserve_cover: bool,
     tint: Color,
 }
 impl Stage {
@@ -196,6 +197,7 @@ impl Stage {
         let ShortcutCopy {
             title,
             detail,
+            reserve_cover,
             tint,
         } = copy;
         let p = d.p;
@@ -205,7 +207,7 @@ impl Stage {
                 // Protect the title on bright covers without tinting the top of the art.
                 d.path(
                     &self.mask,
-                    Ink::Linear(0., self.h * 0.63, 0., self.h, &[0, 0xb8100c1d, 0x35100c1d]),
+                    Ink::Linear(0., self.h * 0.72, 0., self.h, &[0, 0xbd100c1d, 0x98100c1d]),
                 );
             }
         } else {
@@ -231,8 +233,8 @@ impl Stage {
         let y = self.h
             * if !self.single {
                 0.49
-            } else if image.is_some() {
-                0.813
+            } else if reserve_cover {
+                0.875
             } else {
                 0.759
             };
@@ -292,6 +294,7 @@ impl Stage {
             ShortcutCopy {
                 title: &item.title,
                 detail: &detail,
+                reserve_cover: item.art.hero.exists() || photo.is_some(),
                 tint,
             },
             photo,
@@ -466,11 +469,17 @@ impl Stage {
 
 impl Draw<'_> {
     pub fn hero_image(&mut self, item: &Entry) -> Option<Image> {
+        self.hero_with_cover(item, false)
+    }
+    fn hero_with_cover(&mut self, item: &Entry, prefer_cover: bool) -> Option<Image> {
         let hero = &item.art.hero;
         // A removed card can leave a folder's lead picture unavailable.
         // Try the rest of its artwork only after the lead fails to decode.
         let pixels = hero_pixels(self.panel);
-        let files = std::iter::once(hero)
+        let files = prefer_cover
+            .then_some(&item.art.cover)
+            .into_iter()
+            .chain(std::iter::once(hero))
             .chain(std::iter::once(&item.art.ambient).filter(|p| p.path != hero.path))
             .chain(&item.art.previews)
             .flat_map(|picture| picture.candidates())
@@ -500,6 +509,7 @@ pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon
         ShortcutCopy {
             title,
             detail: &count,
+            reserve_cover: false,
             tint,
         },
         None,
@@ -513,6 +523,22 @@ pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon
         },
     );
     d.node(Node::new(Hit::None, stage.target(d.panel), title).kind(NodeKind::Text));
+}
+
+/// Use the same full-bleed artwork and caption as Home, but keep taps
+/// and accessibility focused on the game inside the folder.
+pub(super) fn folder_game(d: &mut Draw, folder: &Entry, game: &Entry) {
+    let stage = Stage::new(d.panel);
+    let photo = d.hero_with_cover(game, true);
+    stage.selected_shortcut(d, folder, photo.as_ref());
+    d.node(
+        Node::new(
+            Hit::Artwork,
+            stage.target(d.panel),
+            format!("Game details for {}", tiles::entry_label(game)),
+        )
+        .key(&game.key),
+    );
 }
 
 /// Reports whether the header sits over a loaded image, including embedded art.
@@ -607,4 +633,43 @@ fn folder_names_fit_above_the_count_on_both_displays() {
             assert_eq!(canvas.labels.join(" "), title);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn folder_caption_stays_in_place_while_the_cover_loads() {
+    use crate::testing::{example, home};
+
+    #[derive(Default)]
+    struct Loader {
+        ready: bool,
+        baselines: Vec<f32>,
+    }
+    impl Painter for Loader {
+        fn draw(&mut self, op: Op) {
+            if let Op::Text("System 0" | "1 title", _, y, ..) = op {
+                self.baselines.push(y);
+            }
+        }
+        fn measure(&mut self, text: &str, size: f32, _: Weight) -> f32 {
+            text.len() as f32 * size * 0.5
+        }
+        fn request(&mut self, _: &Image) -> Option<Size> {
+            self.ready.then_some(Size::new(360, 510))
+        }
+    }
+
+    let mut h = home(false);
+    let mut scan = example(1, 1, 0);
+    scan.games[0].art.cover.path = Some("cover.png".into());
+    h.install(scan, Default::default());
+    h.tab("sys0");
+    let mut loader = Loader::default();
+    for ready in [false, true] {
+        loader.ready = ready;
+        let mut d = Draw::new(&mut loader, h.panel(), h.palette(), h.now, true);
+        folder_game(&mut d, h.b.entry("sys0").unwrap(), h.b.selected().unwrap());
+    }
+    assert_eq!(loader.baselines.len(), 4);
+    assert_eq!(loader.baselines[..2], loader.baselines[2..]);
 }
