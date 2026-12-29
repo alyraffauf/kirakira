@@ -50,9 +50,7 @@ fn draw_article(d: &mut Draw, h: &Home, s: &Sheet, r: Rect, area: Rect, end: f32
         n = n.scroll(s.offset > 0., s.offset < end);
     }
     d.node(n);
-    let width = (r.w() - 90.).min(s.options.len() as f32 * 410.);
-    d.sheet_shelf(r, 145.);
-    buttons(d, h, Rect::centered(r.x(), r.b - 73., width, 89.), s, 0);
+    buttons(d, h, r, s, 0);
 }
 pub(super) fn show(d: &mut Draw, h: &Home, s: &Sheet) {
     let p = d.p;
@@ -69,7 +67,8 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &Sheet) {
         + lines.len() as f32 * line_h
         + fields.len() as f32 * 123.
         + if s.error.is_empty() { 0. } else { 59. }
-        + 154.)
+        + ACTION_BAR_HEIGHT
+        + 16.)
         .min(panel.h - 70.);
     let r = Rect::centered(panel.w * 0.5, panel.h * 0.5, w, total);
     d.sheet(r);
@@ -109,7 +108,5 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &Sheet) {
         );
         d.node(Node::new(Hit::None, err, &s.error).kind(NodeKind::Text));
     }
-    let width = (r.w() - 90.).min(s.options.len() as f32 * 404.);
-    d.sheet_shelf(r, 145.);
-    buttons(d, h, Rect::centered(r.x(), r.b - 73., width, 89.), s, 0);
+    buttons(d, h, r, s, 0);
 }

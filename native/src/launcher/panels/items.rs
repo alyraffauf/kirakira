@@ -14,7 +14,7 @@ pub fn organize(h: &Home, e: &Entry) -> Sheet {
     let mut items = vec![];
     add_launch_actions(h, e, &mut items);
     if focused {
-        items.push(Choice::new("arrows-out-cardinal", "Move", Move));
+        items.push(Choice::new("arrows-out-cardinal", "Move", Move).disclosure());
     }
     if !b.tray_focused() {
         add_item_actions(h, e, &mut items);
@@ -31,7 +31,7 @@ pub fn organize(h: &Home, e: &Entry) -> Sheet {
         };
         items.insert(
             2.min(items.len()),
-            Choice::new("magnifying-glass", label, Route(target)),
+            Choice::new("magnifying-glass", label, Route(target)).disclosure(),
         );
     }
     Sheet::list(&e.title, items).key(&e.key)
@@ -66,24 +66,18 @@ fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
     let b = &h.b;
     let shelf = b.shelf();
     let player = || {
-        Choice::new(
-            "game-controller",
-            format!("Emulator: {}", h.installed.name(&b.catalog(), &h.prefs, e)),
-            Emulator,
-        )
+        Choice::new("game-controller", "Emulator", Emulator)
+            .value(h.installed.name(&b.catalog(), &h.prefs, e))
+            .disclosure()
     };
     let playable = e.system().is_some_and(|s| s.configured());
     if e.folder() {
         if playable {
             items.push(player());
         }
-        items.push(Choice::new("pencil-simple", "Rename folder", Rename));
+        items.push(Choice::new("pencil-simple", "Rename folder", Rename).disclosure());
         if e.key != SETTINGS {
-            items.push(Choice::new(
-                "folder-simple-plus",
-                "New folder",
-                CreateFolder,
-            ));
+            items.push(Choice::new("folder-simple-plus", "New folder", CreateFolder).disclosure());
         }
         if e.system().is_some() {
             items.push(Choice::new("minus-circle", "Hide from Home", Hide));
@@ -95,11 +89,11 @@ fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
             items.push(player());
         }
         if h.dual {
-            items.push(Choice::new(
-                "monitor-play-duotone",
-                format!("Second screen: {}", mode(&h.prefs, e).label()),
-                Mode,
-            ));
+            items.push(
+                Choice::new("monitor-play-duotone", "Second screen", Mode)
+                    .value(mode(&h.prefs, e).label())
+                    .disclosure(),
+            );
         }
         if e.data().is_some() {
             let downloaded = crate::services::scraper::has_downloads(e, &h.storage.private);
@@ -113,23 +107,15 @@ fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
                 RefreshArt,
             ));
             if b.folder() && e.art.wash().exists() {
-                items.push(Choice::new("squares-four", "Folder artwork", FolderArt));
+                items.push(Choice::new("squares-four", "Folder artwork", FolderArt).disclosure());
             }
         }
-        items.push(Choice::new(
-            "image-square-bold",
-            "Custom artwork",
-            CustomArt,
-        ));
+        items.push(Choice::new("image-square-bold", "Custom artwork", CustomArt).disclosure());
     }
 }
 pub fn details(h: &Home, e: &Entry) -> Sheet {
     let suspended = h.running.suspended.contains(&e.key);
-    let mut options = vec![Choice::new(
-        "game-controller-fill",
-        if suspended { "Resume" } else { "Play" },
-        Command::Route(Route::Launch(e.key.clone())),
-    )];
+    let mut options = vec![Choice::new("", "Back", Command::Back)];
     if !e.art.screenshots.is_empty() {
         options.push(Choice::new(
             "image-square-bold",
@@ -150,7 +136,13 @@ pub fn details(h: &Home, e: &Entry) -> Sheet {
             Command::Emulator,
         ));
     }
-    options.push(Choice::new("", "Back", Command::Back));
+    let mut launch = Choice::new(
+        "game-controller-fill",
+        if suspended { "Resume" } else { "Play" },
+        Command::Route(Route::Launch(e.key.clone())),
+    );
+    launch.active = true;
+    options.push(launch);
     Sheet::new(&e.title, Body::Details { strip: 0. }, options).key(&e.key)
 }
 pub fn name(folder: Option<&Entry>, first: Option<String>) -> Sheet {

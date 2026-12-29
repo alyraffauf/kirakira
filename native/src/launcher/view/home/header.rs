@@ -96,7 +96,7 @@ fn header_controls(d: &mut Draw, h: &Home, rects: &[Rect; controls::COUNT]) {
     } else {
         rects[HeaderTool::Grid].l
     };
-    if !h.b.home() && (panel.single || h.b.game_folder()) {
+    if !h.b.home() {
         d.heading(
             &h.b.title(),
             Rect::new(

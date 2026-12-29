@@ -47,6 +47,9 @@ impl Preview<'_> {
             Self::Item(title, entry) => {
                 d.background(h, true);
                 let over_photo = hero::title_art(d, entry);
+                if over_photo {
+                    hero::Stage::shade_header(d);
+                }
                 d.upper_status(h, Some(title), over_photo);
             }
         }

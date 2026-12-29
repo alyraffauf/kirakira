@@ -24,7 +24,7 @@ fn metadata(d: &mut Draw, item: &Entry, baseline: f32) {
     );
 }
 
-pub(super) struct Stage {
+pub(in crate::launcher) struct Stage {
     area: Rect,
     w: f32,
     h: f32,
@@ -319,12 +319,11 @@ impl Stage {
         match (self.single, photo, logo) {
             (true, photo, logo) => self.game_single_screen(d, item, photo, logo),
             (false, Some(photo), logo) => self.game_dual_with_photo(d, item, &photo, logo),
-            (false, None, Some((image, _))) => {
+            (false, None, Some((image, dims))) => {
                 let (full, h) = (d.panel.w, self.h);
-                d.contain(
-                    &image,
-                    Rect::new(full * 0.12, h * 0.16, full * 0.88, h * 0.84),
-                );
+                let box_rect =
+                    Rect::new(full * 0.12, h * 0.16, full * 0.88, h * 0.84).fit(dims.w, dims.h);
+                draw_logo(d, &image, box_rect, !d.p.dark);
             }
             (false, None, None) => self.game_dual_fallback_card(d, item),
         }
@@ -377,7 +376,8 @@ impl Stage {
         let bottom = h * 0.875;
         if let Some((img, size)) = logo {
             let half = (w * 0.312).min(size.w * h * 0.126 / size.h);
-            d.image(
+            draw_logo(
+                d,
                 &img,
                 Rect::new(
                     x - half,
@@ -385,7 +385,7 @@ impl Stage {
                     x + half,
                     bottom,
                 ),
-                WHITE,
+                photo.is_none() && !p.dark,
             );
         } else {
             d.fit(
@@ -415,18 +415,27 @@ impl Stage {
             .as_ref()
             .map_or(size * 1.3, |(_, s)| (h * 0.45).min(max_w * s.h / s.w));
         let bottom = h * 0.495 + (height - size * 1.46) * 0.5;
-        if let Some((img, _)) = logo {
-            d.contain(
-                &img,
-                Rect::centered(x, bottom - height * 0.5, max_w, height),
-            );
+        if let Some((img, dims)) = logo {
+            let box_rect =
+                Rect::centered(x, bottom - height * 0.5, max_w, height).fit(dims.w, dims.h);
+            draw_logo(d, &img, box_rect, !p.dark);
         } else {
-            d.fit(
-                &item.title,
-                (x, bottom - size * 0.3),
-                TextStyle::bold(size, ink, Align::Center),
-                max_w,
-            );
+            let wrapped = size * 0.88;
+            if d.width(&item.title, wrapped) > max_w
+                && let [first, second] = d
+                    .wrap(&item.title, max_w, wrapped, Weight::Bold, 2)
+                    .as_slice()
+            {
+                d.center(first, x, bottom - size * 1.15, wrapped, ink);
+                d.center(second, x, bottom - size * 0.12, wrapped, ink);
+            } else {
+                d.fit(
+                    &item.title,
+                    (x, bottom - size * 0.3),
+                    TextStyle::bold(size, ink, Align::Center),
+                    max_w,
+                );
+            }
         }
         self.platform(d, item, bottom + size * 0.94, size * 0.91, ink);
         for (i, (ox, oy, r)) in [
@@ -452,7 +461,7 @@ impl Stage {
             );
         }
     }
-    pub(super) fn shade_header(d: &mut Draw) {
+    pub(in crate::launcher) fn shade_header(d: &mut Draw) {
         let h = d.panel.header_height();
         d.path(
             &Self::new(d.panel).mask,
@@ -491,13 +500,43 @@ impl Draw<'_> {
         self.first_image(files.chain(embedded))
             .map(|(image, _)| image)
     }
-    pub fn logo(&mut self, item: &Entry) -> Option<(Image, Size)> {
+    fn logo(&mut self, item: &Entry, wants_shadow: bool) -> Option<(Image, Size)> {
         if item.hide_logo {
             return None;
         }
         let img = Image::File(item.art.logo.as_ref()?.clone(), logo_pixels(self.panel));
+        if wants_shadow
+            && !self.p.dark
+            && let Some(shadow) = logo_shadow(&img)
+        {
+            let _ = self.request_image(&shadow);
+        }
         self.request_image(&img).map(|size| (img, size))
     }
+}
+
+pub(super) fn logo_shadow(img: &Image) -> Option<Image> {
+    let Image::File(path, max) = img else {
+        return None;
+    };
+    Some(Image::Alpha(path.clone(), (*max / 2).max(256).min(*max)))
+}
+
+fn draw_logo(d: &mut Draw, img: &Image, rect: Rect, light_canvas: bool) {
+    if light_canvas && let Some(shadow) = logo_shadow(img) {
+        // Soft silhouette shadow so pale transparent marquees stay legible on light canvases.
+        for (dx, dy, opacity) in [
+            (0., 2.5, 168),
+            (-1.5, 1.5, 92),
+            (1.5, 1.5, 92),
+            (0., -1., 64),
+            (-3., 4.5, 44),
+            (3., 4.5, 44),
+        ] {
+            d.image(&shadow, rect.offset(dx, dy), alpha(d.p.hero_ink, opacity));
+        }
+    }
+    d.image(img, rect, WHITE);
 }
 
 pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon: &str) {
@@ -549,7 +588,7 @@ pub(crate) fn title_art(d: &mut Draw, item: &Entry) -> bool {
     if item.rom().is_none() {
         stage.selected_shortcut(d, item, photo.as_ref());
     } else {
-        let logo = d.logo(item);
+        let logo = d.logo(item, !(stage.single && over_photo));
         stage.game(d, item, photo, logo);
     }
     let bounds = stage.target(d.panel);
@@ -672,4 +711,66 @@ fn folder_caption_stays_in_place_while_the_cover_loads() {
     }
     assert_eq!(loader.baselines.len(), 4);
     assert_eq!(loader.baselines[..2], loader.baselines[2..]);
+}
+
+#[cfg(test)]
+#[test]
+fn light_theme_logos_cast_an_alpha_silhouette_shadow() {
+    use crate::testing::{example, home, screen};
+
+    #[derive(Default)]
+    struct Images(Vec<Image>);
+    impl Painter for Images {
+        fn draw(&mut self, op: Op) {
+            if let Op::Image(img, ..) = op {
+                self.0.push(img.clone());
+            }
+        }
+        fn measure(&mut self, text: &str, size: f32, _: Weight) -> f32 {
+            text.len() as f32 * size * 0.5
+        }
+        fn request(&mut self, _: &Image) -> Option<Size> {
+            Some(Size::new(600, 220))
+        }
+    }
+
+    let mut h = home(true);
+    let mut item = example(1, 1, 0).games.remove(0);
+    item.art.hero.path = Some("fanart.png".into());
+    item.art.logo = Some("logo.png".into());
+    let panel = Panel::new(screen(1280, 720), false);
+
+    let mut light = Images::default();
+    let mut d = Draw::new(&mut light, panel, h.palette(), h.now, false);
+    title_art(&mut d, &item);
+    let logo_pos = light
+        .0
+        .iter()
+        .position(|img| matches!(img, Image::File(p, _) if p == std::path::Path::new("logo.png")))
+        .unwrap();
+    let shadows: Vec<usize> = light
+        .0
+        .iter()
+        .enumerate()
+        .filter_map(|(i, img)| matches!(img, Image::Alpha(..)).then_some(i))
+        .collect();
+    assert!(!shadows.is_empty());
+    assert!(shadows.iter().all(|&i| i < logo_pos));
+
+    let single = Panel::new(screen(1280, 720), true);
+    let mut single_photo = Images::default();
+    let mut d = Draw::new(&mut single_photo, single, h.palette(), h.now, false);
+    title_art(&mut d, &item);
+    assert!(
+        !single_photo
+            .0
+            .iter()
+            .any(|img| matches!(img, Image::Alpha(..)))
+    );
+
+    h.hw.night = true;
+    let mut dark = Images::default();
+    let mut d = Draw::new(&mut dark, panel, h.palette(), h.now, false);
+    title_art(&mut d, &item);
+    assert!(!dark.0.iter().any(|img| matches!(img, Image::Alpha(..))));
 }

@@ -200,14 +200,14 @@ impl Pages {
         d.node(
             Node::new(Hit::None, area, format!("{}. {tip}", text.join(". "))).kind(NodeKind::Text),
         );
-        d.sheet_shelf(r, 130.);
-        let back = Rect::centered(r.x(), r.b - 65., 287., 86.);
-        buttons.key(d, Button::Cancel, "Back", back, KeyState::default());
-        d.node(Node::new(
+        let back = ActionKey::new(
+            Some(Button::Cancel),
+            "Back",
             Hit::Shade,
-            back,
             format!("Back to {}", self.parent(h)),
-        ));
+        )
+        .state(KeyState::touch(h.focus.pressed == Hit::Shade));
+        ActionBar::new(Some(back), &[]).draw(d, r, &buttons);
     }
 }
 
@@ -314,41 +314,31 @@ impl Row<'_> {
             highlighted,
             ..
         } = *self;
-        let p = d.p;
         let (right, y) = (r.r - 32., r.y());
         let mut stop = right;
         if page.palette() {
             d.radio(right - 24., y, active, highlighted);
             stop -= 73.;
-        } else if item.disclosure() {
-            d.glyph(
-                "caret-right-bold",
-                right - 16.,
-                y,
-                32.,
-                d.foreground(highlighted, p.muted),
-            );
-            stop -= 56.;
         }
-        if !item.value.is_empty() {
-            let value = item
-                .theme
+        let value = if item.value.is_empty() {
+            String::new()
+        } else {
+            item.theme
                 .map(|j| THEMES[j].short())
-                .unwrap_or_else(|| item.value.clone());
-            let max = d.width(&value, 38.).min(r.w() * 0.36);
-            d.fit(
-                &value,
-                (stop, y + 13.),
-                TextStyle::bold(38., d.foreground(highlighted, p.muted), Align::Right),
-                max,
-            );
-            stop -= max + 22.;
-        }
+                .unwrap_or_else(|| item.value.clone())
+        };
+        stop = d.list_row_trailing(
+            stop,
+            y,
+            &value,
+            !page.palette() && item.disclosure(),
+            highlighted,
+            r.w() * 0.36,
+        );
         if let Some(ix) = item.theme {
             d.swatch(&THEMES[ix], stop, y, 22.);
             stop -= 185.;
         }
-
         stop
     }
 }

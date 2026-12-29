@@ -71,9 +71,9 @@ impl Browser {
             || affected(self.view.shelf.row(self.tab().as_key()))
         {
             self.refresh();
-        } else if self.game_folder() && affected(self.view.shelf.row(HOME)) {
-            self.nav
-                .update_backdrop(self.view.resolve(&self.store, HOME));
+        } else if self.folder() && affected(self.view.shelf.row(HOME)) {
+            let backdrop = self.home_items();
+            self.nav.update_backdrop(backdrop);
         }
     }
     /// The lower screen needs the app drawer, tray, and current game only.

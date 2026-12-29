@@ -232,13 +232,6 @@ impl Draw<'_> {
                 .then(|| self.width(&home.running.title, title_size)),
         );
         let y = layout.left.y();
-        if over_photo && layout.playing.is_none() {
-            let radius = preview.map_or(185., |title| self.width(title, 40.) + 90.);
-            self.paint(
-                Shape::Box(Rect::new(0., 0., 56. + radius, 22. + radius), 0.),
-                Ink::Radial(56., 22., radius, &[0x88090510, 0x44090510, 0x00090510]),
-            );
-        }
         if let Some(title) = preview {
             self.fit(
                 title,
@@ -281,17 +274,19 @@ impl Draw<'_> {
         let focus = home.focus.upper_status;
         let pressed = home.focus.pressed;
         let action = |i, r, label| Node::new(Hit::Status(i), r, label).selected(focus == Some(i));
+        let home_focused = focus == Some(StatusButton::Home);
+        let home_pressed = pressed == Hit::Status(StatusButton::Home);
+        if over_photo && !home_focused {
+            self.key_base(
+                Rect::square(left.x(), y, panel.pick(78., 68.)),
+                home_pressed,
+            );
+        }
         let ink = self.header_action(
             action(StatusButton::Home, left, "Home".into()).extra("Menu"),
             pressed,
         );
-        self.glyph(
-            "house-simple",
-            left.x(),
-            y,
-            panel.pick(68., 61.),
-            if over_photo { WHITE } else { ink },
-        );
+        self.glyph("house-simple", left.x(), y, panel.pick(54., 48.), ink);
         if let Some(r) = playing {
             let label = format!("Now playing, {}", home.running.title);
             let ink = self.header_action(action(StatusButton::Playing, r, label), pressed);

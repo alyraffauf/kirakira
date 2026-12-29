@@ -202,7 +202,7 @@ impl Home {
             {
                 Some(Route::Menu)
             }
-            Hit::Shade if self.b.game_folder() => self.tool(HeaderTool::Primary),
+            Hit::Shade if self.b.folder() => self.tool(HeaderTool::Primary),
             Hit::Tool(i) => self.tool(i),
             Hit::Status(i) => self.status(i),
             Hit::Tile(i) => self.activate_tile_or_tray(i, false, g, accessibility),

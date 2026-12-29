@@ -59,7 +59,7 @@ impl Home {
                 DockTarget::from_surface(self.b.surface()).is_some()
                     || (self.b.surface() == SurfaceFocus::Grid
                         && self.b.bottom_row()
-                        && (self.b.game_folder() || self.dock().items().next().is_none()))
+                        && (self.b.folder() || self.dock().items().next().is_none()))
             } else {
                 matches!(self.b.surface(), SurfaceFocus::Tool(_))
             };
@@ -128,7 +128,7 @@ impl Home {
                 self.controls().nearest(self.selected_x()),
             ));
         } else if !self.b.moving() && k == Key::Down && self.b.bottom_row() {
-            if !self.b.game_folder()
+            if !self.b.folder()
                 && let Some(hit) = self.dock().nearest(self.selected_x())
             {
                 self.focus_dock(hit);

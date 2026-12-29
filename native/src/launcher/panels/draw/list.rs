@@ -79,7 +79,16 @@ fn option(d: &mut Draw, r: Rect, ctx: RowContext<'_>) {
     } else {
         0.
     };
-    let trailing = (if o.active { 96.0_f32 } else { 30.0_f32 }).max(cue_width + 24.);
+    let trailing_end = if o.active {
+        d.radio(r.r - 53., y, true, selected);
+        r.r - 96.
+    } else if cue_width > 0. {
+        r.r - cue_width - 24.
+    } else if !o.value.is_empty() || o.disclosure {
+        d.list_row_trailing(r.r - 28., y, &o.value, o.disclosure, selected, r.w() * 0.42)
+    } else {
+        r.r - 30.
+    };
     let desc = !o.detail.is_empty();
     let title_start = if ctx.sessions && !desc {
         draw_live_dot(d, start + 8., y, highlighted);
@@ -87,7 +96,7 @@ fn option(d: &mut Draw, r: Rect, ctx: RowContext<'_>) {
     } else {
         start
     };
-    let width = (r.r - title_start - trailing).max(40.);
+    let width = (trailing_end - title_start).max(40.);
     d.fit(
         &o.name,
         (title_start, y + if desc { -5. } else { 13. }),
@@ -105,16 +114,13 @@ fn option(d: &mut Draw, r: Rect, ctx: RowContext<'_>) {
         } else {
             start
         };
-        let detail_width = (r.r - detail_start - trailing).max(20.);
+        let detail_width = (trailing_end - detail_start).max(20.);
         d.fit(
             &o.detail,
             (detail_start, y + 27.),
             TextStyle::bold(26., d.foreground(selected, p.muted), Align::Left),
             detail_width,
         );
-    }
-    if o.active {
-        d.radio(r.r - 53., y, true, selected);
     }
 }
 
@@ -196,98 +202,39 @@ fn sessions_header(d: &mut Draw, h: &Home, s: &Sheet, r: Rect) {
     }
 }
 
-struct SessionFooterButton {
-    button: Button,
-    name: &'static str,
-    hit: Hit,
-    label: String,
-    key: String,
-    tone: KeyTone,
-}
-
 fn sessions_footer(d: &mut Draw, h: &Home, s: &Sheet, r: Rect) {
     let style = ButtonStyle::read(h);
-    d.sheet_shelf(r, 130.);
-    let y = r.b - 65.;
-    let btn_h = 74.;
-    let pad = 28.;
-    let gap = 14.;
-
+    let back = ActionKey::new(Some(Button::Cancel), "Back", Hit::Shade, "Back")
+        .state(KeyState::touch(h.focus.pressed == Hit::Shade));
     let mut right = Vec::with_capacity(3);
     if h.info.access == Access::Ready
         && let Some(item) = s.options.get(s.list.index)
     {
-        right.push(SessionFooterButton {
-            button: Button::X,
-            name: "Close",
-            hit: Hit::CloseSession(s.list.index),
-            label: format!("Close {}", item.name),
-            key: item.artwork.clone().unwrap_or_default(),
-            tone: KeyTone::Danger,
-        });
-    }
-    right.push(SessionFooterButton {
-        button: Button::Y,
-        name: "Options",
-        hit: Hit::Hint(2),
-        label: "Session options".into(),
-        key: String::new(),
-        tone: KeyTone::Neutral,
-    });
-    right.push(SessionFooterButton {
-        button: Button::Confirm,
-        name: "Resume",
-        hit: Hit::Hint(1),
-        label: "Resume".into(),
-        key: String::new(),
-        tone: KeyTone::Primary,
-    });
-
-    let mut measure = |button: Button, name: &str| {
-        let inset = style.key_inset(d, button, btn_h);
-        let text_w = d.width(name, ButtonStyle::key_text_size(btn_h));
-        (text_w + inset + 16.).max(162.)
-    };
-    let back_w = measure(Button::Cancel, "Back");
-    let right_ws: Vec<f32> = right
-        .iter()
-        .map(|item| measure(item.button, item.name))
-        .collect();
-    let total_gaps = gap * right.len() as f32;
-    let available = (r.w() - pad * 2. - total_gaps).max(1.);
-    let raw_sum = back_w + right_ws.iter().sum::<f32>();
-    let scale = (available / raw_sum).min(1.);
-
-    let back_rect = Rect::centered(r.l + pad + back_w * scale * 0.5, y, back_w * scale, btn_h);
-    let back_zone = Rect::centered(back_rect.x(), y, back_rect.w() + 12., 116.);
-    style.key(
-        d,
-        Button::Cancel,
-        "Back",
-        back_rect,
-        KeyState::touch(h.focus.pressed == Hit::Shade),
-    );
-    d.node(Node::new(Hit::Shade, back_zone, "Back"));
-
-    let mut cursor_r = r.r - pad;
-    for (item, raw_w) in right.iter().rev().zip(right_ws.iter().rev()) {
-        let w = raw_w * scale;
-        let rect = Rect::centered(cursor_r - w * 0.5, y, w, btn_h);
-        let zone = Rect::centered(rect.x(), y, w + 10., 116.);
-        style.key(
-            d,
-            item.button,
-            item.name,
-            rect,
-            KeyState::tinted(h.focus.pressed == item.hit, item.tone),
+        let hit = Hit::CloseSession(s.list.index);
+        right.push(
+            ActionKey::new(
+                Some(Button::X),
+                "Close",
+                hit,
+                format!("Close {}", item.name),
+            )
+            .key_id(item.artwork.clone().unwrap_or_default())
+            .state(KeyState::tinted(h.focus.pressed == hit, KeyTone::Danger)),
         );
-        let mut node = Node::new(item.hit, zone, &item.label);
-        if !item.key.is_empty() {
-            node = node.key(&item.key);
-        }
-        d.node(node);
-        cursor_r = rect.l - gap;
     }
+    right.push(
+        ActionKey::new(Some(Button::Y), "Options", Hit::Hint(2), "Session options").state(
+            KeyState::tinted(h.focus.pressed == Hit::Hint(2), KeyTone::Neutral),
+        ),
+    );
+    right.push(
+        ActionKey::new(Some(Button::Confirm), "Resume", Hit::Hint(1), "Resume").state(
+            KeyState::tinted(h.focus.pressed == Hit::Hint(1), KeyTone::Primary),
+        ),
+    );
+    let mut bar = ActionBar::new(Some(back), &right);
+    bar.key_height = 74.;
+    bar.draw(d, r, &style);
 }
 
 fn activity_header(d: &mut Draw, s: &Sheet, r: Rect, area: Rect) {
@@ -356,10 +303,12 @@ pub(super) fn show(d: &mut Draw, s: &Sheet, h: &Home) {
                 sessions,
             },
         );
-        let name = if item.detail.is_empty() {
-            item.name.clone()
-        } else {
+        let name = if !item.value.is_empty() {
+            format!("{}, {}", item.name, item.value)
+        } else if !item.detail.is_empty() {
             format!("{}, {}", item.name, item.detail)
+        } else {
+            item.name.clone()
         };
         let mut n = Node::new(Hit::Option(i), row.intersection(area), &name)
             .kind(NodeKind::Option {

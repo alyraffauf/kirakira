@@ -45,7 +45,6 @@ pub fn draw_folder_background(d: &mut Draw, h: &Home, layout: Layout) {
             d.tile(item, home.tile(i), false, h.running.suspended.contains(key));
         }
     }
-    super::dock::draw_tray(d, h, controls::Dock::new(home, &h.b));
     d.tree.nodes.clear();
     d.fill(d.panel.screen(), d.p.pick(0x66303a49, 0x99000000));
     d.sheet(r);
@@ -643,5 +642,29 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn settings_folder_uses_folder_sheet_heading_and_corner_cue() {
+        let mut h = home(true);
+        h.tab(crate::library::shelf::SETTINGS);
+        let layout = h.layout();
+        let sheet = layout
+            .folder
+            .expect("Settings should open in a folder sheet");
+        let slot = h.grid_slot();
+        let mut canvas = Canvas::default();
+        let mut d = Draw::new(&mut canvas, h.panels[slot], h.palette(), h.now, false);
+        library_screen(&mut d, &mut h, slot);
+        assert!(canvas.labels.iter().any(|label| label == "Settings"));
+        let cue = canvas
+            .images
+            .iter()
+            .find(|(img, _)| *img == Image::Glyph("dots-three-bold".into()))
+            .expect("Settings folder should show Y controller cue")
+            .1;
+        assert!(sheet.contains(cue.x(), cue.y()));
+        assert_eq!(h.activate(Hit::Shade, Gesture::Tap, false), None);
+        assert!(h.b.home());
     }
 }

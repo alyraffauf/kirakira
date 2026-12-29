@@ -265,9 +265,19 @@ impl Draw<'_> {
         self.node(node.kind(NodeKind::Slider(value)));
     }
     pub fn toggle_switch(&mut self, right: f32, y: f32, enabled: bool, selected: bool) {
+        self.toggle_switch_scaled(right, y, enabled, selected, 1.);
+    }
+    pub fn toggle_switch_scaled(
+        &mut self,
+        right: f32,
+        y: f32,
+        enabled: bool,
+        selected: bool,
+        scale: f32,
+    ) {
         let p = self.p;
         let focused = selected && self.show_focus;
-        self.local(right, y, 1.);
+        self.local(right, y, scale);
         self.round(
             Rect::new(-140., -35., 0., 35.),
             35.,
@@ -285,6 +295,39 @@ impl Draw<'_> {
             if enabled && focused { p.focus } else { WHITE },
         );
         self.restore();
+    }
+    /// Shared trailing value and disclosure chevron for Settings and list sheets.
+    pub fn list_row_trailing(
+        &mut self,
+        right: f32,
+        y: f32,
+        value: &str,
+        disclosure: bool,
+        selected: bool,
+        max_width: f32,
+    ) -> f32 {
+        let mut stop = right;
+        if disclosure {
+            self.glyph(
+                "caret-right-bold",
+                right - 16.,
+                y,
+                32.,
+                self.foreground(selected, self.p.muted),
+            );
+            stop -= 56.;
+        }
+        if !value.is_empty() {
+            let max = self.width(value, 36.).min(max_width);
+            self.fit(
+                value,
+                (stop, y + 12.),
+                TextStyle::bold(36., self.foreground(selected, self.p.muted), Align::Right),
+                max,
+            );
+            stop -= max + 22.;
+        }
+        stop
     }
     pub fn radio(&mut self, x: f32, y: f32, on: bool, selected: bool) {
         self.ring(

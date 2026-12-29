@@ -16,7 +16,7 @@ pub(super) fn search_sheet(d: &mut Draw, h: &Home, s: &Search) {
         r.l + 31.,
         r.t + if wide { 255. } else { 295. },
         r.r - 31.,
-        r.b - 133.,
+        r.b - ACTION_BAR_HEIGHT - 6.,
     );
     if s.keyboard && d.editing.is_none() {
         let keyboard = if wide {
@@ -71,30 +71,38 @@ fn draw_filter_chips(d: &mut Draw, h: &Home, s: &Search, r: Rect) {
         } else {
             name.as_str()
         };
-        let checked = *on && selected && d.show_focus;
-        if selected && d.show_focus {
-            d.focus(rect, rad);
-        } else if *on {
-            d.round(rect, rad, p.accent_ink);
-        } else {
-            d.round(rect, rad, p.tile);
-            d.edge(rect, rad, p.hairline, 2.);
+        let picker = i < 2;
+        d.active_surface(rect, rad, *on, selected);
+        // Keep active filter state legible even after focus moves to the keyboard or results.
+        let left_inset = if *on { 36. } else { 0. };
+        let right_inset = if picker { 26. } else { 0. };
+        if *on {
+            d.glyph(
+                "check-fat-duotone",
+                rect.l + 29.,
+                rect.y(),
+                30.,
+                d.foreground(selected, p.accent_ink),
+            );
         }
-        // Keep the filter state legible when focus replaces its normal fill.
-        let inset = if checked { 36. } else { 0. };
-        if checked {
-            d.glyph("check-fat-duotone", rect.l + 29., rect.y(), 32., WHITE);
+        if picker {
+            d.local(rect.r - 24., rect.y(), 1.);
+            d.rotate(90.);
+            d.glyph(
+                "caret-right-bold",
+                0.,
+                0.,
+                22.,
+                d.foreground(selected, if *on { p.accent_ink } else { p.muted }),
+            );
+            d.restore();
         }
-        let ink = if *on {
-            p.pick(WHITE, 0xff211934)
-        } else {
-            p.ink
-        };
+        let ink = if *on { p.accent_ink } else { p.ink };
         d.fit(
             label,
-            (rect.x() + inset * 0.5, rect.y() + 11.),
+            (rect.x() + (left_inset - right_inset) * 0.5, rect.y() + 11.),
             TextStyle::bold(32., d.foreground(selected, ink), Align::Center),
-            rect.w() - 22. - inset,
+            rect.w() - 22. - left_inset - right_inset,
         );
         let label = match i {
             0 => name.replace("System: ", "System filter, "),
@@ -230,7 +238,7 @@ fn draw_results(d: &mut Draw, h: &Home, s: &Search, area: Rect) {
             );
         }
         let icon = Rect::square(rect.l + 56., rect.y(), (hrow - 18.).min(77.));
-        d.face(item, icon);
+        d.thumbnail_well(item, icon);
         let secondary = if item.folder() {
             "Folder"
         } else if item.app().is_some() {
@@ -274,42 +282,26 @@ fn draw_search_footer(d: &mut Draw, h: &Home, s: &Search, r: Rect) {
     if d.editing.is_some() {
         return;
     }
-    d.sheet_shelf(r, 122.);
-    let actions = [
-        (Button::Cancel, "Close", "Close search", Hit::Shade, 0.209),
-        (Button::X, "Reset", "Reset search", Hit::Hint(0), 0.207),
-        (
-            Button::Y,
-            if s.keyboard { "Hide keys" } else { "Keyboard" },
-            if s.keyboard {
-                "Hide on-screen keyboard"
-            } else {
-                "Show on-screen keyboard"
-            },
-            Hit::Hint(1),
-            0.265,
-        ),
-        (
-            Button::Start,
+    let back = ActionKey::new(Some(Button::Cancel), "Back", Hit::Shade, "Close search")
+        .state(KeyState::touch(h.focus.pressed == Hit::Shade));
+    let keys_label = if s.keyboard { "Hide keys" } else { "Keyboard" };
+    let keys_spoken = if s.keyboard {
+        "Hide on-screen keyboard"
+    } else {
+        "Show on-screen keyboard"
+    };
+    let right = [
+        ActionKey::new(Some(Button::X), "Reset", Hit::Hint(0), "Reset search")
+            .state(KeyState::touch(h.focus.pressed == Hit::Hint(0))),
+        ActionKey::new(Some(Button::Y), keys_label, Hit::Hint(1), keys_spoken)
+            .state(KeyState::touch(h.focus.pressed == Hit::Hint(1))),
+        ActionKey::new(
+            Some(Button::Start),
             "View grid",
-            "View search results in grid",
             Hit::Hint(2),
-            0.319,
-        ),
+            "View search results in grid",
+        )
+        .state(KeyState::touch(h.focus.pressed == Hit::Hint(2))),
     ];
-    let mut x = r.l + 21.;
-    for (button, title, spoken, hit, share) in actions {
-        let w = (r.w() - 42.) * share;
-        let area = Rect::centered(x + w / 2., r.b - 61., w, 116.);
-        let rect = Rect::centered(area.x(), area.y(), w - 21., 82.);
-        style.key(
-            d,
-            button,
-            title,
-            rect,
-            KeyState::touch(h.focus.pressed == hit),
-        );
-        d.node(Node::new(hit, area, spoken));
-        x += w;
-    }
+    ActionBar::new(Some(back), &right).draw(d, r, &style);
 }

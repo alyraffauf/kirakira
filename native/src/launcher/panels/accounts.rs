@@ -74,7 +74,8 @@ mod tests {
             assert!(f.secret && f.value.is_empty());
             f.value = "test-value".into();
             assert!(!format!("{s:?}").contains("test-value"));
-            assert_eq!(disconnect(a).list.index, 1);
+            let prompt = disconnect(a);
+            assert_eq!(prompt.options[prompt.list.index].command, Command::Back);
         }
     }
 }

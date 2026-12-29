@@ -372,6 +372,17 @@ fn load(sources: &Sources, request: &Image) -> Option<Texture> {
         }
         Image::Cover(path, max) => bounded(path, u32::from(*max), false),
         Image::File(path, max) => bounded(path, u32::from(*max), *max >= spec::FILE_FOCUS_MIN_PX),
+        Image::Alpha(path, max) => {
+            let tex = bounded(path, u32::from(*max), false)?;
+            let (w, h) = (tex.pixmap.width(), tex.pixmap.height());
+            let white = tex
+                .pixmap
+                .pixels()
+                .iter()
+                .flat_map(|p| [255, 255, 255, p.alpha()])
+                .collect();
+            Some(Texture::new(pixmap(white, w, h)?, tex.size, true))
+        }
         Image::EmbeddedCover(path, max) => bounded(
             &embedded::cached(path, &sources.cache, false)?,
             u32::from(*max),

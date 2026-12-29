@@ -105,6 +105,13 @@ impl Draw<'_> {
         let art = self.cover_art(item, self.panel.cover_pixels(r.w().max(r.h())));
         self.draw_face(item, r, art);
     }
+    /// Fixed-aspect square thumbnail container for mixed-ratio list rows.
+    pub fn thumbnail_well(&mut self, item: &Entry, rect: Rect) {
+        let radius = (rect.w() * 0.18).min(14.);
+        self.round(rect, radius, self.p.button_secondary);
+        self.face(item, rect.inset(3.));
+        self.edge(rect, radius, self.p.hairline, 1.5);
+    }
     fn draw_cover(&mut self, image: &Image, r: Rect, radius: f32) {
         self.clipped_image(image, r, Shape::Box(r, radius));
         self.edge(
@@ -174,8 +181,19 @@ impl Draw<'_> {
         let p = self.p;
         let d = tile.w() * 0.5;
         let r = 19f32.min(d * 0.30);
-        let x = tile.r - 12f32.min(d * 0.19);
-        let y = tile.t + 14f32.min(d * 0.22);
+        let compact = tile.w() <= 116.;
+        let x = tile.r
+            - if compact {
+                r * 0.85
+            } else {
+                12f32.min(d * 0.19)
+            };
+        let y = tile.t
+            + if compact {
+                r * 0.85
+            } else {
+                14f32.min(d * 0.22)
+            };
         self.circle(
             x,
             y + r * 0.16,

@@ -9,7 +9,7 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     let b = &h.b;
     let dock = Dock::new(layout, b);
     let mid = dock.frame.x();
-    let cy = if b.game_folder() {
+    let cy = if b.folder() {
         layout.bounds().b - 64.
     } else {
         dock.frame.y()
@@ -44,10 +44,10 @@ pub(super) fn footer(d: &mut Draw, h: &Home, layout: Layout) {
     if b.pages() > 1 && h.grid_focus() && h.focus.jump.is_none_or(|(_, until)| until <= d.now) {
         d.page_dots(mid, layout.page_dots_y(), b.page_index(), b.pages());
     }
-    if b.game_folder() {
+    dock_cues(d, h, layout, cy);
+    if b.folder() {
         return;
     }
-    dock_cues(d, h, layout, cy);
     draw_tray(d, h, dock);
 }
 pub(super) enum TrayPin {
@@ -94,7 +94,7 @@ pub(super) fn draw_tray_pin(
     d.node(node);
 }
 
-pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
+fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
     let b = &h.b;
     if !dock.frame.valid() {
         return;
@@ -117,11 +117,7 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
                         Node::new(hit, r, "Apps"),
                     ),
                     DockButton::Add => {
-                        let Some(item) = (if b.game_folder() {
-                            b.entry(b.tab().as_key())
-                        } else {
-                            b.selected()
-                        }) else {
+                        let Some(item) = b.selected() else {
                             continue;
                         };
                         (
@@ -188,13 +184,18 @@ fn dock_cues(d: &mut Draw, h: &Home, layout: Layout, y: f32) {
     } else {
         255
     };
-    // Anchor to the library edges, independent of the tray's width and page count.
+    // Anchor to the library or folder sheet edges, independent of the tray's width and page count.
     let inset = d.panel.pick(53., 55.);
+    let (left_x, right_x, cue_y) = if let Some(r) = layout.folder {
+        (r.l + 58., r.r - 58., r.b - 52.)
+    } else {
+        (layout.shift * 2. + inset, d.panel.w - inset, y)
+    };
     let buttons = ButtonStyle::read(h);
     if cues == DockCues::XY {
-        buttons.dock_hint(d, Button::X, layout.shift * 2. + inset, y, opacity);
+        buttons.dock_hint(d, Button::X, left_x, cue_y, opacity);
     }
-    buttons.dock_hint(d, Button::Y, d.panel.w - inset, y, opacity);
+    buttons.dock_hint(d, Button::Y, right_x, cue_y, opacity);
 }
 
 impl ButtonStyle {

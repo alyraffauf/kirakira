@@ -340,7 +340,7 @@ impl Layout {
             return Self::home(panel, density, b.has_art());
         }
         let len = b.items_count();
-        let mut layout = if b.game_folder() {
+        let mut layout = if b.folder() {
             let mut folder = Self::folder_preview(panel, density, b.has_art());
             folder.sort = b.system();
             folder

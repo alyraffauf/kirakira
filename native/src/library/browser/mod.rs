@@ -276,9 +276,6 @@ impl Browser {
         }
         self.entry(self.tab().as_key()).filter(|e| e.folder())
     }
-    pub fn game_folder(&self) -> bool {
-        self.tab().as_key() != SETTINGS && self.folder()
-    }
     pub fn home(&self) -> bool {
         self.tab() == &Tab::Home
     }
@@ -346,9 +343,20 @@ impl Browser {
         let row = self.project_tab(target);
         self.nav.open(row, &self.store);
     }
+    fn home_items(&mut self) -> Vec<String> {
+        let mut items = self.view.resolve(&self.store, HOME);
+        // Keep setup available alongside Settings on a fresh device. This
+        // temporary action is never written into the user's Home order.
+        if items.as_slice() == [SETTINGS] {
+            let setup = Entry::setup(!self.store.systems.is_empty());
+            items.insert(0, setup.key.clone());
+            self.store.index.insert(setup.key.clone(), setup);
+        }
+        items
+    }
     fn project_tab(&mut self, mut tab: Tab) -> Row {
         let mut items = match &tab {
-            Tab::Home => self.view.resolve(&self.store, HOME),
+            Tab::Home => self.home_items(),
             Tab::Apps => self.store.apps.clone(),
             Tab::All => self.store.games.clone(),
             Tab::Favorites => self.store.favorites(),
@@ -359,21 +367,14 @@ impl Browser {
             }
             Tab::Folder(_) => {
                 tab = Tab::Home;
-                self.view.resolve(&self.store, HOME)
+                self.home_items()
             }
         };
-        // Keep setup available alongside Settings on a fresh device. This
-        // temporary action is never written into the user's Home order.
-        if tab == Tab::Home && items.as_slice() == [SETTINGS] {
-            let setup = Entry::setup(!self.store.systems.is_empty());
-            items.insert(0, setup.key.clone());
-            self.store.index.insert(setup.key.clone(), setup);
-        }
         if matches!(tab, Tab::All | Tab::Favorites | Tab::Search) {
             self.view.sort(&self.store, &mut items);
         }
-        let backdrop = if matches!(&tab, Tab::Folder(id) if id != SETTINGS) {
-            self.view.resolve(&self.store, HOME)
+        let backdrop = if matches!(&tab, Tab::Folder(_)) {
+            self.home_items()
         } else {
             vec![]
         };
