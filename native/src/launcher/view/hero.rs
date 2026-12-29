@@ -48,6 +48,7 @@ pub(super) fn hero_pixels(panel: Panel) -> u16 {
 struct ShortcutCopy<'a> {
     title: &'a str,
     detail: &'a str,
+    reserve_cover: bool,
     tint: Color,
 }
 impl Stage {
@@ -196,6 +197,7 @@ impl Stage {
         let ShortcutCopy {
             title,
             detail,
+            reserve_cover,
             tint,
         } = copy;
         let p = d.p;
@@ -231,7 +233,7 @@ impl Stage {
         let y = self.h
             * if !self.single {
                 0.49
-            } else if image.is_some() {
+            } else if reserve_cover {
                 0.875
             } else {
                 0.759
@@ -292,6 +294,7 @@ impl Stage {
             ShortcutCopy {
                 title: &item.title,
                 detail: &detail,
+                reserve_cover: item.art.hero.exists() || photo.is_some(),
                 tint,
             },
             photo,
@@ -506,6 +509,7 @@ pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon
         ShortcutCopy {
             title,
             detail: &count,
+            reserve_cover: false,
             tint,
         },
         None,
@@ -629,4 +633,43 @@ fn folder_names_fit_above_the_count_on_both_displays() {
             assert_eq!(canvas.labels.join(" "), title);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn folder_caption_stays_in_place_while_the_cover_loads() {
+    use crate::testing::{example, home};
+
+    #[derive(Default)]
+    struct Loader {
+        ready: bool,
+        baselines: Vec<f32>,
+    }
+    impl Painter for Loader {
+        fn draw(&mut self, op: Op) {
+            if let Op::Text("System 0" | "1 title", _, y, ..) = op {
+                self.baselines.push(y);
+            }
+        }
+        fn measure(&mut self, text: &str, size: f32, _: Weight) -> f32 {
+            text.len() as f32 * size * 0.5
+        }
+        fn request(&mut self, _: &Image) -> Option<Size> {
+            self.ready.then_some(Size::new(360, 510))
+        }
+    }
+
+    let mut h = home(false);
+    let mut scan = example(1, 1, 0);
+    scan.games[0].art.cover.path = Some("cover.png".into());
+    h.install(scan, Default::default());
+    h.tab("sys0");
+    let mut loader = Loader::default();
+    for ready in [false, true] {
+        loader.ready = ready;
+        let mut d = Draw::new(&mut loader, h.panel(), h.palette(), h.now, true);
+        folder_game(&mut d, h.b.entry("sys0").unwrap(), h.b.selected().unwrap());
+    }
+    assert_eq!(loader.baselines.len(), 4);
+    assert_eq!(loader.baselines[..2], loader.baselines[2..]);
 }
