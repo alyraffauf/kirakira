@@ -159,7 +159,7 @@ impl Browser {
             .collect();
         let art = gallery::select(e, &items, &self.view.shelf);
         let count = entries.len();
-        let illustrated = items.into_iter().any(navigation::illustrated);
+        let illustrated = items.into_iter().any(|e| navigation::illustrated(e, true));
         let folder = self.store.index.get_mut(id).unwrap();
         folder.art = art;
         folder.count = count;

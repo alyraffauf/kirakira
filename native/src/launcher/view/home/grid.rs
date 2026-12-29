@@ -253,7 +253,11 @@ pub fn draw_grid_side_hero(d: &mut Draw, h: &Home, layout: Layout) {
     if layout.side()
         && let Some(item) = h.b.highlighted()
     {
-        hero::title_art(d, item);
+        if let Some(folder) = h.b.side_cover_folder(item) {
+            hero::folder_game(d, folder, item);
+        } else {
+            hero::title_art(d, item);
+        }
     }
 }
 

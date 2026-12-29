@@ -270,6 +270,12 @@ impl Browser {
             .get(self.tab().as_key())
             .is_some_and(Entry::folder)
     }
+    pub fn side_cover_folder(&self, game: &Entry) -> Option<&Entry> {
+        if !navigation::has_side_cover(game) {
+            return None;
+        }
+        self.entry(self.tab().as_key()).filter(|e| e.folder())
+    }
     pub fn game_folder(&self) -> bool {
         self.tab().as_key() != SETTINGS && self.folder()
     }

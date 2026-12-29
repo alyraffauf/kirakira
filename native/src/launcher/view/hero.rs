@@ -205,7 +205,7 @@ impl Stage {
                 // Protect the title on bright covers without tinting the top of the art.
                 d.path(
                     &self.mask,
-                    Ink::Linear(0., self.h * 0.63, 0., self.h, &[0, 0xb8100c1d, 0x35100c1d]),
+                    Ink::Linear(0., self.h * 0.72, 0., self.h, &[0, 0xbd100c1d, 0x98100c1d]),
                 );
             }
         } else {
@@ -232,7 +232,7 @@ impl Stage {
             * if !self.single {
                 0.49
             } else if image.is_some() {
-                0.813
+                0.875
             } else {
                 0.759
             };
@@ -466,11 +466,17 @@ impl Stage {
 
 impl Draw<'_> {
     pub fn hero_image(&mut self, item: &Entry) -> Option<Image> {
+        self.hero_with_cover(item, false)
+    }
+    fn hero_with_cover(&mut self, item: &Entry, prefer_cover: bool) -> Option<Image> {
         let hero = &item.art.hero;
         // A removed card can leave a folder's lead picture unavailable.
         // Try the rest of its artwork only after the lead fails to decode.
         let pixels = hero_pixels(self.panel);
-        let files = std::iter::once(hero)
+        let files = prefer_cover
+            .then_some(&item.art.cover)
+            .into_iter()
+            .chain(std::iter::once(hero))
             .chain(std::iter::once(&item.art.ambient).filter(|p| p.path != hero.path))
             .chain(&item.art.previews)
             .flat_map(|picture| picture.candidates())
@@ -513,6 +519,22 @@ pub(super) fn collection(d: &mut Draw, title: &str, folder: Option<&Entry>, icon
         },
     );
     d.node(Node::new(Hit::None, stage.target(d.panel), title).kind(NodeKind::Text));
+}
+
+/// Use the same full-bleed artwork and caption as Home, but keep taps
+/// and accessibility focused on the game inside the folder.
+pub(super) fn folder_game(d: &mut Draw, folder: &Entry, game: &Entry) {
+    let stage = Stage::new(d.panel);
+    let photo = d.hero_with_cover(game, true);
+    stage.selected_shortcut(d, folder, photo.as_ref());
+    d.node(
+        Node::new(
+            Hit::Artwork,
+            stage.target(d.panel),
+            format!("Game details for {}", tiles::entry_label(game)),
+        )
+        .key(&game.key),
+    );
 }
 
 /// Reports whether the header sits over a loaded image, including embedded art.

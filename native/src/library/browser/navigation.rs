@@ -1,8 +1,13 @@
 use super::*;
 
-pub(super) fn illustrated(e: &Entry) -> bool {
+pub(super) fn has_side_cover(e: &Entry) -> bool {
+    e.rom().is_some() && !e.app_shortcut() && e.art.box_art().exists()
+}
+
+pub(super) fn illustrated(e: &Entry, folder: bool) -> bool {
     e.folder()
         || e.setting().is_some()
+        || (folder && has_side_cover(e))
         || e.art.hero.exists()
         || e.art.logo.is_some()
         || crate::library::embedded::supported(e, true)
@@ -214,12 +219,11 @@ impl Navigation {
         self.invalidate();
     }
     pub(super) fn refresh_illustration(&mut self, store: &CatalogIndex) {
-        self.has_art = self.row.tab != Tab::Apps
-            && self
-                .row
-                .items
-                .iter()
-                .any(|key| illustrated(&store.index[key]));
+        self.has_art =
+            self.row.tab != Tab::Apps
+                && self.row.items.iter().any(|key| {
+                    illustrated(&store.index[key], matches!(self.row.tab, Tab::Folder(_)))
+                });
         self.invalidate();
     }
     pub(super) fn jumps(&self, store: &CatalogIndex) -> Option<&JumpList> {

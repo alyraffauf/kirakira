@@ -55,13 +55,9 @@ fn library(d: &mut Draw, h: &Home, mut layout: Layout, mut opacity: u8) {
     let b = &h.b;
     let rects = Controls::library(layout).rects;
     draw_folder_background(d, h, layout);
-    if layout.side()
-        && let Some(item) = b.highlighted()
-    {
-        hero::title_art(d, item);
-        if b.moving() {
-            d.tree.nodes.clear();
-        }
+    draw_grid_side_hero(d, h, layout);
+    if layout.side() && b.moving() {
+        d.tree.nodes.clear();
     }
     if b.items_count() == 0 && d.show_focus {
         empty(d, h, layout);
@@ -541,6 +537,37 @@ mod tests {
         let settled = tree(&mut h, slot);
         assert_eq!(top(&settled), at_rest);
         assert!(settled.nodes.iter().any(|n| n.hit == Hit::Favorite));
+    }
+
+    #[test]
+    fn opening_a_folder_keeps_the_lead_cover_and_caption_but_targets_the_game() {
+        let mut h = home(false);
+        let mut scan = example(1, 2, 0);
+        for (i, game) in scan.games.iter_mut().enumerate() {
+            game.art.cover.path = Some(format!("{i}.png").into());
+            game.art.hero.path = Some("landscape.jpg".into());
+            game.art.logo = Some("logo.png".into());
+        }
+        h.install(scan, Default::default());
+        let side = |h: &Home| {
+            let mut canvas = Canvas::default();
+            let mut d = Draw::new(&mut canvas, h.panel(), h.palette(), h.now, true);
+            draw_grid_side_hero(&mut d, h, h.layout());
+            let node = d.tree.nodes.iter().find(|n| n.hit == Hit::Artwork).unwrap();
+            assert_eq!(node.key, h.b.highlighted().unwrap().key);
+            (canvas.images, canvas.labels)
+        };
+        let home_art = side(&h);
+        h.tab("sys0");
+        assert_eq!(side(&h), home_art);
+        h.activate(Hit::Artwork, Gesture::Hold, false);
+        assert!(!h.b.highlighted().unwrap().hide_logo);
+        let predicted = preload::Plan::new(&h).unwrap().images(&h.b);
+        h.b.go(1);
+        let (images, labels) = side(&h);
+        assert_ne!(images, home_art.0);
+        assert_eq!(predicted, [images[0].0.clone()]);
+        assert_eq!(labels, home_art.1);
     }
 
     #[test]
