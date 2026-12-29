@@ -328,7 +328,7 @@ impl Home {
         self.sound(cue, 0);
     }
     pub fn transfer(&mut self, key: &str, to: Destination<'_>) -> bool {
-        let was_folder = self.b.game_folder();
+        let was_folder = self.b.folder();
         if !self.b.transfer(&mut self.prefs, key, to) {
             return false;
         }

@@ -345,6 +345,20 @@ impl Draw<'_> {
     pub fn focus_row(&mut self, rect: Rect) {
         self.focus(rect, rect.h() * 0.21);
     }
+    /// Reserve `p.focus` strictly for the active controller cursor.
+    /// Unfocused active controls use a soft accent surface and rim.
+    pub fn active_surface(&mut self, rect: Rect, radius: f32, active: bool, selected: bool) {
+        if selected && self.show_focus {
+            self.focus(rect, radius);
+        } else if active {
+            let p = self.p;
+            self.round(rect, radius, alpha(p.accent, p.pick(30, 44)));
+            self.edge(rect, radius, alpha(p.accent, p.pick(190, 215)), 2.5);
+        } else {
+            self.round(rect, radius, self.p.tile);
+            self.edge(rect, radius, self.p.hairline, 2.);
+        }
+    }
     pub fn row_highlighted(&self, r: Rect, selected: bool) -> bool {
         self.slide
             .map_or(selected, |s| s.shown().contains(r.x(), r.y()))
@@ -464,6 +478,21 @@ impl ButtonStyle {
         let radius = Self::key_radius(height);
         self.width(d, button, radius) + radius * 1.82
     }
+    fn badge_metrics(d: &mut Draw, count: usize, height: f32) -> (String, f32, f32) {
+        let text = count.to_string();
+        let size = (height * 0.31).min(27.);
+        let pill_h = (height * 0.50).min(44.);
+        let pill_w = (d.width(&text, size) + 26.).max(pill_h);
+        (text, size, pill_w)
+    }
+    pub(crate) fn measure_action(&self, d: &mut Draw, item: &ActionKey<'_>, height: f32) -> f32 {
+        let text_w = d.width(item.label, Self::key_text_size(height));
+        let inset = item.button.map_or(44., |b| self.key_inset(d, b, height));
+        let badge_w = item
+            .badge
+            .map_or(0., |n| Self::badge_metrics(d, n, height).2 + 14.);
+        text_w + inset + badge_w + 18.
+    }
     fn tinted_cap(&self, d: &mut Draw, button: Button, left: f32, y: f32, r: f32, fill: Color) {
         let width = self.width(d, button, r);
         let area = Rect::centered(left + width * 0.5, y, width, r * 2.);
@@ -474,7 +503,19 @@ impl ButtonStyle {
     /// The glyph and title are one touch target. The same mapping
     /// drives the spoken label, the face cap and controller handling.
     pub fn key(&self, d: &mut Draw, button: Button, title: &str, rect: Rect, state: KeyState) {
-        if !d.controller {
+        self.key_with_badge(d, Some(button), title, None, rect, state);
+    }
+    pub fn key_with_badge(
+        &self,
+        d: &mut Draw,
+        button: Option<Button>,
+        title: &str,
+        badge: Option<usize>,
+        rect: Rect,
+        state: KeyState,
+    ) {
+        let show_cap = button.filter(|_| d.controller);
+        if show_cap.is_none() && badge.is_none() {
             d.pearl_key(rect, title, Self::key_text_size(rect.h()), state);
             return;
         }
@@ -482,30 +523,205 @@ impl ButtonStyle {
         let r = d.key_face(rect, state);
         let radius = Self::key_radius(r.h());
         let size = Self::key_text_size(r.h());
-        let cap = self.width(d, button, radius);
-        let gap = radius * 0.5;
-        let space = (r.w() - self.key_inset(d, button, r.h())).max(1.);
-        let title_w = d.width(title, size).min(space);
-        let left = r.x() - (cap + gap + title_w) * 0.5;
-        let cap_fill = if matches!(self.kind, widgets::PromptStyle::Xbox) {
-            None
-        } else {
-            match state.tone {
-                KeyTone::Primary => Some(alpha(WHITE, 64)),
-                KeyTone::Danger => Some(d.p.pick(0xffcf3658, 0xffff5c7c)),
-                KeyTone::Neutral => None,
-            }
+        let (cap_w, cap_gap) = match show_cap {
+            Some(b) => (self.width(d, b, radius), radius * 0.5),
+            None => (0., 0.),
         };
-        if let Some(fill) = cap_fill {
-            self.tinted_cap(d, button, left, r.y(), radius, fill);
-        } else {
-            self.cap(d, button, left, r.y(), radius);
+        let badge_info = badge.map(|n| Self::badge_metrics(d, n, r.h()));
+        let (badge_w, badge_gap) = match &badge_info {
+            Some((_, _, w)) => (*w, 12.),
+            None => (0., 0.),
+        };
+        let side_pad = show_cap.map_or(36., |b| self.key_inset(d, b, r.h()) - cap_w - cap_gap);
+        let space = (r.w() - cap_w - cap_gap - badge_w - badge_gap - side_pad).max(1.);
+        let title_w = d.width(title, size).min(space);
+        let total = cap_w + cap_gap + title_w + badge_gap + badge_w;
+        let mut cursor = r.x() - total * 0.5;
+        if let Some(button) = show_cap {
+            let cap_fill = if matches!(self.kind, widgets::PromptStyle::Xbox) {
+                None
+            } else {
+                match state.tone {
+                    KeyTone::Primary => Some(alpha(WHITE, 64)),
+                    KeyTone::Danger => Some(d.p.pick(0xffcf3658, 0xffff5c7c)),
+                    KeyTone::Neutral => None,
+                }
+            };
+            if let Some(fill) = cap_fill {
+                self.tinted_cap(d, button, cursor, r.y(), radius, fill);
+            } else {
+                self.cap(d, button, cursor, r.y(), radius);
+            }
+            cursor += cap_w + cap_gap;
         }
         d.fit(
             title,
-            (left + cap + gap + title_w * 0.5, r.y() + size * 0.345),
+            (cursor + title_w * 0.5, r.y() + size * 0.345),
             TextStyle::bold(size, ink, Align::Center),
             space,
         );
+        if let Some((text, badge_size, pill_w)) = badge_info {
+            let pill_h = (r.h() * 0.50).min(44.);
+            let pill_x = cursor + title_w + badge_gap + pill_w * 0.5;
+            let pill = Rect::centered(pill_x, r.y(), pill_w, pill_h);
+            let inverted = state.tone == KeyTone::Primary || (state.selected && d.show_focus);
+            let fill = if inverted {
+                alpha(WHITE, 64)
+            } else {
+                d.p.selection
+            };
+            let text_ink = if inverted { WHITE } else { d.p.accent_ink };
+            d.round(pill, pill_h * 0.5, fill);
+            d.fit(
+                &text,
+                (pill.x(), pill.y() + badge_size * 0.345),
+                TextStyle::bold(badge_size, text_ink, Align::Center),
+                pill_w - 10.,
+            );
+        }
+    }
+}
+
+pub const ACTION_BAR_HEIGHT: f32 = 130.;
+pub const ACTION_KEY_HEIGHT: f32 = 84.;
+
+pub struct ActionKey<'a> {
+    pub button: Option<Button>,
+    pub label: &'a str,
+    pub badge: Option<usize>,
+    pub hit: Hit,
+    pub spoken: String,
+    pub key: String,
+    pub state: KeyState,
+    pub preview: bool,
+}
+impl<'a> ActionKey<'a> {
+    pub fn new(
+        button: Option<Button>,
+        label: &'a str,
+        hit: Hit,
+        spoken: impl Into<String>,
+    ) -> Self {
+        Self {
+            button,
+            label,
+            badge: None,
+            hit,
+            spoken: spoken.into(),
+            key: String::new(),
+            state: KeyState::default(),
+            preview: false,
+        }
+    }
+    pub fn badge(mut self, count: usize) -> Self {
+        self.badge = Some(count);
+        self
+    }
+    pub fn key_id(mut self, id: impl Into<String>) -> Self {
+        self.key = id.into();
+        self
+    }
+    pub fn state(mut self, state: KeyState) -> Self {
+        self.state = state;
+        self
+    }
+    pub fn preview(mut self) -> Self {
+        self.preview = true;
+        self
+    }
+}
+
+/// Shared modal footer: Cancel/Back anchored left, primary and secondary
+/// actions right-aligned, optional passive counter or hint in the gap.
+pub struct ActionBar<'a> {
+    pub left: Option<ActionKey<'a>>,
+    pub right: &'a [ActionKey<'a>],
+    pub meta: Option<&'a str>,
+    pub key_height: f32,
+}
+impl<'a> ActionBar<'a> {
+    pub fn new(left: Option<ActionKey<'a>>, right: &'a [ActionKey<'a>]) -> Self {
+        Self {
+            left,
+            right,
+            meta: None,
+            key_height: ACTION_KEY_HEIGHT,
+        }
+    }
+    pub fn meta(mut self, text: Option<&'a str>) -> Self {
+        self.meta = text;
+        self
+    }
+    pub fn draw(&self, d: &mut Draw, sheet: Rect, style: &ButtonStyle) {
+        d.sheet_shelf(sheet, ACTION_BAR_HEIGHT);
+        let y = sheet.b - ACTION_BAR_HEIGHT * 0.5;
+        let pad = 28.;
+        let gap = 14.;
+        let count = usize::from(self.left.is_some()) + self.right.len();
+        let min_w = if count <= 2 { 224. } else { 164. };
+        let left_raw = self.left.as_ref().map_or(0., |item| {
+            style.measure_action(d, item, self.key_height).max(min_w)
+        });
+        let right_raws: Vec<f32> = self
+            .right
+            .iter()
+            .map(|item| style.measure_action(d, item, self.key_height).max(min_w))
+            .collect();
+        let gaps = count.saturating_sub(1) as f32 * gap;
+        let available = (sheet.w() - pad * 2. - gaps).max(1.);
+        let total = left_raw + right_raws.iter().sum::<f32>();
+        let scale = (available / total.max(1.)).min(1.);
+
+        let mut left_edge = sheet.l + pad;
+        if let Some(item) = &self.left {
+            let w = left_raw * scale;
+            let rect = Rect::centered(sheet.l + pad + w * 0.5, y, w, self.key_height);
+            self.paint_key(d, style, item, rect, 12.);
+            left_edge = rect.r + gap;
+        }
+
+        let mut right_edge = sheet.r - pad;
+        for (item, raw_w) in self.right.iter().rev().zip(right_raws.iter().rev()) {
+            let w = raw_w * scale;
+            let rect = Rect::centered(right_edge - w * 0.5, y, w, self.key_height);
+            self.paint_key(d, style, item, rect, 10.);
+            right_edge = rect.l - gap;
+        }
+
+        if let Some(meta) = self.meta.filter(|s| !s.is_empty()) {
+            let span = right_edge - left_edge - 16.;
+            if span >= 72. {
+                let (x, align) = match (self.left.is_some(), !self.right.is_empty()) {
+                    (true, true) => ((left_edge + right_edge) * 0.5, Align::Center),
+                    (true, false) => (right_edge - 8., Align::Right),
+                    (false, _) => (left_edge + 8., Align::Left),
+                };
+                d.fit(
+                    meta,
+                    (x, y + 12.),
+                    TextStyle::bold(34., d.p.muted, align),
+                    span,
+                );
+            }
+        }
+    }
+    fn paint_key(
+        &self,
+        d: &mut Draw,
+        style: &ButtonStyle,
+        item: &ActionKey<'_>,
+        rect: Rect,
+        zone_pad: f32,
+    ) {
+        style.key_with_badge(d, item.button, item.label, item.badge, rect, item.state);
+        let zone = Rect::centered(rect.x(), rect.y(), rect.w() + zone_pad, 116.);
+        let mut node = Node::new(item.hit, zone, &item.spoken).selected(item.state.selected);
+        if !item.key.is_empty() {
+            node = node.key(&item.key);
+        }
+        if item.preview {
+            node = node.preview();
+        }
+        d.node(node);
     }
 }

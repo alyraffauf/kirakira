@@ -90,11 +90,19 @@ pub fn tile(a: TileAction, h: &Home) -> (&'static str, &'static str, String, boo
         ),
     }
 }
+pub fn is_toggle(a: TileAction) -> bool {
+    matches!(a, TileAction::Wifi | TileAction::Swap | TileAction::Switch)
+}
+pub fn is_disclosure(a: TileAction) -> bool {
+    matches!(a, TileAction::Bluetooth)
+}
 fn run(action: Action) -> ResultAction {
     ResultAction::Command(Command::Quick(action), String::new())
 }
 impl Controls {
-    pub const COLS: usize = 3;
+    pub fn cols(&self) -> usize {
+        if self.actions.len() <= 4 { 2 } else { 3 }
+    }
     pub fn sync(&mut self, h: &Home) {
         use TileAction::*;
         // Displays and accessibility access can change while this sheet is open.
@@ -127,12 +135,13 @@ impl Controls {
         }
     }
     pub fn rows(&self) -> usize {
-        self.actions.len().div_ceil(Self::COLS)
+        self.actions.len().div_ceil(self.cols())
     }
     fn movement(&mut self, k: Key) {
+        let cols = self.cols();
         let i = self.index;
-        let row = if i < 2 { i } else { (i - 2) / Self::COLS + 2 };
-        let col = i.saturating_sub(2) % Self::COLS;
+        let row = if i < 2 { i } else { (i - 2) / cols + 2 };
+        let col = i.saturating_sub(2) % cols;
         let next = if k.vertical() {
             wrap_step(row, k.delta(), self.rows() + 2)
         } else {
@@ -141,8 +150,8 @@ impl Controls {
         self.index = if next < 2 {
             next
         } else {
-            let start = (next - 2) * Self::COLS;
-            let size = (self.actions.len() - start).min(Self::COLS);
+            let start = (next - 2) * cols;
+            let size = (self.actions.len() - start).min(cols);
             let x = if k.vertical() {
                 col.min(size - 1)
             } else {

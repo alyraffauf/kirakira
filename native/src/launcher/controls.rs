@@ -147,7 +147,7 @@ impl Dock {
         let height = p.pick(150., 132.);
         let button = p.pick(132., 118.);
         if count == 0 {
-            let add = b.game_folder() || b.has_options();
+            let add = b.folder() || b.has_options();
             let paired = show_apps && add;
             let half = if paired { p.pick(72., 64.) } else { 0. };
             let width = if paired {

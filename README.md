@@ -62,7 +62,7 @@ Press **Home** to suspend a game. Select a tile with a small green dot at the bo
 
 ## Settings
 
-Open the **Settings** folder on Home or press **Start → Settings**. Settings keeps the full grid and shortcut tray. You can move an individual section, such as **Appearance**, to Home or the tray. On dual-screen devices the other screen previews your selection.
+Open the **Settings** folder on Home or press **Start → Settings**. Settings opens in the same folder sheet as game folders. You can move an individual section, such as **Appearance**, to Home or the tray. On dual-screen devices the other screen previews your selection.
 
 In **Appearance**, highlight a wallpaper to see it or toggle **Seasonal effects** to preview the current theme’s animation. To try a different palette, open **Light theme** or **Dark theme** and highlight a palette. Press **A** to apply it or **B** to go back.
 

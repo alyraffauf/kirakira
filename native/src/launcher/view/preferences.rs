@@ -18,6 +18,9 @@ impl Pages {
                     d.backdrop(true);
                 }
                 let over_photo = self.preview(h, d, page);
+                if over_photo {
+                    hero::Stage::shade_header(d);
+                }
                 d.upper_status(h, Some(page.title()), over_photo);
             });
         } else {

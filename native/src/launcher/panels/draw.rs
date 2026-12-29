@@ -126,34 +126,23 @@ impl ChoiceList<'_> {
     }
     fn footer(&self, d: &mut Draw, h: &Home) {
         let r = self.rows.rect;
-        let count = self.footer_actions.len() as f32;
         let style = ButtonStyle::read(h);
-        d.sheet_shelf(r, 130.);
-        let y = r.b - 65.;
-
-        let width = (r.w() * 0.292).clamp(260., 330.);
-        for (i, &(key, name, hit, label)) in self.footer_actions.iter().enumerate() {
-            let zone = Rect::centered(r.r - 24. - width * (count - 0.5 - i as f32), y, width, 116.);
-            let button = Rect::centered(zone.x(), y, width - 22., 85.);
-            style.key(
-                d,
-                key,
-                name,
-                button,
-                KeyState::touch(h.focus.pressed == hit),
-            );
-            d.node(Node::new(hit, zone, label));
+        let mut left = None;
+        let mut right = Vec::with_capacity(self.footer_actions.len());
+        for &(key, name, hit, label) in self.footer_actions {
+            let item = ActionKey::new(Some(key), name, hit, label)
+                .state(KeyState::touch(h.focus.pressed == hit));
+            if key == Button::Cancel && left.is_none() {
+                left = Some(item);
+            } else {
+                right.push(item);
+            }
         }
-
-        let len = self.len;
-        if len > self.rows.count {
-            d.fit(
-                &format!("{} / {len}", self.list.index + 1),
-                (r.l + 51., y + 12.),
-                TextStyle::bold(35., d.p.muted, Align::Left),
-                r.w() - 610.,
-            );
-        }
+        let counter =
+            (self.len > self.rows.count).then(|| format!("{} / {}", self.list.index + 1, self.len));
+        ActionBar::new(left, &right)
+            .meta(counter.as_deref())
+            .draw(d, r, &style);
     }
 }
 fn field(d: &mut Draw, r: Rect, f: &Field, i: usize, active: bool) {
@@ -197,66 +186,59 @@ fn field(d: &mut Draw, r: Rect, f: &Field, i: usize, active: bool) {
             .selected(active),
     );
 }
-fn buttons(d: &mut Draw, h: &Home, r: Rect, s: &Sheet, screenshots: usize) {
-    let buttons = ButtonStyle::read(h);
-    let n = s.options.len();
-    if n == 0 {
+fn buttons(d: &mut Draw, h: &Home, sheet: Rect, s: &Sheet, screenshots: usize) {
+    let style = ButtonStyle::read(h);
+    if s.options.is_empty() {
         return;
     }
-    // Reserve a face button even on inactive actions. Focus changes the
-    // label treatment, never the touch targets. Keep short rows symmetric.
-    let gap = 22.;
-    let size = ButtonStyle::key_text_size(r.h());
-    let equal = (r.w() - (n - 1) as f32 * gap) / n as f32;
-    let inset = buttons.key_inset(d, Button::Confirm, r.h()).min(equal);
-    let labels: Vec<_> = s.options.iter().map(|o| d.width(&o.name, size)).collect();
-    let total = labels.iter().sum::<f32>().max(1.);
-    let room = (equal - inset) * n as f32;
-    let weight = if labels.iter().all(|w| *w <= equal - inset) {
-        0.
-    } else {
-        (room / total).min(1.)
-    };
-    let base = equal - weight * total / n as f32;
-    // Back stays on the left, matching lists. The controller wraps in the
-    // same order and retains the sheet's safe initial selection.
-    let start = s
-        .options
-        .iter()
-        .position(|o| o.command == Command::Back)
-        .unwrap_or(0);
-    let mut left = r.l;
-    for i in (start..n).chain(0..start) {
-        let o = &s.options[i];
+    let mut left = None;
+    let mut right = Vec::with_capacity(s.options.len());
+    let mut primary = None;
+    for (i, o) in s.options.iter().enumerate() {
         let active = d.controller && i + s.fields() == s.list.index;
-        let key = Rect::new(left, r.t, left + base + weight * labels[i], r.b);
-        left = key.r + gap;
         let shortcut = match o.command {
-            _ if active => Some(Button::Confirm),
-            Command::Back => Some(Button::Cancel),
-            Command::Emulator | Command::Options => Some(Button::Y),
-            _ => None,
+            Command::Back => Some(if active {
+                Button::Confirm
+            } else {
+                Button::Cancel
+            }),
+            Command::Gallery(_) => Some(if active { Button::Confirm } else { Button::X }),
+            Command::Emulator | Command::Options => {
+                Some(if active { Button::Confirm } else { Button::Y })
+            }
+            _ => Some(Button::Confirm),
+        };
+        let label = if matches!(o.command, Command::Gallery(_)) {
+            format!("Screenshots, {screenshots} available")
+        } else {
+            o.name.clone()
         };
         let state = KeyState {
             pressed: h.focus.pressed == Hit::Action(i),
             selected: active,
             tone: KeyTone::Neutral,
         };
-        if let Some(button) = shortcut {
-            buttons.key(d, button, &o.name, key, state);
-        } else {
-            d.pearl_key(key, &o.name, size, state);
+        let mut item = ActionKey::new(shortcut, &o.name, Hit::Action(i), &label)
+            .key_id(&label)
+            .state(state)
+            .preview();
+        if matches!(o.command, Command::Gallery(_)) && screenshots > 0 {
+            item = item.badge(screenshots);
         }
-        let label = if matches!(o.command, Command::Gallery(_)) {
-            format!("Screenshots, {screenshots} available")
+        if o.command == Command::Back && left.is_none() {
+            left = Some(item);
+        } else if matches!(
+            o.command,
+            Command::Route(Route::Launch(_)) | Command::Submit
+        ) && primary.is_none()
+        {
+            primary = Some(item);
         } else {
-            o.name.clone()
-        };
-        d.node(
-            Node::new(Hit::Action(i), key, &label)
-                .key(&label)
-                .selected(active)
-                .preview(),
-        );
+            right.push(item);
+        }
     }
+    if let Some(item) = primary {
+        right.push(item);
+    }
+    ActionBar::new(left, &right).draw(d, sheet, &style);
 }

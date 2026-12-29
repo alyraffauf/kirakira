@@ -71,7 +71,7 @@ impl Browser {
             || affected(self.view.shelf.row(self.tab().as_key()))
         {
             self.refresh();
-        } else if self.game_folder() && affected(self.view.shelf.row(HOME)) {
+        } else if self.folder() && affected(self.view.shelf.row(HOME)) {
             self.nav
                 .update_backdrop(self.view.resolve(&self.store, HOME));
         }

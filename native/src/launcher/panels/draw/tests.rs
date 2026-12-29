@@ -893,10 +893,124 @@ fn search_places_close_first_on_the_footer_shelf() {
         for hint in tree.nodes.iter().filter(|n| matches!(n.hit, Hit::Hint(_))) {
             assert!(
                 close.rect.r <= hint.rect.l + 0.1,
-                "Close {:?} should sit left of {:?}",
+                "Back {:?} should sit left of {:?}",
                 close.rect,
                 hint.rect
             );
         }
     }
+}
+
+#[test]
+fn short_details_fit_screenshot_without_scrolling_and_x_opens_gallery() {
+    for dual in [false, true] {
+        let mut h = home(dual);
+        h.tab(ALL);
+        let key = h.b.selected().unwrap().key.clone();
+        h.b.update_metadata(|e| {
+            if e.key != key {
+                return None;
+            }
+            let mut art = e.art.clone();
+            let fields = [
+                ("releasedate".into(), "19950501".into()),
+                ("genre".into(), "Platformer".into()),
+                ("rating".into(), "0.90".into()),
+                ("players".into(), "1".into()),
+                ("developer".into(), "HAL Laboratory".into()),
+                ("publisher".into(), "Nintendo".into()),
+                (
+                    "desc".into(),
+                    "Team up with Rick, Kine, and Coo to restore the Rainbow Bridges.".into(),
+                ),
+            ]
+            .into();
+            art.screenshots = vec!["titlescreens/kirby.png".into()];
+            Some((art, fields))
+        });
+        let mut sheets = Sheets::default();
+        sheets.route(&mut h, Route::Details);
+        let tree = overlay(&h, &mut sheets);
+        let content = tree.nodes.iter().find(|n| n.hit == Hit::Scroll).unwrap();
+        assert_eq!(content.scroll_actions(), None);
+        assert!(tree.nodes.iter().any(|n| n.hit == Hit::Gallery(0)));
+        assert_eq!(
+            sheets.key(&mut h, Key::Details),
+            ResultAction::Command(Command::Gallery(0), key)
+        );
+    }
+}
+
+#[test]
+fn quick_controls_use_two_columns_for_four_actions_and_three_for_six() {
+    let mut h = home(true);
+    h.info.physical = true;
+    h.info.access = crate::launcher::pages::Access::NotInstalled;
+    let mut sheets = Sheets::default();
+    sheets.route(&mut h, Route::Quick);
+    let Body::Quick(q) = &sheets.current().unwrap().body else {
+        unreachable!()
+    };
+    assert_eq!(q.actions.len(), 4);
+    assert_eq!((q.cols(), q.rows()), (2, 2));
+
+    h.info.access = crate::launcher::pages::Access::Ready;
+    overlay(&h, &mut sheets);
+    let Body::Quick(q) = &sheets.current().unwrap().body else {
+        unreachable!()
+    };
+    assert_eq!(q.actions.len(), 6);
+    assert_eq!((q.cols(), q.rows()), (3, 2));
+}
+
+#[test]
+fn item_options_separate_setting_values_and_disclosures() {
+    let mut h = home(true);
+    h.tab(ALL);
+    let item = h.b.selected().unwrap();
+    let sheet = items::organize(&h, item);
+    let expected = {
+        let second = sheet
+            .options
+            .iter()
+            .find(|o| o.name == "Second screen")
+            .unwrap();
+        assert!(!second.value.is_empty());
+        assert!(second.disclosure);
+        format!("Second screen, {}", second.value)
+    };
+    let mut sheets = Sheets::default();
+    sheets.push(&mut h, sheet);
+    let tree = overlay(&h, &mut sheets);
+    assert!(tree.nodes.iter().any(|n| n.label == expected));
+}
+
+#[test]
+fn active_search_filter_keeps_checkmark_while_keyboard_is_focused() {
+    let mut h = home(true);
+    let mut sheets = Sheets::default();
+    sheets.route(&mut h, Route::Search);
+    let Body::Search(draft) = &mut sheets.current_mut().unwrap().body else {
+        unreachable!()
+    };
+    draft.filter.favorites = true;
+    draft.section = SearchSection::Keyboard;
+    let mut canvas = crate::testing::Canvas::default();
+    let grid = h.grid_slot();
+    let mut d = Draw::new(&mut canvas, h.panel(), h.palette(), h.now, false);
+    sheets.draw(&h, &mut d, grid);
+    assert!(
+        canvas
+            .images
+            .iter()
+            .any(|(img, _)| *img == Image::Glyph("check-fat-duotone".into()))
+    );
+    assert_eq!(
+        canvas
+            .fills
+            .iter()
+            .filter(|(_, color)| *color == h.palette().focus)
+            .count(),
+        1
+    );
 }

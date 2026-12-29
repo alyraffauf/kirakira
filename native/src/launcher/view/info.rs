@@ -110,43 +110,17 @@ impl GameInfo {
             );
             return copy;
         }
-        add(facts.unwrap_or_default(), 24., 32., Weight::Bold, p.muted);
-        add(e.field("desc"), 18., 37., Weight::Normal, p.ink);
+        add(facts.unwrap_or_default(), 20., 31., Weight::Bold, p.muted);
+        add(e.field("desc"), 16., 36., Weight::Normal, p.ink);
         let dev = e.field("developer");
         let publisher = e.field("publisher");
-        if !dev.is_empty() {
-            add(
-                &format!("Developed by {dev}"),
-                16.,
-                31.,
-                Weight::Bold,
-                p.muted,
-            );
-        }
-        if !publisher.is_empty() && publisher != dev {
-            add(
-                &format!("Published by {publisher}"),
-                if dev.is_empty() { 16. } else { 0. },
-                31.,
-                Weight::Bold,
-                p.muted,
-            );
-        }
-        if matches!(context, InfoContext::Companion { .. }) {
-            return copy;
-        }
-        let count = e.art.screenshots.len();
-        if count == 1 {
-            add("Screenshot", 24., 33., Weight::Bold, p.muted);
-        } else if count > 1 {
-            add(
-                &format!("Screenshots  ·  {count}"),
-                24.,
-                33.,
-                Weight::Bold,
-                p.muted,
-            );
-        }
+        let credits = match (!dev.is_empty(), !publisher.is_empty() && publisher != dev) {
+            (true, true) => format!("Developed by {dev}   ·   Published by {publisher}"),
+            (true, false) => format!("Developed by {dev}"),
+            (false, true) => format!("Published by {publisher}"),
+            (false, false) => String::new(),
+        };
+        add(&credits, 14., 30., Weight::Bold, p.muted);
         copy
     }
     pub fn draw(&self, d: &mut Draw, area: Rect, top: f32) {

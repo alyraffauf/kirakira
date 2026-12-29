@@ -276,9 +276,6 @@ impl Browser {
         }
         self.entry(self.tab().as_key()).filter(|e| e.folder())
     }
-    pub fn game_folder(&self) -> bool {
-        self.tab().as_key() != SETTINGS && self.folder()
-    }
     pub fn home(&self) -> bool {
         self.tab() == &Tab::Home
     }
@@ -372,7 +369,7 @@ impl Browser {
         if matches!(tab, Tab::All | Tab::Favorites | Tab::Search) {
             self.view.sort(&self.store, &mut items);
         }
-        let backdrop = if matches!(&tab, Tab::Folder(id) if id != SETTINGS) {
+        let backdrop = if matches!(&tab, Tab::Folder(_)) {
             self.view.resolve(&self.store, HOME)
         } else {
             vec![]

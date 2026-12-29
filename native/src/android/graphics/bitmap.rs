@@ -441,6 +441,11 @@ pub fn load(
             promote = focus;
             decode(env, path, *max as i32, !focus)?
         }
+        Image::Alpha(path, max) => {
+            promote = false;
+            let raw = decode(env, path, *max as i32, false)?;
+            with_bitmap(env, raw, |env, raw| raw.extract_alpha(env))?
+        }
         Image::EmbeddedCover(path, max) => {
             let Some(file) = embedded::cached(path, cache, false) else {
                 return Ok(None);

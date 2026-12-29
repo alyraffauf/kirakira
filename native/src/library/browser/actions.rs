@@ -190,7 +190,7 @@ impl Browser {
 
     fn focus_destination(&mut self, key: &str, to: &str) {
         if to == TRAY {
-            if self.game_folder() {
+            if self.folder() {
                 self.open(Tab::Home);
             }
             self.focus_tray(self.tray_keys().iter().position(|k| k == key));

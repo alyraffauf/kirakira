@@ -1,10 +1,11 @@
 use super::*;
-const SHELF: f32 = 122.;
+use crate::launcher::panels::quick;
 
 pub(super) fn controls(d: &mut Draw, h: &Home, q: &Controls) {
     let p = d.p;
     let hw = &h.hw;
-    let height = 564. + q.rows() as f32 * 165.;
+    let row_step = 152.;
+    let height = 436. + q.rows() as f32 * row_step + ACTION_BAR_HEIGHT;
     let r = Rect::centered(
         d.panel.w * 0.5,
         d.panel.h * 0.5,
@@ -47,18 +48,17 @@ pub(super) fn controls(d: &mut Draw, h: &Home, q: &Controls) {
 
         draw_slider_card(d, card, i, selected, spec, &buttons, h.focus.pressed);
     }
-    draw_action_grid(d, h, q, r);
-    d.sheet_shelf(r, SHELF);
-    let close = Rect::centered(r.l + 164., r.b - SHELF * 0.5, 256., 84.);
-    let zone = Rect::centered(close.x(), close.y(), close.w() + 21., 116.);
-    buttons.key(
-        d,
-        Button::Cancel,
-        "Back",
-        close,
-        KeyState::touch(h.focus.pressed == Hit::Shade),
-    );
-    d.node(Node::new(Hit::Shade, zone, "Back"));
+    draw_action_grid(d, h, q, r, row_step);
+    let hint = match q.index {
+        0 => Some("Left / Right  ·  Adjust volume"),
+        1 => Some("Left / Right  ·  Adjust brightness"),
+        _ => None,
+    };
+    let back = ActionKey::new(Some(Button::Cancel), "Back", Hit::Shade, "Back")
+        .state(KeyState::touch(h.focus.pressed == Hit::Shade));
+    ActionBar::new(Some(back), &[])
+        .meta(hint)
+        .draw(d, r, &buttons);
 }
 struct SliderCard {
     icon: &'static str,
@@ -199,42 +199,55 @@ fn draw_slider_card(
     }
     d.node(node);
 }
-fn draw_action_grid(d: &mut Draw, h: &Home, q: &Controls, r: Rect) {
+fn draw_action_grid(d: &mut Draw, h: &Home, q: &Controls, r: Rect, row_step: f32) {
     let p = d.p;
-    let col = Controls::COLS;
+    let col = q.cols();
     let w = (r.w() - 50.) / col as f32;
     for (i, &action) in q.actions.iter().enumerate() {
         let x = r.l + 25. + w * (i % col) as f32;
-        let y = r.t + 437. + 165. * (i / col) as f32;
-        let (glyph, title, info, on) = crate::launcher::panels::quick::tile(action, h);
-        let tile = Rect::new(x + 7., y, x + w - 7., y + 150.);
+        let y = r.t + 436. + row_step * (i / col) as f32;
+        let (glyph, title, info, on) = quick::tile(action, h);
+        let tile = Rect::new(x + 8., y, x + w - 8., y + row_step - 16.);
         let selected = q.index == i + 2;
         if selected && d.show_focus {
             d.focus(tile, 28.);
         } else {
-            d.round(tile, 28., if on { p.selection } else { p.tile });
+            d.round(tile, 28., p.tile);
             d.edge(tile, 28., p.hairline, 2.);
         }
         d.emblem(
             glyph,
-            Rect::square(x + 61., tile.y(), 69.),
-            if on {
-                p.toolbar[3]
-            } else {
-                widgets::tone(p, glyph)
-            },
+            Rect::square(x + 62., tile.y(), 68.),
+            widgets::tone(p, glyph),
         );
+        let trailing = if quick::is_toggle(action) {
+            let scale = if col == 2 { 0.80 } else { 0.62 };
+            d.toggle_switch_scaled(tile.r - 24., tile.y(), on, selected, scale);
+            140. * scale + 36.
+        } else if quick::is_disclosure(action) {
+            d.glyph(
+                "caret-right-bold",
+                tile.r - 36.,
+                tile.y(),
+                30.,
+                d.foreground(selected, p.muted),
+            );
+            62.
+        } else {
+            24.
+        };
+        let text_w = (tile.r - (x + 112.) - trailing).max(60.);
         d.fit(
             title,
-            (x + 106., tile.y() - 3.),
+            (x + 112., tile.y() - 3.),
             TextStyle::bold(33., d.foreground(selected, p.ink), Align::Left),
-            w - 128.,
+            text_w,
         );
         d.fit(
             &info,
-            (x + 106., tile.y() + 36.),
+            (x + 112., tile.y() + 35.),
             TextStyle::bold(28., d.foreground(selected, p.muted), Align::Left),
-            w - 128.,
+            text_w,
         );
         d.node(
             Node::new(Hit::Action(i + 2), tile, format!("{title}, {info}"))

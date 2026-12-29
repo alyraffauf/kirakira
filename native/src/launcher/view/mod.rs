@@ -13,7 +13,7 @@ pub use scene::*;
 pub mod backdrop;
 pub mod catalog_style;
 mod chrome;
-pub use chrome::{KeyState, KeyTone};
+pub use chrome::{ACTION_BAR_HEIGHT, ActionBar, ActionKey, KeyState, KeyTone};
 mod dock;
 pub mod hero;
 pub mod home;

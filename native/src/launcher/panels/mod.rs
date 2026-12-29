@@ -196,6 +196,8 @@ pub struct Choice {
     pub active: bool,
     pub muted: bool,
     pub detail: String,
+    pub value: String,
+    pub disclosure: bool,
 }
 impl Choice {
     pub fn new(icon: &'static str, name: impl Into<String>, command: Command) -> Self {
@@ -207,6 +209,8 @@ impl Choice {
             active: false,
             muted: false,
             detail: String::new(),
+            value: String::new(),
+            disclosure: false,
         }
     }
     pub fn artwork(mut self, key: &str) -> Self {
@@ -223,6 +227,14 @@ impl Choice {
     }
     pub fn detail(mut self, s: impl Into<String>) -> Self {
         self.detail = s.into();
+        self
+    }
+    pub fn value(mut self, s: impl Into<String>) -> Self {
+        self.value = s.into();
+        self
+    }
+    pub fn disclosure(mut self) -> Self {
+        self.disclosure = true;
         self
     }
 }
@@ -580,6 +592,15 @@ impl Sheets {
             }
             Body::Quick(q) => return q.key(h, k),
             Body::Search(_) => return search::key(sheet, h, k),
+            Body::Details { .. } if k == Key::Details => {
+                if let Some(action) = sheet
+                    .options
+                    .iter()
+                    .find(|o| matches!(o.command, Command::Gallery(_)))
+                {
+                    return ResultAction::Command(action.command.clone(), sheet.key.clone());
+                }
+            }
             Body::Details { .. } if k == Key::Options => {
                 if let Some(action) = sheet
                     .options

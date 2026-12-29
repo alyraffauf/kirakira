@@ -263,7 +263,9 @@ impl Cache {
     }
     pub fn forget(&mut self, path: &std::path::Path) {
         let keep = |image: &Image| match image {
-            Image::File(p, _) | Image::Cover(p, _) | Image::Blur(p) => p != path,
+            Image::File(p, _) | Image::Alpha(p, _) | Image::Cover(p, _) | Image::Blur(p) => {
+                p != path
+            }
             _ => true,
         };
         for request in self.loading.values_mut() {
