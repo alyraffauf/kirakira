@@ -1,5 +1,12 @@
 # KiraKira releases
 
+## 0.16.3
+
+- **Now playing** shows how many sessions are open and puts **Resume** and **Options** below the list. With Game management connected, you can also **Close** a session or **Close all**.
+- On wide single-screen handhelds, opening a folder keeps the full cover in view. The folder name and game count stay in place as you browse.
+- **Settings** now opens over **Home** like a game folder. **Quick controls** makes switches easier to see and marks shortcuts that open Android settings with an arrow.
+- In **Game details**, press **X** to open the screenshot gallery. The **Screenshots** button shows how many images are available.
+
 ## 0.16.2
 
 - Maintenance release with no changes to your layout, settings, or controls.
