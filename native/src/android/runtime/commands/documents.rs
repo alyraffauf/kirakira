@@ -341,7 +341,13 @@ impl Runtime {
             "Allow file access",
             Command::GrantAccess,
         );
-        prompt.options[1].name = "Later".into();
+        if let Some(back) = prompt
+            .options
+            .iter_mut()
+            .find(|o| o.command == Command::Back)
+        {
+            back.name = "Later".into();
+        }
         self.forms.sheets.push(&mut self.h, prompt);
     }
     pub fn document(&mut self, env: &mut Env, doc: Document) -> Result<()> {
