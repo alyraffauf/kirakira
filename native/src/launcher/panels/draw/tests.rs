@@ -518,6 +518,8 @@ fn details_scroll_metadata_above_the_fixed_gallery_action() {
         );
         assert!(!strip.nodes.iter().any(|n| n.hit == Hit::Gallery(0)));
         s.key(&mut h, Key::Right);
+        assert_eq!(overlay(&h, &mut s).active().unwrap().label, "Back");
+        s.key(&mut h, Key::Right);
         assert_eq!(
             overlay(&h, &mut s).active().unwrap().label,
             "Screenshots, 30 available"
@@ -938,6 +940,32 @@ fn short_details_fit_screenshot_without_scrolling_and_x_opens_gallery() {
             sheets.key(&mut h, Key::Details),
             ResultAction::Command(Command::Gallery(0), key)
         );
+        // Visual order matches Left/Right D-pad order starting on Play (rightmost).
+        let actions: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.hit, Hit::Action(_)))
+            .collect();
+        assert!(actions.windows(2).all(|w| w[0].rect.x() < w[1].rect.x()));
+        assert_eq!(actions.last().unwrap().label, "Play");
+        assert!(actions.last().unwrap().selected);
+        sheets.key(&mut h, Key::Left);
+        let after_left = overlay(&h, &mut sheets);
+        let selected_left = after_left
+            .nodes
+            .iter()
+            .find(|n| matches!(n.hit, Hit::Action(_)) && n.selected)
+            .unwrap();
+        assert_eq!(selected_left.label, actions[actions.len() - 2].label);
+        sheets.key(&mut h, Key::Right);
+        sheets.key(&mut h, Key::Right);
+        let after_wrap = overlay(&h, &mut sheets);
+        let selected_wrap = after_wrap
+            .nodes
+            .iter()
+            .find(|n| matches!(n.hit, Hit::Action(_)) && n.selected)
+            .unwrap();
+        assert_eq!(selected_wrap.label, "Back");
     }
 }
 
@@ -953,6 +981,17 @@ fn quick_controls_use_two_columns_for_four_actions_and_three_for_six() {
     };
     assert_eq!(q.actions.len(), 4);
     assert_eq!((q.cols(), q.rows()), (2, 2));
+    let tree = overlay(&h, &mut sheets);
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.label.starts_with("Swap screens,") && n.checked() == Some(false))
+    );
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.label.starts_with("Wi-Fi,") && n.checked().is_none())
+    );
 
     h.info.access = crate::launcher::pages::Access::Ready;
     overlay(&h, &mut sheets);
@@ -961,6 +1000,36 @@ fn quick_controls_use_two_columns_for_four_actions_and_three_for_six() {
     };
     assert_eq!(q.actions.len(), 6);
     assert_eq!((q.cols(), q.rows()), (3, 2));
+}
+
+#[test]
+fn long_details_facts_fall_back_to_body_when_header_is_full() {
+    let mut h = home(true);
+    h.tab(ALL);
+    let key = h.b.selected().unwrap().key.clone();
+    h.b.update_metadata(|e| {
+        if e.key != key {
+            return None;
+        }
+        let fields = [
+            ("releasedate".into(), "19950321T000000".into()),
+            (
+                "genre".into(),
+                "Action Adventure Role-Playing Platformer".into(),
+            ),
+            ("players".into(), "1-4 players".into()),
+            ("rating".into(), "0.95".into()),
+        ]
+        .into();
+        Some((e.art.clone(), fields))
+    });
+    let mut sheets = Sheets::default();
+    sheets.route(&mut h, Route::Details);
+    let tree = overlay(&h, &mut sheets);
+    let content = tree.nodes.iter().find(|n| n.hit == Hit::Scroll).unwrap();
+    assert!(content.label.contains("1995"));
+    assert!(content.label.contains("95%"));
+    assert!(content.label.contains("1-4 players"));
 }
 
 #[test]

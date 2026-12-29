@@ -320,10 +320,13 @@ impl Row<'_> {
             d.radio(right - 24., y, active, highlighted);
             stop -= 73.;
         }
-        let value = item
-            .theme
-            .map(|j| THEMES[j].short())
-            .unwrap_or_else(|| item.value.clone());
+        let value = if item.value.is_empty() {
+            String::new()
+        } else {
+            item.theme
+                .map(|j| THEMES[j].short())
+                .unwrap_or_else(|| item.value.clone())
+        };
         stop = d.list_row_trailing(
             stop,
             y,

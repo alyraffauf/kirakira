@@ -193,7 +193,6 @@ fn buttons(d: &mut Draw, h: &Home, sheet: Rect, s: &Sheet, screenshots: usize) {
     }
     let mut left = None;
     let mut right = Vec::with_capacity(s.options.len());
-    let mut primary = None;
     for (i, o) in s.options.iter().enumerate() {
         let active = d.controller && i + s.fields() == s.list.index;
         let shortcut = match o.command {
@@ -206,7 +205,8 @@ fn buttons(d: &mut Draw, h: &Home, sheet: Rect, s: &Sheet, screenshots: usize) {
             Command::Emulator | Command::Options => {
                 Some(if active { Button::Confirm } else { Button::Y })
             }
-            _ => Some(Button::Confirm),
+            _ if active => Some(Button::Confirm),
+            _ => None,
         };
         let label = if matches!(o.command, Command::Gallery(_)) {
             format!("Screenshots, {screenshots} available")
@@ -221,24 +221,16 @@ fn buttons(d: &mut Draw, h: &Home, sheet: Rect, s: &Sheet, screenshots: usize) {
         let mut item = ActionKey::new(shortcut, &o.name, Hit::Action(i), &label)
             .key_id(&label)
             .state(state)
+            .reserve_cap(true)
             .preview();
         if matches!(o.command, Command::Gallery(_)) && screenshots > 0 {
             item = item.badge(screenshots);
         }
-        if o.command == Command::Back && left.is_none() {
+        if i == 0 && o.command == Command::Back {
             left = Some(item);
-        } else if matches!(
-            o.command,
-            Command::Route(Route::Launch(_)) | Command::Submit
-        ) && primary.is_none()
-        {
-            primary = Some(item);
         } else {
             right.push(item);
         }
-    }
-    if let Some(item) = primary {
-        right.push(item);
     }
     ActionBar::new(left, &right).draw(d, sheet, &style);
 }

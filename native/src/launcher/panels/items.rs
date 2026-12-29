@@ -115,11 +115,7 @@ fn add_item_actions(h: &Home, e: &Entry, items: &mut Vec<Choice>) {
 }
 pub fn details(h: &Home, e: &Entry) -> Sheet {
     let suspended = h.running.suspended.contains(&e.key);
-    let mut options = vec![Choice::new(
-        "game-controller-fill",
-        if suspended { "Resume" } else { "Play" },
-        Command::Route(Route::Launch(e.key.clone())),
-    )];
+    let mut options = vec![Choice::new("", "Back", Command::Back)];
     if !e.art.screenshots.is_empty() {
         options.push(Choice::new(
             "image-square-bold",
@@ -140,7 +136,13 @@ pub fn details(h: &Home, e: &Entry) -> Sheet {
             Command::Emulator,
         ));
     }
-    options.push(Choice::new("", "Back", Command::Back));
+    let mut launch = Choice::new(
+        "game-controller-fill",
+        if suspended { "Resume" } else { "Play" },
+        Command::Route(Route::Launch(e.key.clone())),
+    );
+    launch.active = true;
+    options.push(launch);
     Sheet::new(&e.title, Body::Details { strip: 0. }, options).key(&e.key)
 }
 pub fn name(folder: Option<&Entry>, first: Option<String>) -> Sheet {

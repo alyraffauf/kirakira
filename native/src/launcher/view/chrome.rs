@@ -487,7 +487,10 @@ impl ButtonStyle {
     }
     pub(crate) fn measure_action(&self, d: &mut Draw, item: &ActionKey<'_>, height: f32) -> f32 {
         let text_w = d.width(item.label, Self::key_text_size(height));
-        let inset = item.button.map_or(44., |b| self.key_inset(d, b, height));
+        let inset = item
+            .button
+            .or(item.reserve_cap.then_some(Button::Confirm))
+            .map_or(44., |b| self.key_inset(d, b, height));
         let badge_w = item
             .badge
             .map_or(0., |n| Self::badge_metrics(d, n, height).2 + 14.);
@@ -593,6 +596,7 @@ pub struct ActionKey<'a> {
     pub spoken: String,
     pub key: String,
     pub state: KeyState,
+    pub reserve_cap: bool,
     pub preview: bool,
 }
 impl<'a> ActionKey<'a> {
@@ -610,6 +614,7 @@ impl<'a> ActionKey<'a> {
             spoken: spoken.into(),
             key: String::new(),
             state: KeyState::default(),
+            reserve_cap: false,
             preview: false,
         }
     }
@@ -623,6 +628,10 @@ impl<'a> ActionKey<'a> {
     }
     pub fn state(mut self, state: KeyState) -> Self {
         self.state = state;
+        self
+    }
+    pub fn reserve_cap(mut self, reserve: bool) -> Self {
+        self.reserve_cap = reserve;
         self
     }
     pub fn preview(mut self) -> Self {
@@ -680,12 +689,19 @@ impl<'a> ActionBar<'a> {
             left_edge = rect.r + gap;
         }
 
-        let mut right_edge = sheet.r - pad;
-        for (item, raw_w) in self.right.iter().rev().zip(right_raws.iter().rev()) {
+        let right_total = right_raws.iter().sum::<f32>() * scale
+            + self.right.len().saturating_sub(1) as f32 * gap;
+        let right_edge = if self.right.is_empty() {
+            sheet.r - pad
+        } else {
+            sheet.r - pad - right_total - gap
+        };
+        let mut rx = sheet.r - pad - right_total;
+        for (item, raw_w) in self.right.iter().zip(&right_raws) {
             let w = raw_w * scale;
-            let rect = Rect::centered(right_edge - w * 0.5, y, w, self.key_height);
+            let rect = Rect::centered(rx + w * 0.5, y, w, self.key_height);
             self.paint_key(d, style, item, rect, 10.);
-            right_edge = rect.l - gap;
+            rx = rect.r + gap;
         }
 
         if let Some(meta) = self.meta.filter(|s| !s.is_empty()) {

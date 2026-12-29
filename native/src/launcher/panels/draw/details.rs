@@ -75,15 +75,13 @@ fn draw_game_header(
         && !facts.is_empty()
     {
         let facts_l = pill_right + 18.;
-        let avail = r.r - facts_l;
-        if avail > 120. {
-            d.fit(
-                facts,
-                (facts_l, pill.y() + 10.),
-                TextStyle::bold(29., p.muted, Align::Left),
-                avail,
-            );
-        }
+        let avail = (r.r - facts_l).max(1.);
+        d.fit(
+            facts,
+            (facts_l, pill.y() + 10.),
+            TextStyle::bold(29., p.muted, Align::Left),
+            avail,
+        );
     }
     d.fit(
         &e.title,
@@ -203,9 +201,12 @@ pub(super) fn show(d: &mut Draw, h: &Home, s: &mut Sheet) {
     };
     let (image, w, h_cover) = cover(d, e);
     let suspended = h.running.suspended.contains(&e.key);
+    let header_w = (width - INSET * 2. - w - INSET).max(0.);
+    let pill_w = (d.width(e.platform(), 28.) + 40.).min(header_w);
+    let inline_avail = header_w - pill_w - 18.;
     let header_facts = facts
         .as_deref()
-        .filter(|text| !suspended && !text.is_empty())
+        .filter(|text| !suspended && !text.is_empty() && d.width(text, 29.) <= inline_avail)
         .map(str::to_owned);
     let body_facts = if header_facts.is_some() {
         Some("")

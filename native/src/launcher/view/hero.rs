@@ -24,7 +24,7 @@ fn metadata(d: &mut Draw, item: &Entry, baseline: f32) {
     );
 }
 
-pub(super) struct Stage {
+pub(in crate::launcher) struct Stage {
     area: Rect,
     w: f32,
     h: f32,
@@ -461,7 +461,7 @@ impl Stage {
             );
         }
     }
-    pub(super) fn shade_header(d: &mut Draw) {
+    pub(in crate::launcher) fn shade_header(d: &mut Draw) {
         let h = d.panel.header_height();
         d.path(
             &Self::new(d.panel).mask,
@@ -505,14 +505,25 @@ impl Draw<'_> {
             return None;
         }
         let img = Image::File(item.art.logo.as_ref()?.clone(), logo_pixels(self.panel));
+        if !self.p.dark
+            && let Some(shadow) = logo_shadow(&img)
+        {
+            let _ = self.request_image(&shadow);
+        }
         self.request_image(&img).map(|size| (img, size))
     }
 }
 
+pub(super) fn logo_shadow(img: &Image) -> Option<Image> {
+    let Image::File(path, max) = img else {
+        return None;
+    };
+    Some(Image::Alpha(path.clone(), (*max / 2).max(256).min(*max)))
+}
+
 fn draw_logo(d: &mut Draw, img: &Image, rect: Rect, light_canvas: bool) {
-    if light_canvas && let Image::File(path, max) = img {
+    if light_canvas && let Some(shadow) = logo_shadow(img) {
         // Soft silhouette shadow so pale transparent marquees stay legible on light canvases.
-        let shadow = Image::Alpha(path.clone(), (*max / 2).max(256));
         for (dx, dy, opacity) in [
             (0., 2.5, 168),
             (-1.5, 1.5, 92),
@@ -731,7 +742,30 @@ fn light_theme_logos_cast_an_alpha_silhouette_shadow() {
     let mut light = Images::default();
     let mut d = Draw::new(&mut light, panel, h.palette(), h.now, false);
     title_art(&mut d, &item);
-    assert!(light.0.iter().any(|img| matches!(img, Image::Alpha(..))));
+    let logo_pos = light
+        .0
+        .iter()
+        .position(|img| matches!(img, Image::File(p, _) if p == std::path::Path::new("logo.png")))
+        .unwrap();
+    let shadows: Vec<usize> = light
+        .0
+        .iter()
+        .enumerate()
+        .filter_map(|(i, img)| matches!(img, Image::Alpha(..)).then_some(i))
+        .collect();
+    assert!(!shadows.is_empty());
+    assert!(shadows.iter().all(|&i| i < logo_pos));
+
+    let single = Panel::new(screen(1280, 720), true);
+    let mut single_photo = Images::default();
+    let mut d = Draw::new(&mut single_photo, single, h.palette(), h.now, false);
+    title_art(&mut d, &item);
+    assert!(
+        !single_photo
+            .0
+            .iter()
+            .any(|img| matches!(img, Image::Alpha(..)))
+    );
 
     h.hw.night = true;
     let mut dark = Images::default();

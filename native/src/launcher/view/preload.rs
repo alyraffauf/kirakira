@@ -9,6 +9,7 @@ const FOLDER_DELAY: i64 = 165;
 pub struct Plan {
     version: u64,
     cursor: usize,
+    dark: bool,
     action: Action,
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -51,6 +52,7 @@ impl Plan {
         Some(Self {
             version: h.b.version(),
             cursor: h.b.cursor(),
+            dark: h.palette().dark,
             action,
         })
     }
@@ -94,10 +96,13 @@ impl Plan {
                         && !e.hide_logo
                         && let Some(p) = &e.art.logo
                     {
-                        out.push(Image::File(
-                            p.clone(),
-                            super::hero::logo_pixels(artwork_panel),
-                        ));
+                        let logo = Image::File(p.clone(), super::hero::logo_pixels(artwork_panel));
+                        if !self.dark
+                            && let Some(shadow) = super::hero::logo_shadow(&logo)
+                        {
+                            out.push(shadow);
+                        }
+                        out.push(logo);
                     }
                 }
             }

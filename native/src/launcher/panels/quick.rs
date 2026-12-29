@@ -91,10 +91,10 @@ pub fn tile(a: TileAction, h: &Home) -> (&'static str, &'static str, String, boo
     }
 }
 pub fn is_toggle(a: TileAction) -> bool {
-    matches!(a, TileAction::Wifi | TileAction::Swap | TileAction::Switch)
+    matches!(a, TileAction::Swap | TileAction::Switch)
 }
 pub fn is_disclosure(a: TileAction) -> bool {
-    matches!(a, TileAction::Bluetooth)
+    matches!(a, TileAction::Wifi | TileAction::Bluetooth)
 }
 fn run(action: Action) -> ResultAction {
     ResultAction::Command(Command::Quick(action), String::new())

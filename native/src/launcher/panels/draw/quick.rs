@@ -49,11 +49,11 @@ pub(super) fn controls(d: &mut Draw, h: &Home, q: &Controls) {
         draw_slider_card(d, card, i, selected, spec, &buttons, h.focus.pressed);
     }
     draw_action_grid(d, h, q, r, row_step);
-    let hint = match q.index {
+    let hint = d.controller.then_some(q.index).and_then(|i| match i {
         0 => Some("Left / Right  ·  Adjust volume"),
         1 => Some("Left / Right  ·  Adjust brightness"),
         _ => None,
-    };
+    });
     let back = ActionKey::new(Some(Button::Cancel), "Back", Hit::Shade, "Back")
         .state(KeyState::touch(h.focus.pressed == Hit::Shade));
     ActionBar::new(Some(back), &[])
@@ -215,45 +215,52 @@ fn draw_action_grid(d: &mut Draw, h: &Home, q: &Controls, r: Rect, row_step: f32
             d.round(tile, 28., p.tile);
             d.edge(tile, 28., p.hairline, 2.);
         }
+        let compact = col >= 3;
+        let emblem_size = if compact { 56. } else { 68. };
+        let emblem_x = x + if compact { 48. } else { 62. };
+        let text_x = x + if compact { 88. } else { 112. };
         d.emblem(
             glyph,
-            Rect::square(x + 62., tile.y(), 68.),
+            Rect::square(emblem_x, tile.y(), emblem_size),
             widgets::tone(p, glyph),
         );
         let trailing = if quick::is_toggle(action) {
-            let scale = if col == 2 { 0.80 } else { 0.62 };
-            d.toggle_switch_scaled(tile.r - 24., tile.y(), on, selected, scale);
-            140. * scale + 36.
+            let scale = if compact { 0.56 } else { 0.80 };
+            let pad = if compact { 18. } else { 24. };
+            d.toggle_switch_scaled(tile.r - pad, tile.y(), on, selected, scale);
+            140. * scale + pad + 10.
         } else if quick::is_disclosure(action) {
             d.glyph(
                 "caret-right-bold",
-                tile.r - 36.,
+                tile.r - if compact { 28. } else { 36. },
                 tile.y(),
-                30.,
+                if compact { 26. } else { 30. },
                 d.foreground(selected, p.muted),
             );
-            62.
+            if compact { 46. } else { 62. }
         } else {
-            24.
+            if compact { 18. } else { 24. }
         };
-        let text_w = (tile.r - (x + 112.) - trailing).max(60.);
+        let text_w = (tile.r - text_x - trailing).max(60.);
         d.fit(
             title,
-            (x + 112., tile.y() - 3.),
+            (text_x, tile.y() - 3.),
             TextStyle::bold(33., d.foreground(selected, p.ink), Align::Left),
             text_w,
         );
         d.fit(
             &info,
-            (x + 112., tile.y() + 35.),
+            (text_x, tile.y() + 35.),
             TextStyle::bold(28., d.foreground(selected, p.muted), Align::Left),
             text_w,
         );
-        d.node(
-            Node::new(Hit::Action(i + 2), tile, format!("{title}, {info}"))
-                .key(title)
-                .selected(selected)
-                .preview(),
-        );
+        let mut node = Node::new(Hit::Action(i + 2), tile, format!("{title}, {info}"))
+            .key(title)
+            .selected(selected)
+            .preview();
+        if quick::is_toggle(action) {
+            node = node.toggle(on);
+        }
+        d.node(node);
     }
 }

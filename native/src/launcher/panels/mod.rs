@@ -321,12 +321,11 @@ impl Sheet {
             title,
             Body::Message,
             vec![
-                Choice::new("", accept, cmd),
                 Choice::new("", "Cancel", Command::Back),
+                Choice::new("", accept, cmd),
             ],
         );
         s.message = text.into();
-        s.list.index = 1;
         s
     }
     pub fn info(title: impl Into<String>, text: impl Into<String>) -> Self {
@@ -343,8 +342,8 @@ impl Sheet {
             title,
             Body::Form(form, fields),
             vec![
-                Choice::new("", accept, Command::Submit),
                 Choice::new("", "Cancel", Command::Back),
+                Choice::new("", accept, Command::Submit),
             ],
         )
     }
@@ -653,8 +652,15 @@ impl Sheets {
             if k.vertical() {
                 if fields > 0 {
                     if delta > 0 {
-                        if index < fields {
+                        if index + 1 < fields {
                             sheet.list.index += 1;
+                        } else if index < fields {
+                            let primary = sheet
+                                .options
+                                .iter()
+                                .position(|o| o.command == Command::Submit)
+                                .unwrap_or(0);
+                            sheet.list.index = fields + primary;
                         }
                     } else {
                         sheet.list.index = index.min(fields).saturating_sub(1);

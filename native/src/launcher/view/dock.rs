@@ -94,7 +94,7 @@ pub(super) fn draw_tray_pin(
     d.node(node);
 }
 
-pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
+fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
     let b = &h.b;
     if !dock.frame.valid() {
         return;
@@ -117,11 +117,7 @@ pub(super) fn draw_tray(d: &mut Draw, h: &Home, dock: Dock) {
                         Node::new(hit, r, "Apps"),
                     ),
                     DockButton::Add => {
-                        let Some(item) = (if b.folder() {
-                            b.entry(b.tab().as_key())
-                        } else {
-                            b.selected()
-                        }) else {
+                        let Some(item) = b.selected() else {
                             continue;
                         };
                         (
