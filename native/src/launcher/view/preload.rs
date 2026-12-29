@@ -97,9 +97,9 @@ impl Plan {
                         && let Some(p) = &e.art.logo
                     {
                         let logo = Image::File(p.clone(), super::hero::logo_pixels(artwork_panel));
-                        if !self.dark
-                            && let Some(shadow) = super::hero::logo_shadow(&logo)
-                        {
+                        let wants_shadow =
+                            !(self.dark || artwork_panel.single && photo.primary().is_some());
+                        if wants_shadow && let Some(shadow) = super::hero::logo_shadow(&logo) {
                             out.push(shadow);
                         }
                         out.push(logo);

@@ -500,12 +500,13 @@ impl Draw<'_> {
         self.first_image(files.chain(embedded))
             .map(|(image, _)| image)
     }
-    pub fn logo(&mut self, item: &Entry) -> Option<(Image, Size)> {
+    fn logo(&mut self, item: &Entry, wants_shadow: bool) -> Option<(Image, Size)> {
         if item.hide_logo {
             return None;
         }
         let img = Image::File(item.art.logo.as_ref()?.clone(), logo_pixels(self.panel));
-        if !self.p.dark
+        if wants_shadow
+            && !self.p.dark
             && let Some(shadow) = logo_shadow(&img)
         {
             let _ = self.request_image(&shadow);
@@ -587,7 +588,7 @@ pub(crate) fn title_art(d: &mut Draw, item: &Entry) -> bool {
     if item.rom().is_none() {
         stage.selected_shortcut(d, item, photo.as_ref());
     } else {
-        let logo = d.logo(item);
+        let logo = d.logo(item, !(stage.single && over_photo));
         stage.game(d, item, photo, logo);
     }
     let bounds = stage.target(d.panel);
