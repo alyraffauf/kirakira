@@ -1208,7 +1208,7 @@ mod tests {
         };
         pages.enter(&mut h, target.into());
         assert_eq!(pages.page(), Some(Page::Appearance));
-        assert_eq!(pages.index(), 1);
+        assert_eq!(pages.item().unwrap().action, Action::Section(Page::Light));
         pages.key(&mut h, Key::Confirm);
         pages.key(&mut h, Key::Down);
         pages.key(&mut h, Key::Confirm);
