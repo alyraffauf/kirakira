@@ -45,6 +45,7 @@ impl Order {
 pub(super) struct ShelfView {
     pub(super) shelf: Shelf,
     pub(super) order: Order,
+    pub(super) apps_home: bool,
 }
 impl Browser {
     pub(super) fn refresh_tray(&mut self) {

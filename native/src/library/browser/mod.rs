@@ -143,6 +143,7 @@ impl Browser {
             view: ShelfView {
                 shelf: prefs.load_or_recover_shelf(),
                 order: Order::read(prefs),
+                apps_home: prefs.flag("appsHome", true),
             },
             nav: Navigation::default(),
             preview_source: None,
@@ -343,7 +344,22 @@ impl Browser {
         let row = self.project_tab(target);
         self.nav.open(row, &self.store);
     }
+    pub fn toggle_apps_home(&mut self, prefs: &mut Prefs) {
+        self.view.apps_home = !self.view.apps_home;
+        prefs.set("appsHome", self.view.apps_home);
+        self.refresh();
+    }
+    pub fn apps_home(&self) -> bool {
+        self.view.apps_home
+    }
     fn home_items(&mut self) -> Vec<String> {
+        if self.view.apps_home && !self.store.apps.is_empty() {
+            let mut items = self.store.apps.clone();
+            if self.store.index.contains_key(SETTINGS) {
+                items.push(SETTINGS.into());
+            }
+            return items;
+        }
         let mut items = self.view.resolve(&self.store, HOME);
         // Keep setup available alongside Settings on a fresh device. This
         // temporary action is never written into the user's Home order.
