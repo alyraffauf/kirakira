@@ -412,7 +412,7 @@ fn load(sources: &Sources, request: &Image) -> Option<Texture> {
             plain(from_argb(&px, w, h)?)
         }
         // Android app icons and PDF manuals have no Linux source.
-        Image::Icon(_) | Image::BlurIcon(_) | Image::Pdf(..) => None,
+        Image::Icon(..) | Image::BlurIcon(_) | Image::Pdf(..) => None,
     }
 }
 

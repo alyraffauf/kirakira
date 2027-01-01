@@ -130,6 +130,8 @@ impl Renderer<'_> {
         } = self.target;
         let upper = slot != self.h.grid_slot();
         window::ContentKey {
+            icon_pack: self.h.prefs.string("iconPack").into(),
+            icon_shape: crate::launcher::pages::icon_shape(&self.h.prefs),
             width: w,
             height: h,
             upper,
@@ -197,6 +199,9 @@ impl Renderer<'_> {
         let panel = self.h.panels[slot];
         let mut frame = Frame::new(env, canvas, self.pens, self.images, None);
         let mut draw = Draw::new(&mut frame, panel, self.h.palette(), time, self.h.hw.motion);
+        draw.language = crate::launcher::language::effective(&self.h.prefs);
+        draw.icon_shape = crate::launcher::pages::icon_shape(&self.h.prefs);
+        draw.icon_pack = self.h.prefs.string("iconPack").into();
         draw.local(0., 0., panel.scale);
         draw.background(self.h, slot != self.h.grid_slot());
         if home::seasonal_effects(self.h) && self.h.hw.motion {
@@ -309,6 +314,9 @@ impl Renderer<'_> {
             let panel = self.h.panels[slot];
             let mut frame = Frame::new(env, &canvas, self.pens, self.images, Some(images));
             let mut draw = Draw::new(&mut frame, panel, self.h.palette(), time, self.h.hw.motion);
+            draw.language = crate::launcher::language::effective(&self.h.prefs);
+            draw.icon_shape = crate::launcher::pages::icon_shape(&self.h.prefs);
+            draw.icon_pack = self.h.prefs.string("iconPack").into();
             draw.local(0., 0., panel.scale);
             paint(&mut draw, self.h);
             draw.restore();

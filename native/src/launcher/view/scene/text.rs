@@ -3,7 +3,11 @@ use std::borrow::Cow;
 
 impl Draw<'_> {
     pub fn measure(&mut self, s: &str, size: f32, weight: Weight) -> f32 {
-        self.painter.measure(s, size, weight)
+        self.painter.measure(
+            crate::launcher::language::translate(s, self.language),
+            size,
+            weight,
+        )
     }
     pub fn width(&mut self, s: &str, size: f32) -> f32 {
         self.measure(s, size, Weight::Bold)

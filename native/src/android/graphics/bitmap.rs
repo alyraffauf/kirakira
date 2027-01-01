@@ -281,17 +281,208 @@ fn pixels(env: &mut Env, image: &Bitmap) -> Result<Vec<i32>> {
     raw.get_region(env, 0, &mut v)?;
     Ok(v)
 }
-fn icon<'a>(env: &mut Env<'a>, ctx: &JObject, app: &Component, width: i32) -> Result<Bitmap<'a>> {
-    let pm = package_manager(env, ctx)?;
-    let component = super::component(env, app)?;
-    let drawable = call!(
+fn pack_asset_name(
+    env: &mut Env,
+    resources: &JObject,
+    app: &Component,
+    pack: &str,
+) -> Result<String> {
+    use jni::objects::JByteArray;
+    if let Some(map) = crate::library::icon_pack::cached(pack) {
+        return map
+            .get(app)
+            .cloned()
+            .ok_or_else(|| jni::errors::Error::ParseFailed("icon not found".into()));
+    }
+    let assets = call!(
         env,
-        &pm,
-        "getActivityIcon",
-        "(Landroid/content/ComponentName;)Landroid/graphics/drawable/Drawable;",
-        obj(&component)
+        resources,
+        "getAssets",
+        "()Landroid/content/res/AssetManager;"
     )?
     .l()?;
+    let filename = env.new_string("appfilter.xml")?;
+    let stream = call!(
+        env,
+        &assets,
+        "open",
+        "(Ljava/lang/String;)Ljava/io/InputStream;",
+        obj(&filename)
+    )?
+    .l()?;
+    let bytes = call!(env, &stream, "readAllBytes", "()[B")?.l()?;
+    let bytes = env.cast_local::<JByteArray>(bytes)?;
+    let bytes = env.convert_byte_array(bytes)?;
+    let _ = call!(env, &stream, "close", "()V");
+    let map = crate::library::icon_pack::parse(&bytes)
+        .map_err(|_| jni::errors::Error::ParseFailed("invalid appfilter".into()))?;
+    let result = map.get(app).cloned();
+    crate::library::icon_pack::remember(pack, map);
+    result.ok_or_else(|| jni::errors::Error::ParseFailed("icon not found".into()))
+}
+fn pack_xml_name(
+    env: &mut Env,
+    resources: &JObject,
+    package: &JObject,
+    app: &Component,
+) -> Result<String> {
+    let name = env.new_string("appfilter")?;
+    let kind = env.new_string("xml")?;
+    let id = call!(
+        env,
+        resources,
+        "getIdentifier",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
+        obj(&name),
+        obj(&kind),
+        obj(package)
+    )?
+    .i()?;
+    if id == 0 {
+        return Err(jni::errors::Error::ParseFailed(
+            "appfilter not found".into(),
+        ));
+    }
+    let parser = call!(
+        env,
+        resources,
+        "getXml",
+        "(I)Landroid/content/res/XmlResourceParser;",
+        Int(id)
+    )?
+    .l()?;
+    let component_key = env.new_string("component")?;
+    let drawable_key = env.new_string("drawable")?;
+    loop {
+        let event = call!(env, &parser, "next", "()I")?.i()?;
+        if event == 1 {
+            break;
+        }
+        if event != 2 {
+            continue;
+        }
+        let tag = call!(env, &parser, "getName", "()Ljava/lang/String;")?.l()?;
+        if string(env, tag)? != "item" {
+            continue;
+        }
+        let value = call!(
+            env,
+            &parser,
+            "getAttributeValue",
+            "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            JValue::Object(&JObject::null()),
+            obj(&component_key)
+        )?
+        .l()?;
+        let value = string(env, value)?;
+        let matches = value
+            .strip_prefix("ComponentInfo{")
+            .and_then(|s| s.strip_suffix('}'))
+            .and_then(Component::parse)
+            .as_ref()
+            == Some(app);
+        if matches {
+            let name = call!(
+                env,
+                &parser,
+                "getAttributeValue",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                JValue::Object(&JObject::null()),
+                obj(&drawable_key)
+            )?
+            .l()?;
+            let name = string(env, name)?;
+            let _ = call!(env, &parser, "close", "()V");
+            if !name.is_empty() {
+                return Ok(name);
+            }
+            break;
+        }
+    }
+    let _ = call!(env, &parser, "close", "()V");
+    Err(jni::errors::Error::ParseFailed("icon not found".into()))
+}
+fn pack_drawable<'a>(
+    env: &mut Env<'a>,
+    pm: &JObject,
+    app: &Component,
+    pack: &str,
+) -> Result<JObject<'a>> {
+    let package = env.new_string(pack)?;
+    let resources = call!(
+        env,
+        pm,
+        "getResourcesForApplication",
+        "(Ljava/lang/String;)Landroid/content/res/Resources;",
+        obj(&package)
+    )?
+    .l()?;
+    let name = match pack_asset_name(env, &resources, app, pack) {
+        Ok(name) => name,
+        Err(_) => {
+            clear(env);
+            pack_xml_name(env, &resources, &package, app)?
+        }
+    };
+    let name = env.new_string(&name)?;
+    let kind = env.new_string("drawable")?;
+    let id = call!(
+        env,
+        &resources,
+        "getIdentifier",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
+        obj(&name),
+        obj(&kind),
+        obj(&package)
+    )?
+    .i()?;
+    if id == 0 {
+        return Err(jni::errors::Error::ParseFailed(
+            "icon resource not found".into(),
+        ));
+    }
+    call!(
+        env,
+        &resources,
+        "getDrawable",
+        "(ILandroid/content/res/Resources$Theme;)Landroid/graphics/drawable/Drawable;",
+        Int(id),
+        JValue::Object(&JObject::null())
+    )?
+    .l()
+}
+fn icon<'a>(
+    env: &mut Env<'a>,
+    ctx: &JObject,
+    app: &Component,
+    pack: &str,
+    width: i32,
+) -> Result<Bitmap<'a>> {
+    let pm = package_manager(env, ctx)?;
+    let component = super::component(env, app)?;
+    let themed = if pack.is_empty() {
+        None
+    } else {
+        match pack_drawable(env, &pm, app, pack) {
+            Ok(v) => Some(v),
+            Err(_) => {
+                clear(env);
+                None
+            }
+        }
+    };
+    let drawable = if let Some(drawable) = themed {
+        drawable
+    } else {
+        call!(
+            env,
+            &pm,
+            "getActivityIcon",
+            "(Landroid/content/ComponentName;)Landroid/graphics/drawable/Drawable;",
+            obj(&component)
+        )?
+        .l()?
+    };
     let image = empty(env, width, width)?;
     initialize(env, image, |env, image| {
         let canvas = Canvas::bitmap(env, image)?;
@@ -431,7 +622,7 @@ pub fn load(
             let px = material::surface(SURFACE_PX, *surface);
             bitmap(env, &px, SURFACE_PX as i32, SURFACE_PX as i32)?
         }
-        Image::Icon(component) => icon(env, context, component, 192)?,
+        Image::Icon(component, pack) => icon(env, context, component, pack, 192)?,
         Image::Cover(path, max) => {
             promote = false;
             decode(env, path, i32::from(*max), true)?
@@ -465,7 +656,7 @@ pub fn load(
             blur_image(env, source, false)?
         }
         Image::BlurIcon(app) => {
-            let source = icon(env, context, app, 128)?;
+            let source = icon(env, context, app, "", 128)?;
             blur_image(env, source, true)?
         }
         Image::Pdf(path, page, max) => pdf(env, path, *page, *max)?,

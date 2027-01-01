@@ -474,6 +474,7 @@ impl App {
             let mut canvas =
                 paint::Canvas::new(&mut self.frame, Some(&mut self.glyphs), &mut self.images);
             let mut draw = Draw::new(&mut canvas, panel, palette, time, motion);
+            draw.language = crate::launcher::language::effective(&self.h.prefs);
             draw.show_focus = !self.sheets.open();
             draw.previous_focus = previous_focus;
             draw.local(0., 0., panel.scale);

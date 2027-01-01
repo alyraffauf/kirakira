@@ -13,6 +13,8 @@ use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
 #[derive(PartialEq, Eq)]
 pub struct ContentKey {
+    pub icon_pack: String,
+    pub icon_shape: usize,
     pub width: i32,
     pub height: i32,
     pub upper: bool,
@@ -41,6 +43,8 @@ pub struct ContentKey {
 
 #[derive(PartialEq, Eq)]
 pub struct SideHeroKey {
+    pub icon_pack: String,
+    pub icon_shape: usize,
     pub width: i32,
     pub height: i32,
     pub theme: &'static str,
@@ -51,6 +55,8 @@ pub struct SideHeroKey {
 
 #[derive(PartialEq, Eq)]
 pub struct GridPageKey {
+    pub icon_pack: String,
+    pub icon_shape: usize,
     pub width: i32,
     pub height: i32,
     pub signature: crate::ui::home::GridPageSignature,

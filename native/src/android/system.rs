@@ -532,3 +532,55 @@ mod tests {
         }
     }
 }
+
+pub fn icon_packs(env: &mut Env, ctx: &JObject) -> Result<Vec<(String, String)>> {
+    let pm = package_manager(env, ctx)?;
+    let mut packs = Vec::new();
+    for action in [
+        "org.adw.launcher.THEMES",
+        "com.novalauncher.THEME",
+        "com.anddoes.launcher.THEME",
+    ] {
+        let query = crate::players::intent::Intent::action(action);
+        let intent = super::launch::intent(env, ctx, &query)?;
+        let list = call!(
+            env,
+            &pm,
+            "queryIntentActivities",
+            "(Landroid/content/Intent;I)Ljava/util/List;",
+            obj(&intent),
+            Int(0)
+        )?
+        .l()?;
+        let list = env.cast_local::<JList>(list)?;
+        for i in 0..list.size(env)? {
+            let pack = env.with_local_frame(16, |env| -> Result<(String, String)> {
+                let info = list.get(env, i)?;
+                let activity = field!(
+                    env,
+                    &info,
+                    "activityInfo",
+                    "Landroid/content/pm/ActivityInfo;"
+                )?
+                .l()?;
+                let pkg = field!(env, &activity, "packageName", "Ljava/lang/String;")?.l()?;
+                let label = call!(
+                    env,
+                    &info,
+                    "loadLabel",
+                    "(Landroid/content/pm/PackageManager;)Ljava/lang/CharSequence;",
+                    obj(&pm)
+                )?
+                .l()?;
+                Ok((string(env, pkg)?, text(env, &label)?))
+            });
+            match pack {
+                Ok(p) if !packs.iter().any(|(id, _)| id == &p.0) => packs.push(p),
+                Err(_) => clear(env),
+                _ => {}
+            }
+        }
+    }
+    packs.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    Ok(packs)
+}

@@ -116,11 +116,17 @@ impl Pages {
         if let Some(value) = item.checked {
             n = n.toggle(value);
         }
-        let active = page.palette()
-            && item
-                .theme
-                .is_some_and(|ix| THEMES[ix].id == Palette::saved(&h.prefs, page == Page::Dark).id);
-        if page.palette() {
+        let active = match item.action {
+            Action::SetIconPack(ref package) => package == h.prefs.string("iconPack"),
+            Action::SetLanguage(index) => index == crate::launcher::language::choice(&h.prefs),
+            _ => {
+                page.palette()
+                    && item.theme.is_some_and(|ix| {
+                        THEMES[ix].id == Palette::saved(&h.prefs, page == Page::Dark).id
+                    })
+            }
+        };
+        if page.palette() || matches!(page, Page::Language | Page::IconPack) {
             n = n.radio(active);
         }
         let id = d.node(n);
@@ -316,7 +322,7 @@ impl Row<'_> {
         } = *self;
         let (right, y) = (r.r - 32., r.y());
         let mut stop = right;
-        if page.palette() {
+        if page.palette() || matches!(page, Page::Language | Page::IconPack) {
             d.radio(right - 24., y, active, highlighted);
             stop -= 73.;
         }

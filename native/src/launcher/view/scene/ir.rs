@@ -53,7 +53,7 @@ pub enum Image {
     File(PathBuf, u16),
     Alpha(PathBuf, u16),
     Cover(PathBuf, u16),
-    Icon(Component),
+    Icon(Component, String),
     EmbeddedCover(PathBuf, u16),
     EmbeddedHero(PathBuf),
     Pdf(PathBuf, usize, u16),

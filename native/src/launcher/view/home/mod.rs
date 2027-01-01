@@ -154,6 +154,9 @@ pub fn library_screen(d: &mut Draw, h: &mut Home, slot: usize) {
 
 /// Paints the foreground of the library screen (everything above backdrop and particles).
 pub fn library_foreground(d: &mut Draw, h: &mut Home, slot: usize) {
+    d.language = crate::launcher::language::effective(&h.prefs);
+    d.icon_shape = crate::launcher::pages::icon_shape(&h.prefs);
+    d.icon_pack = h.prefs.string("iconPack").into();
     let upper = slot != h.grid_slot();
     if upper {
         if h.focus.artwork.tick(d.panel.w, d.now) {

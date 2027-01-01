@@ -6,6 +6,7 @@ use crate::launcher::{
 
 impl Pages {
     pub fn draw(&self, h: &mut Home, d: &mut Draw, slot: usize) {
+        d.language = crate::launcher::language::effective(&h.prefs);
         let Some(page) = self.page() else {
             return;
         };

@@ -26,6 +26,9 @@ impl TextStyle {
     }
 }
 pub struct Draw<'a> {
+    pub icon_pack: String,
+    pub icon_shape: usize,
+    pub language: crate::launcher::language::Language,
     pub panel: Panel,
     pub p: &'static Palette,
     pub tree: Tree,
@@ -49,6 +52,9 @@ impl<'a> Draw<'a> {
         motion: bool,
     ) -> Self {
         Self {
+            icon_pack: String::new(),
+            icon_shape: 0,
+            language: Default::default(),
             panel,
             p,
             tree: Tree::default(),
@@ -89,7 +95,8 @@ impl<'a> Draw<'a> {
     pub fn after(&mut self, ms: u32) {
         self.next_frame = Some(self.next_frame.map_or(ms, |t| t.min(ms)));
     }
-    pub fn node(&mut self, node: Node) -> usize {
+    pub fn node(&mut self, mut node: Node) -> usize {
+        node.label = crate::launcher::language::translate(&node.label, self.language).into();
         self.tree.insert(node, self.panel.screen())
     }
     pub fn paint(&mut self, s: Shape, ink: Ink) {
@@ -247,8 +254,15 @@ impl<'a> Draw<'a> {
             align,
         } = style;
         if size > 0. && !s.is_empty() {
-            self.painter
-                .draw(Op::Text(s, x, y, size, color, weight, align));
+            self.painter.draw(Op::Text(
+                crate::launcher::language::translate(s, self.language),
+                x,
+                y,
+                size,
+                color,
+                weight,
+                align,
+            ));
         }
     }
     pub fn center(&mut self, s: &str, x: f32, y: f32, size: f32, color: Color) {
