@@ -119,6 +119,8 @@ impl Renderer<'_> {
             .then(|| self.h.b.selected().map(|e| e.key.clone()))
             .flatten();
         window::GridPageKey {
+            icon_pack: self.h.prefs.string("iconPack").into(),
+            icon_shape: crate::launcher::pages::icon_shape(&self.h.prefs),
             width: w,
             height: h,
             signature: home::GridPageSignature::new(self.h, page.layout),
@@ -194,6 +196,8 @@ impl Renderer<'_> {
             && let Some(item) = self.h.b.highlighted()
         {
             let key = window::SideHeroKey {
+                icon_pack: self.h.prefs.string("iconPack").into(),
+                icon_shape: crate::launcher::pages::icon_shape(&self.h.prefs),
                 width,
                 height,
                 theme: self.h.palette().id,

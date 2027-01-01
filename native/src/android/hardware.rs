@@ -6,6 +6,12 @@ use jni::{
 };
 
 pub fn clock(env: &mut Env, ctx: &JObject) -> Result<(String, String, u32)> {
+    static DISCOVER: std::sync::Once = std::sync::Once::new();
+    DISCOVER.call_once(|| {
+        if let Some(packs) = maybe(env, |env| super::system::icon_packs(env, ctx)) {
+            crate::library::icon_pack::set_packs(packs);
+        }
+    });
     let date = new!(env, "java/util/Date", "()V")?;
     let format = static_call!(
         env,
@@ -30,6 +36,11 @@ pub fn clock(env: &mut Env, ctx: &JObject) -> Result<(String, String, u32)> {
         "()Ljava/util/Locale;"
     )?
     .l()?;
+    if let Ok(lang) = call!(env, &locale, "getLanguage", "()Ljava/lang/String;").and_then(|v| v.l())
+        && let Ok(tag) = string(env, lang)
+    {
+        crate::launcher::language::set_system(&tag);
+    }
     let skeleton = env.new_string("EEEMMMd")?;
     let pattern = static_call!(
         env,

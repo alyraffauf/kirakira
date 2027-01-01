@@ -5,6 +5,7 @@ pub mod embedded;
 pub mod entry;
 pub mod files;
 pub mod gallery;
+pub mod icon_pack;
 pub mod media;
 pub mod prefs;
 pub mod scan;

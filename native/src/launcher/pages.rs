@@ -5,6 +5,7 @@ use crate::{
     launcher::home::{Cue, Home, Route},
     launcher::{
         interaction::{Gesture, Hit},
+        language,
         layout::*,
         palette::*,
     },
@@ -22,6 +23,8 @@ pub enum Page {
     Menu,
     Browse,
     Appearance,
+    Language,
+    IconPack,
     Light,
     Dark,
     Companion,
@@ -52,6 +55,8 @@ impl Page {
             Self::Menu => "Menu",
             Self::Browse => "Browse",
             Self::Appearance => "Appearance",
+            Self::Language => "Language",
+            Self::IconPack => "Icon pack",
             Self::Light => "Light theme",
             Self::Dark => "Dark theme",
             Self::Library => "Library",
@@ -147,6 +152,9 @@ pub enum Action {
     Link(Link),
     Toggle(ToggleSpec),
     Mode,
+    SetLanguage(usize),
+    SetIconPack(String),
+    IconShape,
     Density,
     Theme(usize),
     Sort,
@@ -232,6 +240,14 @@ impl Item {
         }
     }
 }
+pub const ICON_SHAPES: [&str; 3] = ["Original", "Circle", "Rounded square"];
+pub fn icon_shape(prefs: &prefs::Prefs) -> usize {
+    match prefs.string("iconShape") {
+        "circle" => 1,
+        "rounded" => 2,
+        _ => 0,
+    }
+}
 pub const MODE_NAMES: [&str; MODES.len()] = ["System", "Light", "Dark"];
 pub const MODES: [&str; 3] = ["SYSTEM", "LIGHT", "DARK"];
 pub const STYLE_NAMES: [&str; STYLES.len()] = ["Nintendo", "Xbox", "PlayStation"];
@@ -259,6 +275,30 @@ fn page_items(h: &Home, page: Page) -> Vec<Item> {
         Menu => menu_items(h),
         Browse => browse_items(),
         Appearance => appearance_items(h),
+        Language => language::NAMES
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Item::new("gear-six", *name, Action::SetLanguage(i)).verb("Select"))
+            .collect(),
+        IconPack => {
+            let mut rows = vec![
+                Item::new(
+                    "squares-four-fill",
+                    "System icons",
+                    Action::SetIconPack(String::new()),
+                )
+                .verb("Select"),
+            ];
+            rows.extend(
+                crate::library::icon_pack::packs()
+                    .into_iter()
+                    .map(|(pkg, label)| {
+                        Item::new("squares-four-fill", label, Action::SetIconPack(pkg))
+                            .verb("Select")
+                    }),
+            );
+            rows
+        }
         Library => library_items(h),
         System => system_items(h),
         Access => access_items(h),
@@ -426,6 +466,19 @@ fn appearance_items(h: &Home) -> Vec<Item> {
     let light = active(h, false);
     let dark = active(h, true);
     let mut items = vec![
+        Item::new("gear-six", "Language", Action::Section(Language))
+            .detail(language::NAMES[language::choice(p)])
+            .verb("Change"),
+        Item::new("squares-four-fill", "Icon pack", Action::Section(IconPack)).detail(
+            crate::library::icon_pack::packs()
+                .into_iter()
+                .find(|(pkg, _)| pkg == p.string("iconPack"))
+                .map(|(_, name)| name)
+                .unwrap_or_else(|| "System icons".into()),
+        ),
+        Item::new("squares-four-fill", "Icon shape", Action::IconShape)
+            .detail(ICON_SHAPES[icon_shape(p)])
+            .verb("Change"),
         Item::new("circle-half-duotone", "Mode", Action::Mode).verb("Change"),
         Item::section("sun-duotone", Light)
             .palette(light)
@@ -718,6 +771,7 @@ impl Pages {
                 Page::Light
             }),
             Page::Dark | Page::Light => Action::Theme(active(h, page == Page::Dark)),
+            Page::Language => Action::SetLanguage(language::choice(&h.prefs)),
             _ => return,
         };
         if let Some(index) = self.items.iter().position(|item| item.action == selected) {
@@ -829,7 +883,11 @@ impl Pages {
                         .min(self.items.len() - 1)
                 } else if matches!(
                     self.item()?.action,
-                    Action::Mode | Action::Density | Action::Sort | Action::Buttons
+                    Action::Mode
+                        | Action::IconShape
+                        | Action::Density
+                        | Action::Sort
+                        | Action::Buttons
                 ) {
                     return self.activate(h, index, ActivationStep::Relative(delta));
                 } else {
@@ -935,6 +993,21 @@ impl Pages {
                 h.prefs.set(spec.key, !checked ^ spec.inverted);
                 h.sound(Cue::Toggle, if checked { -1 } else { 1 });
                 out = spec.effect;
+            }
+            Action::IconShape => {
+                let index = step.index(icon_shape(&h.prefs), ICON_SHAPES.len());
+                h.prefs
+                    .set("iconShape", ["original", "circle", "rounded"][index]);
+            }
+            Action::SetIconPack(package) => {
+                h.prefs.set("iconPack", package);
+                self.back(h);
+                h.sound(Cue::Confirm, 0);
+            }
+            Action::SetLanguage(index) => {
+                language::select(&mut h.prefs, index);
+                self.back(h);
+                h.sound(Cue::Confirm, 0);
             }
             Action::Mode => {
                 h.prefs
@@ -1203,7 +1276,7 @@ mod tests {
         };
         pages.enter(&mut h, target.into());
         assert_eq!(pages.page(), Some(Page::Appearance));
-        assert_eq!(pages.index(), 1);
+        assert_eq!(pages.item().unwrap().action, Action::Section(Page::Light));
         pages.key(&mut h, Key::Confirm);
         pages.key(&mut h, Key::Down);
         pages.key(&mut h, Key::Confirm);

@@ -61,7 +61,10 @@ impl Draw<'_> {
             .rom()
             .filter(|_| embedded::supported(e, false))
             .map(|p| Image::EmbeddedCover(p.into(), pixels));
-        let icon = e.app().cloned().map(Image::Icon);
+        let icon = e
+            .app()
+            .cloned()
+            .map(|app| Image::Icon(app, self.icon_pack.clone()));
         let fallback = m
             .hero
             .candidates()
@@ -273,6 +276,23 @@ impl Draw<'_> {
                 if item.rom().is_some() =>
             {
                 self.game_case(&image, size, slot, focus)
+            }
+            Some((image @ Image::Icon(..), size)) if self.icon_shape != 0 => {
+                let r = Rect::square(slot.x(), slot.y(), side);
+                let radius = if self.icon_shape == 1 {
+                    side * 0.5
+                } else {
+                    side * 0.22
+                };
+                if let Some(hit) = focus {
+                    self.tile_focus(hit, r, radius);
+                }
+                self.clipped_image(
+                    &image,
+                    r.cover(size.w, size.h, size.focus),
+                    Shape::Box(r, radius),
+                );
+                r
             }
             _ => {
                 let r = Rect::square(slot.x(), slot.y(), side);

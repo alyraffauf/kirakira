@@ -5,6 +5,7 @@ pub mod dispatch;
 mod drag;
 pub mod home;
 pub mod interaction;
+pub mod language;
 pub mod layout;
 mod navigation;
 pub mod pages;

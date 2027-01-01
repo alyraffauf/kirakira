@@ -327,6 +327,11 @@ impl Runtime {
         self.refresh_packages(env)
     }
     pub fn refresh_packages(&mut self, env: &mut Env) -> Result<()> {
+        crate::library::icon_pack::invalidate();
+        if let Some(packs) = maybe(env, |env| system::icon_packs(env, &self.host.context)) {
+            crate::library::icon_pack::set_packs(packs);
+            self.pages.refresh(&self.h);
+        }
         if !self.life.visible()
             || self.h.reading
             || self.h.b.moving()

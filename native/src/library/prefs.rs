@@ -262,9 +262,9 @@ fn portable(key: &str) -> Option<&'static str> {
         | "appearance.uiSounds"
         | "appearance.haptics"
         | AMBIENT_MUSIC => "boolean",
-        "appearance" | "lightTheme" | "darkTheme" | "sortOrder" | "homeFocus" | "buttonStyle"
-        | "romRoot" | EXTRAS | "screenshotDir" | "gridDensity" | HISTORY | CUSTOM_TRACK
-        | CUSTOM_LABEL | CUSTOM_SHA => "string",
+        "iconPack" | "iconShape" | "uiLanguage" | "appearance" | "lightTheme" | "darkTheme"
+        | "sortOrder" | "homeFocus" | "buttonStyle" | "romRoot" | EXTRAS | "screenshotDir"
+        | "gridDensity" | HISTORY | CUSTOM_TRACK | CUSTOM_LABEL | CUSTOM_SHA => "string",
         _ => match key.split_once('/')?.0 {
             "star" | "dual" | "hideLogo" => "boolean",
             "dualMode" | "player" => "string",
@@ -286,6 +286,7 @@ fn validate(key: &str, t: &str, v: &Value) -> Result<(), BackupError> {
                 return Err(BackupError::InvalidString(key.into()));
             };
             match key {
+                "uiLanguage" => matches!(s, "system" | "en" | "ja" | "zh"),
                 EXTRAS => {
                     serde_json::from_str::<Vec<String>>(s)
                         .map_err(|_| invalid())?
