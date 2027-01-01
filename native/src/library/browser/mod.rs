@@ -143,7 +143,7 @@ impl Browser {
             view: ShelfView {
                 shelf: prefs.load_or_recover_shelf(),
                 order: Order::read(prefs),
-                apps_home: prefs.flag("appsHome", true),
+                apps_home: prefs.flag("appsHome", false),
             },
             nav: Navigation::default(),
             preview_source: None,
