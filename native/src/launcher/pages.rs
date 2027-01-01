@@ -147,6 +147,7 @@ pub enum Action {
     Link(Link),
     Toggle(ToggleSpec),
     Mode,
+    AppsHome,
     Density,
     Theme(usize),
     Sort,
@@ -426,6 +427,7 @@ fn appearance_items(h: &Home) -> Vec<Item> {
     let light = active(h, false);
     let dark = active(h, true);
     let mut items = vec![
+        Item::new("squares-four-fill", "Apps on Home", Action::AppsHome).checked(h.b.apps_home()),
         Item::new("circle-half-duotone", "Mode", Action::Mode).verb("Change"),
         Item::section("sun-duotone", Light)
             .palette(light)
@@ -936,6 +938,9 @@ impl Pages {
                 h.sound(Cue::Toggle, if checked { -1 } else { 1 });
                 out = spec.effect;
             }
+            Action::AppsHome => {
+                h.b.toggle_apps_home(&mut h.prefs);
+            }
             Action::Mode => {
                 h.prefs
                     .set("appearance", MODES[step.index(mode(h), MODES.len())]);
@@ -1203,7 +1208,7 @@ mod tests {
         };
         pages.enter(&mut h, target.into());
         assert_eq!(pages.page(), Some(Page::Appearance));
-        assert_eq!(pages.index(), 1);
+        assert_eq!(pages.item().unwrap().action, Action::Section(Page::Light));
         pages.key(&mut h, Key::Confirm);
         pages.key(&mut h, Key::Down);
         pages.key(&mut h, Key::Confirm);
